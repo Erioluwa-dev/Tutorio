@@ -141,7 +141,7 @@ After a level-5 (full solution) hint, require a fresh independent problem before
 
 ## Runtime model routing policy
 
-Application code requests a **tier**; configuration maps each tier to a provider and model. The initial provider is chosen in O-005. Anthropic models are not used at launch. No code outside the gateway names a vendor model.
+Application code requests a **tier**; configuration maps each tier to a provider and model. Initial providers are OpenRouter and Google Gemini, configured as ordered failover lists per tier (see D-7 in `02_SYSTEM_ARCHITECTURE.md`). Anthropic models are not used at launch. No code outside the gateway names a vendor model.
 
 ### `fast`
 Use for:

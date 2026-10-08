@@ -19,6 +19,8 @@ Before choosing a provider (O-005), confirm:
 - data retention period and region
 - a data processing agreement is available
 
+OpenRouter requests must set `provider.data_collection: "deny"` so requests are only routed to providers that do not retain or train on prompts.
+
 Send the minimum context each agent needs. Do not send user identifiers or profile data to the provider.
 
 ## AI safety

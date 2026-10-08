@@ -26,7 +26,7 @@
     "scout": "claude-haiku-5-5"
   },
   "runtime_models": {
-    "provider": "TBD in O-005 (not Anthropic at launch; Anthropic models are used only for development roles)",
+    "provider": "OpenRouter + Google Gemini, ordered failover per tier (D-7)",
     "tiers": [
       "fast",
       "standard",
@@ -81,7 +81,7 @@
         "O-003",
         "O-004"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Approve technical plan: runtime provider, ORM, auth, deployment"
     },
     {
@@ -91,7 +91,7 @@
       "depends_on": [
         "O-002"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Author recursion curriculum seed (human-reviewed answer keys)"
     },
     {

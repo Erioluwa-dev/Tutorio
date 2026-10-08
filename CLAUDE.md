@@ -16,7 +16,7 @@ The main session acts as Architect and saves tokens by delegating: hand large ta
 
 ## Runtime AI is separate
 
-The product itself does not call Anthropic models at launch. It uses a provider-agnostic gateway with `fast` / `standard` / `reasoning` tiers; the provider is chosen in task O-005. Never hardcode a vendor model name outside the gateway config.
+The product itself does not call Anthropic models at launch. It uses a provider-agnostic gateway with `fast` / `standard` / `reasoning` tiers; the providers are OpenRouter and Google Gemini with ordered failover per tier (not round robin; see D-7 in `docs/02_SYSTEM_ARCHITECTURE.md`). Stack: Drizzle + Postgres, Better Auth (email + password). Never hardcode a vendor model name outside the gateway config.
 
 ## Keep in sync
 

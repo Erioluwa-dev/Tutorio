@@ -8,9 +8,9 @@ Keep the MVP simple enough to ship while preserving clean boundaries for later m
 - UI: React
 - API/application layer: TypeScript
 - Database: PostgreSQL
-- ORM/query layer: choose one and standardize (decided in O-005)
-- Authentication: established managed auth or secure first-party implementation (decided in O-005)
-- AI gateway: provider-agnostic abstraction with tier-based routing (provider decided in O-005; Anthropic models not used at launch)
+- ORM/query layer: Drizzle ORM (tests on PGlite; production Postgres host decided at deploy time)
+- Authentication: Better Auth with the Drizzle adapter; email + password for MVP (Google sign-in later)
+- AI gateway: provider-agnostic abstraction with tier-based routing; providers OpenRouter and Google Gemini (others addable) via their OpenAI-compatible APIs; Anthropic models not used at launch
 - Observability: structured logs + request/agent traces
 - Tests: unit + integration + end-to-end
 - Deployment: production platform appropriate to the chosen stack
@@ -45,7 +45,12 @@ Answers with an exact expected value are graded in code. The LLM evaluator is us
 The Judge (mastery update) and the orchestrator's next-action policy are deterministic functions over recorded evidence (rules in `04_DATA_MODEL.md`). LLMs produce evidence (grades, diagnoses); they do not set mastery.
 
 ### D-6 Runtime models are addressed by tier
-Application code requests a tier (`fast`, `standard`, `reasoning`) and a role, never a vendor model name. A config file maps tiers to provider + model. See `03_AI_ORCHESTRATION.md`.
+Application code requests a tier (`fast`, `standard`, `reasoning`) and a role, never a vendor model name. A config file maps each tier to an ordered failover list of provider + model targets. See `03_AI_ORCHESTRATION.md`.
+
+### D-7 Provider failover, not round robin
+Each tier tries its targets in order. A target that fails repeatedly (errors, timeouts, invalid output) is marked down for a cool-off period and skipped. A tier may opt into `rotate`, which spreads load across healthy targets of the same tier while keeping failover.
+
+Reason: round robin across different models makes grading inconsistent for the same student. Every target in a tier must pass the evaluator benchmark (`06_EVALUATION.md`) before it is added, so failover never lowers grading quality.
 
 ---
 
