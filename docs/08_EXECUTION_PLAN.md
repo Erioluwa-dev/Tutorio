@@ -8,13 +8,13 @@ Use one primary implementation branch/worktree and clearly separated feature bra
 
 ### Development roles
 
-These are roles for the coding agents (or people) building the product. They are independent of which LLM the product calls at runtime. Any capable model or person can fill a role.
+These are roles for the coding agents building the product. They are independent of which LLM the product calls at runtime.
 
-| Role | Primary responsibility | Examples |
-|---|---|---|
-| Architect | Reasoning, architecture, hard debugging, final review | PRD decisions, architecture review, difficult failures |
-| Builder | Production implementation | frontend, backend, orchestration, integrations |
-| Scout | Research/exploration + small implementation | repo search, API reconnaissance, tests, migrations, small fixes |
+| Role | Model | Primary responsibility | Examples |
+|---|---|---|---|
+| Architect | Claude Opus 5.5 | Reasoning, architecture, hard debugging, final review | PRD decisions, architecture review, difficult failures |
+| Builder | Claude Sonnet 5.5 | Production implementation | frontend, backend, orchestration, integrations |
+| Scout | Claude Haiku 5.5 | Research/exploration + small implementation | repo search, API reconnaissance, tests, migrations, small fixes |
 
 ---
 

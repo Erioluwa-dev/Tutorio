@@ -2,7 +2,7 @@
 
 ## Development sequence
 
-Roles (Architect, Builder, Scout) are defined in `09_AGENT_WORK_PROTOCOL.md`.
+Roles are defined in `09_AGENT_WORK_PROTOCOL.md`: **Architect** = Claude Opus 5.5, **Builder** = Claude Sonnet 5.5, **Scout** = Claude Haiku 5.5.
 
 1. Give the **Architect** `01_PRD.md`, `02_SYSTEM_ARCHITECTURE.md`, `03_AI_ORCHESTRATION.md`, `04_DATA_MODEL.md`, and `09_AGENT_WORK_PROTOCOL.md`.
 2. The Architect produces the final architecture decision record and implementation order (tasks O-001 to O-005). Do not code yet.

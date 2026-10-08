@@ -20,8 +20,13 @@
       "migrations"
     ]
   },
+  "role_models": {
+    "architect": "claude-opus-5-5",
+    "builder": "claude-sonnet-5-5",
+    "scout": "claude-haiku-5-5"
+  },
   "runtime_models": {
-    "provider": "TBD in O-005 (not Anthropic at launch)",
+    "provider": "TBD in O-005 (not Anthropic at launch; Anthropic models are used only for development roles)",
     "tiers": [
       "fast",
       "standard",

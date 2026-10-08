@@ -3,7 +3,13 @@
 ## Purpose
 Prevent the common failure mode where multiple AI agents produce incompatible code because they all reason from different assumptions.
 
-This protocol covers the **development** agents that build the product. Roles are model-agnostic: assign any capable model or person to each. It has nothing to do with the product's runtime LLM provider (see `03_AI_ORCHESTRATION.md`).
+This protocol covers the **development** agents that build the product. It has nothing to do with the product's runtime LLM provider (see `03_AI_ORCHESTRATION.md`).
+
+| Role | Model |
+|---|---|
+| Architect | Claude Opus 5.5 |
+| Builder | Claude Sonnet 5.5 |
+| Scout | Claude Haiku 5.5 |
 
 ## Golden rule
 **Architect decides. Builder builds. Scout investigates and handles bounded work. Architect verifies.**
