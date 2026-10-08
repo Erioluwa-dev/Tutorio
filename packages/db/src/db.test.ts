@@ -5,7 +5,6 @@ import {
   applyMasteryResult,
   createCourse,
   createSession,
-  createTestDb,
   getMasteryRecord,
   getSession,
   listMasteryAttempts,
@@ -20,6 +19,7 @@ import {
   user,
   type Db,
 } from "./index";
+import { createTestDb } from "./testing";
 
 const NOW = new Date("2026-01-01T00:00:00Z");
 const at = (m: number): Date => new Date(NOW.getTime() + m * 60_000);
