@@ -1,0 +1,110 @@
+# 06 — Evaluation Plan
+
+## Core research question
+
+Does the adaptive learning loop produce better learning outcomes than a conventional single-model AI tutor?
+
+## Baselines
+
+### Baseline A
+Static explanation + quiz.
+
+### Baseline B
+Single strong AI tutor with no persistent knowledge model.
+
+### System C
+Adaptive orchestrated learning system.
+
+### System D — later
+Adaptive system + multi-model council + research + long-term memory.
+
+---
+
+## Evaluation dimensions
+
+### 1. Immediate learning
+Pre-test vs post-test.
+
+### 2. Delayed retention
+Repeat assessment after 7+ days.
+
+### 3. Transfer
+Novel questions not resembling training examples.
+
+### 4. Misconception correction
+Percentage of known misconceptions resolved.
+
+### 5. Calibration
+Difference between confidence and demonstrated performance.
+
+### 6. Assistance dependency
+How often the student requires high-level hints.
+
+### 7. Efficiency
+Time and model cost required to reach a defined mastery threshold.
+
+---
+
+## AI evaluator tests
+
+Create a fixed benchmark containing:
+- known misconceptions
+- ambiguous answers
+- partially correct reasoning
+- trick questions
+- syntax vs conceptual errors
+- novel applications
+
+Measure:
+- grading accuracy
+- diagnosis accuracy
+- intervention quality
+- hallucination
+- inappropriate solution leakage
+
+---
+
+## Golden dataset
+
+Maintain a versioned evaluation set with:
+- topic
+- expected concept
+- question
+- answer
+- rubric
+- common misconceptions
+- acceptable alternate reasoning
+
+Do not use only model-generated evaluation data.
+
+---
+
+## Release gates
+
+### Alpha
+Core loop works on 10–20 benchmark scenarios.
+
+### Private beta
+At least 5–20 real students complete multiple sessions.
+
+### Public MVP
+Evidence that:
+- students improve from pre-test to post-test
+- system does not systematically misgrade
+- users understand why feedback was given
+- persistence works
+- costs are predictable
+
+---
+
+## Critical metric
+
+Do not optimize only:
+- engagement
+- session length
+- number of questions
+- AI satisfaction
+
+The primary metric is:
+
+> **Demonstrated learning gain per unit of time/cost.**

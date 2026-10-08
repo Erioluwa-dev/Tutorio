@@ -1,0 +1,206 @@
+{
+  "model_policy": {
+    "opus_5_5": [
+      "reasoning",
+      "architecture",
+      "hard_debugging",
+      "final_review"
+    ],
+    "sonnet_5_5": [
+      "production_implementation",
+      "integration",
+      "feature_building"
+    ],
+    "haiku_5_5": [
+      "repository_research",
+      "code_research",
+      "small_implementation",
+      "tests",
+      "fixtures",
+      "migrations"
+    ]
+  },
+  "tasks": [
+    {
+      "id": "O-001",
+      "owner": "opus",
+      "phase": 0,
+      "depends_on": [],
+      "status": "todo",
+      "title": "Review PRD and architecture"
+    },
+    {
+      "id": "O-002",
+      "owner": "opus",
+      "phase": 0,
+      "depends_on": [
+        "O-001"
+      ],
+      "status": "todo",
+      "title": "Define domain state machine"
+    },
+    {
+      "id": "O-003",
+      "owner": "opus",
+      "phase": 0,
+      "depends_on": [
+        "O-001"
+      ],
+      "status": "todo",
+      "title": "Define agent contracts"
+    },
+    {
+      "id": "H-001",
+      "owner": "haiku",
+      "phase": 1,
+      "depends_on": [
+        "O-001"
+      ],
+      "status": "todo",
+      "title": "Repository reconnaissance"
+    },
+    {
+      "id": "H-002",
+      "owner": "haiku",
+      "phase": 1,
+      "depends_on": [
+        "H-001"
+      ],
+      "status": "todo",
+      "title": "Identify conventions and reusable code"
+    },
+    {
+      "id": "S-001",
+      "owner": "sonnet",
+      "phase": 2,
+      "depends_on": [
+        "O-005",
+        "H-002"
+      ],
+      "status": "todo",
+      "title": "Application foundation"
+    },
+    {
+      "id": "S-002",
+      "owner": "sonnet",
+      "phase": 2,
+      "depends_on": [
+        "S-001"
+      ],
+      "status": "todo",
+      "title": "Database and auth"
+    },
+    {
+      "id": "S-003",
+      "owner": "sonnet",
+      "phase": 2,
+      "depends_on": [
+        "S-001"
+      ],
+      "status": "todo",
+      "title": "Learning session UI/API"
+    },
+    {
+      "id": "S-004",
+      "owner": "sonnet",
+      "phase": 2,
+      "depends_on": [
+        "S-002"
+      ],
+      "status": "todo",
+      "title": "AI model gateway"
+    },
+    {
+      "id": "S-005",
+      "owner": "sonnet",
+      "phase": 3,
+      "depends_on": [
+        "S-003",
+        "S-004"
+      ],
+      "status": "todo",
+      "title": "Diagnostic flow"
+    },
+    {
+      "id": "S-006",
+      "owner": "sonnet",
+      "phase": 3,
+      "depends_on": [
+        "S-005"
+      ],
+      "status": "todo",
+      "title": "Teaching and practice"
+    },
+    {
+      "id": "S-007",
+      "owner": "sonnet",
+      "phase": 3,
+      "depends_on": [
+        "S-006"
+      ],
+      "status": "todo",
+      "title": "Evaluation and error diagnosis"
+    },
+    {
+      "id": "S-008",
+      "owner": "sonnet",
+      "phase": 3,
+      "depends_on": [
+        "S-007"
+      ],
+      "status": "todo",
+      "title": "Mastery and persistence"
+    },
+    {
+      "id": "H-003",
+      "owner": "haiku",
+      "phase": 4,
+      "depends_on": [
+        "S-007"
+      ],
+      "status": "todo",
+      "title": "Tests, fixtures and validation"
+    },
+    {
+      "id": "H-004",
+      "owner": "haiku",
+      "phase": 4,
+      "depends_on": [
+        "S-008"
+      ],
+      "status": "todo",
+      "title": "Telemetry and focused fixes"
+    },
+    {
+      "id": "O-006",
+      "owner": "opus",
+      "phase": 5,
+      "depends_on": [
+        "S-008",
+        "H-004"
+      ],
+      "status": "todo",
+      "title": "Core learning loop review"
+    },
+    {
+      "id": "O-007",
+      "owner": "opus",
+      "phase": 5,
+      "depends_on": [
+        "O-006"
+      ],
+      "status": "todo",
+      "title": "Adversarial mastery/grading review"
+    },
+    {
+      "id": "O-008",
+      "owner": "opus",
+      "phase": 5,
+      "depends_on": [
+        "O-007"
+      ],
+      "status": "todo",
+      "title": "MVP acceptance review"
+    }
+  ]
+}
