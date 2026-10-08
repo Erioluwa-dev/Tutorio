@@ -1,0 +1,134 @@
+import { z } from "zod";
+
+export const AnswerTypeSchema = z.enum(["multiple_choice", "exact_value", "free_text"]);
+export type AnswerType = z.infer<typeof AnswerTypeSchema>;
+
+export const ConceptSchema = z.object({
+  id: z.string().min(1),
+  curriculum_id: z.string().min(1),
+  name: z.string().min(1),
+  description: z.string(),
+  prerequisite_concept_ids: z.array(z.string()),
+  difficulty: z.number().int().min(1).max(5),
+});
+export type Concept = z.infer<typeof ConceptSchema>;
+
+export const QuestionOptionSchema = z.object({ id: z.string().min(1), text: z.string() });
+
+export const QuestionSchema = z.object({
+  id: z.string().min(1),
+  concept_ids: z.array(z.string()).min(1),
+  variant_group: z.string().min(1),
+  difficulty: z.number().int().min(1).max(5),
+  answer_type: AnswerTypeSchema,
+  prompt: z.string().min(1),
+  options: z.array(QuestionOptionSchema).optional(),
+  expected_answer: z.string().optional(),
+  rubric: z.string().optional(),
+  authored_hints: z.array(z.string()).max(3).optional(),
+  is_transfer: z.boolean(),
+  source: z.literal("authored"),
+});
+export type Question = z.infer<typeof QuestionSchema>;
+
+export const MisconceptionTypeSchema = z.object({
+  id: z.string().min(1),
+  concept_id: z.string().min(1),
+  description: z.string(),
+  indicators: z.array(z.string()),
+});
+export type MisconceptionType = z.infer<typeof MisconceptionTypeSchema>;
+
+export const CurriculumSchema = z.object({
+  id: z.string().min(1),
+  slug: z.string().min(1),
+  title: z.string().min(1),
+  version: z.string().min(1),
+  status: z.string().min(1),
+  // Array order is the curriculum order used for "next concept" decisions.
+  concepts: z.array(ConceptSchema),
+  questions: z.array(QuestionSchema),
+  misconceptions: z.array(MisconceptionTypeSchema),
+});
+export type Curriculum = z.infer<typeof CurriculumSchema>;
+
+export type CurriculumErrorCode =
+  | "unknown_prerequisite"
+  | "prerequisite_cycle"
+  | "too_few_variant_groups"
+  | "no_transfer_question"
+  | "mc_answer_not_in_options"
+  | "missing_expected_answer"
+  | "missing_rubric"
+  | "unknown_concept_in_misconception"
+  | "unknown_concept_in_question";
+
+export interface CurriculumError {
+  code: CurriculumErrorCode;
+  message: string;
+}
+
+export function validateCurriculum(c: Curriculum): CurriculumError[] {
+  const errors: CurriculumError[] = [];
+  const add = (code: CurriculumErrorCode, message: string): void => {
+    errors.push({ code, message });
+  };
+  const conceptIds = new Set(c.concepts.map((x) => x.id));
+
+  for (const concept of c.concepts) {
+    for (const p of concept.prerequisite_concept_ids) {
+      if (!conceptIds.has(p)) add("unknown_prerequisite", `${concept.id} has unknown prerequisite ${p}`);
+    }
+  }
+
+  const prereqs = new Map(c.concepts.map((x) => [x.id, x.prerequisite_concept_ids]));
+  const done = new Set<string>();
+  const onPath = new Set<string>();
+  const visit = (id: string): void => {
+    if (onPath.has(id)) {
+      add("prerequisite_cycle", `prerequisite cycle involving ${id}`);
+      return;
+    }
+    if (done.has(id)) return;
+    onPath.add(id);
+    for (const p of prereqs.get(id) ?? []) {
+      if (conceptIds.has(p)) visit(p);
+    }
+    onPath.delete(id);
+    done.add(id);
+  };
+  for (const id of conceptIds) visit(id);
+
+  for (const concept of c.concepts) {
+    const qs = c.questions.filter((q) => q.concept_ids.includes(concept.id));
+    if (new Set(qs.map((q) => q.variant_group)).size < 2) {
+      add("too_few_variant_groups", `${concept.id} has fewer than 2 variant groups`);
+    }
+    if (!qs.some((q) => q.is_transfer)) add("no_transfer_question", `${concept.id} has no transfer question`);
+  }
+
+  for (const q of c.questions) {
+    for (const id of q.concept_ids) {
+      if (!conceptIds.has(id)) add("unknown_concept_in_question", `${q.id} references unknown concept ${id}`);
+    }
+    if (q.answer_type === "free_text") {
+      if (q.rubric === undefined || q.rubric.trim() === "") add("missing_rubric", `${q.id} is free_text without rubric`);
+      continue;
+    }
+    if (q.expected_answer === undefined || q.expected_answer.trim() === "") {
+      add("missing_expected_answer", `${q.id} has no expected_answer`);
+    } else if (q.answer_type === "multiple_choice") {
+      const expected = q.expected_answer;
+      if (!(q.options ?? []).some((o) => o.id === expected)) {
+        add("mc_answer_not_in_options", `${q.id} expected_answer is not among options`);
+      }
+    }
+  }
+
+  for (const m of c.misconceptions) {
+    if (!conceptIds.has(m.concept_id)) {
+      add("unknown_concept_in_misconception", `${m.id} references unknown concept ${m.concept_id}`);
+    }
+  }
+  return errors;
+}

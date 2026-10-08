@@ -1,0 +1,51 @@
+import { describe, expect, test } from "bun:test";
+import { recursionCurriculum as curriculum } from "./fixtures/recursion";
+import { selectDiagnostic, selectQuestion } from "./selection";
+
+const base = { curriculum, conceptId: "base-case", seenQuestionIds: [] as string[], seenVariantGroups: [] as string[] };
+
+describe("selectQuestion", () => {
+  test("practice returns lowest difficulty unseen, stable by id", () => {
+    expect(selectQuestion({ ...base, purpose: "practice" })?.id).toBe("bc-1");
+    expect(selectQuestion({ ...base, purpose: "practice", seenQuestionIds: ["bc-1", "bc-2"] })?.id).toBe("bc-3");
+  });
+
+  test("practice returns null when everything is seen", () => {
+    const all = curriculum.questions.map((q) => q.id);
+    expect(selectQuestion({ ...base, purpose: "practice", seenQuestionIds: all })).toBeNull();
+  });
+
+  test("retry needs an unseen variant group", () => {
+    const r = selectQuestion({ ...base, purpose: "retry", seenQuestionIds: ["bc-1"], seenVariantGroups: ["bc-a", "bc-b"] });
+    expect(r?.id).toBe("bc-3");
+    expect(selectQuestion({ ...base, purpose: "retry", seenVariantGroups: ["bc-a", "bc-b", "bc-c", "bc-d", "bc-t"] })).toBeNull();
+  });
+
+  test("transfer needs is_transfer and an unseen group", () => {
+    expect(selectQuestion({ ...base, purpose: "transfer" })?.id).toBe("bc-t");
+    expect(selectQuestion({ ...base, purpose: "transfer", seenVariantGroups: ["bc-t"] })).toBeNull();
+  });
+
+  test("is deterministic", () => {
+    expect(selectQuestion({ ...base, purpose: "retry" })).toEqual(selectQuestion({ ...base, purpose: "retry" }));
+  });
+});
+
+describe("selectDiagnostic", () => {
+  test("covers the target and its direct prerequisites with 3-8 questions", () => {
+    const qs = selectDiagnostic({ curriculum, conceptId: "base-case" });
+    expect(qs.length).toBeGreaterThanOrEqual(3);
+    expect(qs.length).toBeLessThanOrEqual(8);
+    expect(qs.map((q) => q.id)).toEqual(["bc-1", "cs-1", "bc-2", "cs-2"]);
+    expect(qs.every((q) => q.concept_ids.some((c) => c === "base-case" || c === "call-stack"))).toBe(true);
+  });
+
+  test("tops up to the minimum for a concept without prerequisites", () => {
+    expect(selectDiagnostic({ curriculum, conceptId: "functions" }).map((q) => q.id)).toEqual(["fn-1", "fn-2", "fn-t"]);
+  });
+
+  test("skips seen questions and unknown concepts", () => {
+    expect(selectDiagnostic({ curriculum, conceptId: "base-case", seenQuestionIds: ["bc-1"] }).map((q) => q.id)).not.toContain("bc-1");
+    expect(selectDiagnostic({ curriculum, conceptId: "ghost" })).toEqual([]);
+  });
+});

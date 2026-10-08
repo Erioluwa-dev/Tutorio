@@ -200,6 +200,10 @@ Definitions:
 Additional rules:
 - An attempt with `max_hint_level` = 5 never counts toward an increase. After one, the concept cannot increase until the student independently solves a fresh question.
 - Diagnostic attempts count as evidence like any other attempt.
+- `partially_correct` and `insufficient_evidence` attempts are ignored when evaluating streaks (REGRESSED) and the "latest attempt" check; they neither extend nor break a run of incorrect attempts.
+- Level-5 lockout also applies to earlier history: correct attempts made before a `max_hint_level` = 5 attempt stop counting toward an increase until an independent correct attempt occurs after it, and only attempts after the lock count from then on.
+- REGRESSED returns to PROFICIENT only by satisfying the PROFICIENT rule again using attempts made after the regression point. Otherwise it stays REGRESSED and never drops to DEVELOPING or lower.
+- A concept's state never decreases except via REGRESSED.
 - Every state change writes a MasteryEvent naming the rule and the attempts.
 
 ---

@@ -143,6 +143,9 @@ CREATED
        if outcome != correct:
          -> RETEACH      (Error Analyzer + targeted Teacher intervention)
          -> PRACTICE     (retry with a different variant)
+       if 2 consecutive incorrect on the same concept:
+         -> PREREQUISITE_CHECK  (instead of RETEACH)
+         -> TEACHING
        if outcome == correct:
          -> TRANSFER     (novel question from a different variant group)
          -> FEEDBACK

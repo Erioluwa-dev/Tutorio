@@ -1,0 +1,74 @@
+import type { Curriculum, Question } from "./curriculum";
+
+export type SelectionPurpose = "diagnostic" | "practice" | "retry" | "transfer";
+
+export interface SelectQuestionInput {
+  curriculum: Curriculum;
+  conceptId: string;
+  purpose: SelectionPurpose;
+  seenQuestionIds: readonly string[];
+  seenVariantGroups: readonly string[];
+}
+
+const DIAGNOSTIC_MIN = 3;
+const DIAGNOSTIC_MAX = 8;
+const DIAGNOSTIC_PER_CONCEPT = 2;
+
+function byDifficultyThenId(a: Question, b: Question): number {
+  return a.difficulty - b.difficulty || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
+}
+
+function forConcept(curriculum: Curriculum, conceptId: string): Question[] {
+  return curriculum.questions.filter((q) => q.concept_ids.includes(conceptId)).sort(byDifficultyThenId);
+}
+
+export function selectQuestion(input: SelectQuestionInput): Question | null {
+  const unseen = forConcept(input.curriculum, input.conceptId).filter((q) => !input.seenQuestionIds.includes(q.id));
+  const freshGroup = (q: Question): boolean => !input.seenVariantGroups.includes(q.variant_group);
+  switch (input.purpose) {
+    case "diagnostic":
+    case "practice":
+      return unseen[0] ?? null;
+    case "retry":
+      return unseen.find(freshGroup) ?? null;
+    case "transfer":
+      return unseen.find((q) => q.is_transfer && freshGroup(q)) ?? null;
+  }
+}
+
+/** Questions for the target concept first, then its direct prerequisites, one per variant group. */
+export function selectDiagnostic(input: {
+  curriculum: Curriculum;
+  conceptId: string;
+  seenQuestionIds?: readonly string[];
+}): Question[] {
+  const { curriculum, conceptId } = input;
+  const seen = input.seenQuestionIds ?? [];
+  const target = curriculum.concepts.find((c) => c.id === conceptId);
+  if (!target) return [];
+  const ids = [conceptId, ...curriculum.concepts.filter((c) => target.prerequisite_concept_ids.includes(c.id)).map((c) => c.id)];
+
+  const queues = ids.map((id) => {
+    const groups = new Set<string>();
+    return forConcept(curriculum, id).filter((q) => {
+      if (seen.includes(q.id) || groups.has(q.variant_group)) return false;
+      groups.add(q.variant_group);
+      return true;
+    });
+  });
+
+  const picked: Question[] = [];
+  const take = (q: Question | undefined): void => {
+    if (q && picked.length < DIAGNOSTIC_MAX && !picked.some((p) => p.id === q.id)) picked.push(q);
+  };
+  for (let round = 0; round < DIAGNOSTIC_PER_CONCEPT; round++) {
+    for (const queue of queues) take(queue[round]);
+  }
+  // Top up from the target (then prerequisites) only if the capped pass fell short.
+  for (let round = DIAGNOSTIC_PER_CONCEPT; picked.length < DIAGNOSTIC_MIN && round < 64; round++) {
+    for (const queue of queues) {
+      if (picked.length < DIAGNOSTIC_MIN) take(queue[round]);
+    }
+  }
+  return picked;
+}

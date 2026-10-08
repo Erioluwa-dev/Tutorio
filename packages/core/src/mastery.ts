@@ -1,0 +1,126 @@
+export const MASTERY_STATES = ["UNKNOWN", "INTRODUCED", "DEVELOPING", "PROFICIENT", "MASTERED", "REGRESSED"] as const;
+export type MasteryState = (typeof MASTERY_STATES)[number];
+
+/** MASTERED needs a delayed review (7+ days later); post-MVP, so computeMastery never produces it. */
+export const MASTERED_IS_POST_MVP = true;
+
+export type AttemptOutcome = "correct" | "partially_correct" | "incorrect" | "insufficient_evidence";
+
+export interface MasteryAttempt {
+  id: string;
+  outcome: AttemptOutcome;
+  max_hint_level: number;
+  variant_group: string;
+  is_transfer: boolean;
+  created_at: string;
+}
+
+export interface MasteryInput {
+  concept_id: string;
+  current_state: MasteryState;
+  taught: boolean;
+  attempts: readonly MasteryAttempt[];
+}
+
+export interface MasteryEvent {
+  from_state: MasteryState;
+  to_state: MasteryState;
+  rule: string;
+  evidence_attempt_ids: string[];
+}
+
+export interface MasteryResult {
+  state: MasteryState;
+  event: MasteryEvent | null;
+}
+
+const RANK: Record<MasteryState, number> = {
+  UNKNOWN: 0,
+  INTRODUCED: 1,
+  DEVELOPING: 2,
+  PROFICIENT: 3,
+  MASTERED: 4,
+  REGRESSED: -1,
+};
+
+const isIndependent = (a: MasteryAttempt): boolean => a.max_hint_level <= 1;
+
+interface Evaluation {
+  state: "UNKNOWN" | "INTRODUCED" | "DEVELOPING" | "PROFICIENT";
+  rule: string;
+  evidence: string[];
+}
+
+/** Attempts that may count as evidence after applying the level-5 lockout. */
+function evidenceWindow(counted: readonly MasteryAttempt[]): readonly MasteryAttempt[] {
+  const lock = counted.findLastIndex((a) => a.max_hint_level >= 5);
+  if (lock < 0) return counted;
+  const after = counted.slice(lock + 1);
+  // Everything before the lock stays excluded once unlocked: the student must re-earn it.
+  return after.some((a) => a.outcome === "correct" && isIndependent(a)) ? after : [];
+}
+
+function evaluate(counted: readonly MasteryAttempt[], taught: boolean, all: readonly MasteryAttempt[]): Evaluation {
+  const window = evidenceWindow(counted);
+  const correct = window.filter((a) => a.outcome === "correct" && a.max_hint_level <= 4);
+  const independent = correct.filter(isIndependent);
+  const latestDecisive = all.findLast((a) => a.outcome === "correct" || a.outcome === "incorrect");
+
+  if (latestDecisive?.outcome !== "incorrect") {
+    for (const t of independent.filter((a) => a.is_transfer)) {
+      const other = independent.find((a) => a.variant_group !== t.variant_group);
+      if (other) {
+        return { state: "PROFICIENT", rule: "proficient.two_independent_with_transfer", evidence: [other.id, t.id] };
+      }
+    }
+  }
+  const first = correct[0];
+  if (first) return { state: "DEVELOPING", rule: "developing.first_correct", evidence: [first.id] };
+  const firstAttempt = counted[0];
+  if (taught || firstAttempt) {
+    return {
+      state: "INTRODUCED",
+      rule: "introduced.taught_or_attempted",
+      evidence: firstAttempt ? [firstAttempt.id] : [],
+    };
+  }
+  return { state: "UNKNOWN", rule: "unknown.no_evidence", evidence: [] };
+}
+
+/** Index in `counted` where the most recent regression (two consecutive decisive incorrects) completed, or -1. */
+function regressionPoint(counted: readonly MasteryAttempt[]): number {
+  let prevIncorrect = false;
+  const points: number[] = [];
+  counted.forEach((a, i) => {
+    if (a.outcome === "partially_correct") return;
+    const incorrect = a.outcome === "incorrect";
+    if (incorrect && prevIncorrect) points.push(i);
+    prevIncorrect = incorrect;
+  });
+  return points.at(-1) ?? -1;
+}
+
+export function computeMastery(input: MasteryInput): MasteryResult {
+  const from = input.current_state;
+  const counted = input.attempts.filter((a) => a.outcome !== "insufficient_evidence");
+  const change = (to: MasteryState, rule: string, evidence: string[]): MasteryResult =>
+    to === from ? { state: from, event: null } : { state: to, event: { from_state: from, to_state: to, rule, evidence_attempt_ids: evidence } };
+
+  if (from === "REGRESSED") {
+    const post = counted.slice(regressionPoint(counted) + 1);
+    const ev = evaluate(post, false, post);
+    return ev.state === "PROFICIENT" ? change("PROFICIENT", "proficient.recovered_after_regression", ev.evidence) : { state: from, event: null };
+  }
+
+  if (from === "PROFICIENT" || from === "MASTERED") {
+    const lastTwo = counted.filter((a) => a.outcome !== "partially_correct").slice(-2);
+    if (lastTwo.length === 2 && lastTwo.every((a) => a.outcome === "incorrect")) {
+      return change("REGRESSED", "regressed.two_consecutive_incorrect", lastTwo.map((a) => a.id));
+    }
+    return { state: from, event: null };
+  }
+
+  const ev = evaluate(counted, input.taught, counted);
+  // State never decreases outside REGRESSED, e.g. when the lockout hides earlier evidence.
+  return RANK[ev.state] > RANK[from] ? change(ev.state, ev.rule, ev.evidence) : { state: from, event: null };
+}
