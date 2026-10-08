@@ -1,0 +1,27 @@
+import { createDb, type Db } from "@tutorio/db";
+import { createAuth, type Auth } from "./auth";
+
+function requireEnv(name: string): string {
+  const value = process.env[name];
+  if (value === undefined || value === "") {
+    throw new Error(`Missing required environment variable ${name}. See apps/web/.env.example.`);
+  }
+  return value;
+}
+
+// Lazy so `next build` works without env; created once per process afterwards.
+let db: Db | undefined;
+let auth: Auth | undefined;
+
+export function getDb(): Db {
+  db ??= createDb(requireEnv("DATABASE_URL"));
+  return db;
+}
+
+export function getAuth(): Auth {
+  auth ??= createAuth(getDb(), {
+    secret: requireEnv("BETTER_AUTH_SECRET"),
+    baseURL: requireEnv("BETTER_AUTH_URL"),
+  });
+  return auth;
+}
