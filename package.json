@@ -8,6 +8,7 @@
     "test": "bun run --filter '*' test"
   },
   "devDependencies": {
+    "@neon/config": "^1.8.6",
     "@types/bun": "1.4.2",
     "eslint": "^9",
     "typescript": "^5",
