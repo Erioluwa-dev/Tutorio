@@ -1,6 +1,48 @@
 # 04 — Data Model
 
-## Core entities
+Entities marked *(post-MVP)* can be deferred; the schema should not block adding them.
+
+## Curriculum (seeded, shared by all students)
+
+### Curriculum
+- id
+- slug (e.g. `recursion`)
+- title
+- version
+- status
+
+### Concept
+- id
+- curriculum_id
+- name
+- description
+- prerequisite_concept_ids
+- difficulty
+
+Concepts belong to a curriculum, not to a student's course. A course references a curriculum.
+
+### Question
+- id
+- concept_ids (one or more)
+- variant_group (questions in the same group test the same thing; retry/transfer pick a different group)
+- difficulty
+- answer_type (`multiple_choice`, `exact_value`, `free_text`)
+- prompt
+- expected_answer (for `multiple_choice` / `exact_value`)
+- rubric (for `free_text`)
+- authored_hints (levels 1–3, optional)
+- is_transfer (eligible as a novel transfer item)
+- source (`authored` in MVP)
+
+### MisconceptionType
+- id
+- concept_id
+- description
+- indicators (answer patterns that suggest it)
+
+The catalog of known misconceptions per concept. The Error Analyzer may only reference ids from this table.
+
+## Student data
 
 ### User
 - id
@@ -9,92 +51,88 @@
 - preferences
 
 ### Course
+A student's learning goal (PRD FR-002).
 - id
 - user_id
-- title
-- description
-- source_materials
-- target_date
+- curriculum_id
+- self_reported_confidence
+- level (optional)
+- target_date (optional)
 - status
-
-### Concept
-- id
-- course_id/global curriculum id
-- name
-- description
-- prerequisite_concept_ids
-- difficulty
+- source_materials *(post-MVP)*
 
 ### LearningSession
 - id
 - user_id
 - course_id
 - target_concept_id
-- state
+- state (see state machine in `02_SYSTEM_ARCHITECTURE.md`)
 - started_at
 - completed_at
 
-### LearningInteraction
-- id
-- session_id
-- agent_role
-- model
-- input_reference
-- output_reference
-- latency
-- token_usage
-- cost_estimate
-
-### Question
-- id
-- concept_id
-- difficulty
-- type
-- prompt
-- rubric
-- answer_reference
-- source
-
 ### Attempt
 - id
+- session_id
 - question_id
-- student_id
+- user_id
 - response
-- correctness
-- reasoning_quality
-- assistance_level
+- self_reported_confidence (`low` / `medium` / `high`)
+- max_hint_level (highest hint level used on this question, 0–5)
+- outcome (`correct`, `partially_correct`, `incorrect`, `insufficient_evidence`)
+- reasoning_quality (free-text answers only)
+- graded_by (`deterministic` / `llm`)
+- created_at
+
+### HintEvent
+- id
+- attempt_id (or session_id + question_id before submission)
+- level (1–5)
+- content
 - created_at
 
 ### ErrorDiagnosis
 - id
 - attempt_id
-- error_type
-- misconception_id
+- error_type (`conceptual`, `procedural`, `interpretation`, `careless`, `syntax_format`, `unknown`)
+- misconception_type_id (nullable; must exist in MisconceptionType)
 - explanation
 - confidence
 
-### Misconception
+### StudentMisconception
+A misconception observed in one student.
 - id
-- student_id
-- concept_id
-- description
-- severity
-- status
+- user_id
+- misconception_type_id
+- status (`active`, `resolved`)
 - evidence_count
+- first_seen_at
+- resolved_at
 
 ### MasteryRecord
+Current state per student per concept.
 - id
-- student_id
+- user_id
 - concept_id
 - state
-- score/confidence
 - evidence_count
 - last_evaluated_at
-- next_review_at
+- next_review_at *(post-MVP)*
+
+### MasteryEvent
+Append-only audit trail. Every change to a MasteryRecord writes one.
+- id
+- user_id
+- concept_id
+- from_state
+- to_state
+- rule (which rule fired)
+- evidence_attempt_ids
+- created_at
 
 ### LearningRecommendation
 - id
-- student_id
+- user_id
+- session_id
 - concept_id
 - action
 - reason
@@ -102,30 +140,36 @@
 - created_at
 - accepted_at
 
-### AgentDecision
+### AgentRun
+One row per agent invocation. Merges the original `LearningInteraction` (telemetry) and `AgentDecision` (decision), which duplicated each other.
 - id
 - session_id
+- trace_id
 - role
-- decision
-- evidence
-- confidence
+- tier
+- provider
 - model
+- status (`succeeded`, `failed`, `invalid_output`, `timed_out`)
+- input_reference
+- output (validated structured output, null on failure)
+- confidence
+- latency_ms
+- token_usage
+- cost_estimate
 - created_at
 
 ---
 
 ## Knowledge model
 
-The knowledge model should represent:
-
 ```text
 Student
   |
   +-- Concept A
-  |     +-- mastery
-  |     +-- evidence
-  |     +-- misconceptions
-  |     +-- review schedule
+  |     +-- mastery (MasteryRecord)
+  |     +-- evidence (Attempts, MasteryEvents)
+  |     +-- misconceptions (StudentMisconception)
+  |     +-- review schedule (post-MVP)
   |
   +-- Concept B
         +-- mastery
@@ -136,41 +180,42 @@ Do not store only one opaque "skill score."
 
 ---
 
-## Mastery update
+## Mastery rules (MVP)
 
-Conceptually:
+These are the initial rules. They are explicit so they can be benchmarked and changed; they are not assumed correct.
 
-```text
-new_state =
-  f(
-    correctness,
-    difficulty,
-    novelty,
-    assistance,
-    reasoning_quality,
-    prior_mastery,
-    recency,
-    transfer_performance
-  )
-```
+Definitions:
+- **independent attempt:** `max_hint_level` ≤ 1
+- **counts as evidence:** outcome is `correct`, `partially_correct`, or `incorrect`; `insufficient_evidence` never moves mastery
 
-Exact algorithm is an implementation decision and should be benchmarked rather than assumed.
+| State | Rule |
+|---|---|
+| UNKNOWN | no evidence |
+| INTRODUCED | concept taught or attempted, no correct attempt yet |
+| DEVELOPING | at least 1 correct attempt (any hint level ≤ 4) |
+| PROFICIENT | at least 2 independent correct attempts from different variant groups, including at least 1 transfer item, and the latest attempt on the concept is not `incorrect` |
+| MASTERED *(post-MVP)* | PROFICIENT plus an independent correct attempt at least 7 days later |
+| REGRESSED | was PROFICIENT or MASTERED, then 2 consecutive incorrect attempts or a failed delayed review |
+
+Additional rules:
+- An attempt with `max_hint_level` = 5 never counts toward an increase. After one, the concept cannot increase until the student independently solves a fresh question.
+- Diagnostic attempts count as evidence like any other attempt.
+- Every state change writes a MasteryEvent naming the rule and the attempts.
 
 ---
 
 ## Auditability
 
-Every mastery update should be traceable to the evidence that caused it.
+Every mastery update must be traceable to the evidence that caused it.
 
-Example:
+Example (MVP):
 
 ```text
-MASTERED
+PROFICIENT
 because:
-- 3 independent correct attempts
-- 1 novel transfer problem correct
+- 2 independent correct attempts (variant groups base-case-2, base-case-5)
+- 1 transfer problem correct
 - no hint above level 1
-- performance retained after 7 days
 ```
 
 This is preferable to an unexplained 0–100 score.

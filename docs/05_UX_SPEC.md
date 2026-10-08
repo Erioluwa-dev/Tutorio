@@ -11,12 +11,12 @@ Shows:
 - mastery overview
 - weak areas
 - next-best action
-- review due
+- review due *(post-MVP, needs spaced review)*
 
 ### 2. Course
 Shows:
 - course progress
-- concept map/list
+- concept list (graph view post-MVP)
 - mastery state
 - study queue
 
@@ -46,9 +46,9 @@ Show:
 - concept state
 - evidence
 - remaining weakness
-- next review date
+- next review date *(post-MVP)*
 
-### 6. Exam mode
+### 6. Exam mode (post-MVP)
 Show:
 - timer where appropriate
 - questions
@@ -82,7 +82,7 @@ Use progress to communicate real evidence, not arbitrary points.
 ## Example session
 
 ```text
-RECursion
+Recursion
 ━━━━━━━━━━━━━━━━━━━━
 
 You understand:

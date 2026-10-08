@@ -11,6 +11,16 @@ Principles:
 - provide deletion/export paths
 - keep audit logs for privileged operations
 
+## Third-party model providers
+Student answers and context are sent to an external LLM provider.
+
+Before choosing a provider (O-005), confirm:
+- the provider does not train on API data, or this can be disabled
+- data retention period and region
+- a data processing agreement is available
+
+Send the minimum context each agent needs. Do not send user identifiers or profile data to the provider.
+
 ## AI safety
 Model output is untrusted.
 
@@ -19,6 +29,7 @@ Never:
 - let model output directly modify authorization
 - trust model-generated URLs blindly
 - allow arbitrary tool access from student prompts
+- execute student-submitted code outside a sandbox (MVP does not execute student code at all)
 
 ## Prompt injection
 Uploaded notes, websites, and documents may contain instructions intended for the model.
@@ -28,7 +39,7 @@ Treat retrieved content as data, not instructions.
 ## Academic integrity
 The system should support learning rather than cheating.
 
-Provide configurable modes:
+Provide configurable modes (MVP ships Learning and Practice; Exam and Assignment are post-MVP):
 - Learning mode: assistance allowed
 - Practice mode: hints
 - Exam mode: restricted assistance

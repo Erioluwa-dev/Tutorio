@@ -10,7 +10,7 @@ Does the adaptive learning loop produce better learning outcomes than a conventi
 Static explanation + quiz.
 
 ### Baseline B
-Single strong AI tutor with no persistent knowledge model.
+Single strong AI tutor with no persistent knowledge model, using the same provider/model as System C's `standard` tier so the comparison measures the loop, not the model.
 
 ### System C
 Adaptive orchestrated learning system.
@@ -55,6 +55,8 @@ Create a fixed benchmark containing:
 - syntax vs conceptual errors
 - novel applications
 
+Run the benchmark against every tier/provider mapping before it is used in production, so model choices are evidence-based and providers can be swapped.
+
 Measure:
 - grading accuracy
 - diagnosis accuracy
@@ -66,7 +68,7 @@ Measure:
 
 ## Golden dataset
 
-Maintain a versioned evaluation set with:
+Maintain a versioned evaluation set, starting with the seeded recursion curriculum, with:
 - topic
 - expected concept
 - question
@@ -82,7 +84,7 @@ Do not use only model-generated evaluation data.
 ## Release gates
 
 ### Alpha
-Core loop works on 10–20 benchmark scenarios.
+Core loop works on 10–20 benchmark scenarios for recursion.
 
 ### Private beta
 At least 5–20 real students complete multiple sessions.
@@ -94,6 +96,8 @@ Evidence that:
 - users understand why feedback was given
 - persistence works
 - costs are predictable
+
+Delayed retention (7+ days) is measured from private beta onward; MVP sessions cannot produce it.
 
 ---
 

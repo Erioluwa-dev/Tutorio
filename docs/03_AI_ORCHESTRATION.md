@@ -3,107 +3,116 @@
 ## Goal
 Define a reliable learning protocol rather than a collection of chat personalities.
 
+This document covers **runtime** AI: what the product calls while a student learns. For the coding agents that build the product, see `09_AGENT_WORK_PROTOCOL.md`.
+
 ## Agent roster
+
+| Role | MVP? | Implementation |
+|---|---|---|
+| Diagnostician | yes | deterministic rules over bank-question results |
+| Teacher | yes | LLM (`standard`) |
+| Evaluator | yes | deterministic for exact answers; LLM (`standard`) for free-text reasoning |
+| Error Analyzer | yes | LLM (`standard`), constrained to the concept's misconception catalog |
+| Judge | yes | deterministic mastery rules (`04_DATA_MODEL.md`) |
+| Examiner | partial | MVP selects bank items; question generation is post-MVP |
+| Socratic Tutor | no | post-MVP |
+| Red Team | no | post-MVP |
 
 ### Diagnostician
 Purpose: determine what the student knows before teaching.
 
 Inputs:
 - target topic
-- prerequisite map
+- prerequisite map (from seeded curriculum)
 - student history
 
 Outputs:
 - concept evidence
 - likely gaps
 - confidence
-- diagnostic recommendation
+- recommended starting concept
 
 ### Teacher
-Purpose: explain a specific concept at the student's demonstrated level.
+Purpose: explain a specific concept at the student's demonstrated level, and produce hints at a requested hint level.
+
+Rules:
+- Never assume mastery from passive acknowledgement.
+- Never reveal the answer to the active question above the current hint level.
+- End with an attempt/check.
+
+### Evaluator
+Purpose: grade an attempt.
+
+Outputs `outcome` (`correct`, `partially_correct`, `incorrect`, `insufficient_evidence`) and, for free-text answers, `reasoning_quality`. Exact-answer questions never go to an LLM.
+
+### Examiner
+Purpose: provide valid assessment items and test independent performance.
 
 Rule:
-Never assume mastery from passive acknowledgement.
+Use novel variations (a different variant group) to test transfer.
 
-### Socratic Tutor
+### Error Analyzer
+Purpose: classify why an answer failed.
+
+`error_type` categories (canonical; the PRD references this list):
+- conceptual
+- procedural
+- interpretation
+- careless
+- syntax_format
+- unknown
+
+"Insufficient evidence" is an evaluation `outcome`, not an error type.
+
+When the error matches a known misconception in the concept's catalog, return its id. Otherwise return `null` with a description; never invent catalog ids.
+
+### Socratic Tutor (post-MVP)
 Purpose: make the student reason rather than consume answers.
 
 Rule:
 Prefer questions and hints over direct solutions.
 
-### Examiner
-Purpose: generate valid assessment items and evaluate independent performance.
-
-Rule:
-Use novel variations to test transfer.
-
-### Error Analyzer
-Purpose: classify why an answer failed.
-
-Categories:
-- conceptual
-- procedural
-- interpretation
-- careless
-- syntax/format
-- insufficient evidence
-
-### Red Team
+### Red Team (post-MVP)
 Purpose: search for failure boundaries in the student's understanding.
 
 ### Judge
-Purpose: synthesize evidence and update mastery/next action.
+Purpose: synthesize evidence and update mastery.
 
-The Judge must not vote on agent opinions. It evaluates evidence.
+The Judge does not vote on agent opinions. It applies the mastery rules to recorded evidence. In the MVP it is code, not an LLM.
 
 ---
 
 ## Orchestrator policy
 
-### Step 1
-Read current student state.
+1. Read current student state.
+2. Identify the learning objective.
+3. Determine the smallest intervention that could produce progress.
+4. Select the necessary agent(s).
+5. Select model tier based on task complexity.
+6. Run the interaction.
+7. Validate structured output.
+8. Update knowledge state.
+9. Determine next action.
 
-### Step 2
-Identify the learning objective.
-
-### Step 3
-Determine the smallest intervention that could produce progress.
-
-### Step 4
-Select the necessary agent(s).
-
-### Step 5
-Select model based on task complexity.
-
-### Step 6
-Run the interaction.
-
-### Step 7
-Validate structured output.
-
-### Step 8
-Update knowledge state.
-
-### Step 9
-Determine next action.
+In the MVP, steps 1–5 and 8–9 are deterministic code.
 
 ---
 
 ## Example routing
 
 ### New topic
-Diagnostician → Teacher → Practice → Examiner
+Diagnostician → Teacher → Practice → Evaluator → Transfer item
 
 ### Wrong answer
-Error Analyzer → Teacher/Socratic → Retry
+Evaluator → Error Analyzer → Teacher (targeted reteach) → Retry with a different variant
 
-### Repeated wrong answers
+### Repeated wrong answers (2 on the same concept)
 Error Analyzer → prerequisite check → targeted reteach → easier transfer problem
 
 ### Strong performance
-Skip teaching → harder novel problem → Red Team
+Skip teaching → harder novel problem
 
-### Exam preparation
+### Exam preparation (post-MVP)
 Examiner → Error Analyzer → prioritized reteach → Examiner
 
 ---
@@ -118,63 +127,50 @@ A mastery claim should have:
 - assistance level
 - confidence
 
-A single correct answer should not normally create MASTERED state.
+A single correct answer never creates PROFICIENT or MASTERED state.
 
 ---
 
 ## Assistance policy
 
-The system should escalate help:
+The hint ladder (levels 0–5) is defined in `01_PRD.md` FR-007. Escalate one level at a time.
 
-0. ask student to attempt
-1. directional hint
-2. conceptual hint
-3. analogous example
-4. partial solution
-5. full solution
-
-After a full solution, require a fresh independent problem before increasing mastery.
+After a level-5 (full solution) hint, require a fresh independent problem before increasing mastery.
 
 ---
 
-## Model routing policy
+## Runtime model routing policy
 
-### Opus 5.5
+Application code requests a **tier**; configuration maps each tier to a provider and model. The initial provider is chosen in O-005. Anthropic models are not used at launch. No code outside the gateway names a vendor model.
+
+### `fast`
 Use for:
-- architecture decisions
-- difficult pedagogical reasoning
-- ambiguous grading disputes
-- complex debugging
-- final review
-- benchmark design
-- adversarial review
+- classification and extraction
+- short hints (levels 1–2)
+- formatting/normalizing student input
 
-### Sonnet 5.5
+### `standard`
 Use for:
-- main feature implementation
-- API/UI integration
-- production refactors
-- well-scoped coding
-- test suites requiring broader context
+- teaching explanations
+- analogous examples and partial solutions (hint levels 3–4)
+- rubric-based grading of free-text reasoning
+- error analysis
 
-### Haiku 5.5
-Use for:
-- repository reconnaissance
-- finding relevant code
-- simple transformations
-- extraction/classification
-- migrations
-- focused tests
-- small isolated fixes
-- documentation updates
+### `reasoning`
+Use only on escalation:
+- Evaluator confidence below threshold
+- repeated failure on the same concept
+- ambiguous error diagnosis
 
-Do not use Haiku for architectural decisions merely because it is cheaper.
+If the escalated call is still low-confidence, record `insufficient_evidence` rather than guessing.
+
+Do not route a role to a cheaper tier merely because it is cheaper. A tier change for a role must pass the evaluator benchmark in `06_EVALUATION.md`.
 
 ---
 
 ## Multi-agent debate policy
 
-Do not run a council round by default.
+Do not run a council round by default. Not in MVP.
 
 Only invoke multiple agents when:
 - ambiguity is high
@@ -182,20 +178,20 @@ Only invoke multiple agents when:
 - one agent cannot independently resolve the issue
 - disagreement is useful
 
-For routine learning interactions, one or two specialized agents should be enough.
+For routine learning interactions, one or two specialized agents are enough.
 
 ---
 
 ## Agent output requirements
 
-Every agent should return:
-- `result`
-- `evidence`
-- `confidence`
-- `identified_uncertainties`
-- `recommended_next_action`
+Every agent returns (canonical contract, also referenced by `02_SYSTEM_ARCHITECTURE.md`):
+- `result` — role-specific structured payload
+- `evidence` — references to attempts/questions/curriculum items used
+- `confidence` — 0–1
+- `identified_uncertainties` — list of strings
+- `recommended_next_action` — enum value or `null`
 
-The system should preserve the evidence trail.
+The system preserves the evidence trail.
 
 ---
 
@@ -206,6 +202,7 @@ Do not:
 - make agents produce long essays
 - use model identity as personality
 - treat majority vote as truth
-- let the Teacher grade itself without independent evaluation
+- let the Teacher grade its own questions
 - update mastery from conversation sentiment
 - reveal final answers too early
+- let an LLM write mastery state directly

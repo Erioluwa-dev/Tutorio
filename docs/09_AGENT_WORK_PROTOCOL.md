@@ -3,38 +3,40 @@
 ## Purpose
 Prevent the common failure mode where multiple AI agents produce incompatible code because they all reason from different assumptions.
 
+This protocol covers the **development** agents that build the product. Roles are model-agnostic: assign any capable model or person to each. It has nothing to do with the product's runtime LLM provider (see `03_AI_ORCHESTRATION.md`).
+
 ## Golden rule
-**Opus decides. Sonnet builds. Haiku investigates and handles bounded work. Opus verifies.**
+**Architect decides. Builder builds. Scout investigates and handles bounded work. Architect verifies.**
 
 ## Before implementation
-Every Sonnet/Haiku task must contain:
+Every Builder/Scout task must contain:
 - objective
 - files/scope
 - acceptance criteria
 - dependencies
 - explicit non-goals
 
-## Opus responsibility
-Opus owns:
+## Architect responsibility
+Architect owns:
 - architecture
 - ambiguous decisions
 - domain contracts
 - high-risk reasoning
 - final acceptance
 
-Opus should not waste time on trivial file edits unless necessary for review.
+Architect should not waste time on trivial file edits unless necessary for review.
 
-## Sonnet responsibility
-Sonnet owns:
+## Builder responsibility
+Builder owns:
 - coherent production feature implementation
 - integration work
 - refactors spanning related modules
 - end-to-end feature completion
 
-Sonnet should not redesign architecture without an Opus decision when the change affects system boundaries.
+Builder should not redesign architecture without an Architect decision when the change affects system boundaries.
 
-## Haiku responsibility
-Haiku owns:
+## Scout responsibility
+Scout owns:
 - repository reconnaissance
 - locating code
 - API/SDK research
@@ -45,7 +47,7 @@ Haiku owns:
 - documentation
 - simple isolated implementation
 
-If a Haiku task reveals architectural ambiguity, stop and escalate to Opus.
+If a Scout task reveals architectural ambiguity, stop and escalate to Architect.
 
 ## Handoff format
 
@@ -80,7 +82,7 @@ Feature bug with workaround.
 ### P3
 Polish/documentation.
 
-Opus must review all P0/P1 changes.
+Architect must review all P0/P1 changes.
 
 ## Git discipline
 
@@ -109,7 +111,7 @@ Use repository indexes/context files where available.
 
 ## Final review checklist
 
-Opus checks:
+Architect checks:
 - Does the implementation satisfy the PRD?
 - Does the system actually adapt?
 - Is mastery based on evidence?

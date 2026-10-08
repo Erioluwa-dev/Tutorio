@@ -26,6 +26,8 @@ Primary: secondary-school, university, and self-directed learners who want to ma
 
 Initial use case: technical/academic subjects where answers can be evaluated reasonably well, especially mathematics and programming.
 
+MVP content: a single hand-authored curriculum for **recursion** (concepts, prerequisites, question bank, rubrics, misconception catalog). Other topics come after the loop passes evaluation.
+
 ### Non-goals for MVP
 - full LMS replacement
 - live classroom management
@@ -35,6 +37,9 @@ Initial use case: technical/academic subjects where answers can be evaluated rea
 - fully autonomous curriculum generation without source grounding
 - dozens of visible AI personalities
 - multi-model debate for every interaction
+- executing student-submitted code
+- LLM-generated assessment questions (MVP uses the authored question bank)
+- spaced review (requires delayed re-testing; Phase 2)
 
 ---
 
@@ -71,7 +76,7 @@ Initial use case: technical/academic subjects where answers can be evaluated rea
 12. Judge updates mastery.
 13. System recommends the next action.
 
-### Journey B — Prepare for an exam
+### Journey B — Prepare for an exam (post-MVP)
 
 1. Student creates a course.
 2. Student uploads syllabus/notes/past questions.
@@ -83,7 +88,7 @@ Initial use case: technical/academic subjects where answers can be evaluated rea
 8. Spaced review re-tests previously learned material.
 9. Exam mode simulates assessment conditions.
 
-### Journey C — Project-based learning
+### Journey C — Project-based learning (post-MVP)
 
 1. Student chooses a project.
 2. System maps required skills.
@@ -108,14 +113,16 @@ Acceptance:
 - logout/session invalidation
 
 ### FR-002 Learning goal
-Student can create a learning session with:
-- topic
-- current confidence
+Student can create a learning goal (a Course in the data model) with:
+- topic (MVP: chosen from available seeded curricula)
+- self-reported starting confidence
 - optional target date
 - optional level
 
+Learning sessions run inside that goal.
+
 ### FR-003 Diagnostic
-System can generate 3–8 diagnostic questions.
+System selects 3–8 diagnostic questions from the topic's question bank, covering the target concept and its prerequisites.
 Each question must map to one or more concepts.
 
 Output:
@@ -139,38 +146,52 @@ Teacher must:
 - end with an attempt/check
 
 ### FR-005 Practice
-System generates a problem aligned with:
+System selects a problem from the question bank aligned with:
 - target concept
 - difficulty
 - current mastery
 - known mistakes
+- questions the student has not yet seen (for retry and transfer items)
+
+MVP selects from the authored bank so every item has a verified answer key. LLM-generated items are post-MVP and require automated answer verification first.
 
 ### FR-006 Evaluation
 System evaluates:
 - correctness
-- reasoning
+- reasoning (when the question asks for an explanation)
 - misconception indicators
-- confidence
-- assistance used
+- the student's self-reported confidence vs. actual result
+- assistance (hint level) used
 
-It must distinguish at least:
+Evaluation produces two separate fields:
+
+`outcome` — one of:
 - correct
+- partially_correct
 - incorrect
-- partially correct
-- careless/format error
-- conceptual error
-- insufficient evidence
+- insufficient_evidence
+
+`error_type` (only when outcome is not `correct`) — one of the categories in `03_AI_ORCHESTRATION.md`:
+- conceptual
+- procedural
+- interpretation
+- careless
+- syntax_format
+- unknown
+
+Answers with an exact expected value (multiple choice, predicted output, numeric) are graded deterministically. Only free-text reasoning uses an LLM evaluator.
 
 ### FR-007 Hint ladder
-Student can receive progressive assistance:
-0. no hint
+Student can receive progressive assistance. This ladder is canonical; other docs reference it.
+
+0. no hint (student attempts unaided)
 1. directional hint
 2. conceptual hint
 3. analogous example
 4. partial solution
-5. full explanation
+5. full solution
 
-Default behavior is to delay level 5 unless justified.
+Default behavior is to delay level 5 unless justified. After a level-5 hint, mastery for that concept cannot increase until the student independently solves a fresh question.
 
 ### FR-008 Reteaching
 If a misconception is detected, system generates a targeted intervention rather than repeating the original lesson verbatim.
@@ -184,7 +205,9 @@ Each concept has a mastery state:
 - MASTERED
 - REGRESSED
 
-Mastery must be based on evidence from attempts, not only conversation.
+Mastery must be based on evidence from attempts, not only conversation. Transition rules are defined in `04_DATA_MODEL.md`.
+
+MASTERED requires retention after a delay (spaced review), which is post-MVP. The highest state reachable within MVP is PROFICIENT.
 
 ### FR-010 Persistent progress
 System persists:
@@ -194,8 +217,9 @@ System persists:
 - evaluations
 - mastery updates
 - misconceptions
-- hints
+- hints used (level, question, time)
 - learning history
+- every mastery change with the evidence that caused it
 
 ### FR-011 Next-best action
 After every meaningful interaction, orchestrator produces:
@@ -217,6 +241,9 @@ Student sees:
 ## 5. Post-MVP requirements
 
 Phase 2:
+- additional seeded topics
+- sandboxed code execution for programming answers
+- LLM-generated questions with automated answer verification
 - PDF/document ingestion
 - syllabus extraction
 - past-question analysis
@@ -228,7 +255,7 @@ Phase 2:
 - richer analytics
 
 Phase 3:
-- multi-model routing
+- multi-provider model routing
 - research agent
 - source-grounded answers
 - prediction calibration
@@ -284,8 +311,8 @@ A fresh student must be able to:
 4. solve a problem
 5. receive feedback explaining the error
 6. receive a targeted retry
-7. solve a novel problem
-8. receive a mastery state
+7. solve a novel transfer problem
+8. receive a mastery state with the evidence behind it
 9. close the app
 10. return later and see persistent progress
 

@@ -8,14 +8,46 @@ Keep the MVP simple enough to ship while preserving clean boundaries for later m
 - UI: React
 - API/application layer: TypeScript
 - Database: PostgreSQL
-- ORM/query layer: choose one and standardize
-- Authentication: established managed auth or secure first-party implementation
-- AI gateway: provider abstraction with model routing
+- ORM/query layer: choose one and standardize (decided in O-005)
+- Authentication: established managed auth or secure first-party implementation (decided in O-005)
+- AI gateway: provider-agnostic abstraction with tier-based routing (provider decided in O-005; Anthropic models not used at launch)
 - Observability: structured logs + request/agent traces
 - Tests: unit + integration + end-to-end
 - Deployment: production platform appropriate to the chosen stack
 
-Do not lock vendor-specific infrastructure until Opus reviews the repository and constraints.
+Do not lock vendor-specific infrastructure until the Architect reviews the repository and constraints.
+
+---
+
+## MVP architecture decisions
+
+These resolve open questions in the original pack. Changing any of them requires an Architect decision.
+
+### D-1 Curriculum source: hand-authored seed
+The concept list, prerequisite links, question bank, rubrics, hints for levels 1–3, and misconception catalog for **recursion** are authored by hand and stored as versioned seed data in the repository, loaded into the database.
+
+Reason: the diagnostic needs a trustworthy prerequisite map on day one, and the PRD forbids ungrounded curriculum generation. LLM-generated curricula are post-MVP.
+
+### D-2 Questions come from the authored bank
+Diagnostic, practice, retry, and transfer questions are selected from the bank, never generated at runtime in the MVP. Each question is tagged with concept, difficulty, and a variant group so retry and transfer items are guaranteed to be different from ones already seen.
+
+Reason: a generated question with a wrong answer key produces false mastery updates.
+
+### D-3 No code execution
+The MVP does not run student code. Programming questions use answer types that can be graded without execution: multiple choice, predict-the-output, fill-in-the-blank with an exact expected value, and short free-text explanations.
+
+Sandboxed execution is Phase 2.
+
+### D-4 Grading is deterministic first
+Answers with an exact expected value are graded in code. The LLM evaluator is used only for free-text reasoning, against the question's rubric. Low-confidence LLM grades are recorded as `insufficient_evidence` and do not move mastery.
+
+### D-5 Mastery and next action are code, not LLM calls
+The Judge (mastery update) and the orchestrator's next-action policy are deterministic functions over recorded evidence (rules in `04_DATA_MODEL.md`). LLMs produce evidence (grades, diagnoses); they do not set mastery.
+
+### D-6 Runtime models are addressed by tier
+Application code requests a tier (`fast`, `standard`, `reasoning`) and a role, never a vendor model name. A config file maps tiers to provider + model. See `03_AI_ORCHESTRATION.md`.
+
+---
 
 ## High-level architecture
 
@@ -32,21 +64,25 @@ Application/API
   |                      |
   v                      v
 Learning Orchestrator   Knowledge Store
+(deterministic policy)  (curriculum, attempts,
+  |                      mastery, evidence)
   |
   +-----------+-----------+-----------+
   |           |           |           |
   v           v           v           v
-Diagnostician Teacher   Examiner   Error Analyzer
+Diagnostic  Teacher    Evaluator   Error Analyzer
+(rules)     (LLM)      (rules +    (LLM)
+                        LLM)
   |           |           |           |
   +-----------+-----------+-----------+
               |
               v
          Model Gateway
-        /      |       \
-     Opus    Sonnet    Haiku
+     (tiers: fast / standard / reasoning)
               |
               v
-       Evaluation/Policy
+      Provider adapter(s)
+     (chosen in O-005, swappable)
 ```
 
 ## Core boundaries
@@ -59,13 +95,13 @@ Responsible for:
 - answers
 - progress
 
-It should not contain giant prompts or model-specific logic.
+It should not contain prompts or model-specific logic.
 
 ### 2. Orchestrator
 Responsible for:
 - selecting the next learning action
 - selecting agent role
-- selecting model
+- selecting model tier
 - assembling context
 - applying budget/latency limits
 - recording decisions
@@ -73,23 +109,22 @@ Responsible for:
 ### 3. Agent layer
 Each agent:
 - receives a strict input schema
-- returns a strict output schema
+- returns a strict output schema (see `03_AI_ORCHESTRATION.md`)
 - has one responsibility
-- does not directly mutate arbitrary student state
+- does not directly mutate student state; the orchestrator persists validated output
 
 ### 4. Knowledge state
 Central source of truth for:
-- concepts
+- concepts and prerequisites
 - mastery
 - misconceptions
 - evidence
-- prerequisites
-- review schedule
+- review schedule (post-MVP)
 
 ### 5. Model gateway
 Provides:
 - provider abstraction
-- model routing
+- tier-to-model routing via config
 - retries
 - timeouts
 - structured output validation
@@ -97,9 +132,35 @@ Provides:
 
 ---
 
+## Session state machine
+
+```text
+CREATED
+  -> DIAGNOSTIC          (3–8 bank questions, deterministic grading)
+  -> TEACHING            (Teacher explains the selected concept)
+  -> PRACTICE            (student attempts a bank question; may request hints)
+  -> FEEDBACK            (evaluation result shown)
+       if outcome != correct:
+         -> RETEACH      (Error Analyzer + targeted Teacher intervention)
+         -> PRACTICE     (retry with a different variant)
+       if outcome == correct:
+         -> TRANSFER     (novel question from a different variant group)
+         -> FEEDBACK
+  -> MASTERY_UPDATE      (after each graded attempt)
+  -> NEXT_ACTION         (orchestrator recommends what to do next)
+  -> COMPLETED | PAUSED
+```
+
+Rules:
+- Every transition is persisted, so a closed browser resumes in the same state.
+- MASTERY_UPDATE runs after every graded attempt, not only at the end.
+- Repeated failure (2 incorrect attempts on the same concept) routes to a prerequisite check before reteaching.
+
+---
+
 ## Agent contract
 
-Every agent call should look conceptually like:
+Every agent call follows the contract defined in `03_AI_ORCHESTRATION.md`:
 
 ```text
 AgentInput
@@ -110,32 +171,14 @@ AgentInput
   output_schema
 
 AgentOutput
-  decision
+  result
   evidence
   confidence
-  next_action
-  warnings
+  identified_uncertainties
+  recommended_next_action
 ```
 
-Agents should not return arbitrary prose when the orchestrator needs structured data.
-
----
-
-## State transition
-
-```text
-SESSION_STARTED
-  -> DIAGNOSTIC
-  -> TEACHING
-  -> PRACTICE
-  -> EVALUATION
-  -> ERROR_ANALYSIS
-  -> RETEACH or ADVANCE
-  -> MASTERY_UPDATE
-  -> NEXT_ACTION
-```
-
-All transitions should be persisted or recoverable.
+Agents never return arbitrary prose when the orchestrator needs structured data. Student-facing text (an explanation, a hint) is a field inside `result`.
 
 ---
 
@@ -146,23 +189,23 @@ Required:
 - retry-safe model calls
 - structured validation
 - timeouts
-- fallback model policy
+- fallback tier/provider policy
 - partial failure handling
 - trace IDs
 - cost telemetry
 
-Never allow a failed model call to silently create a false mastery update.
+Never allow a failed or invalid model call to create a mastery update. A failed call leaves the session in its previous state and is recorded on the AgentRun.
 
 ---
 
-## Cost routing
+## Runtime cost routing
 
 Default principle:
-- Haiku: classification, extraction, simple grading, small transforms, repository exploration, small code tasks.
-- Sonnet: production implementation and well-scoped coding/agent tasks.
-- Opus: architecture, ambiguous reasoning, difficult debugging, final review.
+- `fast` tier: classification, extraction, short hints.
+- `standard` tier: teaching explanations, rubric-based grading, error analysis.
+- `reasoning` tier: escalation only — low-confidence grades, repeated failures, ambiguous diagnoses.
 
-Anthropic currently describes Haiku 5.5 as optimized for high-volume, cost-sensitive work and small coding/subagent tasks, while Sonnet 5.5 is positioned for agentic coding and Opus 5.5 for the strongest complex work. Use these as routing defaults, not absolute rules. 
+Use these as defaults and benchmark them (see `06_EVALUATION.md`); the cheapest tier that meets the evaluation bar wins.
 
 ---
 

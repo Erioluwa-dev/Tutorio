@@ -1,17 +1,17 @@
 {
-  "model_policy": {
-    "opus_5_5": [
+  "role_policy": {
+    "architect": [
       "reasoning",
       "architecture",
       "hard_debugging",
       "final_review"
     ],
-    "sonnet_5_5": [
+    "builder": [
       "production_implementation",
       "integration",
       "feature_building"
     ],
-    "haiku_5_5": [
+    "scout": [
       "repository_research",
       "code_research",
       "small_implementation",
@@ -20,187 +20,436 @@
       "migrations"
     ]
   },
+  "runtime_models": {
+    "provider": "TBD in O-005 (not Anthropic at launch)",
+    "tiers": [
+      "fast",
+      "standard",
+      "reasoning"
+    ]
+  },
   "tasks": [
     {
       "id": "O-001",
-      "owner": "opus",
+      "owner": "architect",
       "phase": 0,
       "depends_on": [],
       "status": "todo",
-      "title": "Review PRD and architecture"
+      "title": "Review document pack"
     },
     {
       "id": "O-002",
-      "owner": "opus",
+      "owner": "architect",
       "phase": 0,
       "depends_on": [
         "O-001"
       ],
       "status": "todo",
-      "title": "Define domain state machine"
+      "title": "Define MVP domain model and session state machine"
     },
     {
       "id": "O-003",
-      "owner": "opus",
+      "owner": "architect",
       "phase": 0,
       "depends_on": [
         "O-001"
       ],
       "status": "todo",
-      "title": "Define agent contracts"
+      "title": "Define agent contracts and JSON schemas"
+    },
+    {
+      "id": "O-004",
+      "owner": "architect",
+      "phase": 0,
+      "depends_on": [
+        "O-001"
+      ],
+      "status": "todo",
+      "title": "Define evaluation benchmark and golden dataset format"
+    },
+    {
+      "id": "O-005",
+      "owner": "architect",
+      "phase": 0,
+      "depends_on": [
+        "O-002",
+        "O-003",
+        "O-004"
+      ],
+      "status": "todo",
+      "title": "Approve technical plan: runtime provider, ORM, auth, deployment"
+    },
+    {
+      "id": "C-001",
+      "owner": "architect",
+      "phase": 0,
+      "depends_on": [
+        "O-002"
+      ],
+      "status": "todo",
+      "title": "Author recursion curriculum seed (human-reviewed answer keys)"
+    },
+    {
+      "id": "C-002",
+      "owner": "architect",
+      "phase": 0,
+      "depends_on": [
+        "O-004",
+        "C-001"
+      ],
+      "status": "todo",
+      "title": "Author recursion golden evaluation dataset"
     },
     {
       "id": "H-001",
-      "owner": "haiku",
+      "owner": "scout",
       "phase": 1,
       "depends_on": [
         "O-001"
       ],
       "status": "todo",
-      "title": "Repository reconnaissance"
+      "title": "Inspect repository structure"
     },
     {
       "id": "H-002",
-      "owner": "haiku",
+      "owner": "scout",
       "phase": 1,
       "depends_on": [
         "H-001"
       ],
       "status": "todo",
-      "title": "Identify conventions and reusable code"
+      "title": "Identify auth/database/UI/API conventions"
+    },
+    {
+      "id": "H-003",
+      "owner": "scout",
+      "phase": 1,
+      "depends_on": [
+        "H-001"
+      ],
+      "status": "todo",
+      "title": "Find relevant dependencies and reusable utilities"
+    },
+    {
+      "id": "H-004",
+      "owner": "scout",
+      "phase": 1,
+      "depends_on": [
+        "O-005"
+      ],
+      "status": "todo",
+      "title": "Research chosen runtime provider SDK/API requirements"
+    },
+    {
+      "id": "H-005",
+      "owner": "scout",
+      "phase": 1,
+      "depends_on": [
+        "H-002",
+        "H-003",
+        "H-004"
+      ],
+      "status": "todo",
+      "title": "Produce implementation map (docs/research/repo-map.md)"
     },
     {
       "id": "S-001",
-      "owner": "sonnet",
+      "owner": "builder",
       "phase": 2,
       "depends_on": [
         "O-005",
-        "H-002"
+        "H-005"
       ],
       "status": "todo",
-      "title": "Application foundation"
+      "title": "Application shell"
     },
     {
       "id": "S-002",
-      "owner": "sonnet",
+      "owner": "builder",
       "phase": 2,
       "depends_on": [
         "S-001"
       ],
       "status": "todo",
-      "title": "Database and auth"
+      "title": "Authentication"
     },
     {
       "id": "S-003",
-      "owner": "sonnet",
+      "owner": "builder",
       "phase": 2,
       "depends_on": [
         "S-001"
       ],
       "status": "todo",
-      "title": "Learning session UI/API"
+      "title": "Database schema and migrations"
     },
     {
       "id": "S-004",
-      "owner": "sonnet",
+      "owner": "builder",
       "phase": 2,
       "depends_on": [
-        "S-002"
+        "S-002",
+        "S-003"
       ],
       "status": "todo",
-      "title": "AI model gateway"
+      "title": "Course/topic/session APIs"
     },
     {
       "id": "S-005",
-      "owner": "sonnet",
+      "owner": "builder",
+      "phase": 2,
+      "depends_on": [
+        "S-004"
+      ],
+      "status": "todo",
+      "title": "Basic learning-session UI"
+    },
+    {
+      "id": "S-006",
+      "owner": "builder",
+      "phase": 2,
+      "depends_on": [
+        "S-001"
+      ],
+      "status": "todo",
+      "title": "AI model gateway abstraction"
+    },
+    {
+      "id": "S-007",
+      "owner": "builder",
+      "phase": 2,
+      "depends_on": [
+        "S-006",
+        "S-003"
+      ],
+      "status": "todo",
+      "title": "Structured agent invocation"
+    },
+    {
+      "id": "S-008",
+      "owner": "builder",
       "phase": 3,
       "depends_on": [
-        "S-003",
-        "S-004"
+        "S-004",
+        "S-005",
+        "H-009"
       ],
       "status": "todo",
       "title": "Diagnostic flow"
     },
     {
-      "id": "S-006",
-      "owner": "sonnet",
+      "id": "S-009",
+      "owner": "builder",
       "phase": 3,
       "depends_on": [
-        "S-005"
+        "S-007",
+        "S-008"
       ],
       "status": "todo",
-      "title": "Teaching and practice"
+      "title": "Teacher agent"
     },
     {
-      "id": "S-007",
-      "owner": "sonnet",
+      "id": "S-010",
+      "owner": "builder",
       "phase": 3,
-      "depends_on": [
-        "S-006"
-      ],
-      "status": "todo",
-      "title": "Evaluation and error diagnosis"
-    },
-    {
-      "id": "S-008",
-      "owner": "sonnet",
-      "phase": 3,
-      "depends_on": [
-        "S-007"
-      ],
-      "status": "todo",
-      "title": "Mastery and persistence"
-    },
-    {
-      "id": "H-003",
-      "owner": "haiku",
-      "phase": 4,
-      "depends_on": [
-        "S-007"
-      ],
-      "status": "todo",
-      "title": "Tests, fixtures and validation"
-    },
-    {
-      "id": "H-004",
-      "owner": "haiku",
-      "phase": 4,
       "depends_on": [
         "S-008"
       ],
       "status": "todo",
-      "title": "Telemetry and focused fixes"
+      "title": "Practice-question selection from question bank"
+    },
+    {
+      "id": "S-011",
+      "owner": "builder",
+      "phase": 3,
+      "depends_on": [
+        "S-007",
+        "S-010"
+      ],
+      "status": "todo",
+      "title": "Answer evaluation"
+    },
+    {
+      "id": "S-012",
+      "owner": "builder",
+      "phase": 3,
+      "depends_on": [
+        "S-011"
+      ],
+      "status": "todo",
+      "title": "Error diagnosis"
+    },
+    {
+      "id": "S-013",
+      "owner": "builder",
+      "phase": 3,
+      "depends_on": [
+        "S-009",
+        "S-010"
+      ],
+      "status": "todo",
+      "title": "Hint ladder"
+    },
+    {
+      "id": "S-014",
+      "owner": "builder",
+      "phase": 3,
+      "depends_on": [
+        "S-012",
+        "S-013"
+      ],
+      "status": "todo",
+      "title": "Reteach/retry/transfer loop"
+    },
+    {
+      "id": "S-015",
+      "owner": "builder",
+      "phase": 3,
+      "depends_on": [
+        "S-011"
+      ],
+      "status": "todo",
+      "title": "Mastery update rules and audit trail"
+    },
+    {
+      "id": "S-016",
+      "owner": "builder",
+      "phase": 3,
+      "depends_on": [
+        "S-014",
+        "S-015"
+      ],
+      "status": "todo",
+      "title": "Persistent progress and basic dashboard"
+    },
+    {
+      "id": "H-006",
+      "owner": "scout",
+      "phase": 4,
+      "depends_on": [
+        "S-015"
+      ],
+      "status": "todo",
+      "title": "Unit tests for domain utilities"
+    },
+    {
+      "id": "H-007",
+      "owner": "scout",
+      "phase": 4,
+      "depends_on": [
+        "S-007"
+      ],
+      "status": "todo",
+      "title": "Schema validation tests"
+    },
+    {
+      "id": "H-008",
+      "owner": "scout",
+      "phase": 4,
+      "depends_on": [
+        "S-016"
+      ],
+      "status": "todo",
+      "title": "Isolated UI polish tickets"
+    },
+    {
+      "id": "H-009",
+      "owner": "scout",
+      "phase": 4,
+      "depends_on": [
+        "S-003",
+        "C-001"
+      ],
+      "status": "todo",
+      "title": "Migrations/data fixtures and curriculum seed loader"
+    },
+    {
+      "id": "H-010",
+      "owner": "scout",
+      "phase": 4,
+      "depends_on": [
+        "S-007"
+      ],
+      "status": "todo",
+      "title": "Telemetry fields"
+    },
+    {
+      "id": "H-011",
+      "owner": "scout",
+      "phase": 4,
+      "depends_on": [
+        "S-016"
+      ],
+      "status": "todo",
+      "title": "Repository-wide static checks and failure summary"
     },
     {
       "id": "O-006",
-      "owner": "opus",
+      "owner": "architect",
       "phase": 5,
       "depends_on": [
-        "S-008",
-        "H-004"
+        "S-016",
+        "H-006",
+        "H-007",
+        "H-010",
+        "H-011"
       ],
       "status": "todo",
-      "title": "Core learning loop review"
+      "title": "Review core learning loop"
     },
     {
       "id": "O-007",
-      "owner": "opus",
+      "owner": "architect",
       "phase": 5,
       "depends_on": [
         "O-006"
       ],
       "status": "todo",
-      "title": "Adversarial mastery/grading review"
+      "title": "Attack mastery logic"
     },
     {
       "id": "O-008",
-      "owner": "opus",
+      "owner": "architect",
       "phase": 5,
       "depends_on": [
-        "O-007"
+        "O-006",
+        "C-002"
       ],
       "status": "todo",
-      "title": "MVP acceptance review"
+      "title": "Attack grading reliability"
+    },
+    {
+      "id": "O-009",
+      "owner": "architect",
+      "phase": 5,
+      "depends_on": [
+        "O-006"
+      ],
+      "status": "todo",
+      "title": "Attack prompt-injection and answer-leakage risks"
+    },
+    {
+      "id": "O-010",
+      "owner": "architect",
+      "phase": 5,
+      "depends_on": [
+        "O-006"
+      ],
+      "status": "todo",
+      "title": "Review UX against learning principles"
+    },
+    {
+      "id": "O-011",
+      "owner": "architect",
+      "phase": 5,
+      "depends_on": [
+        "O-007",
+        "O-008",
+        "O-009",
+        "O-010"
+      ],
+      "status": "todo",
+      "title": "Approve or reject MVP readiness"
     }
   ]
 }
