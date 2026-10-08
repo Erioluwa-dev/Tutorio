@@ -1,0 +1,204 @@
+import type { Concept, Curriculum, MisconceptionType, Question } from "@tutorio/core";
+import { listMasteryAttempts, listStudentMisconceptions } from "@tutorio/db";
+import {
+  ErrorAnalyzerSchema,
+  EvaluatorSchema,
+  EVALUATOR_MIN_CONFIDENCE,
+  ROLES,
+  TeacherExplanationSchema,
+  TeacherHintSchema,
+  type ErrorType,
+} from "./agents";
+import { genericHint, leaksAnswer, matchMisconception, revealedSolution } from "./checks";
+import { runAgent, type Env, type Scope } from "./env";
+import { masteryMap } from "./progress";
+import {
+  errorAnalyzerPrompt,
+  evaluatorPrompt,
+  hintPrompt,
+  reteachPrompt,
+  teachPrompt,
+  type TeachContext,
+} from "./prompts";
+import type { AttemptOutcome } from "./types";
+
+export const TRY_A_QUESTION = "Try a question to check your understanding.";
+
+export const conceptOf = (c: Curriculum, id: string): Concept | null => c.concepts.find((x) => x.id === id) ?? null;
+
+async function teachContext(env: Env, scope: Scope, curriculum: Curriculum, concept: Concept): Promise<TeachContext> {
+  const states = await masteryMap(env.db, scope.userId);
+  const misconceptions = (await listStudentMisconceptions(env.db, scope.userId))
+    .filter((m) => m.status === "active" && m.conceptId === concept.id)
+    .map((m) => m.description);
+  const attempts = await listMasteryAttempts(env.db, scope.userId, concept.id);
+  return {
+    concept,
+    prerequisites: concept.prerequisite_concept_ids.map((id) => ({
+      name: conceptOf(curriculum, id)?.name ?? id,
+      state: states[id] ?? "UNKNOWN",
+    })),
+    misconceptions,
+    recentOutcomes: attempts.slice(-5).map((a) => a.outcome),
+  };
+}
+
+export interface Generated {
+  text: string;
+  fallback: boolean;
+}
+
+/** Answer keys are never sent for explanations, so the Teacher cannot leak bank answers. */
+export async function generateTeaching(env: Env, scope: Scope, curriculum: Curriculum, concept: Concept): Promise<Generated> {
+  const ctx = await teachContext(env, scope, curriculum, concept);
+  const out = await runAgent(env, scope, {
+    tier: "standard",
+    role: ROLES.teach,
+    ...teachPrompt(ctx),
+    schema: TeacherExplanationSchema,
+    inputReference: `concept:${concept.id}`,
+  });
+  if (out === null) return { text: `${concept.description}\n\n${TRY_A_QUESTION}`, fallback: true };
+  return { text: out.result.explanation, fallback: false };
+}
+
+export interface Diagnosis {
+  errorType: ErrorType;
+  misconceptionId: string | null;
+  explanation: string;
+  nextCorrection: string;
+  confidence: number;
+}
+
+const nextCorrectionFor = (q: Question, concept: Concept): string =>
+  q.authored_hints?.[0] ?? `Revisit the key idea: ${concept.description}`;
+
+/**
+ * Catalog indicators first (free, exact); the Error Analyzer only runs when nothing matches, and anything it
+ * returns outside the concept's catalog is discarded rather than trusted.
+ */
+export async function diagnose(
+  env: Env,
+  scope: Scope,
+  curriculum: Curriculum,
+  concept: Concept,
+  q: Question,
+  response: string,
+  allowLlm: boolean,
+): Promise<Diagnosis> {
+  const catalog: MisconceptionType[] = curriculum.misconceptions.filter((m) => q.concept_ids.includes(m.concept_id));
+  const matched = matchMisconception(q, response, catalog);
+  if (matched !== null) {
+    return {
+      errorType: "conceptual",
+      misconceptionId: matched.id,
+      explanation: matched.description,
+      nextCorrection: nextCorrectionFor(q, concept),
+      confidence: 1,
+    };
+  }
+  const fallback: Diagnosis = {
+    errorType: "unknown",
+    misconceptionId: null,
+    explanation: "That answer was not correct. Compare it with the key idea of this concept and try again.",
+    nextCorrection: nextCorrectionFor(q, concept),
+    confidence: 0,
+  };
+  if (!allowLlm) return fallback;
+  const out = await runAgent(env, scope, {
+    tier: "standard",
+    role: ROLES.errorAnalyzer,
+    ...errorAnalyzerPrompt({ concept, question: q, response, catalog }),
+    schema: ErrorAnalyzerSchema,
+    inputReference: `question:${q.id}`,
+  });
+  if (out === null) return fallback;
+  const id = out.result.misconception_type_id;
+  return {
+    errorType: out.result.error_type,
+    misconceptionId: id !== null && catalog.some((m) => m.id === id) ? id : null,
+    explanation: out.result.explanation,
+    nextCorrection: out.result.next_correction.trim() === "" ? nextCorrectionFor(q, concept) : out.result.next_correction,
+    confidence: out.confidence,
+  };
+}
+
+export async function generateReteach(
+  env: Env,
+  scope: Scope,
+  curriculum: Curriculum,
+  concept: Concept,
+  q: Question,
+  response: string,
+  diagnosis: { errorType: string; explanation: string },
+): Promise<Generated> {
+  const ctx = await teachContext(env, scope, curriculum, concept);
+  const out = await runAgent(env, scope, {
+    tier: "standard",
+    role: ROLES.reteach,
+    ...reteachPrompt({ ...ctx, question: q, response, diagnosis }),
+    schema: TeacherExplanationSchema,
+    inputReference: `question:${q.id}`,
+  });
+  if (out === null) {
+    return { text: `${diagnosis.explanation}\n\n${concept.description}\n\n${TRY_A_QUESTION}`, fallback: true };
+  }
+  return { text: out.result.explanation, fallback: false };
+}
+
+export interface FreeTextGrade {
+  outcome: AttemptOutcome;
+  reasoningQuality: string | null;
+  right: string | null;
+  wrong: string | null;
+}
+
+export const UNGRADED_NOTICE = "We couldn't grade this reliably, so it won't count toward your progress. Try rephrasing your answer, or move on to another question.";
+
+/** Standard tier first; one escalation to reasoning on low confidence; otherwise insufficient_evidence. */
+export async function gradeFreeText(env: Env, scope: Scope, q: Question, response: string): Promise<FreeTextGrade> {
+  const insufficient: FreeTextGrade = { outcome: "insufficient_evidence", reasoningQuality: null, right: null, wrong: null };
+  const prompt = evaluatorPrompt(q, response);
+  const base = { role: ROLES.evaluator, ...prompt, schema: EvaluatorSchema, inputReference: `question:${q.id}` };
+  let out = await runAgent(env, scope, { tier: "standard", ...base });
+  if (out !== null && out.confidence < EVALUATOR_MIN_CONFIDENCE) {
+    out = await runAgent(env, scope, { tier: "reasoning", ...base });
+  }
+  if (out === null || out.confidence < EVALUATOR_MIN_CONFIDENCE || out.result.outcome === "insufficient_evidence") return insufficient;
+  return {
+    outcome: out.result.outcome,
+    reasoningQuality: out.result.reasoning_quality,
+    right: out.result.what_was_right.trim() === "" ? null : out.result.what_was_right,
+    wrong: out.result.what_was_wrong.trim() === "" ? null : out.result.what_was_wrong,
+  };
+}
+
+/** Authored hints win for levels 1-3; Teacher text for levels 1-4 passes the leak check, level 5 may show the answer. */
+export async function generateHint(
+  env: Env,
+  scope: Scope,
+  concept: Concept,
+  q: Question,
+  level: number,
+  previous: string[],
+): Promise<{ text: string; fallback: boolean } | null> {
+  const authored = q.authored_hints?.[level - 1];
+  if (level <= 3 && authored !== undefined) return { text: authored, fallback: true };
+  const fallback = (): { text: string; fallback: boolean } | null => {
+    if (level === 5) {
+      const solution = revealedSolution(q);
+      return solution === null ? null : { text: solution, fallback: true };
+    }
+    return { text: authored ?? genericHint(level), fallback: true };
+  };
+  const out = await runAgent(env, scope, {
+    tier: level <= 2 ? "fast" : "standard",
+    role: ROLES.hint,
+    ...hintPrompt({ concept, question: q, level, previousHints: previous }),
+    schema: TeacherHintSchema,
+    inputReference: `question:${q.id}`,
+  });
+  if (out === null) return fallback();
+  if (level < 5 && leaksAnswer(q, out.result.hint)) return fallback();
+  return { text: out.result.hint, fallback: false };
+}

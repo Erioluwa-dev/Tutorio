@@ -1,0 +1,285 @@
+import type { Gateway } from "@tutorio/ai";
+import type { AnswerType, MasteryState, NextActionKind } from "@tutorio/core";
+import type { Db } from "@tutorio/db";
+import type { RunBuffer } from "./env";
+
+export type Confidence = "low" | "medium" | "high";
+export type AttemptOutcome = "correct" | "partially_correct" | "incorrect" | "insufficient_evidence";
+
+/** Only the call surface is needed, so tests can pass a scripted fake. */
+export type LlmGateway = Pick<Gateway, "call">;
+
+export interface LearningLimits {
+  /** Gateway calls (a call with provider failover counts once). Default 60. */
+  maxLlmCallsPerSession: number;
+}
+
+export interface LearningServiceOptions {
+  db: Db;
+  gateway: LlmGateway;
+  curriculumSlug?: string;
+  now: () => Date;
+  newId?: () => string;
+  limits?: Partial<LearningLimits>;
+  /** Pass the buffer whose `onRun` is wired into the gateway so failed provider attempts reach agent_run too. */
+  runs?: RunBuffer;
+}
+
+export type LearningErrorCode =
+  | "not_found"
+  | "curriculum_not_found"
+  | "invalid_target"
+  | "invalid_input"
+  | "invalid_action"
+  | "wrong_question"
+  | "confirmation_required"
+  | "hint_limit"
+  | "hint_unavailable"
+  | "conflict";
+
+export interface LearningError {
+  code: LearningErrorCode;
+  message: string;
+}
+
+export type Result<T> = { ok: true; value: T } | { ok: false; error: LearningError };
+
+export type AllowedAction = "submit_answer" | "request_hint" | "continue" | "pause" | "resume";
+
+export interface Progress {
+  /** 1-based position within the diagnostic, null outside it. */
+  diagnostic: { current: number; total: number } | null;
+  masteryState: MasteryState;
+  /** Position of the current concept in curriculum order. */
+  concept: { position: number; total: number };
+}
+
+/** Never carries expected_answer or rubric. */
+export interface QuestionView {
+  id: string;
+  prompt: string;
+  answerType: AnswerType;
+  options: { id: string; text: string }[] | null;
+  /** Highest hint level requested on this question so far (0 = none). */
+  hintLevelUsed: number;
+  /** Hints already shown, so a reload renders the same ladder. */
+  hints: { level: number; text: string }[];
+  maxHintLevel: 5;
+}
+
+export interface AttemptEvidence {
+  attemptId: string;
+  questionId: string;
+  outcome: AttemptOutcome;
+  maxHintLevel: number;
+  variantGroup: string;
+  isTransfer: boolean;
+  createdAt: string;
+}
+
+export interface NextActionView {
+  action: NextActionKind;
+  conceptId: string;
+  conceptName: string;
+  reason: string;
+}
+
+export type FeedbackNextStep = "reteach" | "transfer" | "prerequisite_check" | "mastery_summary";
+
+interface ViewBase {
+  sessionId: string;
+  courseId: string;
+  conceptId: string;
+  conceptName: string;
+  progress: Progress;
+  allowedActions: AllowedAction[];
+  /** True once the per-session LLM budget forced a fallback. */
+  budgetExceeded: boolean;
+}
+
+export interface DiagnosticQuestionView extends ViewBase {
+  kind: "diagnostic_question";
+  question: QuestionView;
+}
+
+export interface TeachingView extends ViewBase {
+  kind: "teaching";
+  explanation: string;
+  /** True when the explanation is the stored concept description rather than generated text. */
+  fallback: boolean;
+}
+
+export interface PracticeQuestionView extends ViewBase {
+  kind: "practice_question";
+  phase: "practice" | "retry" | "transfer";
+  question: QuestionView;
+  /** Set when the last answer could not be graded reliably; no mastery change was made. */
+  ungradedNotice: string | null;
+}
+
+export interface FeedbackView extends ViewBase {
+  kind: "feedback";
+  question: { id: string; prompt: string };
+  outcome: "correct" | "partially_correct" | "incorrect";
+  whatWasRight: string | null;
+  whatWasWrong: string | null;
+  why: string | null;
+  nextCorrection: string | null;
+  misconception: { id: string; description: string } | null;
+  nextStep: FeedbackNextStep;
+}
+
+export interface ReteachView extends ViewBase {
+  kind: "reteach";
+  explanation: string;
+  fallback: boolean;
+}
+
+export interface PrerequisiteCheckView extends ViewBase {
+  kind: "prerequisite_check";
+  prerequisite: { conceptId: string; name: string; masteryState: MasteryState };
+  reason: string;
+}
+
+export interface MasterySummaryView extends ViewBase {
+  kind: "mastery_summary";
+  masteryState: MasteryState;
+  /** The rule that last changed this concept's state, with the attempts it cites. */
+  event: { rule: string; fromState: MasteryState; toState: MasteryState; evidence: AttemptEvidence[] } | null;
+  nextAction: NextActionView;
+  /** True when practice for the concept ran out of unseen questions. */
+  bankExhausted: boolean;
+}
+
+export interface PausedView extends ViewBase {
+  kind: "paused";
+}
+
+export interface CompletedView extends ViewBase {
+  kind: "completed";
+  mastery: { conceptId: string; name: string; state: MasteryState }[];
+}
+
+export type SessionView =
+  | DiagnosticQuestionView
+  | TeachingView
+  | PracticeQuestionView
+  | FeedbackView
+  | ReteachView
+  | PrerequisiteCheckView
+  | MasterySummaryView
+  | PausedView
+  | CompletedView;
+
+export interface HintResult {
+  level: number;
+  text: string;
+  /** True when the text is authored/generic/deterministic rather than freshly generated. */
+  fallback: boolean;
+}
+
+export interface MasteryLatestEvent {
+  rule: string;
+  fromState: MasteryState;
+  toState: MasteryState;
+  evidenceAttemptIds: string[];
+  createdAt: string;
+}
+
+export interface DashboardConceptMastery {
+  conceptId: string;
+  name: string;
+  state: MasteryState;
+  latestEvent: MasteryLatestEvent | null;
+}
+
+export interface DashboardCourse {
+  courseId: string;
+  curriculumSlug: string;
+  title: string;
+  status: string;
+  createdAt: string;
+  mastery: DashboardConceptMastery[];
+}
+
+export interface DashboardWeakConcept {
+  conceptId: string;
+  name: string;
+  state: "DEVELOPING" | "REGRESSED";
+}
+
+export interface DashboardMisconception {
+  misconceptionId: string;
+  conceptId: string;
+  conceptName: string;
+  description: string;
+  evidenceCount: number;
+}
+
+export interface DashboardActivity {
+  attemptId: string;
+  conceptId: string;
+  conceptName: string;
+  questionId: string;
+  outcome: AttemptOutcome;
+  maxHintLevel: number;
+  createdAt: string;
+}
+
+export interface DashboardRecommendation {
+  action: string;
+  conceptId: string;
+  conceptName: string;
+  reason: string;
+  sessionId: string | null;
+  createdAt: string;
+}
+
+export interface DashboardSession {
+  sessionId: string;
+  courseId: string;
+  status: string;
+  conceptId: string;
+  conceptName: string;
+  startedAt: string;
+}
+
+export interface Dashboard {
+  courses: DashboardCourse[];
+  weakAreas: { concepts: DashboardWeakConcept[]; misconceptions: DashboardMisconception[] };
+  recentActivity: DashboardActivity[];
+  nextRecommendedAction: DashboardRecommendation | null;
+  resumableSessions: DashboardSession[];
+}
+
+export interface StartCourseInput {
+  /** Falls back to the service-level curriculumSlug. */
+  curriculumSlug?: string;
+  selfReportedConfidence: Confidence;
+  level?: string;
+  targetDate?: Date;
+}
+
+export interface SubmitAnswerInput {
+  questionId: string;
+  response: string;
+  selfReportedConfidence: Confidence;
+}
+
+export interface RequestHintInput {
+  questionId: string;
+  /** Required for level 5, which shows the full solution. */
+  confirmFullSolution?: boolean;
+}
+
+export interface LearningService {
+  startCourse(userId: string, input: StartCourseInput): Promise<Result<string>>;
+  startSession(userId: string, input: { courseId: string; targetConceptId?: string }): Promise<Result<string>>;
+  getView(userId: string, sessionId: string): Promise<Result<SessionView>>;
+  submitAnswer(userId: string, sessionId: string, input: SubmitAnswerInput): Promise<Result<SessionView>>;
+  requestHint(userId: string, sessionId: string, input: RequestHintInput): Promise<Result<HintResult>>;
+  continue(userId: string, sessionId: string): Promise<Result<SessionView>>;
+  pause(userId: string, sessionId: string): Promise<Result<SessionView>>;
+  resume(userId: string, sessionId: string): Promise<Result<SessionView>>;
+  getDashboard(userId: string): Promise<Dashboard>;
+}

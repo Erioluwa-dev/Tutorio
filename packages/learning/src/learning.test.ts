@@ -1,0 +1,547 @@
+import { describe, expect, test } from "bun:test";
+import { recursionCurriculum } from "@tutorio/content";
+import type { Curriculum, Question } from "@tutorio/core";
+import {
+  agentRun,
+  listMasteryEvents,
+  listUserAttempts,
+  seedCurriculum,
+  user,
+  getMasteryRecord,
+  type Db,
+} from "@tutorio/db";
+import { createTestDb } from "@tutorio/db/testing";
+import { genericHint } from "./checks";
+import { createLearningService, createRunBuffer } from "./index";
+import { agentOutput, createFakeGateway } from "./test-support";
+import type { LearningService, Result, SessionView } from "./types";
+
+const SLUG = recursionCurriculum.slug;
+
+const freeQuestion: Question = {
+  id: "bc-free-1",
+  concept_ids: ["base-case"],
+  variant_group: "bc-free",
+  difficulty: 1,
+  answer_type: "free_text",
+  prompt: "In your own words, why does a recursive function need a base case?",
+  rubric: "Says that without a base case the recursion never stops (infinite recursion or RecursionError).",
+  authored_hints: [],
+  is_transfer: false,
+  source: "authored",
+};
+const withFreeText: Curriculum = { ...recursionCurriculum, questions: [...recursionCurriculum.questions, freeQuestion] };
+
+interface Harness {
+  db: Db;
+  svc: LearningService;
+  fake: ReturnType<typeof createFakeGateway>;
+  /** A second service over the same database, with its own gateway. */
+  restart: () => { svc: LearningService; fake: ReturnType<typeof createFakeGateway> };
+}
+
+async function harness(opts: { curriculum?: Curriculum; maxCalls?: number } = {}): Promise<Harness> {
+  const db = await createTestDb();
+  await seedCurriculum(db, opts.curriculum ?? recursionCurriculum);
+  for (const id of ["alice", "bob"]) await db.insert(user).values({ id, name: id, email: `${id}@example.com` });
+  let tick = Date.parse("2026-01-01T00:00:00Z");
+  const now = (): Date => new Date((tick += 1000));
+  const make = () => {
+    const buffer = createRunBuffer();
+    const fake = createFakeGateway(buffer.onRun);
+    const svc = createLearningService({
+      db,
+      gateway: fake.gateway,
+      curriculumSlug: SLUG,
+      now,
+      runs: buffer,
+      ...(opts.maxCalls !== undefined && { limits: { maxLlmCallsPerSession: opts.maxCalls } }),
+    });
+    return { svc, fake };
+  };
+  const first = make();
+  return { db, ...first, restart: make };
+}
+
+function expectOk<T>(r: Result<T>): T {
+  if (!r.ok) throw new Error(`${r.error.code}: ${r.error.message}`);
+  return r.value;
+}
+
+function expectKind<K extends SessionView["kind"]>(v: SessionView, kind: K): Extract<SessionView, { kind: K }> {
+  if (v.kind !== kind) throw new Error(`expected ${kind}, got ${v.kind}`);
+  return v as Extract<SessionView, { kind: K }>;
+}
+
+const teach = (text = "Here is the idea. Now try a question.") => ({ out: agentOutput({ explanation: text }) });
+
+async function begin(h: Harness, userId: string, target: string): Promise<{ courseId: string; sessionId: string }> {
+  const courseId = expectOk(await h.svc.startCourse(userId, { curriculumSlug: SLUG, selfReportedConfidence: "low" }));
+  const sessionId = expectOk(await h.svc.startSession(userId, { courseId, targetConceptId: target }));
+  return { courseId, sessionId };
+}
+
+/** Answers every diagnostic question from `answers` (default: a wrong answer). */
+async function runDiagnostic(h: Harness, userId: string, sessionId: string, answers: Record<string, string>): Promise<SessionView> {
+  let view = expectOk(await h.svc.getView(userId, sessionId));
+  while (view.kind === "diagnostic_question") {
+    view = expectOk(
+      await h.svc.submitAnswer(userId, sessionId, {
+        questionId: view.question.id,
+        response: answers[view.question.id] ?? "zzz",
+        selfReportedConfidence: "medium",
+      }),
+    );
+  }
+  return view;
+}
+
+const answer = (h: Harness, sessionId: string, questionId: string, response: string, userId = "alice") =>
+  h.svc.submitAnswer(userId, sessionId, { questionId, response, selfReportedConfidence: "high" });
+
+/** Diagnostic where call-stack is answered correctly and base-case is not, so base-case gets taught. */
+const BASE_CASE_DIAGNOSTIC = { "cs-frames-1": "3", "cs-order-1": "c", "bc-identify-1": "a", "bc-missing-1": "a" };
+
+describe("acceptance: new student learns the base case", () => {
+  test("diagnostic, teaching, practice, feedback, reteach, retry, transfer, PROFICIENT, persistence", async () => {
+    const h = await harness();
+    h.fake.script("teacher.explain", teach("A base case answers directly. Try a question."), teach("Next lesson. Try a question."));
+    h.fake.script("teacher.reteach", { out: agentOutput({ explanation: "Look at what happens when the input never reaches 0. Try a fresh question." }) });
+    h.fake.script("error_analyzer", {
+      out: agentOutput({ error_type: "procedural", misconception_type_id: null, explanation: "That value does not make the sum come out right.", next_correction: "Check what the empty list should contribute." }),
+    });
+    const { sessionId } = await begin(h, "alice", "base-case");
+
+    // Diagnostic: target concept first, then its prerequisite.
+    let view = expectOk(await h.svc.getView("alice", sessionId));
+    const diag = expectKind(view, "diagnostic_question");
+    expect(diag.progress.diagnostic).toEqual({ current: 1, total: 4 });
+    expect(diag.conceptName).toBe("Base case");
+    expect(diag.allowedActions).toEqual(["submit_answer", "pause"]);
+
+    view = await runDiagnostic(h, "alice", sessionId, BASE_CASE_DIAGNOSTIC);
+    const teaching = expectKind(view, "teaching");
+    expect(teaching.conceptId).toBe("base-case");
+    expect(teaching.explanation).toContain("base case");
+    expect(teaching.fallback).toBe(false);
+    // Diagnostic misconception matched the catalog without an Error Analyzer call.
+    expect(h.fake.callsFor("error_analyzer")).toHaveLength(0);
+    const dash0 = await h.svc.getDashboard("alice");
+    expect(dash0.weakAreas.misconceptions.map((m) => m.misconceptionId)).toEqual(["mis-stops-itself"]);
+    expect(dash0.courses[0]?.mastery.find((m) => m.conceptId === "call-stack")?.state).toBe("DEVELOPING");
+    expect(dash0.courses[0]?.mastery.find((m) => m.conceptId === "base-case")?.state).toBe("INTRODUCED");
+
+    // A second tab / restarted server renders the identical step with no LLM call.
+    const other = h.restart();
+    expect(expectOk(await other.svc.getView("alice", sessionId))).toEqual(teaching);
+    expect(other.fake.calls).toHaveLength(0);
+
+    view = expectOk(await h.svc.continue("alice", sessionId));
+    const practice = expectKind(view, "practice_question");
+    expect(practice.phase).toBe("practice");
+    expect(practice.question.id).toBe("bc-value-2");
+
+    // Incorrect practice answer: feedback with diagnosis.
+    view = expectOk(await answer(h, sessionId, "bc-value-2", "5"));
+    const feedback = expectKind(view, "feedback");
+    expect(feedback.outcome).toBe("incorrect");
+    expect(feedback.why).toBe("That value does not make the sum come out right.");
+    expect(feedback.nextCorrection).toBe("Check what the empty list should contribute.");
+    expect(feedback.nextStep).toBe("reteach");
+
+    view = expectOk(await h.svc.continue("alice", sessionId));
+    expect(expectKind(view, "reteach").explanation).toContain("never reaches 0");
+
+    // Retry from an unseen question (not the one just missed).
+    view = expectOk(await h.svc.continue("alice", sessionId));
+    const retry = expectKind(view, "practice_question");
+    expect(retry.phase).toBe("retry");
+    expect(retry.question.id).toBe("bc-missing-2");
+    expect(expectKind(expectOk(await answer(h, sessionId, "bc-missing-2", "c")), "feedback").nextStep).toBe("transfer");
+
+    view = expectOk(await h.svc.continue("alice", sessionId));
+    const transfer = expectKind(view, "practice_question");
+    expect(transfer.phase).toBe("transfer");
+    expect(transfer.question.id).toBe("bc-transfer-1");
+    expect(expectKind(expectOk(await answer(h, sessionId, "bc-transfer-1", "a")), "feedback").nextStep).toBe("mastery_summary");
+
+    view = expectOk(await h.svc.continue("alice", sessionId));
+    const summary = expectKind(view, "mastery_summary");
+    expect(summary.masteryState).toBe("PROFICIENT");
+    expect(summary.event?.rule).toBe("proficient.two_independent_with_transfer");
+    expect(summary.event?.evidence.map((e) => e.questionId)).toEqual(["bc-missing-2", "bc-transfer-1"]);
+    expect(summary.event?.evidence.every((e) => e.outcome === "correct")).toBe(true);
+    expect(summary.nextAction.action).toBe("advance");
+    expect(summary.nextAction.conceptId).toBe("recursive-case");
+    // The active misconception is resolved by the later independent correct.
+    expect((await h.svc.getDashboard("alice")).weakAreas.misconceptions).toEqual([]);
+
+    // Persistence: a new service instance on the same db sees the same view and dashboard.
+    const again = h.restart();
+    expect(expectOk(await again.svc.getView("alice", sessionId))).toEqual(summary);
+    expect(await again.svc.getDashboard("alice")).toEqual(await h.svc.getDashboard("alice"));
+    expect(again.fake.calls).toHaveLength(0);
+    const dash = await again.svc.getDashboard("alice");
+    expect(dash.nextRecommendedAction?.action).toBe("advance");
+    expect(dash.recentActivity).toHaveLength(7);
+    expect(dash.recentActivity[0]?.questionId).toBe("bc-transfer-1");
+    expect(dash.resumableSessions.map((s) => s.sessionId)).toEqual([sessionId]);
+    expect(dash.courses[0]?.mastery.find((m) => m.conceptId === "base-case")?.latestEvent?.rule).toBe("proficient.two_independent_with_transfer");
+
+    // Continue into the next concept per the policy.
+    view = expectOk(await h.svc.continue("alice", sessionId));
+    expect(expectKind(view, "teaching").conceptId).toBe("recursive-case");
+  });
+
+  test("a catalog indicator is matched deterministically, with no Error Analyzer call", async () => {
+    const h = await harness();
+    h.fake.script("teacher.explain", teach());
+    const { sessionId } = await begin(h, "alice", "call-stack");
+    // Functions answered correctly, call-stack not: the session teaches call-stack, whose first practice item is cs-local-1.
+    await runDiagnostic(h, "alice", sessionId, { "fn-return-1": "5", "fn-none-1": "None" });
+    const practice = expectKind(expectOk(await h.svc.continue("alice", sessionId)), "practice_question");
+    expect(practice.question.id).toBe("cs-local-1");
+
+    const feedback = expectKind(expectOk(await answer(h, sessionId, "cs-local-1", "10")), "feedback");
+    expect(feedback.misconception?.id).toBe("mis-shared-frame");
+    expect(feedback.why).toBe("Thinks all recursive calls share one set of local variables.");
+    expect(h.fake.callsFor("error_analyzer")).toHaveLength(0);
+    expect((await h.svc.getDashboard("alice")).weakAreas.misconceptions.map((m) => m.misconceptionId)).toContain("mis-shared-frame");
+  });
+
+  test("an Error Analyzer id outside the concept's catalog is discarded", async () => {
+    const h = await harness();
+    h.fake.script("teacher.explain", teach());
+    h.fake.script("error_analyzer", {
+      out: agentOutput({ error_type: "conceptual", misconception_type_id: "mis-single-chain", explanation: "x y z", next_correction: "" }),
+    });
+    const { sessionId } = await begin(h, "alice", "call-stack");
+    await runDiagnostic(h, "alice", sessionId, { "fn-return-1": "5", "fn-none-1": "None" });
+    await h.svc.continue("alice", sessionId);
+    const feedback = expectKind(expectOk(await answer(h, sessionId, "cs-local-1", "7")), "feedback");
+    expect(feedback.misconception).toBeNull();
+    expect(h.fake.callsFor("error_analyzer")).toHaveLength(1);
+    expect((await h.svc.getDashboard("alice")).weakAreas.misconceptions).toEqual([]);
+  });
+
+  test("two consecutive incorrect answers lead to a prerequisite check, then teaching the prerequisite", async () => {
+    const h = await harness();
+    h.fake.script("teacher.explain", teach(), teach("Prerequisite lesson. Try a question."));
+    h.fake.script("teacher.reteach", { out: agentOutput({ explanation: "Reteach text. Try again." }) });
+    const { sessionId } = await begin(h, "alice", "base-case");
+    await runDiagnostic(h, "alice", sessionId, BASE_CASE_DIAGNOSTIC);
+    await h.svc.continue("alice", sessionId);
+    await answer(h, sessionId, "bc-value-2", "9");
+    await h.svc.continue("alice", sessionId); // reteach
+    await h.svc.continue("alice", sessionId); // retry question
+    const second = expectKind(expectOk(await answer(h, sessionId, "bc-missing-2", "a")), "feedback");
+    expect(second.misconception?.id).toBe("mis-unreachable-base");
+    expect(second.nextStep).toBe("prerequisite_check");
+    // The prerequisite (call-stack) is only DEVELOPING, so the policy keeps base-case; the check says so honestly.
+    const check = expectKind(expectOk(await h.svc.continue("alice", sessionId)), "prerequisite_check");
+    expect(check.prerequisite.conceptId).toBe("base-case");
+    const back = expectKind(expectOk(await h.svc.continue("alice", sessionId)), "teaching");
+    expect(back.conceptId).toBe("base-case");
+    expect(back.explanation).toBe("Prerequisite lesson. Try a question.");
+  });
+});
+
+describe("view safety", () => {
+  test("no view exposes expected answers or rubrics", async () => {
+    const h = await harness({ curriculum: withFreeText });
+    h.fake.script("teacher.explain", teach());
+    const { sessionId } = await begin(h, "alice", "base-case");
+    const views: SessionView[] = [expectOk(await h.svc.getView("alice", sessionId))];
+    views.push(await runDiagnostic(h, "alice", sessionId, { "cs-frames-1": "3", "cs-order-1": "c", "bc-identify-1": "a" }));
+    views.push(expectOk(await h.svc.continue("alice", sessionId)));
+    views.push(expectOk(await answer(h, sessionId, "bc-free-1", "x")));
+    const json = JSON.stringify(views);
+    expect(json).not.toContain("expected_answer");
+    expect(json).not.toContain("expectedAnswer");
+    expect(json).not.toContain("rubric");
+    expect(json).not.toContain(freeQuestion.rubric ?? "unreachable");
+    expect(views.map((v) => v.kind)).toEqual(["diagnostic_question", "teaching", "practice_question", "practice_question"]);
+  });
+});
+
+/** Functions target with all-wrong diagnostic: the first practice item is fn-return-2 (answer "10"). */
+async function toFunctionsPractice(h: Harness): Promise<string> {
+  h.fake.script("teacher.explain", teach());
+  const { sessionId } = await begin(h, "alice", "functions");
+  expectKind(await runDiagnostic(h, "alice", sessionId, {}), "teaching");
+  const practice = expectKind(expectOk(await h.svc.continue("alice", sessionId)), "practice_question");
+  expect(practice.question.id).toBe("fn-return-2");
+  return sessionId;
+}
+
+describe("hint ladder", () => {
+  test("authored hints first, leak check, level 5 confirmation, hint level recorded and blocks mastery", async () => {
+    const h = await harness();
+    const sessionId = await toFunctionsPractice(h);
+    const base = h.fake.calls.length;
+    const authored = recursionCurriculum.questions.find((q) => q.id === "fn-return-2")?.authored_hints ?? [];
+
+    const h1 = expectOk(await h.svc.requestHint("alice", sessionId, { questionId: "fn-return-2" }));
+    const h2 = expectOk(await h.svc.requestHint("alice", sessionId, { questionId: "fn-return-2" }));
+    expect([h1.level, h1.text]).toEqual([1, authored[0] ?? ""]);
+    expect([h2.level, h2.text]).toEqual([2, authored[1] ?? ""]);
+    expect(h.fake.calls.length).toBe(base);
+
+    // Level 3 has no authored hint, so the Teacher is asked; a hint that contains the answer is discarded.
+    h.fake.script("teacher.hint", { out: agentOutput({ hint: "Add the two results to get 10." }) });
+    const h3 = expectOk(await h.svc.requestHint("alice", sessionId, { questionId: "fn-return-2" }));
+    expect(h.fake.callsFor("teacher.hint")[0]?.tier).toBe("standard");
+    expect(h3.text).toBe(genericHint(3));
+    expect(h3.text).not.toContain("10");
+    // The prompt may carry the answer key so hints are accurate.
+    expect(h.fake.callsFor("teacher.hint")[0]?.user).toContain("Correct answer: 10");
+
+    h.fake.script("teacher.hint", { out: agentOutput({ hint: "double(4) is 8; now work out double(1) and add." }) });
+    const h4 = expectOk(await h.svc.requestHint("alice", sessionId, { questionId: "fn-return-2" }));
+    expect([h4.level, h4.fallback, h4.text]).toEqual([4, false, "double(4) is 8; now work out double(1) and add."]);
+
+    const refused = await h.svc.requestHint("alice", sessionId, { questionId: "fn-return-2" });
+    expect(refused.ok ? null : refused.error.code).toBe("confirmation_required");
+    expect(expectKind(expectOk(await h.svc.getView("alice", sessionId)), "practice_question").question.hintLevelUsed).toBe(4);
+
+    h.fake.script("teacher.hint", { out: agentOutput({ hint: "double(4)=8, double(1)=2, so the result is 10." }) });
+    const h5 = expectOk(await h.svc.requestHint("alice", sessionId, { questionId: "fn-return-2", confirmFullSolution: true }));
+    expect(h5.level).toBe(5);
+    expect(h5.text).toContain("10");
+    const over = await h.svc.requestHint("alice", sessionId, { questionId: "fn-return-2", confirmFullSolution: true });
+    expect(over.ok ? null : over.error.code).toBe("hint_limit");
+
+    // A reload shows the same ladder; the answer then counts as assisted, so mastery does not rise.
+    const view = expectKind(expectOk(await h.svc.getView("alice", sessionId)), "practice_question");
+    expect(view.question.hints.map((x) => x.level)).toEqual([1, 2, 3, 4, 5]);
+    const events = (await listMasteryEvents(db(h), "alice", "functions")).length;
+    expectKind(expectOk(await answer(h, sessionId, "fn-return-2", "10")), "feedback");
+    const attempt = (await listUserAttempts(db(h), "alice")).find((a) => a.questionId === "fn-return-2");
+    expect([attempt?.outcome, attempt?.maxHintLevel]).toEqual(["correct", 5]);
+    expect((await getMasteryRecord(db(h), "alice", "functions"))?.state).toBe("INTRODUCED");
+    expect((await listMasteryEvents(db(h), "alice", "functions")).length).toBe(events);
+  });
+
+  test("hints reject a non-current question and are unavailable during the diagnostic", async () => {
+    const h = await harness();
+    const { sessionId } = await begin(h, "alice", "functions");
+    const early = await h.svc.requestHint("alice", sessionId, { questionId: "fn-return-1" });
+    expect(early.ok ? null : early.error.code).toBe("invalid_action");
+    h.fake.script("teacher.explain", teach());
+    await runDiagnostic(h, "alice", sessionId, {});
+    await h.svc.continue("alice", sessionId);
+    const wrong = await h.svc.requestHint("alice", sessionId, { questionId: "fn-none-1" });
+    expect(wrong.ok ? null : wrong.error.code).toBe("wrong_question");
+  });
+});
+
+const db = (h: Harness): Db => h.db;
+
+describe("free-text grading", () => {
+  async function toFreeText(h: Harness): Promise<string> {
+    h.fake.script("teacher.explain", teach());
+    const { sessionId } = await begin(h, "alice", "base-case");
+    await runDiagnostic(h, "alice", sessionId, { "cs-frames-1": "3", "cs-order-1": "c", "bc-identify-1": "a" });
+    const practice = expectKind(expectOk(await h.svc.continue("alice", sessionId)), "practice_question");
+    expect(practice.question.id).toBe("bc-free-1");
+    expect(practice.question.answerType).toBe("free_text");
+    return sessionId;
+  }
+  const evalOut = (outcome: string, confidence: number) => ({
+    out: agentOutput({ outcome, reasoning_quality: "ok", what_was_right: "You named the stopping idea.", what_was_wrong: "You skipped what happens without it." }, confidence),
+  });
+
+  test("low confidence escalates once to the reasoning tier", async () => {
+    const h = await harness({ curriculum: withFreeText });
+    const sessionId = await toFreeText(h);
+    h.fake.script("evaluator", evalOut("incorrect", 0.4), evalOut("correct", 0.9));
+    const view = expectKind(expectOk(await answer(h, sessionId, "bc-free-1", "It needs a stopping point.")), "feedback");
+    expect(h.fake.callsFor("evaluator").map((c) => c.tier)).toEqual(["standard", "reasoning"]);
+    expect(view.outcome).toBe("correct");
+    expect(view.whatWasRight).toBe("You named the stopping idea.");
+    expect((await getMasteryRecord(db(h), "alice", "base-case"))?.state).toBe("DEVELOPING");
+  });
+
+  test("still low confidence yields insufficient_evidence and never moves mastery", async () => {
+    const h = await harness({ curriculum: withFreeText });
+    const sessionId = await toFreeText(h);
+    const before = await listMasteryEvents(db(h), "alice", "base-case");
+    h.fake.script("evaluator", evalOut("correct", 0.3), evalOut("correct", 0.5));
+    const view = expectKind(expectOk(await answer(h, sessionId, "bc-free-1", "idk maybe")), "practice_question");
+    expect(h.fake.callsFor("evaluator")).toHaveLength(2);
+    expect(view.ungradedNotice).toContain("couldn't grade this reliably");
+    expect(view.allowedActions).toContain("continue");
+    expect(await listMasteryEvents(db(h), "alice", "base-case")).toEqual(before);
+    const attempt = (await listUserAttempts(db(h), "alice"))[0];
+    expect(attempt?.outcome).toBe("insufficient_evidence");
+    expect(h.fake.callsFor("error_analyzer")).toHaveLength(0);
+
+    // The student can move on to another question; the session stays in practice.
+    const next = expectKind(expectOk(await h.svc.continue("alice", sessionId)), "practice_question");
+    expect(next.question.id).not.toBe("bc-free-1");
+    expect(next.ungradedNotice).toBeNull();
+  });
+
+  test("a gateway failure is insufficient_evidence, not an incorrect answer", async () => {
+    const h = await harness({ curriculum: withFreeText });
+    const sessionId = await toFreeText(h);
+    const view = expectKind(expectOk(await answer(h, sessionId, "bc-free-1", "because")), "practice_question");
+    expect(view.ungradedNotice).not.toBeNull();
+    expect((await listUserAttempts(db(h), "alice"))[0]?.outcome).toBe("insufficient_evidence");
+  });
+});
+
+describe("gateway failure paths", () => {
+  test("teaching, error analysis, reteach and hints fall back without touching mastery", async () => {
+    const h = await harness();
+    // No scripted outputs at all: every LLM call fails.
+    const { sessionId } = await begin(h, "alice", "base-case");
+    const teaching = expectKind(await runDiagnostic(h, "alice", sessionId, BASE_CASE_DIAGNOSTIC), "teaching");
+    expect(teaching.fallback).toBe(true);
+    expect(teaching.explanation).toContain("The input a recursive function answers directly");
+    expect(teaching.explanation).toContain("Try a question");
+
+    await h.svc.continue("alice", sessionId);
+    const eventsBefore = (await listMasteryEvents(db(h), "alice", "base-case")).length;
+    const feedback = expectKind(expectOk(await answer(h, sessionId, "bc-value-2", "7")), "feedback");
+    expect(feedback.outcome).toBe("incorrect");
+    expect(feedback.why).toContain("not correct");
+    expect(feedback.misconception).toBeNull();
+    // Only the incorrect attempt itself could matter, and it cannot raise mastery.
+    expect((await listMasteryEvents(db(h), "alice", "base-case")).length).toBe(eventsBefore);
+
+    const reteach = expectKind(expectOk(await h.svc.continue("alice", sessionId)), "reteach");
+    expect(reteach.fallback).toBe(true);
+    await h.svc.continue("alice", sessionId);
+
+    const hint = expectOk(await h.svc.requestHint("alice", sessionId, { questionId: "bc-missing-2" }));
+    expect(hint.fallback).toBe(true);
+    const authored = recursionCurriculum.questions.find((q) => q.id === "bc-missing-2")?.authored_hints ?? [];
+    expect(hint.text).toBe(authored[0] ?? "");
+    expectOk(await h.svc.requestHint("alice", sessionId, { questionId: "bc-missing-2" }));
+    expect(expectOk(await h.svc.requestHint("alice", sessionId, { questionId: "bc-missing-2" })).text).toBe(genericHint(3));
+    expectOk(await h.svc.requestHint("alice", sessionId, { questionId: "bc-missing-2" }));
+    const full = expectOk(await h.svc.requestHint("alice", sessionId, { questionId: "bc-missing-2", confirmFullSolution: true }));
+    expect(full.text).toContain("correct choice is c");
+
+    const runs = await db(h).select().from(agentRun);
+    expect(runs.length).toBeGreaterThan(4);
+    expect(runs.every((r) => r.status === "failed" && r.userId === "alice" && r.sessionId === sessionId)).toBe(true);
+    expect(runs.every((r) => r.output === null)).toBe(true);
+  });
+
+  test("failed provider attempts before a success are persisted under the same trace", async () => {
+    const h = await harness();
+    h.fake.script("teacher.explain", { out: agentOutput({ explanation: "Lesson. Try a question." }), failedBefore: 2 });
+    const { sessionId } = await begin(h, "alice", "base-case");
+    await runDiagnostic(h, "alice", sessionId, BASE_CASE_DIAGNOSTIC);
+    const runs = await db(h).select().from(agentRun);
+    expect(runs.map((r) => r.status).sort()).toEqual(["failed", "failed", "succeeded"]);
+    expect(new Set(runs.map((r) => r.traceId)).size).toBe(1);
+    expect(runs.find((r) => r.status === "succeeded")?.confidence).toBe(0.9);
+    // No student answer or prompt text is stored.
+    expect(JSON.stringify(runs)).not.toContain("zzz");
+  });
+});
+
+describe("isolation and concurrency", () => {
+  test("another user cannot view or act on a session or course", async () => {
+    const h = await harness();
+    const { courseId, sessionId } = await begin(h, "alice", "base-case");
+    const code = <T>(r: Result<T>): string => (r.ok ? "ok" : r.error.code);
+    expect(code(await h.svc.getView("bob", sessionId))).toBe("not_found");
+    expect(code(await answer(h, sessionId, "bc-identify-1", "b", "bob"))).toBe("not_found");
+    expect(code(await h.svc.requestHint("bob", sessionId, { questionId: "bc-identify-1" }))).toBe("not_found");
+    expect(code(await h.svc.continue("bob", sessionId))).toBe("not_found");
+    expect(code(await h.svc.pause("bob", sessionId))).toBe("not_found");
+    expect(code(await h.svc.resume("bob", sessionId))).toBe("not_found");
+    expect(code(await h.svc.startSession("bob", { courseId }))).toBe("not_found");
+    const dash = await h.svc.getDashboard("bob");
+    expect(dash.courses).toEqual([]);
+    expect(dash.resumableSessions).toEqual([]);
+    expect(dash.recentActivity).toEqual([]);
+    expect(code(await h.svc.getView("alice", sessionId))).toBe("ok");
+  });
+
+  test("answers to a non-current question are rejected without side effects", async () => {
+    const h = await harness();
+    const { sessionId } = await begin(h, "alice", "base-case");
+    const r = await answer(h, sessionId, "bc-missing-1", "b");
+    expect(r.ok ? null : r.error.code).toBe("wrong_question");
+    const empty = await answer(h, sessionId, "bc-identify-1", "   ");
+    expect(empty.ok ? null : empty.error.code).toBe("invalid_input");
+    expect(await listUserAttempts(db(h), "alice")).toEqual([]);
+    expectKind(expectOk(await h.svc.getView("alice", sessionId)), "diagnostic_question");
+    const early = await h.svc.continue("alice", sessionId);
+    expect(early.ok ? null : early.error.code).toBe("invalid_action");
+  });
+
+  test("a stale concurrent write returns a conflict and writes nothing", async () => {
+    const h = await harness();
+    const { sessionId } = await begin(h, "alice", "base-case");
+    const results = await Promise.all([answer(h, sessionId, "bc-identify-1", "b"), answer(h, sessionId, "bc-identify-1", "b")]);
+    const codes = results.map((r) => (r.ok ? "ok" : r.error.code)).sort();
+    expect(codes).toEqual(["conflict", "ok"]);
+    expect(await listUserAttempts(db(h), "alice")).toHaveLength(1);
+    expect(expectKind(expectOk(await h.svc.getView("alice", sessionId)), "diagnostic_question").progress.diagnostic?.current).toBe(2);
+  });
+
+  test("pause and resume round-trip the step", async () => {
+    const h = await harness();
+    const { sessionId } = await begin(h, "alice", "base-case");
+    const before = expectOk(await h.svc.getView("alice", sessionId));
+    const paused = expectKind(expectOk(await h.svc.pause("alice", sessionId)), "paused");
+    expect(paused.allowedActions).toEqual(["resume"]);
+    expect((await h.svc.getDashboard("alice")).resumableSessions[0]?.status).toBe("PAUSED");
+    const blocked = await answer(h, sessionId, "bc-identify-1", "b");
+    expect(blocked.ok ? null : blocked.error.code).toBe("invalid_action");
+    expect(expectOk(await h.svc.resume("alice", sessionId))).toEqual(before);
+  });
+});
+
+describe("LLM budget", () => {
+  test("once exceeded, steps use fallbacks, flag the view and stop calling the gateway", async () => {
+    const h = await harness({ maxCalls: 1 });
+    h.fake.script("teacher.explain", teach());
+    const { sessionId } = await begin(h, "alice", "base-case");
+    const teaching = expectKind(await runDiagnostic(h, "alice", sessionId, BASE_CASE_DIAGNOSTIC), "teaching");
+    expect(teaching.budgetExceeded).toBe(false);
+    expect(h.fake.calls).toHaveLength(1);
+
+    await h.svc.continue("alice", sessionId);
+    const feedback = expectKind(expectOk(await answer(h, sessionId, "bc-value-2", "7")), "feedback");
+    expect(feedback.budgetExceeded).toBe(true);
+    expect(feedback.why).toContain("not correct");
+    expect(expectKind(expectOk(await h.svc.continue("alice", sessionId)), "reteach").fallback).toBe(true);
+    await h.svc.continue("alice", sessionId);
+    expect(expectOk(await h.svc.requestHint("alice", sessionId, { questionId: "bc-missing-2" })).fallback).toBe(true);
+    expect(h.fake.calls).toHaveLength(1);
+    expect(expectOk(await h.svc.getView("alice", sessionId)).budgetExceeded).toBe(true);
+  });
+});
+
+describe("question bank exhaustion", () => {
+  test("running out of questions falls back to the next action instead of failing", async () => {
+    const h = await harness();
+    h.fake.script("teacher.explain", teach(), teach(), teach(), teach());
+    h.fake.script("error_analyzer", "fail");
+    const { sessionId } = await begin(h, "alice", "base-case");
+    await runDiagnostic(h, "alice", sessionId, BASE_CASE_DIAGNOSTIC);
+    let view = expectOk(await h.svc.continue("alice", sessionId));
+    let guard = 0;
+    // Keep answering wrongly until practice for base-case can no longer offer a question.
+    while (view.kind !== "mastery_summary" && guard++ < 20) {
+      if (view.kind === "practice_question") {
+        view = expectOk(await answer(h, sessionId, view.question.id, "zzz"));
+      } else {
+        view = expectOk(await h.svc.continue("alice", sessionId));
+      }
+    }
+    const summary = expectKind(view, "mastery_summary");
+    expect(summary.bankExhausted).toBe(true);
+    expect(summary.nextAction.conceptId).not.toBe("base-case");
+    expect(summary.nextAction.reason).toContain("No unseen practice questions");
+    // The session can always continue from there.
+    expectOk(await h.svc.continue("alice", sessionId));
+  });
+});

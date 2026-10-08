@@ -1,0 +1,102 @@
+import { MASTERY_STATES, type SessionState } from "@tutorio/core";
+import { z } from "zod";
+
+const MasteryStateSchema = z.enum(MASTERY_STATES);
+
+/**
+ * Step content persisted next to the core session state (inside session_data) so a reload or a second
+ * tab renders the same step without another LLM call.
+ */
+export const ExtSchema = z.object({
+  v: z.literal(1),
+  diagnostic: z
+    .object({
+      items: z.array(z.object({ questionId: z.string(), conceptId: z.string() })),
+      index: z.number().int().min(0),
+    })
+    .nullable(),
+  /** Concepts shown to the student in this session; feeds the INTRODUCED rule. */
+  taught: z.array(z.string()),
+  teaching: z.object({ conceptId: z.string(), text: z.string(), fallback: z.boolean() }).nullable(),
+  question: z
+    .object({
+      id: z.string(),
+      purpose: z.enum(["practice", "retry", "transfer"]),
+      hints: z.array(z.object({ level: z.number().int(), text: z.string(), fallback: z.boolean() })),
+      ungradedNotice: z.string().nullable(),
+    })
+    .nullable(),
+  feedback: z
+    .object({
+      questionId: z.string(),
+      attemptId: z.string(),
+      outcome: z.enum(["correct", "partially_correct", "incorrect"]),
+      response: z.string(),
+      errorType: z.string().nullable(),
+      whatWasRight: z.string().nullable(),
+      whatWasWrong: z.string().nullable(),
+      why: z.string().nullable(),
+      nextCorrection: z.string().nullable(),
+      misconceptionId: z.string().nullable(),
+    })
+    .nullable(),
+  reteach: z.object({ text: z.string(), fallback: z.boolean() }).nullable(),
+  prerequisite: z.object({ conceptId: z.string(), reason: z.string() }).nullable(),
+  summary: z
+    .object({
+      conceptId: z.string(),
+      state: MasteryStateSchema,
+      event: z
+        .object({
+          rule: z.string(),
+          fromState: MasteryStateSchema,
+          toState: MasteryStateSchema,
+          evidenceAttemptIds: z.array(z.string()),
+        })
+        .nullable(),
+      nextAction: z.object({
+        action: z.enum(["teach", "practice", "prerequisite_check", "advance", "complete"]),
+        conceptId: z.string(),
+        reason: z.string(),
+      }),
+      bankExhausted: z.boolean(),
+    })
+    .nullable(),
+  budgetExceeded: z.boolean(),
+});
+export type Ext = z.infer<typeof ExtSchema>;
+
+export const emptyExt = (): Ext => ({
+  v: 1,
+  diagnostic: null,
+  taught: [],
+  teaching: null,
+  question: null,
+  feedback: null,
+  reteach: null,
+  prerequisite: null,
+  summary: null,
+  budgetExceeded: false,
+});
+
+/** Drops step content that belongs to the phase being left; keeps session-wide fields. */
+export const cleared = (ext: Ext): Ext => ({
+  ...ext,
+  diagnostic: null,
+  teaching: null,
+  question: null,
+  feedback: null,
+  reteach: null,
+  prerequisite: null,
+  summary: null,
+});
+
+export type StateWithExt = SessionState & { ext: Ext };
+
+export const withExt = (state: SessionState, ext: Ext): StateWithExt => ({ ...state, ext });
+
+export function readExt(state: SessionState): Ext {
+  const raw = (state as SessionState & { ext?: unknown }).ext;
+  const parsed = ExtSchema.safeParse(raw);
+  return parsed.success ? parsed.data : emptyExt();
+}

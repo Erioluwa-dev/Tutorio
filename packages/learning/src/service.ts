@@ -1,0 +1,743 @@
+import {
+  createSession as newSessionState,
+  gradeDeterministic,
+  selectDiagnostic,
+  transition,
+  type Curriculum,
+  type MasteryAttempt,
+  type Question,
+  type SessionEvent,
+  type SessionState,
+} from "@tutorio/core";
+import {
+  attachHintsToAttempt,
+  createCourse,
+  createSession as insertSession,
+  getCourse,
+  getSession,
+  listCourses,
+  listMasteryEvents,
+  listMasteryRecords,
+  listRecommendations,
+  listSessions,
+  listStudentMisconceptions,
+  listUserAttempts,
+  recordAttempt,
+  recordErrorDiagnosis,
+  recordHintEvent,
+  resolveConceptMisconceptions,
+  saveSessionState,
+  upsertStudentMisconception,
+  type Db,
+  type StoredSession,
+} from "@tutorio/db";
+import {
+  conceptOf,
+  diagnose,
+  generateHint,
+  generateReteach,
+  generateTeaching,
+  gradeFreeText,
+  UNGRADED_NOTICE,
+  type Diagnosis,
+  type FreeTextGrade,
+} from "./content";
+import { curriculumLoader, fail, ok, type Env, type Scope } from "./env";
+import { cleared, emptyExt, readExt, withExt, type Ext } from "./ext";
+import {
+  applyFor,
+  computeFor,
+  masteryMap,
+  pickQuestion,
+  recommend,
+  recommendAvoidingExhausted,
+  routeFor,
+  seenQuestions,
+  storeRecommendation,
+  type MasteryMap,
+} from "./progress";
+import type {
+  Dashboard,
+  HintResult,
+  LearningError,
+  LearningService,
+  LearningServiceOptions,
+  Result,
+  SessionView,
+} from "./types";
+import { buildView } from "./view";
+
+const DEFAULT_MAX_LLM_CALLS = 60;
+const MAX_RESPONSE_CHARS = 4000;
+const STORED_RESPONSE_CHARS = 500;
+const MAX_HINT_LEVEL = 5;
+const RECENT_ACTIVITY = 10;
+
+class ConflictSignal extends Error {
+  constructor(readonly reason: "stale" | "not_found") {
+    super(reason);
+  }
+}
+
+interface Ctx {
+  userId: string;
+  stored: StoredSession;
+  ext: Ext;
+  curriculum: Curriculum;
+}
+
+/** The state/ext to persist, plus the concepts whose "taught" flag must be applied in the same transaction. */
+interface Step {
+  state: SessionState;
+  ext: Ext;
+  taught?: string;
+}
+
+function step(state: SessionState, event: SessionEvent): SessionState {
+  const r = transition(state, event);
+  // Callers only send events the current status allows; failing loudly beats persisting a bad state.
+  if (!r.ok) throw new Error(r.error);
+  return r.state;
+}
+
+const maxHint = (ext: Ext): number => ext.question?.hints.reduce((m, h) => Math.max(m, h.level), 0) ?? 0;
+
+export function createLearningService(opts: LearningServiceOptions): LearningService {
+  const { db } = opts;
+  const env: Env = {
+    db,
+    gateway: opts.gateway,
+    now: opts.now,
+    newId: opts.newId ?? (() => crypto.randomUUID()),
+    maxLlmCalls: opts.limits?.maxLlmCallsPerSession ?? DEFAULT_MAX_LLM_CALLS,
+    runs: opts.runs,
+    defaultSlug: opts.curriculumSlug,
+    curriculum: curriculumLoader(db, opts.now),
+  };
+
+  async function loadCtx(userId: string, sessionId: string): Promise<Result<Ctx>> {
+    const stored = await getSession(db, userId, sessionId);
+    if (stored === null) return fail("not_found", "session not found");
+    const course = await getCourse(db, userId, stored.courseId);
+    if (course === null) return fail("not_found", "course not found");
+    const curriculum = await env.curriculum(course.curriculumSlug);
+    if (curriculum === null) return fail("curriculum_not_found", "curriculum not found");
+    return ok({ userId, stored, ext: readExt(stored.state), curriculum });
+  }
+
+  /** Runs `produce` and the version-checked state write in one transaction; a stale version rolls everything back. */
+  async function commit<T>(
+    ctx: Ctx,
+    scope: Scope,
+    produce: (tx: Db) => Promise<{ state: SessionState; ext: Ext; value: T }>,
+  ): Promise<Result<T>> {
+    try {
+      const value = await db.transaction(async (tx) => {
+        const out = await produce(tx);
+        const ext = scope.budgetExceeded && !out.ext.budgetExceeded ? { ...out.ext, budgetExceeded: true } : out.ext;
+        const saved = await saveSessionState(tx, ctx.userId, ctx.stored.id, ctx.stored.version, withExt(out.state, ext), env.now());
+        if (!saved.ok) throw new ConflictSignal(saved.reason);
+        return out.value;
+      });
+      return ok(value);
+    } catch (e) {
+      if (e instanceof ConflictSignal) {
+        return e.reason === "stale"
+          ? fail("conflict", "this session changed in another tab or request; reload and try again")
+          : fail("not_found", "session not found");
+      }
+      throw e;
+    }
+  }
+
+  const scopeFor = (ctx: Ctx): Scope => ({ userId: ctx.userId, sessionId: ctx.stored.id, budgetExceeded: false });
+
+  async function viewOf(userId: string, sessionId: string): Promise<Result<SessionView>> {
+    const ctx = await loadCtx(userId, sessionId);
+    if (!ctx.ok) return ctx;
+    return ok(await buildView(env, ctx.value));
+  }
+
+  async function commitStep(ctx: Ctx, scope: Scope, s: Step): Promise<Result<SessionView>> {
+    const committed = await commit(ctx, scope, async (tx) => {
+      if (s.taught !== undefined) await applyFor(env, tx, ctx.userId, s.taught, true);
+      return { state: s.state, ext: s.ext, value: undefined };
+    });
+    if (!committed.ok) return committed;
+    return viewOf(ctx.userId, ctx.stored.id);
+  }
+
+  // ---------- step builders (may call the LLM; never write) ----------
+
+  async function teachingStep(ctx: Ctx, scope: Scope, state: SessionState, conceptId: string): Promise<Step> {
+    const concept = conceptOf(ctx.curriculum, conceptId);
+    if (concept === null) throw new Error(`unknown concept ${conceptId}`);
+    const t = await generateTeaching(env, scope, ctx.curriculum, concept);
+    const next: SessionState = { ...state, concept_id: conceptId };
+    return {
+      state: next,
+      ext: {
+        ...cleared(ctx.ext),
+        teaching: { conceptId, text: t.text, fallback: t.fallback },
+        taught: ctx.ext.taught.includes(conceptId) ? ctx.ext.taught : [...ctx.ext.taught, conceptId],
+      },
+      taught: conceptId,
+    };
+  }
+
+  /** The bank ran out: park the session on a summary whose next action skips exhausted concepts. */
+  async function exhaustedStep(ctx: Ctx, state: SessionState, conceptId: string): Promise<Step> {
+    const mastery = await masteryMap(db, ctx.userId);
+    const seen = await seenQuestions(db, ctx.userId);
+    const rec = recommendAvoidingExhausted(ctx.curriculum, ctx.stored.targetConceptId, mastery, seen);
+    const events = await listMasteryEvents(db, ctx.userId, conceptId);
+    const last = events.at(-1);
+    return {
+      state: { ...state, status: "NEXT_ACTION", feedback: null },
+      ext: {
+        ...cleared(ctx.ext),
+        summary: {
+          conceptId,
+          state: mastery[conceptId] ?? "UNKNOWN",
+          event:
+            last === undefined
+              ? null
+              : { rule: last.rule, fromState: last.fromState, toState: last.toState, evidenceAttemptIds: last.evidenceAttemptIds },
+          nextAction: {
+            action: rec.action,
+            conceptId: rec.concept_id,
+            // The policy's own reason would claim the exhausted concept is proficient, which is not what happened.
+            reason:
+              rec.action === "complete"
+                ? "No unseen practice questions are left in this course."
+                : `No unseen practice questions are left for ${conceptOf(ctx.curriculum, conceptId)?.name ?? conceptId}; moving on.`,
+          },
+          bankExhausted: true,
+        },
+      },
+    };
+  }
+
+  /** `state` must already be in PRACTICE or TRANSFER. */
+  async function questionStep(ctx: Ctx, state: SessionState, purpose: "practice" | "retry" | "transfer", baseExt?: Ext): Promise<Step> {
+    const seen = await seenQuestions(db, ctx.userId);
+    const q = pickQuestion(ctx.curriculum, state.concept_id, purpose, seen);
+    if (q === null) return exhaustedStep(ctx, state, state.concept_id);
+    return {
+      state,
+      ext: { ...cleared(baseExt ?? ctx.ext), question: { id: q.id, purpose, hints: [], ungradedNotice: null } },
+    };
+  }
+
+  /** After the last Feedback of a transfer (or when no transfer item exists): summarise and offer the next action. */
+  async function summaryStep(ctx: Ctx, state: SessionState): Promise<Step> {
+    const mastery = await masteryMap(db, ctx.userId);
+    const conceptId = state.concept_id;
+    const events = await listMasteryEvents(db, ctx.userId, conceptId);
+    const last = events.at(-1);
+    const rec = recommend(ctx.curriculum, ctx.stored.targetConceptId, mastery);
+    return {
+      state,
+      ext: {
+        ...cleared(ctx.ext),
+        summary: {
+          conceptId,
+          state: mastery[conceptId] ?? "UNKNOWN",
+          event:
+            last === undefined
+              ? null
+              : { rule: last.rule, fromState: last.fromState, toState: last.toState, evidenceAttemptIds: last.evidenceAttemptIds },
+          nextAction: { action: rec.action, conceptId: rec.concept_id, reason: rec.reason },
+          bankExhausted: false,
+        },
+      },
+    };
+  }
+
+  /** Previews the diagnostic's mastery (including the answer being submitted), then routes the session. */
+  async function afterDiagnosticStep(
+    ctx: Ctx,
+    scope: Scope,
+    preview: { conceptId: string; attempt: MasteryAttempt } | null,
+  ): Promise<Step> {
+    const touched = [...new Set((ctx.ext.diagnostic?.items ?? []).map((i) => i.conceptId))];
+    const mastery: MasteryMap = await masteryMap(db, ctx.userId);
+    for (const id of touched) {
+      const extra = preview !== null && preview.conceptId === id ? [preview.attempt] : [];
+      mastery[id] = (await computeFor(db, ctx.userId, id, false, extra)).result.state;
+    }
+    const target = ctx.stored.targetConceptId;
+    const route = routeFor(recommend(ctx.curriculum, target, mastery), mastery);
+    const toTeaching = step(ctx.stored.state, { type: "diagnostic_complete" });
+    const base: Ext = { ...ctx.ext, diagnostic: null };
+    const baseCtx: Ctx = { ...ctx, ext: base };
+    if (route.kind === "teach") return teachingStep(baseCtx, scope, toTeaching, route.conceptId);
+    // Practice (or "already done"): the student has shown enough, so skip the lesson.
+    const conceptId = route.kind === "practice" ? route.conceptId : target;
+    const practicing = step({ ...toTeaching, concept_id: conceptId }, { type: "teaching_done" });
+    return questionStep(baseCtx, practicing, "practice", base);
+  }
+
+  // ---------- commands ----------
+
+  async function startCourse(userId: string, input: Parameters<LearningService["startCourse"]>[1]): Promise<Result<string>> {
+    const slug = input.curriculumSlug ?? env.defaultSlug;
+    if (slug === undefined) return fail("invalid_input", "curriculumSlug is required");
+    const curriculum = await env.curriculum(slug);
+    if (curriculum === null) return fail("curriculum_not_found", "curriculum not found");
+    const row = await createCourse(db, userId, {
+      curriculumId: curriculum.id,
+      selfReportedConfidence: input.selfReportedConfidence,
+      ...(input.level !== undefined && { level: input.level }),
+      ...(input.targetDate !== undefined && { targetDate: input.targetDate }),
+    });
+    return ok(row.id);
+  }
+
+  function defaultTarget(curriculum: Curriculum, mastery: MasteryMap): string | null {
+    const open = curriculum.concepts.find((c) => mastery[c.id] !== "PROFICIENT" && mastery[c.id] !== "MASTERED");
+    if (open === undefined) return curriculum.concepts.at(-1)?.id ?? null;
+    return recommend(curriculum, open.id, mastery).concept_id;
+  }
+
+  async function startSession(
+    userId: string,
+    input: { courseId: string; targetConceptId?: string },
+  ): Promise<Result<string>> {
+    const course = await getCourse(db, userId, input.courseId);
+    if (course === null) return fail("not_found", "course not found");
+    const curriculum = await env.curriculum(course.curriculumSlug);
+    if (curriculum === null) return fail("curriculum_not_found", "curriculum not found");
+    const mastery = await masteryMap(db, userId);
+    const target = input.targetConceptId ?? defaultTarget(curriculum, mastery);
+    if (target === null || conceptOf(curriculum, target) === null) return fail("invalid_target", "unknown target concept");
+
+    const seen = await seenQuestions(db, userId);
+    const order = [target, ...(conceptOf(curriculum, target)?.prerequisite_concept_ids ?? [])];
+    const items = selectDiagnostic({ curriculum, conceptId: target, seenQuestionIds: seen.ids })
+      .filter((q) => q.answer_type !== "free_text")
+      .map((q) => ({ questionId: q.id, conceptId: order.find((id) => q.concept_ids.includes(id)) ?? target }));
+
+    const state = step(newSessionState(target), { type: "start_diagnostic" });
+    const ext: Ext = { ...emptyExt(), diagnostic: { items, index: 0 } };
+    const stored = await insertSession(db, userId, { courseId: input.courseId, targetConceptId: target, state: withExt(state, ext) });
+    if (stored === null) return fail("not_found", "course not found");
+
+    if (items.length === 0) {
+      const ctx = await loadCtx(userId, stored.id);
+      if (!ctx.ok) return ctx;
+      const scope = scopeFor(ctx.value);
+      const next = await afterDiagnosticStep(ctx.value, scope, null);
+      const committed = await commitStep(ctx.value, scope, next);
+      if (!committed.ok) return committed;
+    }
+    return ok(stored.id);
+  }
+
+  async function getView(userId: string, sessionId: string): Promise<Result<SessionView>> {
+    return viewOf(userId, sessionId);
+  }
+
+  async function grade(scope: Scope, q: Question, response: string): Promise<FreeTextGrade & { gradedBy: "deterministic" | "llm" }> {
+    const det = gradeDeterministic(q, response);
+    if (det.kind === "graded") {
+      return { outcome: det.outcome, reasoningQuality: null, right: null, wrong: null, gradedBy: "deterministic" };
+    }
+    return { ...(await gradeFreeText(env, scope, q, response)), gradedBy: "llm" };
+  }
+
+  async function submitAnswer(
+    userId: string,
+    sessionId: string,
+    input: Parameters<LearningService["submitAnswer"]>[2],
+  ): Promise<Result<SessionView>> {
+    const loaded = await loadCtx(userId, sessionId);
+    if (!loaded.ok) return loaded;
+    const ctx = loaded.value;
+    const state = ctx.stored.state;
+    const status = state.status;
+    if (status !== "DIAGNOSTIC" && status !== "PRACTICE" && status !== "TRANSFER") {
+      return fail("invalid_action", `cannot submit an answer while ${status}`);
+    }
+    const diag = ctx.ext.diagnostic;
+    const diagItem = status === "DIAGNOSTIC" ? diag?.items[diag.index] : undefined;
+    const currentId = status === "DIAGNOSTIC" ? diagItem?.questionId : ctx.ext.question?.id;
+    if (currentId === undefined || input.questionId !== currentId) {
+      return fail("wrong_question", "that is not the current question");
+    }
+    if (input.response.trim() === "" || input.response.length > MAX_RESPONSE_CHARS) {
+      return fail("invalid_input", "response must be between 1 and 4000 characters");
+    }
+    const q = ctx.curriculum.questions.find((x) => x.id === currentId);
+    if (q === undefined) return fail("not_found", "question not found");
+
+    const conceptId =
+      diagItem?.conceptId ?? (q.concept_ids.includes(state.concept_id) ? state.concept_id : (q.concept_ids[0] ?? state.concept_id));
+    const concept = conceptOf(ctx.curriculum, conceptId);
+    if (concept === null) return fail("not_found", "concept not found");
+
+    const scope = scopeFor(ctx);
+    const graded = await grade(scope, q, input.response);
+    const outcome = graded.outcome;
+    const hintLevel = status === "DIAGNOSTIC" ? 0 : maxHint(ctx.ext);
+    const diagnosis: Diagnosis | null =
+      outcome === "incorrect" || outcome === "partially_correct"
+        ? await diagnose(env, scope, ctx.curriculum, concept, q, input.response, status !== "DIAGNOSTIC")
+        : null;
+
+    const isLastDiagnostic = status === "DIAGNOSTIC" && diag !== null && diag.index + 1 >= diag.items.length;
+    const next: Step | null = isLastDiagnostic
+      ? await afterDiagnosticStep(ctx, scope, {
+          conceptId,
+          attempt: {
+            id: "preview",
+            outcome,
+            max_hint_level: 0,
+            variant_group: q.variant_group,
+            is_transfer: q.is_transfer,
+            created_at: env.now().toISOString(),
+          },
+        })
+      : null;
+
+    const committed = await commit(ctx, scope, async (tx) => {
+      const attempt = await recordAttempt(tx, userId, {
+        sessionId,
+        questionId: q.id,
+        conceptId,
+        response: input.response,
+        outcome,
+        gradedBy: graded.gradedBy,
+        maxHintLevel: hintLevel,
+        selfReportedConfidence: input.selfReportedConfidence,
+        ...(graded.reasoningQuality !== null && { reasoningQuality: graded.reasoningQuality }),
+      });
+      if (attempt === null) throw new Error("attempt could not be recorded for an owned session");
+      if (hintLevel > 0) await attachHintsToAttempt(tx, userId, { sessionId, questionId: q.id, attemptId: attempt.id });
+      if (diagnosis !== null) {
+        await recordErrorDiagnosis(tx, userId, {
+          attemptId: attempt.id,
+          errorType: diagnosis.errorType,
+          misconceptionTypeId: diagnosis.misconceptionId,
+          explanation: diagnosis.explanation,
+          confidence: diagnosis.confidence,
+        });
+        if (diagnosis.misconceptionId !== null) await upsertStudentMisconception(tx, userId, diagnosis.misconceptionId, env.now());
+      }
+      // "Independent" matches core's rule: at most the first (nudge) hint.
+      if (outcome === "correct" && hintLevel <= 1) await resolveConceptMisconceptions(tx, userId, conceptId, env.now());
+
+      if (status === "DIAGNOSTIC") {
+        if (next === null) {
+          const idx = (diag?.index ?? 0) + 1;
+          return {
+            state,
+            ext: { ...ctx.ext, diagnostic: { items: diag?.items ?? [], index: idx } },
+            value: undefined,
+          };
+        }
+        for (const id of new Set((diag?.items ?? []).map((i) => i.conceptId))) {
+          await applyFor(env, tx, userId, id, false);
+        }
+        await storeRecommendation(tx, userId, sessionId, recommend(ctx.curriculum, ctx.stored.targetConceptId, await masteryMap(tx, userId)));
+        if (next.taught !== undefined) await applyFor(env, tx, userId, next.taught, true);
+        return { state: next.state, ext: next.ext, value: undefined };
+      }
+
+      if (outcome === "insufficient_evidence") {
+        const eq = ctx.ext.question;
+        return {
+          state,
+          ext: { ...ctx.ext, question: eq === null ? null : { ...eq, ungradedNotice: UNGRADED_NOTICE } },
+          value: undefined,
+        };
+      }
+
+      await applyFor(env, tx, userId, conceptId, ctx.ext.taught.includes(conceptId));
+      await storeRecommendation(tx, userId, sessionId, recommend(ctx.curriculum, ctx.stored.targetConceptId, await masteryMap(tx, userId)));
+
+      const nextState = step(state, { type: "answer_submitted", outcome });
+      const right = outcome === "correct" ? (graded.right ?? "Your answer is correct.") : (graded.right ?? (outcome === "partially_correct" ? "Part of your answer is right." : null));
+      const wrong = outcome === "correct" ? null : (graded.wrong ?? "Your answer did not match what the question asks for.");
+      return {
+        state: nextState,
+        ext: {
+          ...cleared(ctx.ext),
+          feedback: {
+            questionId: q.id,
+            attemptId: attempt.id,
+            outcome,
+            response: input.response.slice(0, STORED_RESPONSE_CHARS),
+            errorType: diagnosis?.errorType ?? null,
+            whatWasRight: right,
+            whatWasWrong: wrong,
+            why: diagnosis?.explanation ?? null,
+            nextCorrection: diagnosis?.nextCorrection ?? null,
+            misconceptionId: diagnosis?.misconceptionId ?? null,
+          },
+        },
+        value: undefined,
+      };
+    });
+    if (!committed.ok) return committed;
+    return viewOf(userId, sessionId);
+  }
+
+  async function requestHint(
+    userId: string,
+    sessionId: string,
+    input: Parameters<LearningService["requestHint"]>[2],
+  ): Promise<Result<HintResult>> {
+    const loaded = await loadCtx(userId, sessionId);
+    if (!loaded.ok) return loaded;
+    const ctx = loaded.value;
+    const status = ctx.stored.state.status;
+    if (status !== "PRACTICE" && status !== "TRANSFER") return fail("invalid_action", `hints are not available while ${status}`);
+    const eq = ctx.ext.question;
+    if (eq === null || eq.id !== input.questionId) return fail("wrong_question", "that is not the current question");
+    const level = maxHint(ctx.ext) + 1;
+    if (level > MAX_HINT_LEVEL) return fail("hint_limit", "all hint levels have been used");
+    if (level === MAX_HINT_LEVEL && input.confirmFullSolution !== true) {
+      return fail("confirmation_required", "the full solution needs confirmFullSolution: true");
+    }
+    const q = ctx.curriculum.questions.find((x) => x.id === eq.id);
+    const concept = conceptOf(ctx.curriculum, ctx.stored.state.concept_id);
+    if (q === undefined || concept === null) return fail("not_found", "question not found");
+
+    const scope = scopeFor(ctx);
+    const hint = await generateHint(env, scope, concept, q, level, eq.hints.map((h) => h.text));
+    if (hint === null) return fail("hint_unavailable", "a hint is not available right now; try again later");
+
+    const committed = await commit(ctx, scope, async (tx) => {
+      await recordHintEvent(tx, userId, { sessionId, questionId: q.id, level, content: hint.text });
+      return {
+        state: ctx.stored.state,
+        ext: { ...ctx.ext, question: { ...eq, hints: [...eq.hints, { level, text: hint.text, fallback: hint.fallback }] } },
+        value: { level, text: hint.text, fallback: hint.fallback },
+      };
+    });
+    return committed;
+  }
+
+  async function continueSession(userId: string, sessionId: string): Promise<Result<SessionView>> {
+    const loaded = await loadCtx(userId, sessionId);
+    if (!loaded.ok) return loaded;
+    const ctx = loaded.value;
+    const scope = scopeFor(ctx);
+    const state = ctx.stored.state;
+
+    const built = await buildContinue(ctx, scope, state);
+    if (!("state" in built)) return built;
+    return commitStep(ctx, scope, built);
+  }
+
+  async function buildContinue(
+    ctx: Ctx,
+    scope: Scope,
+    state: SessionState,
+  ): Promise<Step | { ok: false; error: LearningError }> {
+    const invalid = fail("invalid_action", `nothing to continue from ${state.status}`);
+    switch (state.status) {
+      case "TEACHING":
+        return questionStep(ctx, step(state, { type: "teaching_done" }), "practice");
+      case "RETEACH":
+        return questionStep(ctx, step(state, { type: "reteach_done" }), "retry");
+      case "PRACTICE":
+      case "TRANSFER": {
+        const eq = ctx.ext.question;
+        if (eq === null || eq.ungradedNotice === null) return invalid;
+        return questionStep(ctx, state, eq.purpose);
+      }
+      case "FEEDBACK":
+        return continueFromFeedback(ctx, scope, state);
+      case "PREREQUISITE_CHECK": {
+        const target = ctx.ext.prerequisite?.conceptId ?? state.concept_id;
+        const next = step(state, { type: "prerequisite_check_done", concept_id: target });
+        return teachingStep(ctx, scope, next, target);
+      }
+      case "NEXT_ACTION":
+      case "MASTERY_UPDATE": {
+        const summary = ctx.ext.summary;
+        if (summary === null) return invalid;
+        const mastery = await masteryMap(db, ctx.userId);
+        const route = routeFor(
+          { action: summary.nextAction.action, concept_id: summary.nextAction.conceptId, reason: summary.nextAction.reason },
+          mastery,
+        );
+        const from: SessionState = state.status === "MASTERY_UPDATE" ? step(state, { type: "mastery_updated" }) : state;
+        if (route.kind === "complete") {
+          return { state: step(from, { type: "next_action_chosen", action: "complete" }), ext: cleared(ctx.ext) };
+        }
+        const chosen = step(from, { type: "next_action_chosen", action: route.kind, concept_id: route.conceptId });
+        return route.kind === "teach" ? teachingStep(ctx, scope, chosen, route.conceptId) : questionStep(ctx, chosen, "practice");
+      }
+      case "CREATED":
+      case "DIAGNOSTIC":
+      case "COMPLETED":
+      case "PAUSED":
+        return invalid;
+    }
+  }
+
+  async function continueFromFeedback(ctx: Ctx, scope: Scope, state: SessionState): Promise<Step> {
+    const fb = ctx.ext.feedback;
+    const from = state.feedback?.from ?? "practice";
+    if (from === "transfer") {
+      const done = step(step(state, { type: "feedback_acknowledged" }), { type: "mastery_updated" });
+      return summaryStep(ctx, done);
+    }
+    if (state.feedback?.outcome === "correct") {
+      const seen = await seenQuestions(db, ctx.userId);
+      if (pickQuestion(ctx.curriculum, state.concept_id, "transfer", seen) === null) {
+        // No transfer item left: treat the practice as the closing step and summarise.
+        const asTransfer: SessionState = { ...state, feedback: { from: "transfer", outcome: "correct" } };
+        return summaryStep(ctx, step(step(asTransfer, { type: "feedback_acknowledged" }), { type: "mastery_updated" }));
+      }
+      return questionStep(ctx, step(state, { type: "feedback_acknowledged" }), "transfer");
+    }
+    const next = step(state, { type: "feedback_acknowledged" });
+    if (next.status === "PREREQUISITE_CHECK") {
+      const mastery = await masteryMap(db, ctx.userId);
+      const rec = recommend(ctx.curriculum, state.concept_id, mastery);
+      const conceptId = rec.action === "prerequisite_check" ? rec.concept_id : state.concept_id;
+      const reason = rec.action === "prerequisite_check" ? rec.reason : "No weaker prerequisite was found, so we will revisit this concept from the start.";
+      return { state: next, ext: { ...cleared(ctx.ext), prerequisite: { conceptId, reason } } };
+    }
+    const concept = conceptOf(ctx.curriculum, state.concept_id);
+    const q = fb === null ? undefined : ctx.curriculum.questions.find((x) => x.id === fb.questionId);
+    if (concept === null || fb === null || q === undefined) {
+      return { state: next, ext: { ...cleared(ctx.ext), reteach: { text: concept?.description ?? "", fallback: true } } };
+    }
+    const text = await generateReteach(env, scope, ctx.curriculum, concept, q, fb.response, {
+      errorType: fb.errorType ?? "unknown",
+      explanation: fb.why ?? "The answer was not correct.",
+    });
+    return { state: next, ext: { ...cleared(ctx.ext), reteach: text } };
+  }
+
+  async function pauseResume(userId: string, sessionId: string, type: "pause" | "resume"): Promise<Result<SessionView>> {
+    const loaded = await loadCtx(userId, sessionId);
+    if (!loaded.ok) return loaded;
+    const ctx = loaded.value;
+    const r = transition(ctx.stored.state, { type });
+    if (!r.ok) return fail("invalid_action", r.error);
+    return commitStep(ctx, scopeFor(ctx), { state: r.state, ext: ctx.ext });
+  }
+
+  async function getDashboard(userId: string): Promise<Dashboard> {
+    const courses = await listCourses(db, userId);
+    const records = await listMasteryRecords(db, userId);
+    const curricula = new Map<string, Curriculum>();
+    for (const c of courses) {
+      const cur = await env.curriculum(c.curriculumSlug);
+      if (cur !== null) curricula.set(c.curriculumSlug, cur);
+    }
+    const names = new Map<string, string>();
+    for (const cur of curricula.values()) for (const k of cur.concepts) names.set(k.id, k.name);
+    const nameOf = (id: string): string => names.get(id) ?? id;
+    const stateOf = (id: string) => records.find((r) => r.conceptId === id)?.state ?? "UNKNOWN";
+
+    const dashCourses: Dashboard["courses"] = [];
+    for (const c of courses) {
+      const cur = curricula.get(c.curriculumSlug);
+      const mastery: Dashboard["courses"][number]["mastery"] = [];
+      for (const k of cur?.concepts ?? []) {
+        const last = (await listMasteryEvents(db, userId, k.id)).at(-1);
+        mastery.push({
+          conceptId: k.id,
+          name: k.name,
+          state: stateOf(k.id),
+          latestEvent:
+            last === undefined
+              ? null
+              : {
+                  rule: last.rule,
+                  fromState: last.fromState,
+                  toState: last.toState,
+                  evidenceAttemptIds: last.evidenceAttemptIds,
+                  createdAt: last.createdAt.toISOString(),
+                },
+        });
+      }
+      dashCourses.push({
+        courseId: c.course.id,
+        curriculumSlug: c.curriculumSlug,
+        title: c.curriculumTitle,
+        status: c.course.status,
+        createdAt: c.course.createdAt.toISOString(),
+        mastery,
+      });
+    }
+
+    const weakConcepts: Dashboard["weakAreas"]["concepts"] = [];
+    const seenConcepts = new Set<string>();
+    for (const c of dashCourses) {
+      for (const m of c.mastery) {
+        if ((m.state === "DEVELOPING" || m.state === "REGRESSED") && !seenConcepts.has(m.conceptId)) {
+          seenConcepts.add(m.conceptId);
+          weakConcepts.push({ conceptId: m.conceptId, name: m.name, state: m.state });
+        }
+      }
+    }
+    const misconceptions = (await listStudentMisconceptions(db, userId))
+      .filter((m) => m.status === "active")
+      .map((m) => ({
+        misconceptionId: m.misconceptionTypeId,
+        conceptId: m.conceptId,
+        conceptName: nameOf(m.conceptId),
+        description: m.description,
+        evidenceCount: m.evidenceCount,
+      }));
+
+    const recent = (await listUserAttempts(db, userId, { limit: RECENT_ACTIVITY })).map((a) => ({
+      attemptId: a.id,
+      conceptId: a.conceptId,
+      conceptName: nameOf(a.conceptId),
+      questionId: a.questionId,
+      outcome: a.outcome,
+      maxHintLevel: a.maxHintLevel,
+      createdAt: a.createdAt.toISOString(),
+    }));
+
+    const latest = (await listRecommendations(db, userId))[0];
+    const sessions = await listSessions(db, userId);
+    return {
+      courses: dashCourses,
+      weakAreas: { concepts: weakConcepts, misconceptions },
+      recentActivity: recent,
+      nextRecommendedAction:
+        latest === undefined
+          ? null
+          : {
+              action: latest.action,
+              conceptId: latest.conceptId,
+              conceptName: nameOf(latest.conceptId),
+              reason: latest.reason,
+              sessionId: latest.sessionId,
+              createdAt: latest.createdAt.toISOString(),
+            },
+      resumableSessions: sessions
+        .filter((s) => s.state.status !== "COMPLETED")
+        .map((s) => ({
+          sessionId: s.id,
+          courseId: s.courseId,
+          status: s.state.status,
+          conceptId: s.state.concept_id,
+          conceptName: nameOf(s.state.concept_id),
+          startedAt: s.startedAt.toISOString(),
+        })),
+    };
+  }
+
+  return {
+    startCourse,
+    startSession,
+    getView,
+    submitAnswer,
+    requestHint,
+    continue: continueSession,
+    pause: (userId, sessionId) => pauseResume(userId, sessionId, "pause"),
+    resume: (userId, sessionId) => pauseResume(userId, sessionId, "resume"),
+    getDashboard,
+  };
+}

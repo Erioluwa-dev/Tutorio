@@ -1,4 +1,4 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, isNull } from "drizzle-orm";
 import type { AttemptOutcome, MasteryAttempt } from "@tutorio/core";
 import type { Db } from "../client";
 import { attempt, hintEvent, learningSession, question } from "../schema";
@@ -95,4 +95,25 @@ export async function recordHintEvent(
     .returning();
   if (row === undefined) throw new Error("hint insert returned no row");
   return row;
+}
+
+/** Links hints requested before an answer to the attempt they preceded; returns how many rows changed. */
+export async function attachHintsToAttempt(
+  db: Db,
+  userId: string,
+  input: { sessionId: string; questionId: string; attemptId: string },
+): Promise<number> {
+  const rows = await db
+    .update(hintEvent)
+    .set({ attemptId: input.attemptId })
+    .where(
+      and(
+        eq(hintEvent.userId, userId),
+        eq(hintEvent.sessionId, input.sessionId),
+        eq(hintEvent.questionId, input.questionId),
+        isNull(hintEvent.attemptId),
+      ),
+    )
+    .returning({ id: hintEvent.id });
+  return rows.length;
 }
