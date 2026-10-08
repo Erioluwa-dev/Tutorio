@@ -81,11 +81,11 @@ describe("computeMastery", () => {
       expect(r.state).toBe("INTRODUCED");
     });
 
-    test("an independent correct after the lock unlocks only post-lock evidence", () => {
-      const post = at("correct", "g4");
-      const r = run("INTRODUCED", [...earlier(), at("incorrect", "g3", { hint: 5 }), post]);
-      expect(r.state).toBe("DEVELOPING");
-      expect(r.event?.evidence_attempt_ids).toEqual([post.id]);
+    test("an independent correct after the lock restores earlier evidence", () => {
+      const prior = earlier();
+      const r = run("INTRODUCED", [...prior, at("incorrect", "g3", { hint: 5 }), at("correct", "g4")]);
+      expect(r.state).toBe("PROFICIENT");
+      expect(r.event?.evidence_attempt_ids).toEqual(prior.map((a) => a.id));
     });
 
     test("a hinted (2-4) correct after the lock does not unlock", () => {

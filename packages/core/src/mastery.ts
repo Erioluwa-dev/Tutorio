@@ -55,9 +55,9 @@ interface Evaluation {
 function evidenceWindow(counted: readonly MasteryAttempt[]): readonly MasteryAttempt[] {
   const lock = counted.findLastIndex((a) => a.max_hint_level >= 5);
   if (lock < 0) return counted;
-  const after = counted.slice(lock + 1);
-  // Everything before the lock stays excluded once unlocked: the student must re-earn it.
-  return after.some((a) => a.outcome === "correct" && isIndependent(a)) ? after : [];
+  // Earlier independent work stays valid evidence; the full solution only pauses increases until a fresh independent solve.
+  const unlocked = counted.slice(lock + 1).some((a) => a.outcome === "correct" && isIndependent(a));
+  return unlocked ? counted : [];
 }
 
 function evaluate(counted: readonly MasteryAttempt[], taught: boolean, all: readonly MasteryAttempt[]): Evaluation {
