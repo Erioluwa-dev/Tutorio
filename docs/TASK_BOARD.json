@@ -39,7 +39,7 @@
       "owner": "architect",
       "phase": 0,
       "depends_on": [],
-      "status": "todo",
+      "status": "done",
       "title": "Review document pack"
     },
     {
@@ -49,7 +49,7 @@
       "depends_on": [
         "O-001"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Define MVP domain model and session state machine"
     },
     {
@@ -59,7 +59,7 @@
       "depends_on": [
         "O-001"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Define agent contracts and JSON schemas"
     },
     {
@@ -91,7 +91,7 @@
       "depends_on": [
         "O-002"
       ],
-      "status": "done",
+      "status": "awaiting_human_review",
       "title": "Author recursion curriculum seed (human-reviewed answer keys)"
     },
     {
@@ -112,7 +112,7 @@
       "depends_on": [
         "O-001"
       ],
-      "status": "todo",
+      "status": "not_needed",
       "title": "Inspect repository structure"
     },
     {
@@ -122,7 +122,7 @@
       "depends_on": [
         "H-001"
       ],
-      "status": "todo",
+      "status": "not_needed",
       "title": "Identify auth/database/UI/API conventions"
     },
     {
@@ -132,7 +132,7 @@
       "depends_on": [
         "H-001"
       ],
-      "status": "todo",
+      "status": "not_needed",
       "title": "Find relevant dependencies and reusable utilities"
     },
     {
@@ -142,7 +142,7 @@
       "depends_on": [
         "O-005"
       ],
-      "status": "todo",
+      "status": "not_needed",
       "title": "Research chosen runtime provider SDK/API requirements"
     },
     {
@@ -154,7 +154,7 @@
         "H-003",
         "H-004"
       ],
-      "status": "todo",
+      "status": "not_needed",
       "title": "Produce implementation map (docs/research/repo-map.md)"
     },
     {
@@ -165,7 +165,7 @@
         "O-005",
         "H-005"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Application shell"
     },
     {
@@ -175,7 +175,7 @@
       "depends_on": [
         "S-001"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Authentication"
     },
     {
@@ -185,7 +185,7 @@
       "depends_on": [
         "S-001"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Database schema and migrations"
     },
     {
@@ -196,7 +196,7 @@
         "S-002",
         "S-003"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Course/topic/session APIs"
     },
     {
@@ -206,7 +206,7 @@
       "depends_on": [
         "S-004"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Basic learning-session UI"
     },
     {
@@ -216,7 +216,7 @@
       "depends_on": [
         "S-001"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "AI model gateway abstraction"
     },
     {
@@ -227,7 +227,7 @@
         "S-006",
         "S-003"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Structured agent invocation"
     },
     {
@@ -239,7 +239,7 @@
         "S-005",
         "H-009"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Diagnostic flow"
     },
     {
@@ -250,7 +250,7 @@
         "S-007",
         "S-008"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Teacher agent"
     },
     {
@@ -260,7 +260,7 @@
       "depends_on": [
         "S-008"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Practice-question selection from question bank"
     },
     {
@@ -271,7 +271,7 @@
         "S-007",
         "S-010"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Answer evaluation"
     },
     {
@@ -281,7 +281,7 @@
       "depends_on": [
         "S-011"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Error diagnosis"
     },
     {
@@ -292,7 +292,7 @@
         "S-009",
         "S-010"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Hint ladder"
     },
     {
@@ -303,7 +303,7 @@
         "S-012",
         "S-013"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Reteach/retry/transfer loop"
     },
     {
@@ -313,7 +313,7 @@
       "depends_on": [
         "S-011"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Mastery update rules and audit trail"
     },
     {
@@ -324,7 +324,7 @@
         "S-014",
         "S-015"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Persistent progress and basic dashboard"
     },
     {
@@ -334,7 +334,7 @@
       "depends_on": [
         "S-015"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Unit tests for domain utilities"
     },
     {
@@ -344,7 +344,7 @@
       "depends_on": [
         "S-007"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Schema validation tests"
     },
     {
@@ -365,7 +365,7 @@
         "S-003",
         "C-001"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Migrations/data fixtures and curriculum seed loader"
     },
     {
@@ -375,7 +375,7 @@
       "depends_on": [
         "S-007"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Telemetry fields"
     },
     {

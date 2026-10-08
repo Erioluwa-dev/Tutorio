@@ -1,0 +1,78 @@
+"use server";
+
+import { headers } from "next/headers";
+import { redirect } from "next/navigation";
+import { revalidatePath } from "next/cache";
+import {
+  formToObject,
+  requestHintFlow,
+  sessionStepFlow,
+  startCourseFlow,
+  startSessionFlow,
+  submitAnswerFlow,
+  withUser,
+  type ActionResult,
+  type FormState,
+  type Outcome,
+  type SessionStep,
+} from "@/lib/learning-actions";
+import { getAuth, getLearning } from "@/lib/server";
+
+async function authed<T>(run: (userId: string) => Promise<Outcome<T>>): Promise<Outcome<T>> {
+  const result = await withUser(async () => getAuth().api.getSession({ headers: await headers() }), run);
+  if (!result.authenticated) redirect("/sign-in");
+  return result.outcome;
+}
+
+function toState(outcome: Outcome<unknown>, sessionId?: string): FormState {
+  // A stale view is the usual cause of a rejected step, so show the fresh one.
+  if (sessionId !== undefined && (outcome.ok || outcome.refresh === true)) revalidatePath(`/learn/${sessionId}`);
+  return { error: outcome.ok ? null : outcome.message };
+}
+
+export async function startCourseAction(_prev: FormState, form: FormData): Promise<FormState> {
+  const outcome = await authed((userId) => startCourseFlow(getLearning(), userId, formToObject(form)));
+  if (outcome.ok) redirect(`/learn/${outcome.value}`);
+  return toState(outcome);
+}
+
+export async function startSessionAction(_prev: FormState, form: FormData): Promise<FormState> {
+  const outcome = await authed((userId) => startSessionFlow(getLearning(), userId, formToObject(form)));
+  if (outcome.ok) redirect(`/learn/${outcome.value}`);
+  return toState(outcome);
+}
+
+export async function submitAnswerAction(sessionId: string, _prev: FormState, form: FormData): Promise<FormState> {
+  const outcome = await authed((userId) => submitAnswerFlow(getLearning(), userId, sessionId, formToObject(form)));
+  return toState(outcome, sessionId);
+}
+
+export async function requestHintAction(
+  sessionId: string,
+  questionId: string,
+  confirmFullSolution: boolean,
+): Promise<ActionResult<{ level: number; text: string }>> {
+  const outcome = await authed((userId) =>
+    requestHintFlow(getLearning(), userId, sessionId, { questionId, confirmFullSolution }),
+  );
+  if (!outcome.ok && outcome.refresh === true) revalidatePath(`/learn/${sessionId}`);
+  return outcome.ok ? { ok: true, value: outcome.value } : { ok: false, message: outcome.message };
+}
+
+async function step(kind: SessionStep, sessionId: string): Promise<FormState> {
+  const outcome = await authed((userId) => sessionStepFlow(getLearning(), userId, kind, sessionId));
+  return toState(outcome, sessionId);
+}
+
+export async function continueAction(sessionId: string): Promise<FormState> {
+  return step("continue", sessionId);
+}
+
+export async function pauseAction(sessionId: string): Promise<FormState> {
+  return step("pause", sessionId);
+}
+
+export async function resumeAction(sessionId: string): Promise<FormState> {
+  return step("resume", sessionId);
+}
+

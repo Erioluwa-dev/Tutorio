@@ -1,5 +1,9 @@
+import { createDefaultProviders, createGateway, defaultConfig } from "@tutorio/ai";
 import { createDb, type Db } from "@tutorio/db";
+import { createLearningService, createRunBuffer, type LearningService } from "@tutorio/learning";
 import { createAuth, type Auth } from "./auth";
+
+const LEARNING_CURRICULUM = "recursion";
 
 function requireEnv(name: string): string {
   const value = process.env[name];
@@ -24,4 +28,25 @@ export function getAuth(): Auth {
     baseURL: requireEnv("BETTER_AUTH_URL"),
   });
   return auth;
+}
+
+let learning: LearningService | undefined;
+
+export function getLearning(): LearningService {
+  if (learning === undefined) {
+    const runs = createRunBuffer();
+    const gateway = createGateway({
+      config: defaultConfig,
+      providers: createDefaultProviders(process.env),
+      onRun: runs.onRun,
+    });
+    learning = createLearningService({
+      db: getDb(),
+      gateway,
+      now: () => new Date(),
+      runs,
+      curriculumSlug: LEARNING_CURRICULUM,
+    });
+  }
+  return learning;
 }

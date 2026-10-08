@@ -1,0 +1,188 @@
+import type { LearningError, LearningErrorCode, LearningService, Result } from "@tutorio/learning";
+import { z } from "zod";
+
+/** What the UI sees from a mutation; never carries raw service messages. */
+export type ActionResult<T> = { ok: true; value: T } | { ok: false; message: string };
+
+export interface FormState {
+  error: string | null;
+}
+
+export const initialFormState: FormState = { error: null };
+
+export const TOPICS = [{ slug: "recursion", label: "Recursion" }] as const;
+
+const FRIENDLY: Record<LearningErrorCode, string> = {
+  not_found: "We could not find that. It may have been removed.",
+  curriculum_not_found: "That topic is not available yet.",
+  invalid_target: "That concept cannot be started right now.",
+  invalid_input: "Please check your answer and try again.",
+  invalid_action: "That step is not available right now. We refreshed the page for you.",
+  wrong_question: "That question is no longer current. We refreshed the page for you.",
+  confirmation_required: "Please confirm before showing the full solution.",
+  hint_limit: "You have used all the hints for this question.",
+  hint_unavailable: "No further hint is available for this question.",
+  conflict: "This screen was out of date, so we refreshed it. Please try again.",
+};
+
+const GENERIC = "Something went wrong. Please try again.";
+const SIGNED_OUT = "Your session has ended. Please sign in again.";
+const INVALID_FORM = "Please check the form and try again.";
+
+export function friendlyMessage(code: LearningErrorCode): string {
+  // Widened so a code added to the service later still gets a safe message.
+  const known: Partial<Record<string, string>> = FRIENDLY;
+  return known[code] ?? GENERIC;
+}
+
+/** Codes after which the on-screen view is stale and should be reloaded. */
+export function shouldRefresh(code: LearningErrorCode): boolean {
+  return code === "conflict" || code === "invalid_action" || code === "wrong_question";
+}
+
+export type Outcome<T> = ActionResult<T> & { refresh?: boolean };
+
+function failure(error: LearningError): Outcome<never> {
+  return { ok: false, message: friendlyMessage(error.code), refresh: shouldRefresh(error.code) };
+}
+
+function fromResult<T, U>(result: Result<T>, map: (value: T) => U): Outcome<U> {
+  return result.ok ? { ok: true, value: map(result.value) } : failure(result.error);
+}
+
+const invalid = (): Outcome<never> => ({ ok: false, message: INVALID_FORM });
+
+// --- Authentication -------------------------------------------------------
+
+export interface SessionLike {
+  user: { id: string };
+}
+
+export type Authenticated<T> = { authenticated: true; outcome: Outcome<T> } | { authenticated: false };
+
+/** The only source of a user id: the server-side session, never client input. */
+export async function withUser<T>(
+  getSession: () => Promise<SessionLike | null>,
+  run: (userId: string) => Promise<Outcome<T>>,
+): Promise<Authenticated<T>> {
+  const session = await getSession();
+  if (session === null) return { authenticated: false };
+  return { authenticated: true, outcome: await run(session.user.id) };
+}
+
+export const signedOutMessage = SIGNED_OUT;
+
+// --- Input schemas (unknown keys, such as a client-supplied userId, are stripped) ---
+
+const confidence = z.enum(["low", "medium", "high"]);
+const id = z.string().trim().min(1).max(200);
+
+const startCourseSchema = z.object({
+  topic: z.enum(TOPICS.map((t) => t.slug) as [string, ...string[]]),
+  selfReportedConfidence: confidence,
+  level: z.string().trim().max(100).optional(),
+  targetDate: z
+    .string()
+    .trim()
+    .regex(/^\d{4}-\d{2}-\d{2}$/)
+    .optional(),
+});
+
+const answerSchema = z.object({
+  questionId: id,
+  response: z.string().trim().min(1).max(5000),
+  selfReportedConfidence: confidence,
+});
+
+const hintSchema = z.object({ questionId: id, confirmFullSolution: z.boolean().optional() });
+const startSessionSchema = z.object({ courseId: id, targetConceptId: id.optional() });
+const sessionIdSchema = id;
+
+/** Empty form fields arrive as "" and mean "not provided". */
+export function formToObject(form: FormData): Record<string, unknown> {
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of form.entries()) {
+    if (typeof value === "string" && value !== "") out[key] = value;
+  }
+  return out;
+}
+
+// --- Testable operations: userId + untrusted input ---------------------------
+
+export async function startCourseFlow(
+  learning: LearningService,
+  userId: string,
+  raw: unknown,
+): Promise<Outcome<string>> {
+  const parsed = startCourseSchema.safeParse(raw);
+  if (!parsed.success) return invalid();
+  const { topic, selfReportedConfidence, level, targetDate } = parsed.data;
+  const date = targetDate === undefined ? undefined : new Date(`${targetDate}T00:00:00.000Z`);
+  if (date !== undefined && Number.isNaN(date.getTime())) return invalid();
+  const course = await learning.startCourse(userId, {
+    curriculumSlug: topic,
+    selfReportedConfidence,
+    ...(level === undefined ? {} : { level }),
+    ...(date === undefined ? {} : { targetDate: date }),
+  });
+  if (!course.ok) return failure(course.error);
+  return fromResult(await learning.startSession(userId, { courseId: course.value }), (v) => v);
+}
+
+export async function startSessionFlow(
+  learning: LearningService,
+  userId: string,
+  raw: unknown,
+): Promise<Outcome<string>> {
+  const parsed = startSessionSchema.safeParse(raw);
+  if (!parsed.success) return invalid();
+  const { courseId, targetConceptId } = parsed.data;
+  return fromResult(
+    await learning.startSession(userId, { courseId, ...(targetConceptId === undefined ? {} : { targetConceptId }) }),
+    (v) => v,
+  );
+}
+
+export async function submitAnswerFlow(
+  learning: LearningService,
+  userId: string,
+  sessionId: unknown,
+  raw: unknown,
+): Promise<Outcome<null>> {
+  const sid = sessionIdSchema.safeParse(sessionId);
+  const parsed = answerSchema.safeParse(raw);
+  if (!sid.success || !parsed.success) return invalid();
+  return fromResult(await learning.submitAnswer(userId, sid.data, parsed.data), () => null);
+}
+
+export async function requestHintFlow(
+  learning: LearningService,
+  userId: string,
+  sessionId: unknown,
+  raw: unknown,
+): Promise<Outcome<{ level: number; text: string }>> {
+  const sid = sessionIdSchema.safeParse(sessionId);
+  const parsed = hintSchema.safeParse(raw);
+  if (!sid.success || !parsed.success) return invalid();
+  const { questionId, confirmFullSolution } = parsed.data;
+  return fromResult(
+    await learning.requestHint(userId, sid.data, {
+      questionId,
+      ...(confirmFullSolution === undefined ? {} : { confirmFullSolution }),
+    }),
+    (h) => ({ level: h.level, text: h.text }),
+  );
+}
+
+export type SessionStep = "continue" | "pause" | "resume";
+
+export async function sessionStepFlow(
+  learning: LearningService,
+  userId: string,
+  step: SessionStep,
+  sessionId: unknown,
+): Promise<Outcome<null>> {
+  const sid = sessionIdSchema.safeParse(sessionId);
+  if (!sid.success) return invalid();
+  return fromResult(await learning[step](userId, sid.data), () => null);
+}

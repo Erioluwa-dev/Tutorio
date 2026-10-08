@@ -5,7 +5,8 @@ import { getAuth } from "@/lib/server";
 
 export const dynamic = "force-dynamic";
 
-export default async function DashboardLayout({ children }: { children: ReactNode }) {
+// Pages and actions re-check the session themselves; layouts don't re-render on every navigation.
+export default async function AppLayout({ children }: { children: ReactNode }) {
   const session = await getAuth().api.getSession({ headers: await headers() });
   if (!session) redirect("/sign-in");
   return <>{children}</>;
