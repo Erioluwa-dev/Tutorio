@@ -1,0 +1,233 @@
+import { beforeAll, describe, expect, test } from "bun:test";
+import { recursionCurriculum } from "@tutorio/content";
+import { computeMastery, createSession as newSessionState, transition } from "@tutorio/core";
+import {
+  applyMasteryResult,
+  createCourse,
+  createSession,
+  createTestDb,
+  getMasteryRecord,
+  getSession,
+  listMasteryAttempts,
+  listMasteryEvents,
+  loadCurriculum,
+  recordAttempt,
+  recordHintEvent,
+  saveSessionState,
+  seedCurriculum,
+  insertAgentRun,
+  insertRecommendation,
+  user,
+  type Db,
+} from "./index";
+
+const NOW = new Date("2026-01-01T00:00:00Z");
+const at = (m: number): Date => new Date(NOW.getTime() + m * 60_000);
+
+async function addUser(db: Db, id: string): Promise<void> {
+  await db.insert(user).values({ id, name: id, email: `${id}@example.com` });
+}
+
+async function setup(): Promise<{ db: Db; sessionId: string; courseId: string }> {
+  const db = await createTestDb();
+  await seedCurriculum(db, recursionCurriculum);
+  await addUser(db, "alice");
+  await addUser(db, "bob");
+  const course = await createCourse(db, "alice", { curriculumId: recursionCurriculum.id, selfReportedConfidence: "low" });
+  const s = await createSession(db, "alice", { courseId: course.id, targetConceptId: "base-case", state: newSessionState("base-case") });
+  if (s === null) throw new Error("session not created");
+  return { db, sessionId: s.id, courseId: course.id };
+}
+
+function questionFor(conceptId: string, transfer: boolean, skip: string[] = []): string {
+  const q = recursionCurriculum.questions.find(
+    (x) => x.concept_ids.includes(conceptId) && x.is_transfer === transfer && !skip.includes(x.variant_group),
+  );
+  if (q === undefined) throw new Error("no question");
+  return q.id;
+}
+
+describe("curriculum", () => {
+  test("seed + load round-trips exactly and seeding is idempotent", async () => {
+    const db = await createTestDb();
+    await seedCurriculum(db, recursionCurriculum);
+    await seedCurriculum(db, recursionCurriculum);
+    expect(await loadCurriculum(db, recursionCurriculum.slug)).toEqual(recursionCurriculum);
+    expect(await loadCurriculum(db, "nope")).toBeNull();
+  });
+
+  test("re-seeding edited content keeps questions that students have attempted", async () => {
+    const { db, sessionId } = await setup();
+    const questionId = questionFor("base-case", false);
+    await recordAttempt(db, "alice", { sessionId, questionId, conceptId: "base-case", response: "a", outcome: "correct", gradedBy: "deterministic" });
+    const edited = {
+      ...recursionCurriculum,
+      version: "0.1.1",
+      questions: recursionCurriculum.questions.map((q) => (q.id === questionId ? { ...q, prompt: `${q.prompt} (edited)` } : q)),
+    };
+    await seedCurriculum(db, edited);
+    expect(await loadCurriculum(db, edited.slug)).toEqual(edited);
+  });
+
+  test("removing a question that has attempts fails instead of orphaning evidence", async () => {
+    const { db, sessionId } = await setup();
+    const questionId = questionFor("base-case", false);
+    await recordAttempt(db, "alice", { sessionId, questionId, conceptId: "base-case", response: "a", outcome: "correct", gradedBy: "deterministic" });
+    const removed = { ...recursionCurriculum, questions: recursionCurriculum.questions.filter((q) => q.id !== questionId) };
+    let failed = false;
+    try {
+      await seedCurriculum(db, removed);
+    } catch {
+      failed = true;
+    }
+    expect(failed).toBe(true);
+    expect(await loadCurriculum(db, recursionCurriculum.slug)).toEqual(recursionCurriculum);
+  });
+});
+
+describe("user isolation", () => {
+  let ctx: Awaited<ReturnType<typeof setup>>;
+  beforeAll(async () => {
+    ctx = await setup();
+    await recordAttempt(ctx.db, "alice", {
+      sessionId: ctx.sessionId,
+      questionId: questionFor("base-case", false),
+      conceptId: "base-case",
+      response: "a",
+      outcome: "correct",
+      gradedBy: "deterministic",
+    });
+    await applyMasteryResult(
+      ctx.db,
+      "alice",
+      "base-case",
+      { state: "DEVELOPING", event: { from_state: "UNKNOWN", to_state: "DEVELOPING", rule: "r", evidence_attempt_ids: [] } },
+      NOW,
+    );
+  });
+
+  test("other user sees nothing", async () => {
+    expect(await getSession(ctx.db, "bob", ctx.sessionId)).toBeNull();
+    expect(await listMasteryAttempts(ctx.db, "bob", "base-case")).toEqual([]);
+    expect(await getMasteryRecord(ctx.db, "bob", "base-case")).toBeNull();
+    expect(await listMasteryEvents(ctx.db, "bob", "base-case")).toEqual([]);
+  });
+
+  test("other user cannot write into someone else's session or course", async () => {
+    const st = newSessionState("base-case");
+    expect(await saveSessionState(ctx.db, "bob", ctx.sessionId, 0, st)).toEqual({ ok: false, reason: "not_found" });
+    expect(await createSession(ctx.db, "bob", { courseId: ctx.courseId, targetConceptId: "base-case", state: st })).toBeNull();
+    const input = {
+      sessionId: ctx.sessionId, questionId: questionFor("base-case", false), conceptId: "base-case",
+      response: "x", outcome: "incorrect" as const, gradedBy: "deterministic" as const,
+    };
+    expect(await recordAttempt(ctx.db, "bob", input)).toBeNull();
+    expect(await recordHintEvent(ctx.db, "bob", { sessionId: ctx.sessionId, questionId: input.questionId, level: 1, content: "h" })).toBeNull();
+  });
+
+  test("owner still sees their data", async () => {
+    expect((await listMasteryAttempts(ctx.db, "alice", "base-case")).length).toBe(1);
+    expect((await getMasteryRecord(ctx.db, "alice", "base-case"))?.state).toBe("DEVELOPING");
+  });
+});
+
+describe("session concurrency", () => {
+  test("round-trips state and rejects stale writes", async () => {
+    const { db, sessionId } = await setup();
+    const first = await getSession(db, "alice", sessionId);
+    if (first === null) throw new Error("missing");
+    expect(first.state).toEqual(newSessionState("base-case"));
+    const next = transition(first.state, { type: "start_diagnostic" });
+    if (!next.ok) throw new Error(next.error);
+
+    expect(await saveSessionState(db, "alice", sessionId, first.version, next.state)).toEqual({ ok: true, version: 1 });
+    // Replaying the same write with the old version must not apply twice.
+    expect(await saveSessionState(db, "alice", sessionId, first.version, next.state)).toEqual({ ok: false, reason: "stale" });
+    const after = await getSession(db, "alice", sessionId);
+    expect(after?.state.status).toBe("DIAGNOSTIC");
+    expect(after?.version).toBe(1);
+  });
+});
+
+describe("mastery", () => {
+  test("applyMasteryResult is a no-op without an event", async () => {
+    const { db } = await setup();
+    expect(await applyMasteryResult(db, "alice", "base-case", { state: "UNKNOWN", event: null }, NOW)).toBe(false);
+    expect(await getMasteryRecord(db, "alice", "base-case")).toBeNull();
+    expect(await listMasteryEvents(db, "alice", "base-case")).toEqual([]);
+  });
+
+  test("REGRESSED records regressed_at and recovery clears it", async () => {
+    const { db } = await setup();
+    const ev = (from: "UNKNOWN" | "PROFICIENT" | "REGRESSED", to: "PROFICIENT" | "REGRESSED") => ({
+      state: to,
+      event: { from_state: from, to_state: to, rule: "t", evidence_attempt_ids: [] },
+    });
+    await applyMasteryResult(db, "alice", "base-case", ev("UNKNOWN", "PROFICIENT"), at(1));
+    await applyMasteryResult(db, "alice", "base-case", ev("PROFICIENT", "REGRESSED"), at(2));
+    const regressed = await getMasteryRecord(db, "alice", "base-case");
+    expect(regressed?.state).toBe("REGRESSED");
+    expect(regressed?.regressedAt).toEqual(at(2));
+    await applyMasteryResult(db, "alice", "base-case", ev("REGRESSED", "PROFICIENT"), at(3));
+    expect((await getMasteryRecord(db, "alice", "base-case"))?.regressedAt).toBeNull();
+    expect((await listMasteryEvents(db, "alice", "base-case")).map((e) => e.toState)).toEqual(["PROFICIENT", "REGRESSED", "PROFICIENT"]);
+  });
+
+  test("failed event insert rolls back the record update", async () => {
+    const { db } = await setup();
+    // Unknown concept violates the FK on the record insert, so nothing may persist.
+    const bad = { state: "DEVELOPING" as const, event: { from_state: "UNKNOWN" as const, to_state: "DEVELOPING" as const, rule: "r", evidence_attempt_ids: [] } };
+    const failure = await applyMasteryResult(db, "alice", "no-such-concept", bad, NOW).then(
+      () => null,
+      (e: unknown) => e,
+    );
+    expect(failure).toBeInstanceOf(Error);
+    expect(await listMasteryEvents(db, "alice", "no-such-concept")).toEqual([]);
+  });
+
+  test("end to end: stored attempts -> computeMastery -> PROFICIENT with cited evidence", async () => {
+    const { db, sessionId } = await setup();
+    // A wrong first try, then a correct retry in another variant group, then a transfer item.
+    const q1 = questionFor("base-case", false);
+    const g1 = recursionCurriculum.questions.find((q) => q.id === q1)?.variant_group ?? "";
+    const q2 = questionFor("base-case", false, [g1]);
+    const q3 = questionFor("base-case", true);
+    const ids: string[] = [];
+    for (const [i, [questionId, outcome]] of ([[q1, "incorrect"], [q2, "correct"], [q3, "correct"]] as const).entries()) {
+      const a = await recordAttempt(db, "alice", {
+        sessionId, questionId, conceptId: "base-case", response: "r", outcome, gradedBy: "deterministic", createdAt: at(i),
+      });
+      if (a === null) throw new Error("attempt not recorded");
+      ids.push(a.id);
+    }
+    const attempts = await listMasteryAttempts(db, "alice", "base-case");
+    expect(attempts.map((a) => a.id)).toEqual(ids);
+
+    const result = computeMastery({ concept_id: "base-case", current_state: "UNKNOWN", taught: true, attempts });
+    expect(result.state).toBe("PROFICIENT");
+    expect(await applyMasteryResult(db, "alice", "base-case", result, at(10), attempts.length)).toBe(true);
+
+    const rec = await getMasteryRecord(db, "alice", "base-case");
+    expect(rec?.state).toBe("PROFICIENT");
+    expect(rec?.evidenceCount).toBe(3);
+    const events = await listMasteryEvents(db, "alice", "base-case");
+    expect(events.length).toBe(1);
+    const cited = events[0]?.evidenceAttemptIds ?? [];
+    expect(cited.length).toBeGreaterThan(0);
+    for (const id of cited) expect(ids).toContain(id);
+    expect(cited).toContain(ids[2] ?? "");
+  });
+});
+
+describe("telemetry", () => {
+  test("recommendation and agent_run inserts", async () => {
+    const { db, sessionId } = await setup();
+    const r = await insertRecommendation(db, "alice", { sessionId, conceptId: "base-case", action: "practice", reason: "why", priority: 1 });
+    expect(r.userId).toBe("alice");
+    const run = await insertAgentRun(db, {
+      sessionId, userId: "alice", traceId: "t1", role: "tutor", tier: "fast", provider: "p", model: "m",
+      status: "succeeded", output: { ok: true }, confidence: 0.9, latencyMs: 12, tokensIn: 10, tokensOut: 5, costEstimate: 0.001,
+    });
+    expect(run.traceId).toBe("t1");
+  });
+});

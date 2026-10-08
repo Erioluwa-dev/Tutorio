@@ -1,0 +1,329 @@
+import { sql } from "drizzle-orm";
+import {
+  boolean,
+  index,
+  integer,
+  jsonb,
+  pgEnum,
+  pgTable,
+  primaryKey,
+  real,
+  text,
+  timestamp,
+  uniqueIndex,
+} from "drizzle-orm/pg-core";
+import type { AnswerType, MasteryEvent as CoreMasteryEvent, SessionState } from "@tutorio/core";
+
+const ts = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
+const createdAt = () => ts("created_at").notNull().defaultNow();
+
+// ---------- enums (values mirror the string unions in @tutorio/core) ----------
+export const answerTypeEnum = pgEnum("answer_type", ["multiple_choice", "exact_value", "free_text"]);
+export const sessionStatusEnum = pgEnum("session_status", [
+  "CREATED", "DIAGNOSTIC", "TEACHING", "PRACTICE", "FEEDBACK", "RETEACH",
+  "PREREQUISITE_CHECK", "TRANSFER", "MASTERY_UPDATE", "NEXT_ACTION", "COMPLETED", "PAUSED",
+]);
+export const masteryStateEnum = pgEnum("mastery_state", [
+  "UNKNOWN", "INTRODUCED", "DEVELOPING", "PROFICIENT", "MASTERED", "REGRESSED",
+]);
+export const outcomeEnum = pgEnum("attempt_outcome", ["correct", "partially_correct", "incorrect", "insufficient_evidence"]);
+export const confidenceEnum = pgEnum("confidence_level", ["low", "medium", "high"]);
+export const gradedByEnum = pgEnum("graded_by", ["deterministic", "llm"]);
+export const errorTypeEnum = pgEnum("error_type", [
+  "conceptual", "procedural", "interpretation", "careless", "syntax_format", "unknown",
+]);
+export const misconceptionStatusEnum = pgEnum("misconception_status", ["active", "resolved"]);
+export const agentRunStatusEnum = pgEnum("agent_run_status", ["succeeded", "failed", "invalid_output", "timed_out"]);
+
+// ---------- auth (Better Auth core schema) ----------
+export const user = pgTable("user", {
+  id: text("id").primaryKey(),
+  name: text("name").notNull(),
+  email: text("email").notNull().unique(),
+  emailVerified: boolean("email_verified").notNull().default(false),
+  image: text("image"),
+  createdAt: createdAt(),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+});
+
+export const session = pgTable("session", {
+  id: text("id").primaryKey(),
+  expiresAt: ts("expires_at").notNull(),
+  token: text("token").notNull().unique(),
+  createdAt: createdAt(),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+  ipAddress: text("ip_address"),
+  userAgent: text("user_agent"),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+});
+
+export const account = pgTable("account", {
+  id: text("id").primaryKey(),
+  accountId: text("account_id").notNull(),
+  providerId: text("provider_id").notNull(),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  accessToken: text("access_token"),
+  refreshToken: text("refresh_token"),
+  idToken: text("id_token"),
+  accessTokenExpiresAt: ts("access_token_expires_at"),
+  refreshTokenExpiresAt: ts("refresh_token_expires_at"),
+  scope: text("scope"),
+  password: text("password"),
+  createdAt: createdAt(),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+});
+
+export const verification = pgTable("verification", {
+  id: text("id").primaryKey(),
+  identifier: text("identifier").notNull(),
+  value: text("value").notNull(),
+  expiresAt: ts("expires_at").notNull(),
+  createdAt: createdAt(),
+  updatedAt: ts("updated_at").notNull().defaultNow(),
+});
+
+// Our own profile data lives apart from `user` so Better Auth owns that table's shape.
+export const userProfile = pgTable("user_profile", {
+  userId: text("user_id").primaryKey().references(() => user.id, { onDelete: "cascade" }),
+  preferences: jsonb("preferences").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+  createdAt: createdAt(),
+});
+
+// ---------- curriculum (shared, seeded) ----------
+export const curriculum = pgTable("curriculum", {
+  id: text("id").primaryKey(),
+  slug: text("slug").notNull().unique(),
+  title: text("title").notNull(),
+  version: text("version").notNull(),
+  status: text("status").notNull(),
+});
+
+export const concept = pgTable(
+  "concept",
+  {
+    id: text("id").primaryKey(),
+    curriculumId: text("curriculum_id").notNull().references(() => curriculum.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    description: text("description").notNull(),
+    difficulty: integer("difficulty").notNull(),
+    // Curriculum order drives "next concept" decisions, so it must survive storage.
+    position: integer("position").notNull(),
+  },
+  (t) => [index("concept_curriculum_idx").on(t.curriculumId)],
+);
+
+export const conceptPrerequisite = pgTable(
+  "concept_prerequisite",
+  {
+    conceptId: text("concept_id").notNull().references(() => concept.id, { onDelete: "cascade" }),
+    prerequisiteId: text("prerequisite_id").notNull().references(() => concept.id, { onDelete: "cascade" }),
+    position: integer("position").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.conceptId, t.prerequisiteId] })],
+);
+
+export interface QuestionOptionJson {
+  id: string;
+  text: string;
+}
+
+export const question = pgTable(
+  "question",
+  {
+    id: text("id").primaryKey(),
+    curriculumId: text("curriculum_id").notNull().references(() => curriculum.id, { onDelete: "cascade" }),
+    // jsonb array: a question may span several concepts; integrity is checked by core's validateCurriculum.
+    conceptIds: jsonb("concept_ids").$type<string[]>().notNull(),
+    variantGroup: text("variant_group").notNull(),
+    difficulty: integer("difficulty").notNull(),
+    answerType: answerTypeEnum("answer_type").$type<AnswerType>().notNull(),
+    prompt: text("prompt").notNull(),
+    options: jsonb("options").$type<QuestionOptionJson[]>(),
+    expectedAnswer: text("expected_answer"),
+    rubric: text("rubric"),
+    authoredHints: jsonb("authored_hints").$type<string[]>(),
+    isTransfer: boolean("is_transfer").notNull(),
+    source: text("source").notNull().default("authored"),
+    position: integer("position").notNull(),
+  },
+  (t) => [index("question_curriculum_idx").on(t.curriculumId), index("question_variant_idx").on(t.variantGroup)],
+);
+
+export const misconceptionType = pgTable(
+  "misconception_type",
+  {
+    id: text("id").primaryKey(),
+    conceptId: text("concept_id").notNull().references(() => concept.id, { onDelete: "cascade" }),
+    description: text("description").notNull(),
+    indicators: jsonb("indicators").$type<string[]>().notNull(),
+    position: integer("position").notNull(),
+  },
+  (t) => [index("misconception_concept_idx").on(t.conceptId)],
+);
+
+// ---------- student data ----------
+export const course = pgTable(
+  "course",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    curriculumId: text("curriculum_id").notNull().references(() => curriculum.id),
+    selfReportedConfidence: confidenceEnum("self_reported_confidence"),
+    level: text("level"),
+    targetDate: ts("target_date"),
+    status: text("status").notNull().default("active"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("course_user_idx").on(t.userId)],
+);
+
+export const learningSession = pgTable(
+  "learning_session",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    courseId: text("course_id").notNull().references(() => course.id, { onDelete: "cascade" }),
+    targetConceptId: text("target_concept_id").notNull().references(() => concept.id),
+    state: sessionStatusEnum("state").notNull(),
+    // Core SessionState fields other than status (concept_id, streak, paused_from, feedback).
+    sessionData: jsonb("session_data").$type<Omit<SessionState, "status">>().notNull(),
+    // Optimistic concurrency token: every state write must present the version it read.
+    version: integer("version").notNull().default(0),
+    startedAt: ts("started_at").notNull().defaultNow(),
+    completedAt: ts("completed_at"),
+  },
+  (t) => [index("session_user_idx").on(t.userId, t.courseId)],
+);
+
+export const attempt = pgTable(
+  "attempt",
+  {
+    id: text("id").primaryKey(),
+    sessionId: text("session_id").notNull().references(() => learningSession.id, { onDelete: "cascade" }),
+    questionId: text("question_id").notNull().references(() => question.id),
+    // Denormalised so every attempt query can filter by user without a join.
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    conceptId: text("concept_id").notNull().references(() => concept.id),
+    response: text("response").notNull(),
+    selfReportedConfidence: confidenceEnum("self_reported_confidence"),
+    maxHintLevel: integer("max_hint_level").notNull().default(0),
+    outcome: outcomeEnum("outcome").notNull(),
+    reasoningQuality: text("reasoning_quality"),
+    gradedBy: gradedByEnum("graded_by").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("attempt_user_concept_idx").on(t.userId, t.conceptId, t.createdAt), index("attempt_session_idx").on(t.sessionId)],
+);
+
+export const hintEvent = pgTable(
+  "hint_event",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    sessionId: text("session_id").notNull().references(() => learningSession.id, { onDelete: "cascade" }),
+    questionId: text("question_id").notNull().references(() => question.id),
+    // Null until the answer is submitted (hints precede the attempt).
+    attemptId: text("attempt_id").references(() => attempt.id, { onDelete: "set null" }),
+    level: integer("level").notNull(),
+    content: text("content").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("hint_session_question_idx").on(t.sessionId, t.questionId)],
+);
+
+export const errorDiagnosis = pgTable("error_diagnosis", {
+  id: text("id").primaryKey(),
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  attemptId: text("attempt_id").notNull().references(() => attempt.id, { onDelete: "cascade" }),
+  errorType: errorTypeEnum("error_type").notNull(),
+  misconceptionTypeId: text("misconception_type_id").references(() => misconceptionType.id),
+  explanation: text("explanation").notNull(),
+  confidence: real("confidence").notNull(),
+});
+
+export const studentMisconception = pgTable(
+  "student_misconception",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    misconceptionTypeId: text("misconception_type_id").notNull().references(() => misconceptionType.id),
+    status: misconceptionStatusEnum("status").notNull().default("active"),
+    evidenceCount: integer("evidence_count").notNull().default(1),
+    firstSeenAt: ts("first_seen_at").notNull().defaultNow(),
+    resolvedAt: ts("resolved_at"),
+  },
+  (t) => [uniqueIndex("student_misconception_uq").on(t.userId, t.misconceptionTypeId)],
+);
+
+export const masteryRecord = pgTable(
+  "mastery_record",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    conceptId: text("concept_id").notNull().references(() => concept.id),
+    state: masteryStateEnum("state").notNull().default("UNKNOWN"),
+    evidenceCount: integer("evidence_count").notNull().default(0),
+    lastEvaluatedAt: ts("last_evaluated_at"),
+    nextReviewAt: ts("next_review_at"),
+    // Stored regression marker: set when state becomes REGRESSED, cleared on recovery.
+    regressedAt: ts("regressed_at"),
+  },
+  (t) => [uniqueIndex("mastery_record_user_concept_uq").on(t.userId, t.conceptId)],
+);
+
+export const masteryEvent = pgTable(
+  "mastery_event",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    conceptId: text("concept_id").notNull().references(() => concept.id),
+    fromState: masteryStateEnum("from_state").notNull(),
+    toState: masteryStateEnum("to_state").notNull(),
+    rule: text("rule").notNull(),
+    evidenceAttemptIds: jsonb("evidence_attempt_ids").$type<CoreMasteryEvent["evidence_attempt_ids"]>().notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("mastery_event_user_concept_idx").on(t.userId, t.conceptId, t.createdAt)],
+);
+
+export const learningRecommendation = pgTable(
+  "learning_recommendation",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    sessionId: text("session_id").references(() => learningSession.id, { onDelete: "set null" }),
+    conceptId: text("concept_id").notNull().references(() => concept.id),
+    action: text("action").notNull(),
+    reason: text("reason").notNull(),
+    priority: integer("priority").notNull().default(0),
+    createdAt: createdAt(),
+    acceptedAt: ts("accepted_at"),
+  },
+  (t) => [index("recommendation_user_idx").on(t.userId, t.createdAt)],
+);
+
+
+export const agentRun = pgTable(
+  "agent_run",
+  {
+    id: text("id").primaryKey(),
+    // Nullable: runs may happen outside a session (e.g. content tooling) and survive session deletion.
+    sessionId: text("session_id").references(() => learningSession.id, { onDelete: "set null" }),
+    userId: text("user_id").references(() => user.id, { onDelete: "cascade" }),
+    traceId: text("trace_id").notNull(),
+    role: text("role").notNull(),
+    tier: text("tier").notNull(),
+    provider: text("provider").notNull(),
+    model: text("model").notNull(),
+    status: agentRunStatusEnum("status").notNull(),
+    inputReference: text("input_reference"),
+    output: jsonb("output"),
+    confidence: real("confidence"),
+    latencyMs: integer("latency_ms"),
+    tokensIn: integer("tokens_in"),
+    tokensOut: integer("tokens_out"),
+    costEstimate: real("cost_estimate"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("agent_run_session_idx").on(t.sessionId), index("agent_run_trace_idx").on(t.traceId)],
+);

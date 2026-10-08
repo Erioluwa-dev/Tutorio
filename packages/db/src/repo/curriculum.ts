@@ -1,0 +1,110 @@
+import { asc, eq, inArray } from "drizzle-orm";
+import type { Concept, Curriculum, MisconceptionType, Question } from "@tutorio/core";
+import type { Db } from "../client";
+import { concept, conceptPrerequisite, curriculum, misconceptionType, question } from "../schema";
+
+/** Idempotent: re-seeding replaces the curriculum's content in place, in one transaction. */
+export async function seedCurriculum(db: Db, c: Curriculum): Promise<void> {
+  await db.transaction(async (tx) => {
+    await tx
+      .insert(curriculum)
+      .values({ id: c.id, slug: c.slug, title: c.title, version: c.version, status: c.status })
+      .onConflictDoUpdate({ target: curriculum.id, set: { slug: c.slug, title: c.title, version: c.version, status: c.status } });
+
+    for (const [position, k] of c.concepts.entries()) {
+      const row = { curriculumId: c.id, name: k.name, description: k.description, difficulty: k.difficulty, position };
+      await tx.insert(concept).values({ id: k.id, ...row }).onConflictDoUpdate({ target: concept.id, set: row });
+    }
+    for (const k of c.concepts) {
+      await tx.delete(conceptPrerequisite).where(eq(conceptPrerequisite.conceptId, k.id));
+      if (k.prerequisite_concept_ids.length > 0) {
+        await tx.insert(conceptPrerequisite).values(
+          k.prerequisite_concept_ids.map((prerequisiteId, position) => ({ conceptId: k.id, prerequisiteId, position })),
+        );
+      }
+    }
+    for (const [position, m] of c.misconceptions.entries()) {
+      const row = { conceptId: m.concept_id, description: m.description, indicators: m.indicators, position };
+      await tx.insert(misconceptionType).values({ id: m.id, ...row }).onConflictDoUpdate({ target: misconceptionType.id, set: row });
+    }
+    // Upsert in place so content edits keep question ids that student attempts reference.
+    for (const [position, q] of c.questions.entries()) {
+      const row = {
+        curriculumId: c.id,
+        conceptIds: q.concept_ids,
+        variantGroup: q.variant_group,
+        difficulty: q.difficulty,
+        answerType: q.answer_type,
+        prompt: q.prompt,
+        options: q.options ?? null,
+        expectedAnswer: q.expected_answer ?? null,
+        rubric: q.rubric ?? null,
+        authoredHints: q.authored_hints ?? null,
+        isTransfer: q.is_transfer,
+        source: q.source,
+        position,
+      };
+      await tx.insert(question).values({ id: q.id, ...row }).onConflictDoUpdate({ target: question.id, set: row });
+    }
+
+    // Removed content is deleted last. Student rows reference it without cascade, so removing
+    // a question or concept that has attempts fails loudly rather than orphaning evidence.
+    const keepQuestions = new Set(c.questions.map((x) => x.id));
+    const staleQuestions = (await tx.select({ id: question.id }).from(question).where(eq(question.curriculumId, c.id)))
+      .map((x) => x.id)
+      .filter((id) => !keepQuestions.has(id));
+    if (staleQuestions.length > 0) await tx.delete(question).where(inArray(question.id, staleQuestions));
+    const keepConcepts = new Set(c.concepts.map((x) => x.id));
+    const staleConcepts = (await tx.select({ id: concept.id }).from(concept).where(eq(concept.curriculumId, c.id)))
+      .map((x) => x.id)
+      .filter((id) => !keepConcepts.has(id));
+    if (staleConcepts.length > 0) await tx.delete(concept).where(inArray(concept.id, staleConcepts));
+  });
+}
+
+export async function loadCurriculum(db: Db, slug: string): Promise<Curriculum | null> {
+  const [cur] = await db.select().from(curriculum).where(eq(curriculum.slug, slug));
+  if (cur === undefined) return null;
+
+  const conceptRows = await db.select().from(concept).where(eq(concept.curriculumId, cur.id)).orderBy(asc(concept.position));
+  const conceptIds = conceptRows.map((r) => r.id);
+  const prereqRows =
+    conceptIds.length === 0
+      ? []
+      : await db.select().from(conceptPrerequisite).where(inArray(conceptPrerequisite.conceptId, conceptIds)).orderBy(asc(conceptPrerequisite.position));
+  const questionRows = await db.select().from(question).where(eq(question.curriculumId, cur.id)).orderBy(asc(question.position));
+  const misRows =
+    conceptIds.length === 0
+      ? []
+      : await db.select().from(misconceptionType).where(inArray(misconceptionType.conceptId, conceptIds)).orderBy(asc(misconceptionType.position));
+
+  const concepts: Concept[] = conceptRows.map((r) => ({
+    id: r.id,
+    curriculum_id: r.curriculumId,
+    name: r.name,
+    description: r.description,
+    prerequisite_concept_ids: prereqRows.filter((p) => p.conceptId === r.id).map((p) => p.prerequisiteId),
+    difficulty: r.difficulty,
+  }));
+  const questions: Question[] = questionRows.map((r) => ({
+    id: r.id,
+    concept_ids: r.conceptIds,
+    variant_group: r.variantGroup,
+    difficulty: r.difficulty,
+    answer_type: r.answerType,
+    prompt: r.prompt,
+    ...(r.options !== null && { options: r.options }),
+    ...(r.expectedAnswer !== null && { expected_answer: r.expectedAnswer }),
+    ...(r.rubric !== null && { rubric: r.rubric }),
+    ...(r.authoredHints !== null && { authored_hints: r.authoredHints }),
+    is_transfer: r.isTransfer,
+    source: "authored",
+  }));
+  const misconceptions: MisconceptionType[] = misRows.map((r) => ({
+    id: r.id,
+    concept_id: r.conceptId,
+    description: r.description,
+    indicators: r.indicators,
+  }));
+  return { id: cur.id, slug: cur.slug, title: cur.title, version: cur.version, status: cur.status, concepts, questions, misconceptions };
+}

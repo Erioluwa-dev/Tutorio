@@ -1,0 +1,37 @@
+import { and, desc, eq } from "drizzle-orm";
+import type { Db } from "../client";
+import { agentRun, learningRecommendation } from "../schema";
+import { newId } from "./ids";
+
+type NewRecommendation = Omit<typeof learningRecommendation.$inferInsert, "id" | "userId" | "createdAt" | "acceptedAt">;
+
+export async function insertRecommendation(db: Db, userId: string, input: NewRecommendation): Promise<typeof learningRecommendation.$inferSelect> {
+  const [row] = await db.insert(learningRecommendation).values({ ...input, id: newId(), userId }).returning();
+  if (row === undefined) throw new Error("recommendation insert returned no row");
+  return row;
+}
+
+export async function listRecommendations(db: Db, userId: string): Promise<(typeof learningRecommendation.$inferSelect)[]> {
+  return db
+    .select()
+    .from(learningRecommendation)
+    .where(eq(learningRecommendation.userId, userId))
+    .orderBy(desc(learningRecommendation.createdAt));
+}
+
+export async function acceptRecommendation(db: Db, userId: string, id: string, now: Date): Promise<boolean> {
+  const rows = await db
+    .update(learningRecommendation)
+    .set({ acceptedAt: now })
+    .where(and(eq(learningRecommendation.id, id), eq(learningRecommendation.userId, userId)))
+    .returning({ id: learningRecommendation.id });
+  return rows.length > 0;
+}
+
+type NewAgentRun = Omit<typeof agentRun.$inferInsert, "id" | "createdAt">;
+
+export async function insertAgentRun(db: Db, input: NewAgentRun): Promise<typeof agentRun.$inferSelect> {
+  const [row] = await db.insert(agentRun).values({ ...input, id: newId() }).returning();
+  if (row === undefined) throw new Error("agent_run insert returned no row");
+  return row;
+}
