@@ -12,7 +12,7 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
-import type { AnswerType, MasteryEvent as CoreMasteryEvent, SessionState } from "@tutorio/core";
+import type { AnswerType, MasteryEvent as CoreMasteryEvent, Rubric, SessionState } from "@tutorio/core";
 
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 const createdAt = () => ts("created_at").notNull().defaultNow();
@@ -140,7 +140,7 @@ export const question = pgTable(
     prompt: text("prompt").notNull(),
     options: jsonb("options").$type<QuestionOptionJson[]>(),
     expectedAnswer: text("expected_answer"),
-    rubric: text("rubric"),
+    rubric: jsonb("rubric").$type<Rubric>(),
     authoredHints: jsonb("authored_hints").$type<string[]>(),
     isTransfer: boolean("is_transfer").notNull(),
     source: text("source").notNull().default("authored"),

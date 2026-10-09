@@ -1,4 +1,4 @@
-import type { Concept, Curriculum, MisconceptionType, Question } from "@tutorio/core";
+import { gradeFromRubric, type Concept, type Curriculum, type GradingMode, type MisconceptionType, type Question } from "@tutorio/core";
 import { listMasteryAttempts, listStudentMisconceptions } from "@tutorio/db";
 import {
   ErrorAnalyzerSchema,
@@ -85,9 +85,11 @@ export async function diagnose(
   q: Question,
   response: string,
   allowLlm: boolean,
+  rubricMisconceptionId: string | null = null,
 ): Promise<Diagnosis> {
   const catalog: MisconceptionType[] = curriculum.misconceptions.filter((m) => q.concept_ids.includes(m.concept_id));
-  const matched = matchMisconception(q, response, catalog);
+  // A rubric mistake linked to the catalog is as decisive as an indicator match, so no Error Analyzer call is needed.
+  const matched = catalog.find((m) => m.id === rubricMisconceptionId) ?? matchMisconception(q, response, catalog);
   if (matched !== null) {
     return {
       errorType: "conceptual",
@@ -151,25 +153,40 @@ export interface FreeTextGrade {
   reasoningQuality: string | null;
   right: string | null;
   wrong: string | null;
+  /** Catalog misconception linked to a rubric mistake the Evaluator found, if any. */
+  misconceptionId: string | null;
 }
 
 export const UNGRADED_NOTICE = "We couldn't grade this reliably, so it won't count toward your progress. Try rephrasing your answer, or move on to another question.";
 
-/** Standard tier first; one escalation to reasoning on low confidence; otherwise insufficient_evidence. */
-export async function gradeFreeText(env: Env, scope: Scope, q: Question, response: string): Promise<FreeTextGrade> {
-  const insufficient: FreeTextGrade = { outcome: "insufficient_evidence", reasoningQuality: null, right: null, wrong: null };
-  const prompt = evaluatorPrompt(q, response);
+/**
+ * The Evaluator judges each rubric criterion; `gradeFromRubric` turns those verdicts into the outcome.
+ * Standard tier first; one escalation to reasoning on low confidence or an incomplete judgement; otherwise
+ * insufficient_evidence, which never moves mastery.
+ */
+export async function gradeFreeText(env: Env, scope: Scope, q: Question, response: string, mode: GradingMode): Promise<FreeTextGrade> {
+  const insufficient: FreeTextGrade = { outcome: "insufficient_evidence", reasoningQuality: null, right: null, wrong: null, misconceptionId: null };
+  const rubric = q.rubric;
+  if (rubric === undefined) return insufficient;
+  const prompt = evaluatorPrompt(q, rubric, response, mode);
   const base = { role: ROLES.evaluator, ...prompt, schema: EvaluatorSchema, inputReference: `question:${q.id}` };
-  let out = await runAgent(env, scope, { tier: "standard", ...base });
-  if (out !== null && out.confidence < EVALUATOR_MIN_CONFIDENCE) {
-    out = await runAgent(env, scope, { tier: "reasoning", ...base });
-  }
-  if (out === null || out.confidence < EVALUATOR_MIN_CONFIDENCE || out.result.outcome === "insufficient_evidence") return insufficient;
+  const judge = async (tier: "standard" | "reasoning") => {
+    const out = await runAgent(env, scope, { tier, ...base });
+    if (out === null || out.confidence < EVALUATOR_MIN_CONFIDENCE || !out.result.judgeable) return null;
+    const criteria = Object.fromEntries(out.result.criteria.map((c) => [c.id, c.verdict]));
+    const grade = gradeFromRubric(rubric, { criteria, mistakes: out.result.mistakes_present }, mode);
+    return grade.outcome === "insufficient_evidence" ? null : { out, grade };
+  };
+  const judged = (await judge("standard")) ?? (await judge("reasoning"));
+  if (judged === null) return insufficient;
+  const { out, grade } = judged;
+  const linked = rubric.common_mistakes.find((m) => grade.mistakes.includes(m.id) && m.misconception_id !== undefined);
   return {
-    outcome: out.result.outcome,
+    outcome: grade.outcome,
     reasoningQuality: out.result.reasoning_quality,
     right: out.result.what_was_right.trim() === "" ? null : out.result.what_was_right,
     wrong: out.result.what_was_wrong.trim() === "" ? null : out.result.what_was_wrong,
+    misconceptionId: linked?.misconception_id ?? null,
   };
 }
 

@@ -53,7 +53,16 @@ export const recursionCurriculum: Curriculum = {
     q("rc-t", "recursive-case", "rc-t", 4, "Explain how reversing a string reduces to a smaller problem.", "", {
       is_transfer: true,
       answer_type: "free_text",
-      rubric: "Mentions reversing the rest of the string and appending the first character.",
+      rubric: {
+        profile: "explain_concept",
+        must_include: [
+          { id: "rest", description: "Reverses the rest of the string and appends the first character." },
+          { id: "shrinks", description: "Each call works on a shorter string." },
+        ],
+        common_mistakes: [{ id: "no-progress", description: "Says the function calls itself without saying how the input shrinks." }],
+        no_credit: ["It calls itself."],
+        partial_min: 1,
+      },
     }),
   ],
   misconceptions: [

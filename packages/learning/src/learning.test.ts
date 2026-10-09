@@ -25,7 +25,16 @@ const freeQuestion: Question = {
   difficulty: 1,
   answer_type: "free_text",
   prompt: "In your own words, why does a recursive function need a base case?",
-  rubric: "Says that without a base case the recursion never stops (infinite recursion or RecursionError).",
+  rubric: {
+    profile: "explain_concept",
+    must_include: [
+      { id: "stops", description: "The base case is what stops the recursive calls." },
+      { id: "never-ends", description: "Without one the calls never stop (infinite recursion or RecursionError)." },
+    ],
+    common_mistakes: [{ id: "stops-itself", description: "Says recursion stops on its own.", misconception_id: "mis-stops-itself" }],
+    no_credit: ["It is needed."],
+    partial_min: 1,
+  },
   authored_hints: [],
   is_transfer: false,
   source: "authored",
@@ -276,7 +285,10 @@ describe("view safety", () => {
     expect(json).not.toContain("expected_answer");
     expect(json).not.toContain("expectedAnswer");
     expect(json).not.toContain("rubric");
-    expect(json).not.toContain(freeQuestion.rubric ?? "unreachable");
+    const r = freeQuestion.rubric;
+    const secretText = r === undefined ? [] : [...r.must_include, ...r.common_mistakes].map((x) => x.description).concat(r.no_credit);
+    expect(secretText.length).toBeGreaterThan(0);
+    for (const text of secretText) expect(json).not.toContain(text);
     expect(views.map((v) => v.kind)).toEqual(["diagnostic_question", "teaching", "practice_question", "practice_question"]);
   });
 });
@@ -364,14 +376,26 @@ describe("free-text grading", () => {
     expect(practice.question.answerType).toBe("free_text");
     return sessionId;
   }
-  const evalOut = (outcome: string, confidence: number) => ({
-    out: agentOutput({ outcome, reasoning_quality: "ok", what_was_right: "You named the stopping idea.", what_was_wrong: "You skipped what happens without it." }, confidence),
+  type Verdict = "met" | "partly_met" | "not_met";
+  const evalOut = (verdicts: Record<string, Verdict>, confidence: number, opts: { mistakes?: string[]; judgeable?: boolean } = {}) => ({
+    out: agentOutput(
+      {
+        judgeable: opts.judgeable ?? true,
+        criteria: Object.entries(verdicts).map(([id, verdict]) => ({ id, verdict })),
+        mistakes_present: opts.mistakes ?? [],
+        reasoning_quality: "ok",
+        what_was_right: "You named the stopping idea.",
+        what_was_wrong: "You skipped what happens without it.",
+      },
+      confidence,
+    ),
   });
+  const allMet = { stops: "met", "never-ends": "met" } as const;
 
   test("low confidence escalates once to the reasoning tier", async () => {
     const h = await harness({ curriculum: withFreeText });
     const sessionId = await toFreeText(h);
-    h.fake.script("evaluator", evalOut("incorrect", 0.4), evalOut("correct", 0.9));
+    h.fake.script("evaluator", evalOut({ stops: "not_met", "never-ends": "not_met" }, 0.4), evalOut(allMet, 0.9));
     const view = expectKind(expectOk(await answer(h, sessionId, "bc-free-1", "It needs a stopping point.")), "feedback");
     expect(h.fake.callsFor("evaluator").map((c) => c.tier)).toEqual(["standard", "reasoning"]);
     expect(view.outcome).toBe("correct");
@@ -383,7 +407,7 @@ describe("free-text grading", () => {
     const h = await harness({ curriculum: withFreeText });
     const sessionId = await toFreeText(h);
     const before = await listMasteryEvents(db(h), "alice", "base-case");
-    h.fake.script("evaluator", evalOut("correct", 0.3), evalOut("correct", 0.5));
+    h.fake.script("evaluator", evalOut(allMet, 0.3), evalOut(allMet, 0.5));
     const view = expectKind(expectOk(await answer(h, sessionId, "bc-free-1", "idk maybe")), "practice_question");
     expect(h.fake.callsFor("evaluator")).toHaveLength(2);
     expect(view.ungradedNotice).toContain("couldn't grade this reliably");
@@ -397,6 +421,49 @@ describe("free-text grading", () => {
     const next = expectKind(expectOk(await h.svc.continue("alice", sessionId)), "practice_question");
     expect(next.question.id).not.toBe("bc-free-1");
     expect(next.ungradedNotice).toBeNull();
+  });
+
+  test("the grade comes from the criteria verdicts, not from the model", async () => {
+    const h = await harness({ curriculum: withFreeText });
+    const sessionId = await toFreeText(h);
+    h.fake.script("evaluator", evalOut({ stops: "met", "never-ends": "not_met" }, 0.9));
+    h.fake.script("error_analyzer", "fail");
+    const view = expectKind(expectOk(await answer(h, sessionId, "bc-free-1", "It is where the calls stop.")), "feedback");
+    expect(view.outcome).toBe("partially_correct");
+    expect(h.fake.callsFor("evaluator")).toHaveLength(1);
+  });
+
+  test("an incomplete or unjudgeable verdict escalates, then counts as ungraded", async () => {
+    const h = await harness({ curriculum: withFreeText });
+    const sessionId = await toFreeText(h);
+    h.fake.script("evaluator", evalOut({ stops: "met" }, 0.9), evalOut(allMet, 0.9, { judgeable: false }));
+    const view = expectKind(expectOk(await answer(h, sessionId, "bc-free-1", "hmm")), "practice_question");
+    expect(h.fake.callsFor("evaluator").map((c) => c.tier)).toEqual(["standard", "reasoning"]);
+    expect(view.ungradedNotice).not.toBeNull();
+    expect((await listUserAttempts(db(h), "alice"))[0]?.outcome).toBe("insufficient_evidence");
+  });
+
+  test("a rubric mistake linked to the catalog becomes the diagnosis without an Error Analyzer call", async () => {
+    const h = await harness({ curriculum: withFreeText });
+    const sessionId = await toFreeText(h);
+    h.fake.script("evaluator", evalOut({ stops: "met", "never-ends": "not_met" }, 0.9, { mistakes: ["stops-itself"] }));
+    const view = expectKind(expectOk(await answer(h, sessionId, "bc-free-1", "It stops by itself after a while anyway.")), "feedback");
+    expect(view.outcome).toBe("partially_correct");
+    expect(view.misconception?.id).toBe("mis-stops-itself");
+    expect(h.fake.callsFor("error_analyzer")).toHaveLength(0);
+  });
+
+  test("the Evaluator prompt carries the marking rules, the criteria and learning mode", async () => {
+    const h = await harness({ curriculum: withFreeText });
+    const sessionId = await toFreeText(h);
+    h.fake.script("evaluator", evalOut(allMet, 0.9));
+    await answer(h, sessionId, "bc-free-1", "It stops the calls; without it they never end.");
+    const call = h.fake.callsFor("evaluator")[0];
+    expect(call?.system).toContain("Judge meaning, not wording");
+    expect(call?.system).toContain("Profile explain_concept");
+    expect(call?.system).toContain("Mode learning");
+    expect(call?.user).toContain("never-ends: Without one the calls never stop");
+    expect(call?.user).toContain("stops-itself: Says recursion stops on its own.");
   });
 
   test("a gateway failure is insufficient_evidence, not an incorrect answer", async () => {
@@ -551,7 +618,8 @@ describe("question bank exhaustion", () => {
     let guard = 0;
     // Keep answering wrongly until practice for base-case can no longer offer a question.
     while (view.kind !== "mastery_summary" && guard++ < 100) {
-      if (view.kind === "practice_question") {
+      // Free-text items cannot be graded without the Evaluator, so move on from them as a student would.
+      if (view.kind === "practice_question" && view.ungradedNotice === null) {
         view = expectOk(await answer(h, sessionId, view.question.id, "zzz"));
       } else {
         view = expectOk(await h.svc.continue("alice", sessionId));

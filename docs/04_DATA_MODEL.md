@@ -29,10 +29,26 @@ Concepts belong to a curriculum, not to a student's course. A course references 
 - answer_type (`multiple_choice`, `exact_value`, `free_text`)
 - prompt
 - expected_answer (for `multiple_choice` / `exact_value`)
-- rubric (for `free_text`)
+- rubric (for `free_text`; structured, see below)
 - authored_hints (levels 1–3, optional)
 - is_transfer (eligible as a novel transfer item)
 - source (`authored` in MVP)
+
+### Rubric (free-text questions)
+Grades the ideas in an answer, not its wording, so students can phrase the same understanding in their own way.
+- profile: how this kind of answer is judged in any subject (`explain_concept`, `worked_solution`, `written_piece`, `code`, `apply_scenario`)
+- must_include: the 1–6 ideas a full answer contains (`id`, `description`)
+- common_mistakes: wrong ideas to look for (`id`, `description`, optional `misconception_id` from the concept's catalog)
+- no_credit: examples of answers that sound plausible but earn nothing
+- partial_min: criteria needed for `partially_correct`
+
+The Evaluator only returns a verdict per criterion (`met`, `partly_met`, `not_met`) and the mistakes present; code (`gradeFromRubric`) turns that into the outcome:
+- `correct`: every criterion met and no mistake present
+- `partially_correct`: at least `partial_min` points (learning mode counts `partly_met` as half; exam mode counts it as nothing, and any stated mistake forfeits partial credit)
+- `incorrect`: otherwise
+- `insufficient_evidence`: the verdict skips a criterion, the answer cannot be judged, or confidence stays low after one escalation
+
+A mistake linked to a catalog misconception becomes the attempt's diagnosis without an Error Analyzer call.
 
 ### MisconceptionType
 - id

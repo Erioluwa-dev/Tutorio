@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { RubricSchema, rubricProblems } from "./rubric";
 
 export const AnswerTypeSchema = z.enum(["multiple_choice", "exact_value", "free_text"]);
 export type AnswerType = z.infer<typeof AnswerTypeSchema>;
@@ -24,7 +25,7 @@ export const QuestionSchema = z.object({
   prompt: z.string().min(1),
   options: z.array(QuestionOptionSchema).optional(),
   expected_answer: z.string().optional(),
-  rubric: z.string().optional(),
+  rubric: RubricSchema.optional(),
   authored_hints: z.array(z.string()).max(3).optional(),
   is_transfer: z.boolean(),
   source: z.literal("authored"),
@@ -60,6 +61,7 @@ export type CurriculumErrorCode =
   | "mc_answer_not_in_options"
   | "missing_expected_answer"
   | "missing_rubric"
+  | "invalid_rubric"
   | "unknown_concept_in_misconception"
   | "unknown_concept_in_question";
 
@@ -112,7 +114,17 @@ export function validateCurriculum(c: Curriculum): CurriculumError[] {
       if (!conceptIds.has(id)) add("unknown_concept_in_question", `${q.id} references unknown concept ${id}`);
     }
     if (q.answer_type === "free_text") {
-      if (q.rubric === undefined || q.rubric.trim() === "") add("missing_rubric", `${q.id} is free_text without rubric`);
+      if (q.rubric === undefined) {
+        add("missing_rubric", `${q.id} is free_text without rubric`);
+        continue;
+      }
+      for (const p of rubricProblems(q.rubric)) add("invalid_rubric", `${q.id}: ${p}`);
+      const catalog = new Set(c.misconceptions.filter((m) => q.concept_ids.includes(m.concept_id)).map((m) => m.id));
+      for (const m of q.rubric.common_mistakes) {
+        if (m.misconception_id !== undefined && !catalog.has(m.misconception_id)) {
+          add("invalid_rubric", `${q.id}: mistake ${m.id} links ${m.misconception_id}, which is not in its concept's catalog`);
+        }
+      }
       continue;
     }
     if (q.expected_answer === undefined || q.expected_answer.trim() === "") {

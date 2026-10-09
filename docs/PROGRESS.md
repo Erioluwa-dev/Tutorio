@@ -12,7 +12,7 @@ What has been built and what is left for the MVP. Task IDs refer to `08_EXECUTIO
 ## Content
 - [x] Recursion curriculum drafted: 6 concepts, 31 questions, hints, 10 misconceptions (C-001)
 - [x] Code-based answer keys verified by executing Python
-- [ ] Human review of answer keys and the free-text rubric (curriculum stays `draft` until then)
+- [ ] Human review of answer keys and the 4 free-text rubrics (curriculum stays `draft` until then)
 - [x] Bank expanded to 58 questions: every concept has at least 6 practice and 2 transfer variant groups, all keys verified by executing Python
 - [ ] Golden evaluation dataset for recursion (C-002)
 
@@ -31,6 +31,7 @@ What has been built and what is left for the MVP. Task IDs refer to `08_EXECUTIO
 - [x] Teacher explanations and targeted reteach (S-009, S-014)
 - [x] Question selection: practice, retry from unseen variant group, transfer (S-010); practice and retry never use transfer items
 - [x] Grading: deterministic first, LLM rubric for free text with escalation (S-011)
+- [x] Structured rubrics: per-criterion verdicts from the Evaluator, grade computed in code, learning and exam strictness
 - [x] Error diagnosis: catalog match first, LLM fallback (S-012)
 - [x] Hint ladder with answer-leak check and full-solution confirmation (S-013)
 - [x] Mastery rules with audit trail (S-015)
@@ -53,7 +54,7 @@ What has been built and what is left for the MVP. Task IDs refer to `08_EXECUTIO
 - [ ] App run end to end against real Postgres and real models
 
 ## Testing and quality
-- [x] Unit and integration tests across all packages (135 passing)
+- [x] Unit and integration tests across all packages (149 passing)
 - [x] Acceptance flow tested with an in-process database and a fake AI provider
 - [x] Production build passes without environment variables
 - [ ] Browser-level tests of the screens and actions

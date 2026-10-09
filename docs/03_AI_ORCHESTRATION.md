@@ -45,6 +45,8 @@ Purpose: grade an attempt.
 
 Outputs `outcome` (`correct`, `partially_correct`, `incorrect`, `insufficient_evidence`) and, for free-text answers, `reasoning_quality`. Exact-answer questions never go to an LLM.
 
+For free text, the LLM does not pick the outcome. It returns a verdict per rubric criterion, the common mistakes present, and whether the answer can be judged at all; `gradeFromRubric` computes the outcome. Its prompt carries universal marking rules (judge meaning not wording, accept any valid method, don't reward length, ignore spelling unless writing is assessed), guidance for the rubric's profile, and the grading mode (`learning`, or the stricter `exam` for exam preparation).
+
 ### Examiner
 Purpose: provide valid assessment items and test independent performance.
 

@@ -352,9 +352,10 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
   async function grade(scope: Scope, q: Question, response: string): Promise<FreeTextGrade & { gradedBy: "deterministic" | "llm" }> {
     const det = gradeDeterministic(q, response);
     if (det.kind === "graded") {
-      return { outcome: det.outcome, reasoningQuality: null, right: null, wrong: null, gradedBy: "deterministic" };
+      return { outcome: det.outcome, reasoningQuality: null, right: null, wrong: null, misconceptionId: null, gradedBy: "deterministic" };
     }
-    return { ...(await gradeFreeText(env, scope, q, response)), gradedBy: "llm" };
+    // Sessions have no exam mode yet (post-MVP); exam preparation will pass "exam" for stricter grading.
+    return { ...(await gradeFreeText(env, scope, q, response, "learning")), gradedBy: "llm" };
   }
 
   async function submitAnswer(
@@ -393,7 +394,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     const hintLevel = status === "DIAGNOSTIC" ? 0 : maxHint(ctx.ext);
     const diagnosis: Diagnosis | null =
       outcome === "incorrect" || outcome === "partially_correct"
-        ? await diagnose(env, scope, ctx.curriculum, concept, q, input.response, status !== "DIAGNOSTIC")
+        ? await diagnose(env, scope, ctx.curriculum, concept, q, input.response, status !== "DIAGNOSTIC", graded.misconceptionId)
         : null;
 
     const isLastDiagnostic = status === "DIAGNOSTIC" && diag !== null && diag.index + 1 >= diag.items.length;

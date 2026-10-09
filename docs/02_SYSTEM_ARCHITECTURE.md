@@ -39,7 +39,7 @@ The MVP does not run student code. Programming questions use answer types that c
 Sandboxed execution is Phase 2.
 
 ### D-4 Grading is deterministic first
-Answers with an exact expected value are graded in code. The LLM evaluator is used only for free-text reasoning, against the question's rubric. Low-confidence LLM grades are recorded as `insufficient_evidence` and do not move mastery.
+Answers with an exact expected value are graded in code. The LLM evaluator is used only for free-text reasoning: it judges each criterion of the question's rubric, and code computes the grade from those verdicts (see Rubric in `04_DATA_MODEL.md`). Low-confidence LLM grades are recorded as `insufficient_evidence` and do not move mastery.
 
 ### D-5 Mastery and next action are code, not LLM calls
 The Judge (mastery update) and the orchestrator's next-action policy are deterministic functions over recorded evidence (rules in `04_DATA_MODEL.md`). LLMs produce evidence (grades, diagnoses); they do not set mastery.

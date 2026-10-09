@@ -17,9 +17,12 @@ export type TeacherExplanation = z.infer<typeof TeacherExplanationSchema>;
 export const TeacherHintSchema = contract(z.object({ hint: z.string().min(1) }));
 export type TeacherHint = z.infer<typeof TeacherHintSchema>;
 
+/** Per-criterion verdicts only: the grade itself is computed in code by `gradeFromRubric`. */
 export const EvaluatorSchema = contract(
   z.object({
-    outcome: z.enum(["correct", "partially_correct", "incorrect", "insufficient_evidence"]),
+    judgeable: z.boolean(),
+    criteria: z.array(z.object({ id: z.string(), verdict: z.enum(["met", "partly_met", "not_met"]) })),
+    mistakes_present: z.array(z.string()),
     reasoning_quality: z.string(),
     what_was_right: z.string(),
     what_was_wrong: z.string(),

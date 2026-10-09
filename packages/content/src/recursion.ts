@@ -2,7 +2,7 @@
 // Answer keys were verified by executing the Python snippets (see the Architect's
 // verify scripts). Human review is pending; status stays `draft` and becomes
 // `reviewed` only after a human signs off on the answer keys.
-import type { Curriculum, Question } from "@tutorio/core";
+import type { Curriculum, Question, Rubric } from "@tutorio/core";
 
 const CID = "cur-recursion";
 
@@ -17,7 +17,7 @@ interface Spec {
   prompt: string;
   answer?: string;
   options?: Opt[];
-  rubric?: string;
+  rubric?: Rubric;
   transfer?: boolean;
   hints: string[];
 }
@@ -369,6 +369,13 @@ const TR_TRANSFER_BIN_1 = `def to_bin(n):
     return to_bin(n // 2) + str(n % 2)
 
 print(to_bin(6))`;
+const TR_EXPLAIN_1 = `def show(n):
+    if n == 0:
+        return
+    show(n - 1)
+    print(n)
+
+show(3)`;
 const TREE_DOUBLE_1 = `def f(n):
     if n == 0:
         return 1
@@ -608,7 +615,19 @@ const questions: Question[] = [
   q({
     id: "rc-transfer-2", concept: "recursive-case", difficulty: 4, transfer: true,
     prompt: "Suppose you write a recursive function reverse(s) that reverses a string. Explain what its recursive case does and why repeated calls eventually reach the base case.",
-    rubric: "Full credit needs all three: (1) the recursive case reverses the rest of the string (everything after the first character) via a recursive call and puts the first character at the end (reverse(s[1:]) + s[0], or an equivalent such as using the last character first); (2) each recursive call works on a string one character shorter; (3) the string eventually becomes empty or a single character, which is the base case returned directly. Partial credit if only two are present. No credit for answers that just say the function calls itself.",
+    rubric: {
+      profile: "explain_concept",
+      must_include: [
+        { id: "rest-plus-end", description: "The recursive case reverses the rest of the string with a recursive call and puts the remaining character on the other end (for example reverse(s[1:]) + s[0], or the last character first)." },
+        { id: "shorter", description: "Each recursive call is given a string one character shorter than before." },
+        { id: "base", description: "The string eventually becomes empty (or one character long), which is the base case and is returned as it is." },
+      ],
+      common_mistakes: [
+        { id: "same-input", description: "Says the recursive call receives the same string, or a longer one.", misconception_id: "mis-no-progress" },
+      ],
+      no_credit: ["The function calls itself until it is done.", "It uses recursion to reverse the string."],
+      partial_min: 2,
+    },
     hints: ["Think about splitting the string into its first character and the rest.", "How long is the string passed to each recursive call compared with the previous one?"],
   }),
   q({
@@ -727,6 +746,61 @@ const questions: Question[] = [
     id: "tree-nested-1", concept: "tree-recursion", difficulty: 4, answer: "10",
     prompt: `What does this program print?\n\n${py(TREE_NESTED_1)}`,
     hints: ["A list can contain numbers and other lists; total calls itself once for each item.", "A number is the base case and is returned as it is.", "Work from the innermost list outward, adding up each list's items."],
+  }),
+  // ---- explain-it questions graded against a rubric (free text) ----
+  q({
+    id: "cs-explain-1", concept: "call-stack", difficulty: 4,
+    prompt: "A recursive function calls itself several times, and each call has its own value of n. In your own words, explain how Python keeps track of each call's n and knows where to continue when a call finishes.",
+    rubric: {
+      profile: "explain_concept",
+      must_include: [
+        { id: "frame-per-call", description: "Each call gets its own frame that holds its own local variables, including its own n." },
+        { id: "stack-order", description: "Frames are added to the call stack as calls are made and removed in last-in, first-out order as they return." },
+        { id: "resume", description: "When a call returns, the caller's frame is resumed where it left off, with its own n unchanged." },
+      ],
+      common_mistakes: [
+        { id: "shared-n", description: "Says all the calls share one n or one set of variables.", misconception_id: "mis-shared-frame" },
+      ],
+      no_credit: ["Python remembers it.", "It uses the stack."],
+      partial_min: 2,
+    },
+    hints: ["Think about what Python creates every time any function is called.", "Where do those records go while a call is waiting for another call to finish?", "Which record is removed first when calls start returning?"],
+  }),
+  q({
+    id: "bc-explain-1", concept: "base-case", difficulty: 4,
+    prompt: "In your own words, explain what a base case is in a recursive function, and what happens if the function has no base case or can never reach it.",
+    rubric: {
+      profile: "explain_concept",
+      must_include: [
+        { id: "answers-directly", description: "A base case is an input the function answers directly, without calling itself again." },
+        { id: "stops-recursion", description: "Reaching the base case is what stops the chain of recursive calls." },
+        { id: "no-base-fails", description: "Without a reachable base case the calls never stop, so the program fails (in Python, a RecursionError when the stack limit is reached)." },
+      ],
+      common_mistakes: [
+        { id: "stops-itself", description: "Says recursion stops on its own, or after some number of calls, even without a base case.", misconception_id: "mis-stops-itself" },
+      ],
+      no_credit: ["It is the end of the function.", "It is the most basic case."],
+      partial_min: 2,
+    },
+    hints: ["Think about an input the function could answer without any more work.", "What would make a chain of calls to the same function come to an end?", "Imagine every call always makes another call: what does Python eventually do?"],
+  }),
+  q({
+    id: "tr-explain-1", concept: "tracing", difficulty: 4,
+    prompt: `This program prints 1, 2 and 3 on separate lines, even though show is first called with 3. Explain why the numbers come out in increasing order.\n\n${py(TR_EXPLAIN_1)}`,
+    rubric: {
+      profile: "explain_concept",
+      must_include: [
+        { id: "call-before-print", description: "Each call makes its recursive call before printing, so its print has to wait until that call has returned." },
+        { id: "deepest-first", description: "The calls go all the way down to show(0) first, so the deepest printing call, show(1), is the first to finish and print." },
+        { id: "unwind-order", description: "The waiting calls then finish in the reverse of the order they started (as the calls unwind), giving 1, 2, 3." },
+      ],
+      common_mistakes: [
+        { id: "print-on-way-down", description: "Says the numbers are printed as each call is made, on the way down.", misconception_id: "mis-work-before-unwind" },
+      ],
+      no_credit: ["Because recursion goes backwards.", "Because it counts up."],
+      partial_min: 2,
+    },
+    hints: ["Look at which line comes first in show: the recursive call or the print.", "Which call is the first one that actually reaches its print line?", "Picture the calls returning one at a time: in what order do they resume?"],
   }),
   q({
     id: "tree-transfer-height-1", concept: "tree-recursion", difficulty: 4, answer: "3", transfer: true,

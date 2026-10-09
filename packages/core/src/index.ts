@@ -1,4 +1,5 @@
 export * from "./curriculum";
+export * from "./rubric";
 export * from "./grading";
 export * from "./mastery";
 export * from "./session";

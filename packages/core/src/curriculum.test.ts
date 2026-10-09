@@ -57,6 +57,25 @@ describe("validateCurriculum", () => {
     expect(codes(c)).toEqual(["missing_rubric"]);
   });
 
+  test("rubric with duplicate ids, an impossible partial_min, or a mistake linked outside the concept's catalog", () => {
+    const c = withQuestions((qs) =>
+      qs.map((q) => {
+        if (q.id !== "rc-t" || q.rubric === undefined) return q;
+        const dupe = q.rubric.must_include[0] ?? { id: "x", description: "x" };
+        return {
+          ...q,
+          rubric: {
+            ...q.rubric,
+            must_include: [...q.rubric.must_include, dupe],
+            common_mistakes: [{ id: "m", description: "d", misconception_id: "mis-no-base" }],
+            partial_min: 9,
+          },
+        };
+      }),
+    );
+    expect(codes(c)).toEqual(["invalid_rubric", "invalid_rubric", "invalid_rubric"]);
+  });
+
   test("misconception with unknown concept", () => {
     const c: Curriculum = {
       ...recursionCurriculum,

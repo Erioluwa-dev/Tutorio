@@ -1,4 +1,4 @@
-import type { Concept, MisconceptionType, Question } from "@tutorio/core";
+import type { Concept, GradingMode, MisconceptionType, Question, Rubric, RubricProfile } from "@tutorio/core";
 
 export interface Prompt {
   system: string;
@@ -104,10 +104,7 @@ export interface HintContext {
 }
 
 export function hintPrompt(c: HintContext): Prompt {
-  const key =
-    c.question.answer_type === "free_text"
-      ? `Rubric: ${c.question.rubric ?? ""}`
-      : `Correct answer: ${c.question.expected_answer ?? ""}`;
+  const key = answerKey(c.question);
   return {
     system: [
       "You are the Teacher in an adaptive tutoring system, giving one hint at an exact level.",
@@ -126,18 +123,69 @@ export function hintPrompt(c: HintContext): Prompt {
   };
 }
 
-export function evaluatorPrompt(q: Question, response: string): Prompt {
+/** Applies to every free-text answer in every subject: students phrase the same understanding in many ways. */
+const UNIVERSAL_MARKING_RULES = [
+  "Judge meaning, not wording: any phrasing, order, notation or example that expresses an idea counts.",
+  "Accept any valid method or line of reasoning, not only the one the question writer had in mind.",
+  "Do not reward length; a short correct answer meets a criterion as fully as a long one.",
+  "Ignore spelling, grammar and formatting unless the profile says the writing itself is being assessed.",
+  "An idea that is present but incomplete or slightly wrong is partly_met, not met.",
+  "Mark a common mistake present only if the answer actually states or relies on that wrong idea.",
+  "If the answer is empty of substance, off topic, or cannot be understood, set judgeable to false instead of guessing.",
+].join("\n");
+
+const PROFILE_GUIDE: Record<RubricProfile, string> = {
+  explain_concept: "Profile explain_concept: check that each idea is present and correct. Prose, code, diagrams in text or examples all count.",
+  worked_solution:
+    "Profile worked_solution: judge the method and the result separately. A correct method with an arithmetic slip still meets the method criteria.",
+  written_piece: "Profile written_piece: the writing is assessed, so argument, evidence, structure and language all count as the criteria describe.",
+  code: "Profile code: judge whether the code would do what is asked and whether the reasoning is right. Minor syntax slips are partly_met, not not_met.",
+  apply_scenario: "Profile apply_scenario: check that the idea is applied correctly to this situation, not just restated in general terms.",
+};
+
+const STRICTNESS: Record<GradingMode, string> = {
+  learning: "Mode learning: the student is practising. Give credit generously wherever the idea is really there.",
+  exam: "Mode exam: the student is preparing for an exam. Only mark met when the idea is stated clearly and precisely.",
+};
+
+/** The rubric as plain text, for prompts that need the key (hints, error analysis). */
+export function rubricText(r: Rubric): string {
+  const lines = ["A full answer must include:", ...r.must_include.map((c) => `- ${c.description}`)];
+  if (r.common_mistakes.length > 0) lines.push("Common mistakes:", ...r.common_mistakes.map((m) => `- ${m.description}`));
+  return lines.join("\n");
+}
+
+function criteriaBlock(r: Rubric): string {
+  return [
+    "Criteria (judge each one):",
+    ...r.must_include.map((c) => `${c.id}: ${c.description}`),
+    "Common mistakes (list the ids present):",
+    ...(r.common_mistakes.length === 0 ? ["none"] : r.common_mistakes.map((m) => `${m.id}: ${m.description}`)),
+    "Answers like these earn nothing:",
+    ...(r.no_credit.length === 0 ? ["none"] : r.no_credit.map((x) => `- ${x}`)),
+  ].join("\n");
+}
+
+export function evaluatorPrompt(q: Question, rubric: Rubric, response: string, mode: GradingMode): Prompt {
   return {
     system: [
-      "You are the Evaluator in an adaptive tutoring system. Grade a free-text answer against the rubric only.",
-      "Return outcome correct, partially_correct, incorrect, or insufficient_evidence (when the answer cannot be judged).",
-      "Set confidence honestly from 0 to 1; use a low value if the answer is ambiguous or the rubric does not clearly decide it.",
+      "You are the Evaluator in an adaptive tutoring system. Judge a free-text answer against the rubric's criteria only.",
+      "For every criterion id, give a verdict: met, partly_met or not_met. List the ids of any common mistakes present. Do not decide an overall grade.",
+      UNIVERSAL_MARKING_RULES,
+      PROFILE_GUIDE[rubric.profile],
+      STRICTNESS[mode],
+      "Set confidence honestly from 0 to 1; use a low value if the answer is ambiguous or the criteria do not clearly decide it.",
       "what_was_right and what_was_wrong are short, student-facing sentences. Do not reveal a model answer.",
       DATA_RULE,
       STYLE,
     ].join("\n"),
-    user: [questionBlock(q), fence("rubric", q.rubric ?? ""), fence("student-response", response)].join("\n\n"),
+    user: [questionBlock(q), fence("rubric", criteriaBlock(rubric)), fence("student-response", response)].join("\n\n"),
   };
+}
+
+function answerKey(q: Question): string {
+  if (q.answer_type !== "free_text") return `Correct answer: ${q.expected_answer ?? ""}`;
+  return q.rubric === undefined ? "" : rubricText(q.rubric);
 }
 
 export interface ErrorContext {
@@ -148,7 +196,7 @@ export interface ErrorContext {
 }
 
 export function errorAnalyzerPrompt(c: ErrorContext): Prompt {
-  const key = c.question.answer_type === "free_text" ? `Rubric: ${c.question.rubric ?? ""}` : `Correct answer: ${c.question.expected_answer ?? ""}`;
+  const key = answerKey(c.question);
   const catalog = c.catalog.length === 0 ? "none" : c.catalog.map((m) => `${m.id}: ${m.description}`).join("\n");
   return {
     system: [
