@@ -45,6 +45,7 @@ The product is not "a council of chatbots." Agents are an internal orchestration
 - [`docs/07_SECURITY_PRIVACY.md`](docs/07_SECURITY_PRIVACY.md) — security, privacy, abuse, and safety requirements
 - [`docs/08_EXECUTION_PLAN.md`](docs/08_EXECUTION_PLAN.md) — phased delivery plan and task split
 - [`docs/09_AGENT_WORK_PROTOCOL.md`](docs/09_AGENT_WORK_PROTOCOL.md) — rules for development-agent collaboration
+- [`docs/PROGRESS.md`](docs/PROGRESS.md) — checklist of what is built and what is left
 - [`docs/TASK_BOARD.json`](docs/TASK_BOARD.json) — machine-readable task list (must match `08_EXECUTION_PLAN.md`)
 
 ## Definition of MVP

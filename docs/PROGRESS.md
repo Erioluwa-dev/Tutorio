@@ -1,0 +1,75 @@
+# Progress Checklist
+
+What has been built and what is left for the MVP. Task IDs refer to `08_EXECUTION_PLAN.md`.
+
+## Planning and decisions
+- [x] Planning pack reviewed, inconsistencies fixed (O-001)
+- [x] Domain model and session state machine defined (O-002)
+- [x] Agent output contract defined (O-003)
+- [x] Stack chosen: Drizzle + Postgres, Better Auth (email + password), OpenRouter + Gemini with ordered failover (O-005)
+- [ ] Evaluation benchmark and golden dataset format defined (O-004)
+
+## Content
+- [x] Recursion curriculum drafted: 6 concepts, 31 questions, hints, 10 misconceptions (C-001)
+- [x] Code-based answer keys verified by executing Python
+- [ ] Human review of answer keys and the free-text rubric (curriculum stays `draft` until then)
+- [ ] More variant groups per concept so retries always get a fresh question (base case runs short)
+- [ ] Golden evaluation dataset for recursion (C-002)
+
+## Foundation
+- [x] Bun monorepo, strict TypeScript, ESLint (S-001)
+- [x] Next.js web app (S-001)
+- [x] Email + password login with Better Auth (S-002)
+- [ ] Google sign-in (post-MVP)
+- [x] Database schema and migrations with Drizzle (S-003)
+- [x] User-scoped repositories, optimistic session saves, atomic mastery updates (S-004)
+- [x] AI gateway: tiers, OpenRouter + Gemini, failover, circuit breaker, schema-validated output, run telemetry (S-006, S-007)
+- [ ] Real model ids chosen for each tier (config still has placeholders)
+
+## Learning loop
+- [x] Diagnostic flow (S-008)
+- [x] Teacher explanations and targeted reteach (S-009, S-014)
+- [x] Question selection: practice, retry from unseen variant group, transfer (S-010)
+- [x] Grading: deterministic first, LLM rubric for free text with escalation (S-011)
+- [x] Error diagnosis: catalog match first, LLM fallback (S-012)
+- [x] Hint ladder with answer-leak check and full-solution confirmation (S-013)
+- [x] Mastery rules with audit trail (S-015)
+- [x] Next-action recommendation
+- [x] LLM failure fallbacks and per-session LLM budget
+- [ ] "Ask a question" box inside lessons (proposed, not yet planned)
+
+## Screens
+- [x] Sign-up, sign-in, sign-out
+- [x] Dashboard: mastery per concept, weak areas, recent activity, next action, resumable sessions (S-016)
+- [x] Start-course form
+- [x] Learning session screens for every step, with feedback and mastery evidence (S-005)
+- [ ] UX review against learning principles (O-010)
+
+## Infrastructure
+- [x] Neon project config (`neon.ts`, `hello.ts`)
+- [x] Neon project linked and database env set up locally
+- [ ] Migrations and seed confirmed on Neon
+- [ ] App run end to end against real Postgres and real models
+
+## Testing and quality
+- [x] Unit and integration tests across all packages (129 passing)
+- [x] Acceptance flow tested with an in-process database and a fake AI provider
+- [x] Production build passes without environment variables
+- [ ] Browser-level tests of the screens and actions
+- [ ] Real-Postgres test run, including concurrent requests
+- [ ] Prompts checked against real models
+- [ ] Repository-wide static check summary (H-011)
+
+## MVP review and release
+- [ ] Core learning loop review (O-006)
+- [ ] Adversarial mastery logic review (O-007)
+- [ ] Adversarial grading reliability review (O-008)
+- [ ] Prompt-injection and answer-leakage review (O-009)
+- [ ] MVP go/no-go (O-011)
+
+## Post-MVP
+- [ ] Spaced review (unlocks MASTERED)
+- [ ] More topics
+- [ ] Sandboxed code execution
+- [ ] LLM-generated questions with answer verification
+- [ ] Exam mode, project mode, document ingestion
