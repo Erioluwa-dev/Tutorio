@@ -196,6 +196,16 @@ describe("acceptance: new student learns the base case", () => {
     expect(expectKind(view, "teaching").conceptId).toBe("recursive-case");
   });
 
+  test("practice straight after the diagnostic never repeats the question just answered", async () => {
+    const h = await harness();
+    // Functions has no prerequisites, so every diagnostic item is a practice candidate for the same concept.
+    const { sessionId } = await begin(h, "alice", "functions");
+    const answers = { "fn-args-1": "-6", "fn-define-1": "1", "fn-return-1": "5" };
+    const practice = expectKind(await runDiagnostic(h, "alice", sessionId, answers), "practice_question");
+    expect(Object.keys(answers)).not.toContain(practice.question.id);
+    expect((await listUserAttempts(db(h), "alice")).map((a) => a.questionId).sort()).toEqual(Object.keys(answers).sort());
+  });
+
   test("a catalog indicator is matched deterministically, with no Error Analyzer call", async () => {
     const h = await harness();
     h.fake.script("teacher.explain", teach());

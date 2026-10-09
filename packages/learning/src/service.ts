@@ -218,9 +218,20 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     };
   }
 
-  /** `state` must already be in PRACTICE or TRANSFER. */
-  async function questionStep(ctx: Ctx, state: SessionState, purpose: "practice" | "retry" | "transfer", baseExt?: Ext): Promise<Step> {
-    const seen = await seenQuestions(db, ctx.userId);
+  /**
+   * `state` must already be in PRACTICE or TRANSFER. `pending` is a question answered in the same request
+   * whose attempt is not written yet; it must count as seen or it could be served again straight away.
+   */
+  async function questionStep(
+    ctx: Ctx,
+    state: SessionState,
+    purpose: "practice" | "retry" | "transfer",
+    baseExt?: Ext,
+    pending?: Question,
+  ): Promise<Step> {
+    const stored = await seenQuestions(db, ctx.userId);
+    const seen =
+      pending === undefined ? stored : { ids: [...stored.ids, pending.id], groups: [...stored.groups, pending.variant_group] };
     const q = pickQuestion(ctx.curriculum, state.concept_id, purpose, seen);
     if (q === null) return exhaustedStep(ctx, state, state.concept_id);
     return {
@@ -258,7 +269,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
   async function afterDiagnosticStep(
     ctx: Ctx,
     scope: Scope,
-    preview: { conceptId: string; attempt: MasteryAttempt } | null,
+    preview: { conceptId: string; question: Question; attempt: MasteryAttempt } | null,
   ): Promise<Step> {
     const touched = [...new Set((ctx.ext.diagnostic?.items ?? []).map((i) => i.conceptId))];
     const mastery: MasteryMap = await masteryMap(db, ctx.userId);
@@ -275,7 +286,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     // Practice (or "already done"): the student has shown enough, so skip the lesson.
     const conceptId = route.kind === "practice" ? route.conceptId : target;
     const practicing = step({ ...toTeaching, concept_id: conceptId }, { type: "teaching_done" });
-    return questionStep(baseCtx, practicing, "practice", base);
+    return questionStep(baseCtx, practicing, "practice", base, preview?.question);
   }
 
   // ---------- commands ----------
@@ -389,6 +400,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     const next: Step | null = isLastDiagnostic
       ? await afterDiagnosticStep(ctx, scope, {
           conceptId,
+          question: q,
           attempt: {
             id: "preview",
             outcome,
