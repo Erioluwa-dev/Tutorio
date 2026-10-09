@@ -13,7 +13,7 @@ What has been built and what is left for the MVP. Task IDs refer to `08_EXECUTIO
 - [x] Recursion curriculum drafted: 6 concepts, 31 questions, hints, 10 misconceptions (C-001)
 - [x] Code-based answer keys verified by executing Python
 - [ ] Human review of answer keys and the free-text rubric (curriculum stays `draft` until then)
-- [ ] More variant groups per concept so retries always get a fresh question (base case runs short)
+- [x] Bank expanded to 58 questions: every concept has at least 6 practice and 2 transfer variant groups, all keys verified by executing Python
 - [ ] Golden evaluation dataset for recursion (C-002)
 
 ## Foundation
@@ -29,7 +29,7 @@ What has been built and what is left for the MVP. Task IDs refer to `08_EXECUTIO
 ## Learning loop
 - [x] Diagnostic flow (S-008)
 - [x] Teacher explanations and targeted reteach (S-009, S-014)
-- [x] Question selection: practice, retry from unseen variant group, transfer (S-010)
+- [x] Question selection: practice, retry from unseen variant group, transfer (S-010); practice and retry never use transfer items
 - [x] Grading: deterministic first, LLM rubric for free text with escalation (S-011)
 - [x] Error diagnosis: catalog match first, LLM fallback (S-012)
 - [x] Hint ladder with answer-leak check and full-solution confirmation (S-013)
@@ -48,15 +48,16 @@ What has been built and what is left for the MVP. Task IDs refer to `08_EXECUTIO
 ## Infrastructure
 - [x] Neon project config (`neon.ts`, `hello.ts`)
 - [x] Neon project linked and database env set up locally
-- [ ] Migrations and seed confirmed on Neon
+- [x] Migrations, seed and `db:check` verified against a real Postgres 16 server
+- [ ] Migrations and seed confirmed on Neon (`db:migrate`, `db:seed`, `db:check` against a Neon dev branch)
 - [ ] App run end to end against real Postgres and real models
 
 ## Testing and quality
-- [x] Unit and integration tests across all packages (129 passing)
+- [x] Unit and integration tests across all packages (135 passing)
 - [x] Acceptance flow tested with an in-process database and a fake AI provider
 - [x] Production build passes without environment variables
 - [ ] Browser-level tests of the screens and actions
-- [ ] Real-Postgres test run, including concurrent requests
+- [x] Real-Postgres test run, including concurrent requests (`bun run test:pg`)
 - [ ] Prompts checked against real models
 - [ ] Repository-wide static check summary (H-011)
 
