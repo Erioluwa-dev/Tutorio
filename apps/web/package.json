@@ -10,13 +10,14 @@
     "test": "bun test"
   },
   "dependencies": {
+    "@next/env": "16.4.0",
     "@tutorio/ai": "workspace:*",
     "@tutorio/core": "workspace:*",
     "@tutorio/db": "workspace:*",
-    "@next/env": "16.4.0",
     "@tutorio/learning": "workspace:*",
     "better-auth": "^1.7.7",
     "next": "^16.4.0",
+    "pyodide": "0.29.4",
     "react": "^19.3.0",
     "react-dom": "^19.3.0",
     "zod": "^4"

@@ -3,6 +3,7 @@ import type { AnswerType, LearningGoal, Level, MasteryState, NextActionKind } fr
 import type { Db } from "@tutorio/db";
 import type { RunBuffer } from "./env";
 import type { GenerationLimits } from "./generation";
+import type { CodeRunner } from "./sandbox";
 
 export type Confidence = "low" | "medium" | "high";
 export type AttemptOutcome = "correct" | "partially_correct" | "incorrect" | "insufficient_evidence";
@@ -25,6 +26,8 @@ export interface LearningServiceOptions {
   /** Pass the buffer whose `onRun` is wired into the gateway so failed provider attempts reach agent_run too. */
   runs?: RunBuffer;
   generation?: Partial<GenerationLimits>;
+  /** Sandbox for verifying generated code questions by running them; without one they rely on the independent solve. */
+  codeRunner?: CodeRunner | null;
 }
 
 export type LearningErrorCode =

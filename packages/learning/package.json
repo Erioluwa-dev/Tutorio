@@ -15,6 +15,7 @@
     "@tutorio/ai": "workspace:*",
     "@tutorio/core": "workspace:*",
     "@tutorio/db": "workspace:*",
+    "pyodide": "0.29.4",
     "zod": "^4"
   },
   "devDependencies": {

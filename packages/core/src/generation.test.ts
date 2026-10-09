@@ -24,6 +24,7 @@ const mc = (answer: string, extra: Partial<QuestionDraft> = {}): QuestionDraft =
   difficulty: 2,
   is_transfer: false,
   wrong_answer_misconceptions: [],
+  run_code: "",
   ...extra,
 });
 
@@ -67,7 +68,16 @@ describe("draftProblems", () => {
     expect(draftProblems(exact("two words"), "programming")).toContain("exact answer must be a single token");
   });
 
-  test("free text needs a valid rubric", () => {
+  test("a program to run must belong to a programming exact-value question and appear in its prompt", () => {
+    const code = "print(2 + 3)";
+    const shown = exact("5", { prompt: `What does this print?\n\n\`\`\`python\n${code}\n\`\`\``, run_code: code });
+    expect(draftProblems(shown, "programming")).toEqual([]);
+    expect(draftProblems({ ...shown, prompt: "What does it print?" }, "programming")).toContain("the program that is run must appear in the prompt");
+    expect(draftProblems(shown, "math")).toContain("only programming exact-value questions can be run");
+    expect(draftProblems(mc("a", { run_code: code }), "programming")).toContain("only programming exact-value questions can be run");
+  });
+
+    test("free text needs a valid rubric", () => {
     expect(draftProblems({ ...mc(""), kind: "free_text", options: [] }, "math")).toContain("free text needs a rubric");
   });
 });

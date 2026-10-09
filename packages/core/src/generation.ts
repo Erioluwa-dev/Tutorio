@@ -76,7 +76,14 @@ export interface QuestionDraft {
   is_transfer: boolean;
   /** Wrong answers that are evidence of a planned misconception (by its key). */
   wrong_answer_misconceptions: { answer: string; misconception_key: string }[];
+  /**
+   * For a programming output question: the program whose printed output is the key, run in the sandbox to
+   * verify it (G-010). Empty when the question is not verified by execution.
+   */
+  run_code: string;
 }
+
+const squash = (s: string): string => s.replace(/\s+/g, " ").trim();
 
 const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)$/;
 
@@ -86,6 +93,11 @@ export function draftProblems(d: QuestionDraft, domain: Domain): string[] {
   if (d.prompt.trim() === "") problems.push("empty prompt");
   if (!Number.isInteger(d.difficulty) || d.difficulty < 1 || d.difficulty > 5) problems.push("difficulty out of range");
   if (d.hints.length < 1 || d.hints.length > 3 || d.hints.some((h) => h.trim() === "")) problems.push("needs 1-3 non-empty hints");
+  if (d.run_code.trim() !== "") {
+    if (domain !== "programming" || d.kind !== "exact_value") problems.push("only programming exact-value questions can be run");
+    // The student must see the program that was run, or the verified key would belong to different code.
+    else if (!squash(d.prompt).includes(squash(d.run_code))) problems.push("the program that is run must appear in the prompt");
+  }
   if (d.kind === "multiple_choice") {
     const ids = d.options.map((o) => o.id);
     const texts = d.options.map((o) => o.text.trim().toLowerCase());

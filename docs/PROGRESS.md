@@ -50,7 +50,7 @@ What has been built and what is left for the MVP. Task IDs refer to `08_EXECUTIO
 - [x] Diagnostic answers only steer: no transfer items in diagnostics, so a diagnostic can reach at most DEVELOPING (G-007)
 - [x] Top up a generated concept when a student runs out of questions, with the same verification (G-008)
 - [ ] Benchmark generated courses for programming and maths (G-009)
-- [ ] Sandboxed execution to verify generated code questions (G-010)
+- [x] Generated Python output questions verified by running them in a sandbox: Pyodide in a locked-down child process (G-010)
 
 ## Screens
 - [x] Sign-up, sign-in, sign-out

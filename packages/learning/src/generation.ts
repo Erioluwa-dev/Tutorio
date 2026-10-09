@@ -24,6 +24,7 @@ import {
 import { ExaminerSchema, PlannerSchema, ROLES, SolverSchema, type ExaminerOutput, type PlannerOutput } from "./agents";
 import { leaksAnswer } from "./checks";
 import { fail, ok, runAgent, type Env, type Scope } from "./env";
+import type { CodeRunner } from "./sandbox";
 import { examinerPrompt, plannerPrompt, solverPrompt } from "./prompts";
 import type { Result } from "./types";
 
@@ -204,8 +205,11 @@ async function verifiedQuestions(
       .map(withoutLeakingHints);
 
     const keyed = drafts.filter((d) => d.kind !== "free_text");
-    const agreed = await independentlySolved(env, scope, concept.key, keyed);
-    kept.push(...agreed);
+    // Running the program is ground truth for an output question; everything else needs the independent solve.
+    const runnable = env.codeRunner === null ? [] : keyed.filter((d) => d.run_code.trim() !== "");
+    const executed = await confirmedByRunning(env.codeRunner, runnable);
+    const agreed = await independentlySolved(env, scope, concept.key, keyed.filter((d) => !runnable.includes(d)));
+    kept.push(...executed, ...agreed);
     const freeText = drafts.filter((d) => d.kind === "free_text");
     const room = MAX_FREE_TEXT - kept.filter((q) => q.kind === "free_text").length;
     kept.push(...freeText.slice(0, Math.max(0, room)));
@@ -244,6 +248,7 @@ function toDraft(q: ExaminerOutput["result"]["questions"][number], misKeys: Read
       const key = linked(w.misconception_key);
       return key === undefined ? [] : [{ answer: w.answer.trim(), misconception_key: key }];
     }),
+    run_code: q.run_code,
   };
 }
 
@@ -267,6 +272,18 @@ function withoutLeakingHints(d: QuestionDraft): QuestionDraft {
   if (d.kind === "free_text") return d;
   const q = asQuestion(d);
   return { ...d, hints: d.hints.filter((h) => !leaksAnswer(q, h)) };
+}
+
+/** Keeps only drafts whose key is exactly what their program prints when run in the sandbox. */
+async function confirmedByRunning(runner: CodeRunner | null, drafts: QuestionDraft[]): Promise<QuestionDraft[]> {
+  if (runner === null || drafts.length === 0) return [];
+  const results = await runner.run(drafts.map((d) => d.run_code));
+  return drafts.filter((d, i) => {
+    const r = results[i];
+    if (r === undefined || !r.ok) return false;
+    const graded = gradeDeterministic(asQuestion(d), r.stdout);
+    return graded.kind === "graded" && graded.outcome === "correct";
+  });
 }
 
 /** Keeps only drafts whose key matches an answer worked out by a separate call that never saw the keys. */

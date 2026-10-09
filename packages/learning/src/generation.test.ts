@@ -2,17 +2,18 @@ import { describe, expect, test } from "bun:test";
 import { agentRun, loadCurriculum, user, type Db } from "@tutorio/db";
 import { createTestDb } from "@tutorio/db/testing";
 import type { GenerationLimits } from "./generation";
+import type { CodeRunner, RunResult } from "./sandbox";
 import { createLearningService } from "./index";
 import { agentOutput, createFakeGateway } from "./test-support";
 import type { Result, SessionView, StartTopicCourseInput } from "./types";
 
-async function harness(generation: Partial<GenerationLimits> = {}) {
+async function harness(generation: Partial<GenerationLimits> = {}, codeRunner: CodeRunner | null = null) {
   const db: Db = await createTestDb();
   for (const id of ["alice", "bob"]) await db.insert(user).values({ id, name: id, email: `${id}@example.com` });
   let tick = Date.parse("2026-01-01T00:00:00Z");
   const now = (): Date => new Date((tick += 1000));
   const fake = createFakeGateway();
-  const svc = createLearningService({ db, gateway: fake.gateway, now, generation });
+  const svc = createLearningService({ db, gateway: fake.gateway, now, generation, codeRunner });
   return { db, fake, svc };
 }
 
@@ -57,6 +58,7 @@ const keyed = (prompt: string, answer: string, extra: Record<string, unknown> = 
   rubric_mistakes: [],
   rubric_no_credit: [],
   rubric_partial_min: 0,
+  run_code: "",
   ...extra,
 });
 
@@ -280,5 +282,56 @@ describe("topping up a generated concept (G-008)", () => {
     expect(view.kind).toBe("mastery_summary");
     if (view.kind === "mastery_summary") expect(view.bankExhausted).toBe(true);
     expect(h.fake.callsFor("examiner")).toHaveLength(3);
+  });
+});
+
+describe("verifying output questions by running them (G-010)", () => {
+  const program = (n: number) => `total = 0\nfor i in range(${String(n)}):\n    total += i\nprint(total)`;
+  const output = (n: number, answer: string, extra: Record<string, unknown> = {}) =>
+    keyed(`What does this print?\n\n\`\`\`python\n${program(n)}\n\`\`\``, answer, { run_code: program(n), ...extra });
+  // Runs nothing: answers from a table, standing in for the Pyodide sandbox.
+  const fakeRunner = (outputs: Record<string, RunResult>): CodeRunner & { calls: string[][] } => {
+    const calls: string[][] = [];
+    return {
+      calls,
+      run: (programs) => {
+        calls.push([...programs]);
+        return Promise.resolve(programs.map((p) => outputs[p] ?? { ok: false, error: "unknown" }));
+      },
+    };
+  };
+  const DRAFTS_WITH_CODE = [output(3, "3"), output(4, "6"), output(5, "999"), output(6, "15"), keyed("What is 2 + 2?", "4"), keyed("Apply it: 3 shelves of 5?", "15", { is_transfer: true })];
+  const RUN: Record<string, RunResult> = {
+    [program(3)]: { ok: true, stdout: "3\n" },
+    [program(4)]: { ok: true, stdout: "6\n" },
+    [program(5)]: { ok: true, stdout: "10\n" },
+    [program(6)]: { ok: false, error: "ZeroDivisionError" },
+  };
+
+  test("keys that match the program's output are kept without the solver; mismatches and crashes are dropped", async () => {
+    const runner = fakeRunner(RUN);
+    const h = await harness({}, runner);
+    h.fake.script("planner", plan());
+    h.fake.script("examiner", examine(DRAFTS_WITH_CODE), examine(DRAFTS_WITH_CODE));
+    // Only the two questions without code reach the solver.
+    h.fake.script("solver", solve(["4", "15"]), solve(["4", "15"]));
+    const { targetConceptId } = expectOk(await h.svc.startTopicCourse("alice", request));
+    expect(runner.calls).toHaveLength(2);
+    expect(h.fake.callsFor("solver")[0]?.user).not.toContain("total += i");
+    const stored = await loadCurriculum(h.db, targetConceptId.split("--")[0] ?? "");
+    const prompts = stored?.questions.filter((q) => q.concept_ids[0] === targetConceptId).map((q) => q.expected_answer);
+    expect(prompts).toEqual(["3", "6", "4", "15"]);
+  });
+
+  test("without a sandbox the same questions fall back to the independent solve", async () => {
+    const h = await harness();
+    h.fake.script("planner", plan());
+    h.fake.script("examiner", examine(DRAFTS_WITH_CODE), examine(DRAFTS_WITH_CODE));
+    const answers = ["3", "6", "999", "15", "4", "15"];
+    h.fake.script("solver", solve(answers), solve(answers));
+    const { targetConceptId } = expectOk(await h.svc.startTopicCourse("alice", request));
+    expect(h.fake.callsFor("solver")[0]?.user).toContain("total += i");
+    const stored = await loadCurriculum(h.db, targetConceptId.split("--")[0] ?? "");
+    expect(stored?.questions.filter((q) => q.concept_ids[0] === targetConceptId)).toHaveLength(6);
   });
 });

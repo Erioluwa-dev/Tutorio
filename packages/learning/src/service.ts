@@ -129,6 +129,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     defaultSlug: opts.curriculumSlug,
     curriculum: courses.load,
     forgetCurriculum: courses.forget,
+    codeRunner: opts.codeRunner ?? null,
   };
 
   async function loadCtx(userId: string, sessionId: string): Promise<Result<Ctx>> {

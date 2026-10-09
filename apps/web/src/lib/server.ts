@@ -1,6 +1,6 @@
 import { createDefaultProviders, createGateway, defaultConfig } from "@tutorio/ai";
 import { createDb, type Db } from "@tutorio/db";
-import { createLearningService, createRunBuffer, type LearningService } from "@tutorio/learning";
+import { createLearningService, createPyodideRunner, createRunBuffer, type LearningService } from "@tutorio/learning";
 import { createAuth, type Auth } from "./auth";
 
 const LEARNING_CURRICULUM = "recursion";
@@ -46,6 +46,8 @@ export function getLearning(): LearningService {
       now: () => new Date(),
       runs,
       curriculumSlug: LEARNING_CURRICULUM,
+      // Verifies generated code questions by running them; null (solver-only) where Node or Pyodide is missing.
+      codeRunner: createPyodideRunner(),
     });
   }
   return learning;

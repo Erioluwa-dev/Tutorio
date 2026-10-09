@@ -423,7 +423,7 @@
       "depends_on": [
         "G-003"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Sandboxed execution to verify generated code questions"
     },
     {

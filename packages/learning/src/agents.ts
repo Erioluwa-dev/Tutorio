@@ -84,6 +84,7 @@ export const ExaminerSchema = contract(
         rubric_mistakes: z.array(z.object({ id: z.string(), description: z.string(), misconception_key: z.string() })),
         rubric_no_credit: z.array(z.string()),
         rubric_partial_min: z.number(),
+        run_code: z.string(),
       }),
     ),
   }),

@@ -33,10 +33,10 @@ Diagnostic, practice, retry, and transfer questions are selected from the bank, 
 
 Reason: a generated question with a wrong answer key produces false mastery updates.
 
-### D-3 No code execution
+### D-3 No execution of student code
 The MVP does not run student code. Programming questions use answer types that can be graded without execution: multiple choice, predict-the-output, fill-in-the-blank with an exact expected value, and short free-text explanations.
 
-Sandboxed execution is Phase 2.
+Generated questions are different (G-010): a generated predict-the-output question carries its Python program, which is run before any student sees it, and kept only if the program prints exactly the key. The program runs in Pyodide (CPython in WebAssembly) inside a child Node process under the permission model (read access to the Pyodide package only, no writes, no child processes), with an empty environment, no bridge modules to JavaScript, a timeout and an output cap. Where Node or Pyodide is unavailable, these questions fall back to the independent solve. Running student-submitted code stays post-MVP.
 
 ### D-8 Any topic: generated, verified, reused courses
 A student can ask to learn any topic. If no course exists for that request, Tutorio generates one and stores it as an ordinary curriculum (`status: generated`), so the whole learning loop (diagnostic, teaching, practice, mastery) runs on it unchanged.
@@ -52,7 +52,7 @@ Pipeline:
 5. **Top up.** When a student runs out of unseen questions for a generated concept, one more examiner round runs with the same checks, avoiding the concept's existing prompts. Added questions join the shared course. A concept is capped at 40 questions, and the session's LLM budget applies.
 6. **Store and reuse.** The course is keyed by the planner's canonical topic, goal and level. Later students with the same request reuse it with no LLM calls. Creation is race-safe: if two requests generate the same course, the first stored wins.
 
-Reason: a fixed bank cannot cover arbitrary topics. A wrong key is the main risk, so keys are checked independently and mastery still requires practice plus a transfer item. Executed verification of code questions waits for sandboxed execution (G-010); until then programming keys rely on the independent solve.
+Reason: a fixed bank cannot cover arbitrary topics. A wrong key is the main risk, so keys are checked independently and mastery still requires practice plus a transfer item. Programming output questions are verified by running their program in a sandbox (G-010, see D-3); other keys rely on the independent solve.
 
 ### D-4 Grading is deterministic first
 Answers with an exact expected value are graded in code. The LLM evaluator is used only for free-text reasoning: it judges each criterion of the question's rubric, and code computes the grade from those verdicts (see Rubric in `04_DATA_MODEL.md`). Low-confidence LLM grades are recorded as `insufficient_evidence` and do not move mastery.
