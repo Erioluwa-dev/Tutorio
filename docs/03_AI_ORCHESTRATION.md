@@ -14,7 +14,9 @@ This document covers **runtime** AI: what the product calls while a student lear
 | Evaluator | yes | deterministic for exact answers; LLM (`standard`) for free-text reasoning |
 | Error Analyzer | yes | LLM (`standard`), constrained to the concept's misconception catalog |
 | Judge | yes | deterministic mastery rules (`04_DATA_MODEL.md`) |
-| Examiner | partial | MVP selects bank items; question generation is post-MVP |
+| Planner | yes | LLM (`reasoning`): domain check and concept map for a topic request (D-8) |
+| Examiner | yes | selects bank items; for generated courses, LLM (`standard`) writes questions per concept (D-8) |
+| Solver | yes | LLM (`standard`): answers generated questions without seeing their keys; disagreeing keys are discarded |
 | Socratic Tutor | no | post-MVP |
 | Red Team | no | post-MVP |
 

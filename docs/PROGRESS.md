@@ -39,6 +39,19 @@ What has been built and what is left for the MVP. Task IDs refer to `08_EXECUTIO
 - [x] LLM failure fallbacks and per-session LLM budget
 - [ ] "Ask a question" box inside lessons (proposed, not yet planned)
 
+## Open topics (D-8, Phase 3b)
+- [x] Plan, design and decision record (G-001)
+- [x] Topic intake and concept-map planner with a domain gate: programming and maths enabled (G-002)
+- [x] Question generation with structural checks, independent solve and hint leak check (G-003)
+- [x] Generated courses stored as ordinary curricula and reused by request key; race-safe; daily limit per student (G-004)
+- [x] Topic entry screen; "recursion" still opens the hand-written course (G-005)
+- [ ] Generation run against real models and reviewed (needs the Neon + Gemini run)
+- [ ] "I don't know" answers (G-006)
+- [ ] Diagnostic answers on generated courses only steer (G-007)
+- [ ] Top up a generated bank when it runs low (G-008)
+- [ ] Benchmark generated courses for programming and maths (G-009)
+- [ ] Sandboxed execution to verify generated code questions (G-010)
+
 ## Screens
 - [x] Sign-up, sign-in, sign-out
 - [x] Dashboard: mastery per concept, weak areas, recent activity, next action, resumable sessions (S-016)
@@ -54,7 +67,7 @@ What has been built and what is left for the MVP. Task IDs refer to `08_EXECUTIO
 - [ ] App run end to end against real Postgres and real models
 
 ## Testing and quality
-- [x] Unit and integration tests across all packages (149 passing)
+- [x] Unit and integration tests across all packages (171 passing)
 - [x] Acceptance flow tested with an in-process database and a fake AI provider
 - [x] Production build passes without environment variables
 - [ ] Browser-level tests of the screens and actions

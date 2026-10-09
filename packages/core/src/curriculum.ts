@@ -28,7 +28,7 @@ export const QuestionSchema = z.object({
   rubric: RubricSchema.optional(),
   authored_hints: z.array(z.string()).max(3).optional(),
   is_transfer: z.boolean(),
-  source: z.literal("authored"),
+  source: z.enum(["authored", "generated"]),
 });
 export type Question = z.infer<typeof QuestionSchema>;
 

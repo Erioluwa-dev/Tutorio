@@ -2,18 +2,44 @@
 
 import { useActionState } from "react";
 import { startCourseAction } from "@/app/actions";
-import { initialFormState, TOPICS } from "@/lib/learning-actions";
+import { GOAL_LABELS, initialFormState, LEVEL_LABELS } from "@/lib/learning-actions";
 
 export function StartCourseForm() {
   const [state, action, pending] = useActionState(startCourseAction, initialFormState);
   return (
     <form action={action} aria-describedby={state.error ? "start-error" : undefined}>
       <div className="field">
-        <label htmlFor="topic">Topic</label>
-        <select id="topic" name="topic" required defaultValue="recursion">
-          {TOPICS.map((t) => (
-            <option key={t.slug} value={t.slug}>
-              {t.label}
+        <label htmlFor="topic">What do you want to learn?</label>
+        <input
+          id="topic"
+          name="topic"
+          type="text"
+          required
+          minLength={2}
+          maxLength={200}
+          placeholder="For example: recursion, Python for loops, solving linear equations"
+          aria-describedby="topic-help"
+        />
+        <p id="topic-help" className="help">
+          Programming and maths topics for now. Recursion has a hand-written course; other topics get a course built for you.
+        </p>
+      </div>
+      <div className="field">
+        <label htmlFor="goal">Why are you learning it?</label>
+        <select id="goal" name="goal" required defaultValue="class">
+          {Object.entries(GOAL_LABELS).map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
+            </option>
+          ))}
+        </select>
+      </div>
+      <div className="field">
+        <label htmlFor="level">Your level</label>
+        <select id="level" name="level" required defaultValue="beginner">
+          {Object.entries(LEVEL_LABELS).map(([value, label]) => (
+            <option key={value} value={value}>
+              {label}
             </option>
           ))}
         </select>
@@ -29,10 +55,6 @@ export function StartCourseForm() {
         ))}
       </fieldset>
       <div className="field">
-        <label htmlFor="level">Your level (optional)</label>
-        <input id="level" name="level" type="text" maxLength={100} placeholder="For example: first-year student" />
-      </div>
-      <div className="field">
         <label htmlFor="targetDate">Target date (optional)</label>
         <input id="targetDate" name="targetDate" type="date" />
       </div>
@@ -42,7 +64,7 @@ export function StartCourseForm() {
         </p>
       )}
       <button type="submit" disabled={pending}>
-        {pending ? "Starting..." : "Start learning recursion"}
+        {pending ? "Building your course. This can take up to a minute..." : "Start learning"}
       </button>
     </form>
   );

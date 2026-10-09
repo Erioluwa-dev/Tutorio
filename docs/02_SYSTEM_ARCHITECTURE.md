@@ -23,12 +23,12 @@ Do not lock vendor-specific infrastructure until the Architect reviews the repos
 
 These resolve open questions in the original pack. Changing any of them requires an Architect decision.
 
-### D-1 Curriculum source: hand-authored seed
+### D-1 Curriculum source: hand-authored seed (extended by D-8)
 The concept list, prerequisite links, question bank, rubrics, hints for levels 1–3, and misconception catalog for **recursion** are authored by hand and stored as versioned seed data in the repository, loaded into the database.
 
 Reason: the diagnostic needs a trustworthy prerequisite map on day one, and the PRD forbids ungrounded curriculum generation. LLM-generated curricula are post-MVP.
 
-### D-2 Questions come from the authored bank
+### D-2 Questions come from the authored bank (extended by D-8)
 Diagnostic, practice, retry, and transfer questions are selected from the bank, never generated at runtime in the MVP. Each question is tagged with concept, difficulty, and a variant group so retry and transfer items are guaranteed to be different from ones already seen.
 
 Reason: a generated question with a wrong answer key produces false mastery updates.
@@ -37,6 +37,21 @@ Reason: a generated question with a wrong answer key produces false mastery upda
 The MVP does not run student code. Programming questions use answer types that can be graded without execution: multiple choice, predict-the-output, fill-in-the-blank with an exact expected value, and short free-text explanations.
 
 Sandboxed execution is Phase 2.
+
+### D-8 Any topic: generated, verified, reused courses
+A student can ask to learn any topic. If no course exists for that request, Tutorio generates one and stores it as an ordinary curriculum (`status: generated`), so the whole learning loop (diagnostic, teaching, practice, mastery) runs on it unchanged.
+
+Pipeline:
+1. **Intake.** Topic (free text, treated as untrusted data), goal and level.
+2. **Plan** (`planner`, reasoning tier). Classify the domain and draft a concept map: 2–6 concepts ending in the target, each with a description, prerequisites and common misconceptions. Domains outside the enabled list (`programming`, `math` at first) are refused with a clear message.
+3. **Generate** (`examiner`, standard tier, one call per concept, in parallel). Multiple-choice and exact-value questions with keys, at least one transfer item, optional explain-it questions with a structured rubric, and three hints each.
+4. **Verify** in code and by an independent solve, before any student sees a question:
+   - structure: options unique, key among them, exact answers a single token (numbers for maths), rubrics valid, hints never contain the key
+   - independent solve (`solver`): a separate call answers every keyed question without seeing the keys; a question whose key disagrees with the solver is discarded
+   - a concept that ends up without enough verified questions is regenerated once; if it still fails, generation fails with a clear message rather than serving a thin course
+5. **Store and reuse.** The course is keyed by the planner's canonical topic, goal and level. Later students with the same request reuse it with no LLM calls. Creation is race-safe: if two requests generate the same course, the first stored wins.
+
+Reason: a fixed bank cannot cover arbitrary topics. A wrong key is the main risk, so keys are checked independently and mastery still requires practice plus a transfer item. Executed verification of code questions waits for sandboxed execution (G-010); until then programming keys rely on the independent solve.
 
 ### D-4 Grading is deterministic first
 Answers with an exact expected value are graded in code. The LLM evaluator is used only for free-text reasoning: it judges each criterion of the question's rubric, and code computes the grade from those verdicts (see Rubric in `04_DATA_MODEL.md`). Low-confidence LLM grades are recorded as `insufficient_evidence` and do not move mastery.

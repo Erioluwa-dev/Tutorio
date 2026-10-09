@@ -2,6 +2,7 @@ import {
   createSession as newSessionState,
   gradeDeterministic,
   selectDiagnostic,
+  TopicRequestSchema,
   transition,
   type Curriculum,
   type MasteryAttempt,
@@ -66,6 +67,7 @@ import type {
   SessionView,
 } from "./types";
 import { buildView } from "./view";
+import { courseForTopic, DEFAULT_GENERATION_LIMITS, type GenerationLimits } from "./generation";
 
 const DEFAULT_MAX_LLM_CALLS = 60;
 const MAX_RESPONSE_CHARS = 4000;
@@ -290,6 +292,28 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
   }
 
   // ---------- commands ----------
+
+  const generationLimits: GenerationLimits = { ...DEFAULT_GENERATION_LIMITS, ...opts.generation };
+
+  async function startTopicCourse(
+    userId: string,
+    input: Parameters<LearningService["startTopicCourse"]>[1],
+  ): Promise<Result<{ courseId: string; targetConceptId: string }>> {
+    const request = TopicRequestSchema.safeParse({ topic: input.topic, goal: input.goal, level: input.level });
+    if (!request.success) return fail("invalid_input", "topic, goal and level are required");
+    const slug = await courseForTopic(env, userId, request.data, generationLimits);
+    if (!slug.ok) return slug;
+    const curriculum = await env.curriculum(slug.value);
+    const target = curriculum?.concepts.at(-1);
+    if (curriculum === null || target === undefined) return fail("curriculum_not_found", "curriculum not found");
+    const row = await createCourse(db, userId, {
+      curriculumId: curriculum.id,
+      selfReportedConfidence: input.selfReportedConfidence,
+      level: request.data.level,
+      ...(input.targetDate !== undefined && { targetDate: input.targetDate }),
+    });
+    return ok({ courseId: row.id, targetConceptId: target.id });
+  }
 
   async function startCourse(userId: string, input: Parameters<LearningService["startCourse"]>[1]): Promise<Result<string>> {
     const slug = input.curriculumSlug ?? env.defaultSlug;
@@ -744,6 +768,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
 
   return {
     startCourse,
+    startTopicCourse,
     startSession,
     getView,
     submitAnswer,

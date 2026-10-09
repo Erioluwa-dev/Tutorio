@@ -6,10 +6,20 @@ Entities marked *(post-MVP)* can be deferred; the schema should not block adding
 
 ### Curriculum
 - id
-- slug (e.g. `recursion`)
+- slug (e.g. `recursion`; generated courses use `gen-<topic>-<goal>-<level>-<hash>`)
 - title
 - version
-- status
+- status (`draft`, `reviewed`, or `generated` for courses built from a topic request, D-8)
+- created_by (the student who triggered generation; null for authored seeds; counts toward the daily generation limit)
+- created_at
+
+Generated courses namespace every concept, question and misconception id with their slug, and each generated question is its own variant group.
+
+### CurriculumAlias
+- key: a request key `normalized topic|goal|level`, both as typed and as canonicalized by the planner
+- curriculum_id
+
+A request whose key is already aliased reuses that course with no model calls. The first alias for a key wins.
 
 ### Concept
 - id

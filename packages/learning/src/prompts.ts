@@ -216,3 +216,100 @@ export function errorAnalyzerPrompt(c: ErrorContext): Prompt {
     ].join("\n\n"),
   };
 }
+
+// ---------- course generation (D-8) ----------
+
+export interface PlanRequest {
+  topic: string;
+  goal: string;
+  level: string;
+}
+
+export function plannerPrompt(r: PlanRequest): Prompt {
+  return {
+    system: [
+      "You are the course Planner in an adaptive tutoring system. A student has named a topic they want to learn.",
+      "domain: programming (writing or understanding code in any language), math (arithmetic through university mathematics), or other.",
+      "refusal: a short reason if the request is not something that can be learned and practised with questions, or must not be taught; otherwise an empty string.",
+      "canonical_topic: the short, standard name of the topic (for example 'for loops in Python'), so that equivalent requests map to the same course.",
+      "title: a short course title.",
+      "concepts: 2 to 6 concepts ordered prerequisites first; the last concept is the requested topic itself.",
+      "Each concept has a key (lowercase-kebab-case), a name, a one or two sentence description of what the learner must understand,",
+      "prerequisite_keys (keys of earlier concepts in this list only), difficulty from 1 to 5, and 1 to 3 common misconceptions (key, description).",
+      "Pitch the map to the student's goal and level: include only prerequisites that are genuinely needed and likely to be missing at that level.",
+      DATA_RULE,
+      "Respond only with the requested JSON object.",
+    ].join("\n"),
+    user: [fence("requested-topic", r.topic), `Goal: ${r.goal}`, `Level: ${r.level}`].join("\n\n"),
+  };
+}
+
+export interface ExamContext {
+  domain: "programming" | "math";
+  topic: string;
+  goal: string;
+  level: string;
+  concept: { key: string; name: string; description: string };
+  prerequisites: string[];
+  misconceptions: { key: string; description: string }[];
+  /** Prompts already written for this concept, so a second round does not repeat them. */
+  avoid: string[];
+}
+
+export function examinerPrompt(c: ExamContext): Prompt {
+  return {
+    system: [
+      "You are the Examiner in an adaptive tutoring system. Write assessment questions for one concept.",
+      "Write 6 practice questions and 2 transfer questions (is_transfer true: the concept applied in an unfamiliar situation), plus at most 1 explain-it question (kind free_text).",
+      "Every multiple_choice and exact_value question must have exactly one correct answer that a careful expert would agree with. Avoid ambiguity, trick wording, opinion, and facts that change over time.",
+      "multiple_choice: 3 or 4 options with ids a, b, c, d; answer is the id of the single correct option; distractors reflect real misconceptions.",
+      "exact_value: answer is a single token with no spaces. For math it is a plain number (integer or decimal, no units, no fractions). Tell the student the exact format in the prompt.",
+      c.domain === "programming"
+        ? "Put code in fenced code blocks, in Python unless the topic names another language. Output-prediction questions must be fully deterministic."
+        : "Write maths in plain text a student can read without rendering (for example 3x^2 + 2).",
+      "free_text: fill rubric_criteria with 2 to 4 key ideas (id, description), rubric_mistakes (id, description, misconception_key from the list or empty), rubric_no_credit examples and rubric_partial_min. For other kinds leave every rubric field empty and rubric_partial_min 0.",
+      "hints: exactly 3 graded hints that never state or give away the answer.",
+      "difficulty: 1 to 5 relative to the student's level.",
+      "wrong_answer_misconceptions: wrong answers (option ids or values) that show one of the listed misconceptions, by key.",
+      "Do not repeat any question in the avoid list.",
+      DATA_RULE,
+      "Respond only with the requested JSON object.",
+    ].join("\n"),
+    user: [
+      `Domain: ${c.domain}`,
+      `Goal: ${c.goal}`,
+      `Level: ${c.level}`,
+      fence("course-topic", c.topic),
+      fence("concept", `${c.concept.name}: ${c.concept.description}`),
+      fence("prerequisites", c.prerequisites.length === 0 ? "none" : c.prerequisites.join("\n")),
+      fence("misconceptions", c.misconceptions.length === 0 ? "none" : c.misconceptions.map((m) => `${m.key}: ${m.description}`).join("\n")),
+      fence("avoid", c.avoid.length === 0 ? "none" : c.avoid.join("\n---\n")),
+    ].join("\n\n"),
+  };
+}
+
+export interface SolveItem {
+  number: number;
+  prompt: string;
+  options: { id: string; text: string }[];
+}
+
+export function solverPrompt(items: SolveItem[]): Prompt {
+  const body = items
+    .map((i) => {
+      const options = i.options.length === 0 ? "" : `\nOptions:\n${i.options.map((o) => `${o.id}) ${o.text}`).join("\n")}`;
+      return `Question ${String(i.number)}:\n${i.prompt}${options}`;
+    })
+    .join("\n\n");
+  return {
+    system: [
+      "You are an independent Solver checking questions before students see them. Work out each answer yourself.",
+      "For a question with options, answer with the option id only. Otherwise answer with the value only, in the format the question asks for.",
+      "If a question is ambiguous or has more than one defensible answer, answer UNSURE.",
+      "Return one entry per question, using its number.",
+      DATA_RULE,
+      "Respond only with the requested JSON object.",
+    ].join("\n"),
+    user: fence("questions", body),
+  };
+}

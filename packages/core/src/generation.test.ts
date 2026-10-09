@@ -1,0 +1,103 @@
+import { describe, expect, test } from "bun:test";
+import { validateCurriculum } from "./curriculum";
+import {
+  assembleCurriculum,
+  draftProblems,
+  generatedSlug,
+  normalizeTopic,
+  topicKey,
+  type PlannedConcept,
+  type QuestionDraft,
+} from "./generation";
+
+const mc = (answer: string, extra: Partial<QuestionDraft> = {}): QuestionDraft => ({
+  kind: "multiple_choice",
+  prompt: "Which is right?",
+  options: [
+    { id: "a", text: "one" },
+    { id: "b", text: "two" },
+    { id: "c", text: "three" },
+  ],
+  answer,
+  rubric: null,
+  hints: ["Think.", "Think more.", "Almost there."],
+  difficulty: 2,
+  is_transfer: false,
+  wrong_answer_misconceptions: [],
+  ...extra,
+});
+
+const exact = (answer: string, extra: Partial<QuestionDraft> = {}): QuestionDraft => ({
+  ...mc(answer),
+  kind: "exact_value",
+  options: [],
+  ...extra,
+});
+
+describe("topic keys", () => {
+  test("case, spacing and surrounding punctuation do not change the key", () => {
+    expect(normalizeTopic("  Python   Loops?! ")).toBe("python loops");
+    expect(topicKey("Python loops", "exam", "beginner")).toBe(topicKey("  python LOOPS. ", "exam", "beginner"));
+    expect(topicKey("python loops", "exam", "beginner")).not.toBe(topicKey("python loops", "work", "beginner"));
+  });
+
+  test("slugs are readable, stable, and distinct where slugifying loses characters", () => {
+    const c = generatedSlug("C", "class", "beginner");
+    expect(c).toMatch(/^gen-c-class-beginner-[0-9a-f]{8}$/);
+    expect(generatedSlug("C", "class", "beginner")).toBe(c);
+    expect(generatedSlug("C++", "class", "beginner")).not.toBe(c);
+  });
+});
+
+describe("draftProblems", () => {
+  test("accepts well-formed questions", () => {
+    expect(draftProblems(mc("b"), "programming")).toEqual([]);
+    expect(draftProblems(exact("42"), "math")).toEqual([]);
+  });
+
+  test("rejects a multiple-choice key outside the options and duplicate options", () => {
+    expect(draftProblems(mc("d"), "math")).toContain("answer is not one of the options");
+    const dupes = mc("a", { options: [{ id: "a", text: "x" }, { id: "b", text: "X" }, { id: "c", text: "y" }] });
+    expect(draftProblems(dupes, "math")).toContain("duplicate options");
+  });
+
+  test("math exact answers must be plain numbers; any exact answer must be one token", () => {
+    expect(draftProblems(exact("x=4"), "math")).toContain("math exact answer must be a plain number");
+    expect(draftProblems(exact("x=4"), "programming")).toEqual([]);
+    expect(draftProblems(exact("two words"), "programming")).toContain("exact answer must be a single token");
+  });
+
+  test("free text needs a valid rubric", () => {
+    expect(draftProblems({ ...mc(""), kind: "free_text", options: [] }, "math")).toContain("free text needs a rubric");
+  });
+});
+
+describe("assembleCurriculum", () => {
+  const concepts: PlannedConcept[] = [
+    // Deliberately target-first to prove reordering.
+    { key: "target", name: "Target", description: "The goal.", prerequisite_keys: ["base", "ghost", "target"], difficulty: 3, misconceptions: [{ key: "mix", description: "Mixes things up." }] },
+    { key: "base", name: "Base", description: "The basics.", prerequisite_keys: [], difficulty: 1, misconceptions: [] },
+  ];
+  const questions = new Map<string, QuestionDraft[]>([
+    ["base", [exact("1"), exact("2"), mc("a", { is_transfer: true })]],
+    ["target", [mc("b", { wrong_answer_misconceptions: [{ answer: "a", misconception_key: "mix" }, { answer: "c", misconception_key: "nope" }] }), exact("7"), exact("8", { is_transfer: true })]],
+  ]);
+  const slug = generatedSlug("Thing", "exam", "beginner");
+  const c = assembleCurriculum({ slug, title: "Thing", concepts, questions });
+
+  test("produces a valid curriculum with prerequisites first and namespaced ids", () => {
+    expect(validateCurriculum(c)).toEqual([]);
+    expect(c.status).toBe("generated");
+    expect(c.concepts.map((k) => k.id)).toEqual([`${slug}--base`, `${slug}--target`]);
+    // Unknown and self prerequisites are dropped.
+    expect(c.concepts[1]?.prerequisite_concept_ids).toEqual([`${slug}--base`]);
+    expect(c.questions.every((q) => q.id.startsWith(`${slug}--`) && q.source === "generated")).toBe(true);
+    expect(new Set(c.questions.map((q) => q.variant_group)).size).toBe(c.questions.length);
+  });
+
+  test("wrong-answer links become indicators only for planned misconceptions", () => {
+    expect(c.misconceptions).toEqual([
+      { id: `${slug}--target--mis-mix`, concept_id: `${slug}--target`, description: "Mixes things up.", indicators: [`${slug}--target--q1: a`] },
+    ]);
+  });
+});

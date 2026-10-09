@@ -1,7 +1,8 @@
 import type { Gateway } from "@tutorio/ai";
-import type { AnswerType, MasteryState, NextActionKind } from "@tutorio/core";
+import type { AnswerType, LearningGoal, Level, MasteryState, NextActionKind } from "@tutorio/core";
 import type { Db } from "@tutorio/db";
 import type { RunBuffer } from "./env";
+import type { GenerationLimits } from "./generation";
 
 export type Confidence = "low" | "medium" | "high";
 export type AttemptOutcome = "correct" | "partially_correct" | "incorrect" | "insufficient_evidence";
@@ -23,6 +24,7 @@ export interface LearningServiceOptions {
   limits?: Partial<LearningLimits>;
   /** Pass the buffer whose `onRun` is wired into the gateway so failed provider attempts reach agent_run too. */
   runs?: RunBuffer;
+  generation?: Partial<GenerationLimits>;
 }
 
 export type LearningErrorCode =
@@ -35,7 +37,10 @@ export type LearningErrorCode =
   | "confirmation_required"
   | "hint_limit"
   | "hint_unavailable"
-  | "conflict";
+  | "conflict"
+  | "topic_not_supported"
+  | "generation_failed"
+  | "generation_limit";
 
 export interface LearningError {
   code: LearningErrorCode;
@@ -260,6 +265,14 @@ export interface StartCourseInput {
   targetDate?: Date;
 }
 
+export interface StartTopicCourseInput {
+  topic: string;
+  goal: LearningGoal;
+  level: Level;
+  selfReportedConfidence: Confidence;
+  targetDate?: Date;
+}
+
 export interface SubmitAnswerInput {
   questionId: string;
   response: string;
@@ -274,6 +287,8 @@ export interface RequestHintInput {
 
 export interface LearningService {
   startCourse(userId: string, input: StartCourseInput): Promise<Result<string>>;
+  /** Finds or generates a course for any topic (D-8); the target is the topic's own concept. */
+  startTopicCourse(userId: string, input: StartTopicCourseInput): Promise<Result<{ courseId: string; targetConceptId: string }>>;
   startSession(userId: string, input: { courseId: string; targetConceptId?: string }): Promise<Result<string>>;
   getView(userId: string, sessionId: string): Promise<Result<SessionView>>;
   submitAnswer(userId: string, sessionId: string, input: SubmitAnswerInput): Promise<Result<SessionView>>;

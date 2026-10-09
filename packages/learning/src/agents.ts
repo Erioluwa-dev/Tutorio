@@ -44,12 +44,64 @@ export const ErrorAnalyzerSchema = contract(
 );
 export type ErrorAnalyzerOutput = z.infer<typeof ErrorAnalyzerSchema>;
 
+// Course generation (D-8). Schemas stay flat with no nullable fields: empty strings and arrays mean "none",
+// which structured-output providers handle more reliably than optional or union types.
+
+export const PlannerSchema = contract(
+  z.object({
+    domain: z.enum(["programming", "math", "other"]),
+    /** Non-empty when the request is not a learnable topic or must not be taught. */
+    refusal: z.string(),
+    canonical_topic: z.string(),
+    title: z.string(),
+    concepts: z.array(
+      z.object({
+        key: z.string(),
+        name: z.string(),
+        description: z.string(),
+        prerequisite_keys: z.array(z.string()),
+        difficulty: z.number().int(),
+        misconceptions: z.array(z.object({ key: z.string(), description: z.string() })),
+      }),
+    ),
+  }),
+);
+export type PlannerOutput = z.infer<typeof PlannerSchema>;
+
+export const ExaminerSchema = contract(
+  z.object({
+    questions: z.array(
+      z.object({
+        kind: z.enum(["multiple_choice", "exact_value", "free_text"]),
+        prompt: z.string(),
+        options: z.array(z.object({ id: z.string(), text: z.string() })),
+        answer: z.string(),
+        hints: z.array(z.string()),
+        difficulty: z.number().int(),
+        is_transfer: z.boolean(),
+        wrong_answer_misconceptions: z.array(z.object({ answer: z.string(), misconception_key: z.string() })),
+        rubric_criteria: z.array(z.object({ id: z.string(), description: z.string() })),
+        rubric_mistakes: z.array(z.object({ id: z.string(), description: z.string(), misconception_key: z.string() })),
+        rubric_no_credit: z.array(z.string()),
+        rubric_partial_min: z.number(),
+      }),
+    ),
+  }),
+);
+export type ExaminerOutput = z.infer<typeof ExaminerSchema>;
+
+export const SolverSchema = contract(z.object({ answers: z.array(z.object({ number: z.number().int(), answer: z.string() })) }));
+export type SolverOutput = z.infer<typeof SolverSchema>;
+
 export const ROLES = {
   teach: "teacher.explain",
   reteach: "teacher.reteach",
   hint: "teacher.hint",
   evaluator: "evaluator",
   errorAnalyzer: "error_analyzer",
+  planner: "planner",
+  examiner: "examiner",
+  solver: "solver",
 } as const;
 
 /** Evaluator confidence below this escalates once, then yields insufficient_evidence. */

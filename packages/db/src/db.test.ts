@@ -2,7 +2,11 @@ import { beforeAll, describe, expect, test } from "bun:test";
 import { recursionCurriculum } from "@tutorio/content";
 import { computeMastery, createSession as newSessionState, transition } from "@tutorio/core";
 import {
+  addCurriculumAliases,
   applyMasteryResult,
+  countCurriculaCreatedBy,
+  createCurriculumIfAbsent,
+  findCurriculumSlugByAlias,
   createCourse,
   createSession,
   getMasteryRecord,
@@ -229,5 +233,46 @@ describe("telemetry", () => {
       status: "succeeded", output: { ok: true }, confidence: 0.9, latencyMs: 12, tokensIn: 10, tokensOut: 5, costEstimate: 0.001,
     });
     expect(run.traceId).toBe("t1");
+  });
+});
+
+describe("generated courses", () => {
+  const generated = (title: string): typeof recursionCurriculum => ({
+    ...recursionCurriculum,
+    id: "cur-gen-x",
+    slug: "gen-x",
+    title,
+    status: "generated",
+    concepts: recursionCurriculum.concepts.map((c) => ({ ...c, id: `gen-x--${c.id}`, curriculum_id: "cur-gen-x", prerequisite_concept_ids: c.prerequisite_concept_ids.map((p) => `gen-x--${p}`) })),
+    questions: recursionCurriculum.questions.map((q) => ({ ...q, id: `gen-x--${q.id}`, concept_ids: q.concept_ids.map((c) => `gen-x--${c}`), source: "generated" as const })),
+    misconceptions: [],
+  });
+
+  test("the first stored course wins; a later create for the same slug changes nothing", async () => {
+    const { db } = await setup();
+    expect(await createCurriculumIfAbsent(db, generated("First"), "alice")).toBe(true);
+    expect(await createCurriculumIfAbsent(db, generated("Second"), "bob")).toBe(false);
+    const stored = await loadCurriculum(db, "gen-x");
+    expect(stored?.title).toBe("First");
+    expect(stored?.questions.every((q) => q.source === "generated")).toBe(true);
+    expect(stored?.questions).toHaveLength(recursionCurriculum.questions.length);
+  });
+
+  test("aliases resolve to the course and the first alias for a key wins", async () => {
+    const { db } = await setup();
+    await createCurriculumIfAbsent(db, generated("First"), "alice");
+    await addCurriculumAliases(db, "cur-gen-x", ["loops|exam|beginner", "loops|exam|beginner", "python loops|exam|beginner"]);
+    await addCurriculumAliases(db, recursionCurriculum.id, ["loops|exam|beginner"]);
+    expect(await findCurriculumSlugByAlias(db, "loops|exam|beginner")).toBe("gen-x");
+    expect(await findCurriculumSlugByAlias(db, "python loops|exam|beginner")).toBe("gen-x");
+    expect(await findCurriculumSlugByAlias(db, "unknown")).toBeNull();
+  });
+
+  test("generations are counted per user since a time; authored seeds count for nobody", async () => {
+    const { db } = await setup();
+    await createCurriculumIfAbsent(db, generated("First"), "alice");
+    expect(await countCurriculaCreatedBy(db, "alice", new Date(Date.now() - 60_000))).toBe(1);
+    expect(await countCurriculaCreatedBy(db, "alice", new Date(Date.now() + 60_000))).toBe(0);
+    expect(await countCurriculaCreatedBy(db, "bob", new Date(0))).toBe(0);
   });
 });

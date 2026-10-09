@@ -26,7 +26,7 @@ Primary: secondary-school, university, and self-directed learners who want to ma
 
 Initial use case: technical/academic subjects where answers can be evaluated reasonably well, especially mathematics and programming.
 
-MVP content: a single hand-authored curriculum for **recursion** (concepts, prerequisites, question bank, rubrics, misconception catalog). Other topics come after the loop passes evaluation.
+MVP content: a student can name any topic. Tutorio generates a verified course for it (concept map, diagnostic and practice questions) and reuses it for later students with the same request (D-8). Generation is enabled for **basic programming and mathematics** first so its quality can be benchmarked; other domains are turned on once they pass. The hand-authored **recursion** curriculum stays as the reference course and the benchmark baseline.
 
 ### Non-goals for MVP
 - full LMS replacement
@@ -34,7 +34,7 @@ MVP content: a single hand-authored curriculum for **recursion** (concepts, prer
 - social network
 - teacher marketplace
 - autonomous grading of high-stakes official exams
-- fully autonomous curriculum generation without source grounding
+- generated courses in domains that have not passed the generation benchmark (D-8)
 - dozens of visible AI personalities
 - multi-model debate for every interaction
 - executing student-submitted code

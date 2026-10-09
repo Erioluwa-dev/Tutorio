@@ -43,7 +43,8 @@ export interface Env {
 /** Mutable per-command bag: LLM budget flag raised while the command runs. */
 export interface Scope {
   userId: string;
-  sessionId: string;
+  /** Null for work outside a session (course generation), which the daily generation limit bounds instead. */
+  sessionId: string | null;
   budgetExceeded: boolean;
 }
 
@@ -86,7 +87,7 @@ export async function runAgent<S extends z.ZodType<{ confidence: number }>>(
   scope: Scope,
   call: AgentCall<S>,
 ): Promise<z.output<S> | null> {
-  const used = await countSessionAgentCalls(env.db, scope.userId, scope.sessionId);
+  const used = scope.sessionId === null ? 0 : await countSessionAgentCalls(env.db, scope.userId, scope.sessionId);
   if (used >= env.maxLlmCalls) {
     scope.budgetExceeded = true;
     return null;

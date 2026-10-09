@@ -1,7 +1,7 @@
-import { asc, eq, inArray } from "drizzle-orm";
+import { and, asc, count, eq, gte, inArray } from "drizzle-orm";
 import type { Concept, Curriculum, MisconceptionType, Question } from "@tutorio/core";
 import type { Db } from "../client";
-import { concept, conceptPrerequisite, curriculum, misconceptionType, question } from "../schema";
+import { concept, conceptPrerequisite, curriculum, curriculumAlias, misconceptionType, question } from "../schema";
 
 /** Idempotent: re-seeding replaces the curriculum's content in place, in one transaction. */
 export async function seedCurriculum(db: Db, c: Curriculum): Promise<void> {
@@ -10,56 +10,103 @@ export async function seedCurriculum(db: Db, c: Curriculum): Promise<void> {
       .insert(curriculum)
       .values({ id: c.id, slug: c.slug, title: c.title, version: c.version, status: c.status })
       .onConflictDoUpdate({ target: curriculum.id, set: { slug: c.slug, title: c.title, version: c.version, status: c.status } });
-
-    for (const [position, k] of c.concepts.entries()) {
-      const row = { curriculumId: c.id, name: k.name, description: k.description, difficulty: k.difficulty, position };
-      await tx.insert(concept).values({ id: k.id, ...row }).onConflictDoUpdate({ target: concept.id, set: row });
-    }
-    for (const k of c.concepts) {
-      await tx.delete(conceptPrerequisite).where(eq(conceptPrerequisite.conceptId, k.id));
-      if (k.prerequisite_concept_ids.length > 0) {
-        await tx.insert(conceptPrerequisite).values(
-          k.prerequisite_concept_ids.map((prerequisiteId, position) => ({ conceptId: k.id, prerequisiteId, position })),
-        );
-      }
-    }
-    for (const [position, m] of c.misconceptions.entries()) {
-      const row = { conceptId: m.concept_id, description: m.description, indicators: m.indicators, position };
-      await tx.insert(misconceptionType).values({ id: m.id, ...row }).onConflictDoUpdate({ target: misconceptionType.id, set: row });
-    }
-    // Upsert in place so content edits keep question ids that student attempts reference.
-    for (const [position, q] of c.questions.entries()) {
-      const row = {
-        curriculumId: c.id,
-        conceptIds: q.concept_ids,
-        variantGroup: q.variant_group,
-        difficulty: q.difficulty,
-        answerType: q.answer_type,
-        prompt: q.prompt,
-        options: q.options ?? null,
-        expectedAnswer: q.expected_answer ?? null,
-        rubric: q.rubric ?? null,
-        authoredHints: q.authored_hints ?? null,
-        isTransfer: q.is_transfer,
-        source: q.source,
-        position,
-      };
-      await tx.insert(question).values({ id: q.id, ...row }).onConflictDoUpdate({ target: question.id, set: row });
-    }
-
-    // Removed content is deleted last. Student rows reference it without cascade, so removing
-    // a question or concept that has attempts fails loudly rather than orphaning evidence.
-    const keepQuestions = new Set(c.questions.map((x) => x.id));
-    const staleQuestions = (await tx.select({ id: question.id }).from(question).where(eq(question.curriculumId, c.id)))
-      .map((x) => x.id)
-      .filter((id) => !keepQuestions.has(id));
-    if (staleQuestions.length > 0) await tx.delete(question).where(inArray(question.id, staleQuestions));
-    const keepConcepts = new Set(c.concepts.map((x) => x.id));
-    const staleConcepts = (await tx.select({ id: concept.id }).from(concept).where(eq(concept.curriculumId, c.id)))
-      .map((x) => x.id)
-      .filter((id) => !keepConcepts.has(id));
-    if (staleConcepts.length > 0) await tx.delete(concept).where(inArray(concept.id, staleConcepts));
+    await writeContent(tx, c);
   });
+}
+
+/**
+ * Stores a generated course unless one with the same slug already exists, in one transaction. Returns false
+ * when another request stored it first; that course then wins, so students never see content swapped under them.
+ */
+export async function createCurriculumIfAbsent(db: Db, c: Curriculum, createdBy: string): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const inserted = await tx
+      .insert(curriculum)
+      .values({ id: c.id, slug: c.slug, title: c.title, version: c.version, status: c.status, createdBy })
+      .onConflictDoNothing()
+      .returning({ id: curriculum.id });
+    if (inserted.length === 0) return false;
+    await writeContent(tx, c);
+    return true;
+  });
+}
+
+export async function findCurriculumSlugByAlias(db: Db, key: string): Promise<string | null> {
+  const [row] = await db
+    .select({ slug: curriculum.slug })
+    .from(curriculumAlias)
+    .innerJoin(curriculum, eq(curriculum.id, curriculumAlias.curriculumId))
+    .where(eq(curriculumAlias.key, key));
+  return row?.slug ?? null;
+}
+
+/** First alias wins: a key already pointing at a course keeps pointing there. */
+export async function addCurriculumAliases(db: Db, curriculumId: string, keys: readonly string[]): Promise<void> {
+  const unique = [...new Set(keys)];
+  if (unique.length === 0) return;
+  await db
+    .insert(curriculumAlias)
+    .values(unique.map((key) => ({ key, curriculumId })))
+    .onConflictDoNothing();
+}
+
+export async function countCurriculaCreatedBy(db: Db, userId: string, since: Date): Promise<number> {
+  const [row] = await db
+    .select({ n: count() })
+    .from(curriculum)
+    .where(and(eq(curriculum.createdBy, userId), gte(curriculum.createdAt, since)));
+  return row?.n ?? 0;
+}
+
+async function writeContent(tx: Db, c: Curriculum): Promise<void> {
+  for (const [position, k] of c.concepts.entries()) {
+    const row = { curriculumId: c.id, name: k.name, description: k.description, difficulty: k.difficulty, position };
+    await tx.insert(concept).values({ id: k.id, ...row }).onConflictDoUpdate({ target: concept.id, set: row });
+  }
+  for (const k of c.concepts) {
+    await tx.delete(conceptPrerequisite).where(eq(conceptPrerequisite.conceptId, k.id));
+    if (k.prerequisite_concept_ids.length > 0) {
+      await tx.insert(conceptPrerequisite).values(
+        k.prerequisite_concept_ids.map((prerequisiteId, position) => ({ conceptId: k.id, prerequisiteId, position })),
+      );
+    }
+  }
+  for (const [position, m] of c.misconceptions.entries()) {
+    const row = { conceptId: m.concept_id, description: m.description, indicators: m.indicators, position };
+    await tx.insert(misconceptionType).values({ id: m.id, ...row }).onConflictDoUpdate({ target: misconceptionType.id, set: row });
+  }
+  // Upsert in place so content edits keep question ids that student attempts reference.
+  for (const [position, q] of c.questions.entries()) {
+    const row = {
+      curriculumId: c.id,
+      conceptIds: q.concept_ids,
+      variantGroup: q.variant_group,
+      difficulty: q.difficulty,
+      answerType: q.answer_type,
+      prompt: q.prompt,
+      options: q.options ?? null,
+      expectedAnswer: q.expected_answer ?? null,
+      rubric: q.rubric ?? null,
+      authoredHints: q.authored_hints ?? null,
+      isTransfer: q.is_transfer,
+      source: q.source,
+      position,
+    };
+    await tx.insert(question).values({ id: q.id, ...row }).onConflictDoUpdate({ target: question.id, set: row });
+  }
+
+  // Removed content is deleted last. Student rows reference it without cascade, so removing
+  // a question or concept that has attempts fails loudly rather than orphaning evidence.
+  const keepQuestions = new Set(c.questions.map((x) => x.id));
+  const staleQuestions = (await tx.select({ id: question.id }).from(question).where(eq(question.curriculumId, c.id)))
+    .map((x) => x.id)
+    .filter((id) => !keepQuestions.has(id));
+  if (staleQuestions.length > 0) await tx.delete(question).where(inArray(question.id, staleQuestions));
+  const keepConcepts = new Set(c.concepts.map((x) => x.id));
+  const staleConcepts = (await tx.select({ id: concept.id }).from(concept).where(eq(concept.curriculumId, c.id)))
+    .map((x) => x.id)
+    .filter((id) => !keepConcepts.has(id));
+  if (staleConcepts.length > 0) await tx.delete(concept).where(inArray(concept.id, staleConcepts));
 }
 
 export async function loadCurriculum(db: Db, slug: string): Promise<Curriculum | null> {
@@ -98,7 +145,7 @@ export async function loadCurriculum(db: Db, slug: string): Promise<Curriculum |
     ...(r.rubric !== null && { rubric: r.rubric }),
     ...(r.authoredHints !== null && { authored_hints: r.authoredHints }),
     is_transfer: r.isTransfer,
-    source: "authored",
+    source: r.source === "generated" ? "generated" : "authored",
   }));
   const misconceptions: MisconceptionType[] = misRows.map((r) => ({
     id: r.id,

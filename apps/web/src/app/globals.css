@@ -13,6 +13,7 @@ button, a.button { font: inherit; padding: 0.5rem 1rem; cursor: pointer; }
 a.button { display: inline-block; border: 1px solid currentColor; border-radius: 0.25rem; text-decoration: none; }
 button.secondary { background: transparent; border: 1px solid currentColor; color: inherit; border-radius: 0.25rem; }
 .error { color: var(--error); font-weight: 600; }
+.help { margin: 0.25rem 0 0; font-size: 0.875rem; opacity: 0.8; }
 .error::before { content: "Error: "; }
 .notice { border-left: 4px solid var(--accent); padding: 0.25rem 0.75rem; }
 .muted { opacity: 0.75; }

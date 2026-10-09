@@ -1,3 +1,4 @@
+import { LEARNING_GOALS, LEVELS, normalizeTopic } from "@tutorio/core";
 import type { LearningError, LearningErrorCode, LearningService, Result } from "@tutorio/learning";
 import { z } from "zod";
 
@@ -10,7 +11,21 @@ export interface FormState {
 
 export const initialFormState: FormState = { error: null };
 
-export const TOPICS = [{ slug: "recursion", label: "Recursion" }] as const;
+/** Topics with a hand-written course; typing one of these uses it instead of generating a course. */
+export const AUTHORED_TOPICS: Readonly<Record<string, string>> = { recursion: "recursion" };
+
+export const GOAL_LABELS: Record<(typeof LEARNING_GOALS)[number], string> = {
+  exam: "Preparing for an exam",
+  class: "Keeping up with a class",
+  work: "For work or a project",
+  curiosity: "Just curious",
+};
+
+export const LEVEL_LABELS: Record<(typeof LEVELS)[number], string> = {
+  beginner: "Beginner",
+  intermediate: "Intermediate",
+  advanced: "Advanced",
+};
 
 const FRIENDLY: Record<LearningErrorCode, string> = {
   not_found: "We could not find that. It may have been removed.",
@@ -23,6 +38,9 @@ const FRIENDLY: Record<LearningErrorCode, string> = {
   hint_limit: "You have used all the hints for this question.",
   hint_unavailable: "No further hint is available for this question.",
   conflict: "This screen was out of date, so we refreshed it. Please try again.",
+  topic_not_supported: "For now Tutorio can build courses on programming and maths topics. Try a topic in one of those.",
+  generation_failed: "We couldn't build a reliable course for that topic. Try rephrasing it, or try again later.",
+  generation_limit: "You've reached today's limit for new courses. Topics other students have already started still work.",
 };
 
 const GENERIC = "Something went wrong. Please try again.";
@@ -78,9 +96,10 @@ const confidence = z.enum(["low", "medium", "high"]);
 const id = z.string().trim().min(1).max(200);
 
 const startCourseSchema = z.object({
-  topic: z.enum(TOPICS.map((t) => t.slug) as [string, ...string[]]),
+  topic: z.string().trim().min(2).max(200),
+  goal: z.enum(LEARNING_GOALS),
+  level: z.enum(LEVELS),
   selfReportedConfidence: confidence,
-  level: z.string().trim().max(100).optional(),
   targetDate: z
     .string()
     .trim()
@@ -116,17 +135,20 @@ export async function startCourseFlow(
 ): Promise<Outcome<string>> {
   const parsed = startCourseSchema.safeParse(raw);
   if (!parsed.success) return invalid();
-  const { topic, selfReportedConfidence, level, targetDate } = parsed.data;
+  const { topic, goal, level, selfReportedConfidence, targetDate } = parsed.data;
   const date = targetDate === undefined ? undefined : new Date(`${targetDate}T00:00:00.000Z`);
   if (date !== undefined && Number.isNaN(date.getTime())) return invalid();
-  const course = await learning.startCourse(userId, {
-    curriculumSlug: topic,
-    selfReportedConfidence,
-    ...(level === undefined ? {} : { level }),
-    ...(date === undefined ? {} : { targetDate: date }),
-  });
+  const dated = date === undefined ? {} : { targetDate: date };
+
+  const authored = AUTHORED_TOPICS[normalizeTopic(topic)];
+  if (authored !== undefined) {
+    const course = await learning.startCourse(userId, { curriculumSlug: authored, selfReportedConfidence, level, ...dated });
+    if (!course.ok) return failure(course.error);
+    return fromResult(await learning.startSession(userId, { courseId: course.value }), (v) => v);
+  }
+  const course = await learning.startTopicCourse(userId, { topic, goal, level, selfReportedConfidence, ...dated });
   if (!course.ok) return failure(course.error);
-  return fromResult(await learning.startSession(userId, { courseId: course.value }), (v) => v);
+  return fromResult(await learning.startSession(userId, course.value), (v) => v);
 }
 
 export async function startSessionFlow(

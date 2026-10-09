@@ -26,11 +26,13 @@ function fakeService(calls: Call[], failWith?: "conflict" | "not_found"): Learni
     calls.push({ method, userId, args });
   };
   const startCourse = record("startCourse");
+  const startTopicCourse = record("startTopicCourse");
   const startSession = record("startSession");
   const submitAnswer = record("submitAnswer");
   const step = record("step");
   return {
     startCourse: (u, i) => (startCourse(u, i), reply("course-1")),
+    startTopicCourse: (u, i) => (startTopicCourse(u, i), reply({ courseId: "course-2", targetConceptId: "gen-x--target" })),
     startSession: (u, i) => (startSession(u, i), reply("session-1")),
     submitAnswer: (u, s, i) => (submitAnswer(u, s, i), reply(null as never)),
     continue: (u, s) => (step(u, s), reply(null as never)),
@@ -79,21 +81,47 @@ describe("flows", () => {
     expect(JSON.stringify(calls[0]?.args)).not.toContain("attacker");
   });
 
-  test("start course creates a session and parses the date", async () => {
-    const calls: Call[] = [];
+  const startForm = (topic: string): FormData => {
     const form = new FormData();
-    form.set("topic", "recursion");
+    form.set("topic", topic);
+    form.set("goal", "exam");
+    form.set("level", "beginner");
     form.set("selfReportedConfidence", "low");
-    form.set("level", "");
     form.set("targetDate", "2026-12-01");
-    const out = await startCourseFlow(fakeService(calls), "u1", formToObject(form));
+    return form;
+  };
+
+  test("a topic with a hand-written course uses it, whatever the casing, and parses the date", async () => {
+    const calls: Call[] = [];
+    const out = await startCourseFlow(fakeService(calls), "u1", formToObject(startForm("  Recursion ")));
     expect(out).toEqual({ ok: true, value: "session-1" });
     expect(calls.map((c) => c.method)).toEqual(["startCourse", "startSession"]);
+    expect(calls[0]?.args[0]).toEqual({
+      curriculumSlug: "recursion",
+      selfReportedConfidence: "low",
+      level: "beginner",
+      targetDate: new Date("2026-12-01T00:00:00.000Z"),
+    });
+  });
+
+  test("any other topic gets a generated course and starts on its target concept", async () => {
+    const calls: Call[] = [];
+    const out = await startCourseFlow(fakeService(calls), "u1", formToObject(startForm("Python for loops")));
+    expect(out).toEqual({ ok: true, value: "session-1" });
+    expect(calls.map((c) => c.method)).toEqual(["startTopicCourse", "startSession"]);
+    expect(calls[0]?.args[0]).toMatchObject({ topic: "Python for loops", goal: "exam", level: "beginner" });
+    expect(calls[1]?.args[0]).toEqual({ courseId: "course-2", targetConceptId: "gen-x--target" });
+  });
+
+  test("generation errors get friendly messages", () => {
+    expect(friendlyMessage("topic_not_supported")).toContain("programming and maths");
+    expect(friendlyMessage("generation_limit")).toContain("today's limit");
+    expect(friendlyMessage("generation_failed")).toContain("couldn't build");
   });
 
   test("invalid input is rejected before the service is called", async () => {
     const calls: Call[] = [];
-    const out = await startCourseFlow(fakeService(calls), "u1", { topic: "chess", selfReportedConfidence: "low" });
+    const out = await startCourseFlow(fakeService(calls), "u1", { topic: "chess", goal: "fun", level: "beginner", selfReportedConfidence: "low" });
     expect(out.ok).toBe(false);
     const missing = await submitAnswerFlow(fakeService(calls), "u1", "s1", { questionId: "q", response: "x" });
     expect(missing.ok).toBe(false);

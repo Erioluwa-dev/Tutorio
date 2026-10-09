@@ -1,0 +1,196 @@
+import { z } from "zod";
+import type { AnswerType, Concept, Curriculum, MisconceptionType, Question } from "./curriculum";
+import { rubricProblems, type Rubric } from "./rubric";
+
+// Open-topic courses (D-8): contracts shared by the generator, its verification and storage.
+
+export const LEARNING_GOALS = ["exam", "class", "work", "curiosity"] as const;
+export type LearningGoal = (typeof LEARNING_GOALS)[number];
+export const LEVELS = ["beginner", "intermediate", "advanced"] as const;
+export type Level = (typeof LEVELS)[number];
+export const DOMAINS = ["programming", "math", "other"] as const;
+export type Domain = (typeof DOMAINS)[number];
+
+export const TopicRequestSchema = z.object({
+  topic: z.string().trim().min(2).max(200),
+  goal: z.enum(LEARNING_GOALS),
+  level: z.enum(LEVELS),
+});
+export type TopicRequest = z.infer<typeof TopicRequestSchema>;
+
+/** Case, spacing and surrounding punctuation never make two requests different courses. */
+export function normalizeTopic(topic: string): string {
+  return topic
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim()
+    .replace(/^[\s.,;:!?"'`]+|[\s.,;:!?"'`]+$/g, "");
+}
+
+/** Reuse key for a request: the same normalized topic, goal and level share one course. */
+export function topicKey(topic: string, goal: LearningGoal, level: Level): string {
+  return `${normalizeTopic(topic)}|${goal}|${level}`;
+}
+
+/** 32-bit FNV-1a, enough to keep slugs distinct where slugifying loses characters ("c" vs "c++"). */
+function fnv1a(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, "0");
+}
+
+export function generatedSlug(canonicalTopic: string, goal: LearningGoal, level: Level): string {
+  const words = normalizeTopic(canonicalTopic)
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "")
+    .slice(0, 40);
+  return `gen-${words === "" ? "topic" : words}-${goal}-${level}-${fnv1a(topicKey(canonicalTopic, goal, level))}`;
+}
+
+export interface PlannedMisconception {
+  key: string;
+  description: string;
+}
+
+export interface PlannedConcept {
+  key: string;
+  name: string;
+  description: string;
+  prerequisite_keys: string[];
+  difficulty: number;
+  misconceptions: PlannedMisconception[];
+}
+
+export interface QuestionDraft {
+  kind: AnswerType;
+  prompt: string;
+  options: { id: string; text: string }[];
+  /** Option id for multiple choice, the exact value otherwise; empty for free text. */
+  answer: string;
+  rubric: Rubric | null;
+  hints: string[];
+  difficulty: number;
+  is_transfer: boolean;
+  /** Wrong answers that are evidence of a planned misconception (by its key). */
+  wrong_answer_misconceptions: { answer: string; misconception_key: string }[];
+}
+
+const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)$/;
+
+/** Structural problems that disqualify a generated question before anyone tries to solve it. */
+export function draftProblems(d: QuestionDraft, domain: Domain): string[] {
+  const problems: string[] = [];
+  if (d.prompt.trim() === "") problems.push("empty prompt");
+  if (!Number.isInteger(d.difficulty) || d.difficulty < 1 || d.difficulty > 5) problems.push("difficulty out of range");
+  if (d.hints.length < 1 || d.hints.length > 3 || d.hints.some((h) => h.trim() === "")) problems.push("needs 1-3 non-empty hints");
+  if (d.kind === "multiple_choice") {
+    const ids = d.options.map((o) => o.id);
+    const texts = d.options.map((o) => o.text.trim().toLowerCase());
+    if (d.options.length < 3 || d.options.length > 4) problems.push("multiple choice needs 3-4 options");
+    if (new Set(ids).size !== ids.length || new Set(texts).size !== texts.length) problems.push("duplicate options");
+    if (!ids.includes(d.answer)) problems.push("answer is not one of the options");
+  } else if (d.kind === "exact_value") {
+    if (d.answer.trim() === "" || /\s/.test(d.answer.trim())) problems.push("exact answer must be a single token");
+    else if (domain === "math" && !NUMBER.test(d.answer.trim())) problems.push("math exact answer must be a plain number");
+  } else {
+    if (d.rubric === null) problems.push("free text needs a rubric");
+    else problems.push(...rubricProblems(d.rubric));
+  }
+  return problems;
+}
+
+export interface GeneratedCourse {
+  slug: string;
+  title: string;
+  /** Prerequisites first; the last concept is the target. */
+  concepts: PlannedConcept[];
+  questions: ReadonlyMap<string, readonly QuestionDraft[]>;
+}
+
+/** Concepts reordered so every prerequisite comes first; unknown and self prerequisites are dropped. */
+function prerequisitesFirst(concepts: PlannedConcept[]): PlannedConcept[] {
+  const keys = new Set(concepts.map((c) => c.key));
+  const cleaned = concepts.map((c) => ({ ...c, prerequisite_keys: [...new Set(c.prerequisite_keys)].filter((k) => keys.has(k) && k !== c.key) }));
+  const done = new Set<string>();
+  const out: PlannedConcept[] = [];
+  let progressed = true;
+  while (out.length < cleaned.length && progressed) {
+    progressed = false;
+    for (const c of cleaned) {
+      if (!done.has(c.key) && c.prerequisite_keys.every((p) => done.has(p))) {
+        out.push(c);
+        done.add(c.key);
+        progressed = true;
+      }
+    }
+  }
+  // A cycle leaves concepts unplaced; keep them so validateCurriculum reports it instead of hiding it.
+  return [...out, ...cleaned.filter((c) => !done.has(c.key))];
+}
+
+/** Builds an ordinary curriculum from a generated course, with ids namespaced by the course slug. */
+export function assembleCurriculum(course: GeneratedCourse): Curriculum {
+  const curriculumId = `cur-${course.slug}`;
+  const conceptId = (key: string): string => `${course.slug}--${key}`;
+  const misconceptionId = (concept: string, key: string): string => `${course.slug}--${concept}--mis-${key}`;
+  const ordered = prerequisitesFirst(course.concepts);
+
+  const concepts: Concept[] = ordered.map((c) => ({
+    id: conceptId(c.key),
+    curriculum_id: curriculumId,
+    name: c.name,
+    description: c.description,
+    prerequisite_concept_ids: c.prerequisite_keys.map(conceptId),
+    difficulty: Math.min(5, Math.max(1, Math.round(c.difficulty))),
+  }));
+
+  const questions: Question[] = [];
+  const indicators = new Map<string, string[]>();
+  for (const c of ordered) {
+    const known = new Set(c.misconceptions.map((m) => m.key));
+    (course.questions.get(c.key) ?? []).forEach((d, i) => {
+      const id = `${conceptId(c.key)}--q${String(i + 1)}`;
+      for (const w of d.wrong_answer_misconceptions) {
+        if (!known.has(w.misconception_key) || w.answer.trim() === "" || w.answer === d.answer) continue;
+        const mid = misconceptionId(c.key, w.misconception_key);
+        indicators.set(mid, [...(indicators.get(mid) ?? []), `${id}: ${w.answer.trim()}`]);
+      }
+      const rubric =
+        d.rubric === null
+          ? undefined
+          : {
+              ...d.rubric,
+              common_mistakes: d.rubric.common_mistakes.map(({ misconception_id, ...m }) =>
+                misconception_id !== undefined && known.has(misconception_id) ? { ...m, misconception_id: misconceptionId(c.key, misconception_id) } : m,
+              ),
+            };
+      questions.push({
+        id,
+        concept_ids: [conceptId(c.key)],
+        // Every generated question is its own variant group: no two are rewordings of each other.
+        variant_group: id,
+        difficulty: d.difficulty,
+        answer_type: d.kind,
+        prompt: d.prompt,
+        ...(d.kind === "multiple_choice" && { options: d.options }),
+        ...(d.kind !== "free_text" && { expected_answer: d.answer.trim() }),
+        ...(rubric !== undefined && { rubric }),
+        authored_hints: d.hints,
+        is_transfer: d.is_transfer,
+        source: "generated",
+      });
+    });
+  }
+
+  const misconceptions: MisconceptionType[] = ordered.flatMap((c) =>
+    c.misconceptions.map((m) => {
+      const id = misconceptionId(c.key, m.key);
+      return { id, concept_id: conceptId(c.key), description: m.description, indicators: indicators.get(id) ?? [] };
+    }),
+  );
+
+  return { id: curriculumId, slug: course.slug, title: course.title, version: "1", status: "generated", concepts, questions, misconceptions };
+}

@@ -136,6 +136,40 @@ Mastery update rules and MasteryEvent audit trail.
 ### S-016
 Persistent progress and basic dashboard.
 
+## Phase 3b — Open topics: generated courses (MVP)
+
+Any topic the student names gets a generated, verified course that is reused for later students with the same request (D-8 in `02_SYSTEM_ARCHITECTURE.md`). Generation is enabled for basic programming and mathematics first; other domains follow once G-009 passes. Stage 1 is G-002 to G-005.
+
+### G-001
+Design open-topic course generation and record D-8. Contracts for the topic request, generated concept map and generated questions; verification rules; reuse key; storage as an ordinary curriculum.
+
+### G-002
+Topic intake and concept-map planner with domain gate. Planner agent (reasoning tier) classifies the domain and drafts a 2–6 concept map ending in the target. Only enabled domains (programming, math) proceed; others get a clear refusal. Topic text is fenced as untrusted data.
+
+### G-003
+Question generation and verification. Examiner agent per concept (parallel); structural checks; independent solve by a solver agent that never sees keys; leak check on hints; one regeneration per failing concept; clear failure otherwise.
+
+### G-004
+Store and reuse generated courses. Generated courses stored as curricula with namespaced ids and status `generated`; keyed by canonical topic, goal and level; race-safe create-if-absent; reuse makes no LLM calls.
+
+### G-005
+Topic entry screen and generation progress. Start-course form takes a free-text topic, goal and level; the hand-authored recursion course stays available; clear messages for unsupported topics and generation failures.
+
+### G-006
+"I don't know" answers. Diagnostic and practice offer "I don't know": recorded as incorrect without error analysis, so students are not pushed to guess.
+
+### G-007
+Diagnostic answers on generated courses only steer. Diagnostic attempts on generated courses route the session but do not count as mastery evidence, limiting the damage of an undetected wrong key.
+
+### G-008
+Top up a generated question bank when it runs low. When practice for a generated concept is close to exhausted, generate and verify more questions instead of ending the concept.
+
+### G-009
+Benchmark generated courses for programming and math. Golden set of topic requests; score concept maps, key correctness and rubric quality against human review; gate enabling further domains on the result.
+
+### G-010
+Sandboxed execution to verify generated code questions. Run generated code in a sandbox to compute the key instead of relying on the independent solve. Moved forward from Phase 6.
+
 ---
 
 ## Phase 4 — Scout: focused implementation support
@@ -192,8 +226,8 @@ Approve or reject MVP readiness.
 Only after MVP passes:
 
 1. additional seeded topics
-2. sandboxed code execution
-3. LLM-generated questions with answer verification
+2. sandboxed code execution for student-submitted code (generated-question verification moved to G-010)
+3. generated questions for domains beyond the first enabled ones (see G-009)
 4. spaced repetition (unlocks MASTERED)
 5. document ingestion and syllabus mapping
 6. knowledge graph

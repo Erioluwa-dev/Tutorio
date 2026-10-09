@@ -64,7 +64,7 @@ export default async function DashboardPage() {
       <h1>Welcome, {session.user.name}</h1>
       {dashboard.courses.length === 0 ? (
         <section aria-labelledby="start-heading">
-          <h2 id="start-heading">Start learning recursion</h2>
+          <h2 id="start-heading">Start learning something new</h2>
           <p>A short check first, so we can begin at the right place for you.</p>
           <StartCourseForm />
         </section>

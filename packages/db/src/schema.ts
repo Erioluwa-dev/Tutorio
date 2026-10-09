@@ -90,12 +90,27 @@ export const userProfile = pgTable("user_profile", {
 });
 
 // ---------- curriculum (shared, seeded) ----------
-export const curriculum = pgTable("curriculum", {
-  id: text("id").primaryKey(),
-  slug: text("slug").notNull().unique(),
-  title: text("title").notNull(),
-  version: text("version").notNull(),
-  status: text("status").notNull(),
+export const curriculum = pgTable(
+  "curriculum",
+  {
+    id: text("id").primaryKey(),
+    slug: text("slug").notNull().unique(),
+    title: text("title").notNull(),
+    version: text("version").notNull(),
+    status: text("status").notNull(),
+    /** Who triggered generation (null for authored seeds); counts toward their daily generation limit. */
+    createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("curriculum_created_by_idx").on(t.createdBy, t.createdAt)],
+);
+
+/** Request keys (as typed, and as canonicalized by the planner) that resolve to a generated course. */
+export const curriculumAlias = pgTable("curriculum_alias", {
+  key: text("key").primaryKey(),
+  curriculumId: text("curriculum_id")
+    .notNull()
+    .references(() => curriculum.id, { onDelete: "cascade" }),
 });
 
 export const concept = pgTable(

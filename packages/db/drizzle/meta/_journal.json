@@ -15,6 +15,13 @@
       "when": 1791548080652,
       "tag": "0001_misty_amphibian",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1791550371317,
+      "tag": "0002_modern_rhodey",
+      "breakpoints": true
     }
   ]
 }

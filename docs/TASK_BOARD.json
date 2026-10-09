@@ -328,6 +328,105 @@
       "title": "Persistent progress and basic dashboard"
     },
     {
+      "id": "G-001",
+      "owner": "architect",
+      "phase": 3.5,
+      "depends_on": [],
+      "status": "done",
+      "title": "Design open-topic course generation and record D-8"
+    },
+    {
+      "id": "G-002",
+      "owner": "builder",
+      "phase": 3.5,
+      "depends_on": [
+        "G-001"
+      ],
+      "status": "done",
+      "title": "Topic intake and concept-map planner with domain gate"
+    },
+    {
+      "id": "G-003",
+      "owner": "builder",
+      "phase": 3.5,
+      "depends_on": [
+        "G-002"
+      ],
+      "status": "done",
+      "title": "Question generation and verification"
+    },
+    {
+      "id": "G-004",
+      "owner": "builder",
+      "phase": 3.5,
+      "depends_on": [
+        "G-003"
+      ],
+      "status": "done",
+      "title": "Store and reuse generated courses"
+    },
+    {
+      "id": "G-005",
+      "owner": "builder",
+      "phase": 3.5,
+      "depends_on": [
+        "G-004"
+      ],
+      "status": "done",
+      "title": "Topic entry screen and generation progress"
+    },
+    {
+      "id": "G-006",
+      "owner": "builder",
+      "phase": 3.5,
+      "depends_on": [
+        "G-005"
+      ],
+      "status": "todo",
+      "title": "\"I don't know\" answers"
+    },
+    {
+      "id": "G-007",
+      "owner": "architect",
+      "phase": 3.5,
+      "depends_on": [
+        "G-004"
+      ],
+      "status": "todo",
+      "title": "Diagnostic answers on generated courses only steer"
+    },
+    {
+      "id": "G-008",
+      "owner": "builder",
+      "phase": 3.5,
+      "depends_on": [
+        "G-004"
+      ],
+      "status": "todo",
+      "title": "Top up a generated question bank when it runs low"
+    },
+    {
+      "id": "G-009",
+      "owner": "architect",
+      "phase": 3.5,
+      "depends_on": [
+        "G-004",
+        "O-004"
+      ],
+      "status": "todo",
+      "title": "Benchmark generated courses for programming and math"
+    },
+    {
+      "id": "G-010",
+      "owner": "builder",
+      "phase": 3.5,
+      "depends_on": [
+        "G-003"
+      ],
+      "status": "todo",
+      "title": "Sandboxed execution to verify generated code questions"
+    },
+    {
       "id": "H-006",
       "owner": "scout",
       "phase": 4,
