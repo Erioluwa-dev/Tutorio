@@ -69,7 +69,7 @@ import type {
   SessionView,
 } from "./types";
 import { buildView } from "./view";
-import { courseForTopic, DEFAULT_GENERATION_LIMITS, type GenerationLimits } from "./generation";
+import { courseForTopic, DEFAULT_GENERATION_LIMITS, topUpConcept, type GenerationLimits } from "./generation";
 
 const DEFAULT_MAX_LLM_CALLS = 60;
 const MAX_RESPONSE_CHARS = 4000;
@@ -118,6 +118,7 @@ const DONT_KNOW_GRADE: FreeTextGrade & { gradedBy: "deterministic" } = {
 
 export function createLearningService(opts: LearningServiceOptions): LearningService {
   const { db } = opts;
+  const courses = curriculumLoader(db, opts.now);
   const env: Env = {
     db,
     gateway: opts.gateway,
@@ -126,7 +127,8 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     maxLlmCalls: opts.limits?.maxLlmCallsPerSession ?? DEFAULT_MAX_LLM_CALLS,
     runs: opts.runs,
     defaultSlug: opts.curriculumSlug,
-    curriculum: curriculumLoader(db, opts.now),
+    curriculum: courses.load,
+    forgetCurriculum: courses.forget,
   };
 
   async function loadCtx(userId: string, sessionId: string): Promise<Result<Ctx>> {
@@ -233,11 +235,30 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
   }
 
   /**
+   * Picks a question; a generated concept with none left is topped up once first (G-008). The top-up adds to the
+   * shared course, not to this session, so it stays valid even if this session's own write later conflicts.
+   */
+  async function pickOrTopUp(
+    ctx: Ctx,
+    scope: Scope,
+    conceptId: string,
+    purpose: "practice" | "retry" | "transfer",
+    seen: { ids: string[]; groups: string[] },
+  ): Promise<Question | null> {
+    const q = pickQuestion(ctx.curriculum, conceptId, purpose, seen);
+    if (q !== null || ctx.curriculum.status !== "generated") return q;
+    if ((await topUpConcept(env, scope, ctx.curriculum, conceptId)) === 0) return null;
+    const fresh = await env.curriculum(ctx.curriculum.slug);
+    return fresh === null ? null : pickQuestion(fresh, conceptId, purpose, seen);
+  }
+
+  /**
    * `state` must already be in PRACTICE or TRANSFER. `pending` is a question answered in the same request
    * whose attempt is not written yet; it must count as seen or it could be served again straight away.
    */
   async function questionStep(
     ctx: Ctx,
+    scope: Scope,
     state: SessionState,
     purpose: "practice" | "retry" | "transfer",
     baseExt?: Ext,
@@ -246,7 +267,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     const stored = await seenQuestions(db, ctx.userId);
     const seen =
       pending === undefined ? stored : { ids: [...stored.ids, pending.id], groups: [...stored.groups, pending.variant_group] };
-    const q = pickQuestion(ctx.curriculum, state.concept_id, purpose, seen);
+    const q = await pickOrTopUp(ctx, scope, state.concept_id, purpose, seen);
     if (q === null) return exhaustedStep(ctx, state, state.concept_id);
     return {
       state,
@@ -300,7 +321,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     // Practice (or "already done"): the student has shown enough, so skip the lesson.
     const conceptId = route.kind === "practice" ? route.conceptId : target;
     const practicing = step({ ...toTeaching, concept_id: conceptId }, { type: "teaching_done" });
-    return questionStep(baseCtx, practicing, "practice", base, preview?.question);
+    return questionStep(baseCtx, scope, practicing, "practice", base, preview?.question);
   }
 
   // ---------- commands ----------
@@ -591,14 +612,14 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     const invalid = fail("invalid_action", `nothing to continue from ${state.status}`);
     switch (state.status) {
       case "TEACHING":
-        return questionStep(ctx, step(state, { type: "teaching_done" }), "practice");
+        return questionStep(ctx, scope, step(state, { type: "teaching_done" }), "practice");
       case "RETEACH":
-        return questionStep(ctx, step(state, { type: "reteach_done" }), "retry");
+        return questionStep(ctx, scope, step(state, { type: "reteach_done" }), "retry");
       case "PRACTICE":
       case "TRANSFER": {
         const eq = ctx.ext.question;
         if (eq === null || eq.ungradedNotice === null) return invalid;
-        return questionStep(ctx, state, eq.purpose);
+        return questionStep(ctx, scope, state, eq.purpose);
       }
       case "FEEDBACK":
         return continueFromFeedback(ctx, scope, state);
@@ -621,7 +642,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
           return { state: step(from, { type: "next_action_chosen", action: "complete" }), ext: cleared(ctx.ext) };
         }
         const chosen = step(from, { type: "next_action_chosen", action: route.kind, concept_id: route.conceptId });
-        return route.kind === "teach" ? teachingStep(ctx, scope, chosen, route.conceptId) : questionStep(ctx, chosen, "practice");
+        return route.kind === "teach" ? teachingStep(ctx, scope, chosen, route.conceptId) : questionStep(ctx, scope, chosen, "practice");
       }
       case "CREATED":
       case "DIAGNOSTIC":
@@ -640,12 +661,12 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     }
     if (state.feedback?.outcome === "correct") {
       const seen = await seenQuestions(db, ctx.userId);
-      if (pickQuestion(ctx.curriculum, state.concept_id, "transfer", seen) === null) {
+      if ((await pickOrTopUp(ctx, scope, state.concept_id, "transfer", seen)) === null) {
         // No transfer item left: treat the practice as the closing step and summarise.
         const asTransfer: SessionState = { ...state, feedback: { from: "transfer", outcome: "correct" } };
         return summaryStep(ctx, step(step(asTransfer, { type: "feedback_acknowledged" }), { type: "mastery_updated" }));
       }
-      return questionStep(ctx, step(state, { type: "feedback_acknowledged" }), "transfer");
+      return questionStep(ctx, scope, step(state, { type: "feedback_acknowledged" }), "transfer");
     }
     const next = step(state, { type: "feedback_acknowledged" });
     if (next.status === "PREREQUISITE_CHECK") {

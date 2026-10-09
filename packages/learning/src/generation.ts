@@ -3,15 +3,24 @@ import {
   draftProblems,
   generatedSlug,
   gradeDeterministic,
+  questionFromDraft,
   topicKey,
   validateCurriculum,
+  type Concept,
+  type Curriculum,
   type Domain,
   type PlannedConcept,
   type Question,
   type QuestionDraft,
   type TopicRequest,
 } from "@tutorio/core";
-import { addCurriculumAliases, countCurriculaCreatedBy, createCurriculumIfAbsent, findCurriculumSlugByAlias } from "@tutorio/db";
+import {
+  addCurriculumAliases,
+  appendQuestions,
+  countCurriculaCreatedBy,
+  createCurriculumIfAbsent,
+  findCurriculumSlugByAlias,
+} from "@tutorio/db";
 import { ExaminerSchema, PlannerSchema, ROLES, SolverSchema, type ExaminerOutput, type PlannerOutput } from "./agents";
 import { leaksAnswer } from "./checks";
 import { fail, ok, runAgent, type Env, type Scope } from "./env";
@@ -76,13 +85,14 @@ export async function courseForTopic(env: Env, userId: string, request: TopicReq
   }
 
   const context = { domain, topic: canonical, goal: request.goal, level: request.level };
-  const perConcept = await Promise.all(concepts.map((c) => verifiedQuestions(env, scope, context, concepts, c)));
+  const perConcept = await Promise.all(concepts.map((c) => verifiedQuestions(env, scope, context, concepts, c, NEW_COURSE)));
   if (perConcept.some((qs) => qs === null)) return fail("generation_failed", "not enough questions could be verified");
 
   const slug = generatedSlug(canonical, request.goal, request.level);
   const curriculum = assembleCurriculum({
     slug,
     title: plan.title.trim() === "" ? canonical : plan.title.trim(),
+    generation: context,
     concepts,
     questions: new Map(concepts.map((c, i) => [c.key, perConcept[i] ?? []])),
   });
@@ -135,9 +145,24 @@ interface CourseContext {
   level: string;
 }
 
+interface Rounds {
+  rounds: number;
+  enough: (kept: readonly QuestionDraft[]) => boolean;
+  /** Prompts already in the course, so new drafts do not repeat them. */
+  existing: readonly string[];
+}
+
+const NEW_COURSE: Rounds = {
+  rounds: ROUNDS,
+  enough: (kept) =>
+    kept.filter((q) => !q.is_transfer && q.kind !== "free_text").length >= MIN_PRACTICE &&
+    kept.filter((q) => q.is_transfer && q.kind !== "free_text").length >= MIN_TRANSFER,
+  existing: [],
+};
+
 /**
- * Up to two examiner rounds for one concept. Each draft must pass structural checks and, if it has a key,
- * agree with an independent solve; hints that give the key away are removed. Null if the concept stays thin.
+ * Examiner rounds for one concept. Each draft must pass structural checks and, if it has a key, agree with an
+ * independent solve; hints that give the key away are removed. Null if the concept is still not `enough`.
  */
 async function verifiedQuestions(
   env: Env,
@@ -145,14 +170,13 @@ async function verifiedQuestions(
   ctx: CourseContext,
   all: readonly PlannedConcept[],
   concept: PlannedConcept,
+  plan: Rounds,
 ): Promise<QuestionDraft[] | null> {
   const kept: QuestionDraft[] = [];
   const misKeys = new Map(concept.misconceptions.map((m) => [m.key, m.key]));
-  const enough = (): boolean =>
-    kept.filter((q) => !q.is_transfer && q.kind !== "free_text").length >= MIN_PRACTICE &&
-    kept.filter((q) => q.is_transfer && q.kind !== "free_text").length >= MIN_TRANSFER;
+  const enough = (): boolean => plan.enough(kept);
 
-  for (let round = 0; round < ROUNDS && !enough(); round++) {
+  for (let round = 0; round < plan.rounds && !enough(); round++) {
     const out = await runAgent(env, scope, {
       tier: "standard",
       role: ROLES.examiner,
@@ -161,13 +185,13 @@ async function verifiedQuestions(
         concept,
         prerequisites: concept.prerequisite_keys.flatMap((k) => all.filter((c) => c.key === k).map((c) => `${c.name}: ${c.description}`)),
         misconceptions: concept.misconceptions,
-        avoid: kept.map((q) => q.prompt),
+        avoid: [...plan.existing, ...kept.map((q) => q.prompt)],
       }),
       schema: ExaminerSchema,
       inputReference: `course-concept:${concept.key}`,
     });
     if (out === null) continue;
-    const seenPrompts = new Set(kept.map((q) => normalizedPrompt(q.prompt)));
+    const seenPrompts = new Set([...plan.existing, ...kept.map((q) => q.prompt)].map(normalizedPrompt));
     const drafts = out.result.questions
       .map((q) => toDraft(q, misKeys))
       .filter((d) => draftProblems(d, ctx.domain).length === 0)
@@ -263,4 +287,53 @@ async function independentlySolved(env: Env, scope: Scope, conceptKey: string, d
     const graded = gradeDeterministic(asQuestion(d), answer);
     return graded.kind === "graded" && graded.outcome === "correct";
   });
+}
+
+/** Questions one generated concept may grow to through top-ups, so a concept that keeps running dry has a bounded cost. */
+export const MAX_QUESTIONS_PER_CONCEPT = 40;
+
+/** The planner's view of a stored concept, recovered from its namespaced ids. */
+function plannedFromStored(curriculum: Curriculum, concept: Concept): PlannedConcept {
+  const prefix = `${curriculum.slug}--`;
+  const misPrefix = `${concept.id}--mis-`;
+  return {
+    key: concept.id.slice(prefix.length),
+    name: concept.name,
+    description: concept.description,
+    prerequisite_keys: concept.prerequisite_concept_ids.map((p) => p.slice(prefix.length)),
+    difficulty: concept.difficulty,
+    misconceptions: curriculum.misconceptions
+      .filter((m) => m.concept_id === concept.id && m.id.startsWith(misPrefix))
+      .map((m) => ({ key: m.id.slice(misPrefix.length), description: m.description })),
+  };
+}
+
+/**
+ * Writes and verifies more questions for a generated concept that has run out (G-008), with the same checks as
+ * a new course. Returns how many were added; 0 for authored courses, a concept at its cap, or a failed round.
+ */
+export async function topUpConcept(env: Env, scope: Scope, curriculum: Curriculum, conceptId: string): Promise<number> {
+  const context = curriculum.generation;
+  const stored = curriculum.concepts.find((c) => c.id === conceptId);
+  if (curriculum.status !== "generated" || context === undefined || stored === undefined) return 0;
+  const existing = curriculum.questions.filter((q) => q.concept_ids.includes(conceptId));
+  const room = MAX_QUESTIONS_PER_CONCEPT - existing.length;
+  if (room <= 0) return 0;
+
+  const planned = curriculum.concepts.map((c) => plannedFromStored(curriculum, c));
+  const concept = plannedFromStored(curriculum, stored);
+  const drafts = await verifiedQuestions(env, scope, context, planned, concept, {
+    rounds: 1,
+    enough: (kept) => kept.length > 0,
+    existing: existing.map((q) => q.prompt),
+  });
+  if (drafts === null) return 0;
+
+  const known = new Set(concept.misconceptions.map((m) => m.key));
+  const questions = drafts
+    .slice(0, room)
+    .map((d) => questionFromDraft(d, `${conceptId}--t-${env.newId()}`, conceptId, (key) => (known.has(key) ? `${conceptId}--mis-${key}` : undefined)));
+  const added = await appendQuestions(env.db, curriculum.id, questions);
+  env.forgetCurriculum(curriculum.slug);
+  return added;
 }

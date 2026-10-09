@@ -48,7 +48,7 @@ What has been built and what is left for the MVP. Task IDs refer to `08_EXECUTIO
 - [ ] Generation run against real models and reviewed (needs the Neon + Gemini run)
 - [x] "I don't know" answers: recorded as an honest gap, no AI call, encouraging feedback (G-006)
 - [x] Diagnostic answers only steer: no transfer items in diagnostics, so a diagnostic can reach at most DEVELOPING (G-007)
-- [ ] Top up a generated bank when it runs low (G-008)
+- [x] Top up a generated concept when a student runs out of questions, with the same verification (G-008)
 - [ ] Benchmark generated courses for programming and maths (G-009)
 - [ ] Sandboxed execution to verify generated code questions (G-010)
 

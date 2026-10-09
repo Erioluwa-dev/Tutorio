@@ -22,6 +22,13 @@
       "when": 1791550371317,
       "tag": "0002_modern_rhodey",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1791552414092,
+      "tag": "0003_glamorous_korath",
+      "breakpoints": true
     }
   ]
 }

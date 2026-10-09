@@ -12,7 +12,7 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
-import type { AnswerType, MasteryEvent as CoreMasteryEvent, Rubric, SessionState } from "@tutorio/core";
+import type { AnswerType, GenerationContext, MasteryEvent as CoreMasteryEvent, Rubric, SessionState } from "@tutorio/core";
 
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 const createdAt = () => ts("created_at").notNull().defaultNow();
@@ -100,6 +100,8 @@ export const curriculum = pgTable(
     status: text("status").notNull(),
     /** Who triggered generation (null for authored seeds); counts toward their daily generation limit. */
     createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    /** Request context of a generated course; null for authored seeds. */
+    generation: jsonb("generation").$type<GenerationContext>(),
     createdAt: createdAt(),
   },
   (t) => [index("curriculum_created_by_idx").on(t.createdBy, t.createdAt)],

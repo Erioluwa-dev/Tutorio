@@ -83,11 +83,13 @@ describe("assembleCurriculum", () => {
     ["target", [mc("b", { wrong_answer_misconceptions: [{ answer: "a", misconception_key: "mix" }, { answer: "c", misconception_key: "nope" }] }), exact("7"), exact("8", { is_transfer: true })]],
   ]);
   const slug = generatedSlug("Thing", "exam", "beginner");
-  const c = assembleCurriculum({ slug, title: "Thing", concepts, questions });
+  const generation = { domain: "math" as const, topic: "thing", goal: "exam", level: "beginner" };
+  const c = assembleCurriculum({ slug, title: "Thing", generation, concepts, questions });
 
   test("produces a valid curriculum with prerequisites first and namespaced ids", () => {
     expect(validateCurriculum(c)).toEqual([]);
     expect(c.status).toBe("generated");
+    expect(c.generation).toEqual(generation);
     expect(c.concepts.map((k) => k.id)).toEqual([`${slug}--base`, `${slug}--target`]);
     // Unknown and self prerequisites are dropped.
     expect(c.concepts[1]?.prerequisite_concept_ids).toEqual([`${slug}--base`]);

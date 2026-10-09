@@ -49,7 +49,8 @@ Pipeline:
    - structure: options unique, key among them, exact answers a single token (numbers for maths), rubrics valid, hints never contain the key
    - independent solve (`solver`): a separate call answers every keyed question without seeing the keys; a question whose key disagrees with the solver is discarded
    - a concept that ends up without enough verified questions is regenerated once; if it still fails, generation fails with a clear message rather than serving a thin course
-5. **Store and reuse.** The course is keyed by the planner's canonical topic, goal and level. Later students with the same request reuse it with no LLM calls. Creation is race-safe: if two requests generate the same course, the first stored wins.
+5. **Top up.** When a student runs out of unseen questions for a generated concept, one more examiner round runs with the same checks, avoiding the concept's existing prompts. Added questions join the shared course. A concept is capped at 40 questions, and the session's LLM budget applies.
+6. **Store and reuse.** The course is keyed by the planner's canonical topic, goal and level. Later students with the same request reuse it with no LLM calls. Creation is race-safe: if two requests generate the same course, the first stored wins.
 
 Reason: a fixed bank cannot cover arbitrary topics. A wrong key is the main risk, so keys are checked independently and mastery still requires practice plus a transfer item. Executed verification of code questions waits for sandboxed execution (G-010); until then programming keys rely on the independent solve.
 

@@ -38,6 +38,8 @@ export interface Env {
   runs: RunBuffer | undefined;
   defaultSlug: string | undefined;
   curriculum(slug: string): Promise<Curriculum | null>;
+  /** Drops a cached course so the next read sees questions added since (generated top-ups). */
+  forgetCurriculum(slug: string): void;
 }
 
 /** Mutable per-command bag: LLM budget flag raised while the command runs. */
@@ -56,15 +58,23 @@ export const fail = (code: LearningErrorCode, message: string): { ok: false; err
 
 const CURRICULUM_TTL_MS = 60_000;
 
-export function curriculumLoader(db: Db, now: () => Date): (slug: string) => Promise<Curriculum | null> {
+export function curriculumLoader(
+  db: Db,
+  now: () => Date,
+): { load: (slug: string) => Promise<Curriculum | null>; forget: (slug: string) => void } {
   const cache = new Map<string, { at: number; value: Curriculum }>();
-  return async (slug) => {
-    const hit = cache.get(slug);
-    if (hit !== undefined && now().getTime() - hit.at < CURRICULUM_TTL_MS) return hit.value;
-    const value = await loadCurriculum(db, slug);
-    if (value === null) return null;
-    cache.set(slug, { at: now().getTime(), value });
-    return value;
+  return {
+    async load(slug) {
+      const hit = cache.get(slug);
+      if (hit !== undefined && now().getTime() - hit.at < CURRICULUM_TTL_MS) return hit.value;
+      const value = await loadCurriculum(db, slug);
+      if (value === null) return null;
+      cache.set(slug, { at: now().getTime(), value });
+      return value;
+    },
+    forget(slug) {
+      cache.delete(slug);
+    },
   };
 }
 

@@ -225,3 +225,60 @@ describe("open-topic courses", () => {
     expect(h.fake.calls).toHaveLength(0);
   });
 });
+
+describe("topping up a generated concept (G-008)", () => {
+  // Exactly 3 practice items + 1 transfer per concept: the diagnostic takes 2, practice the third.
+  const LEAN = [keyed("What is 1 + 0?", "1"), keyed("What is 1 + 1?", "2"), keyed("What is 1 + 2?", "3"), keyed("Four apples, no more. How many?", "4", { is_transfer: true })];
+  const LEAN_ANSWERS = ["1", "2", "3", "4"];
+  const KEYS = new Map(LEAN.map((d) => [d.prompt, d.answer]));
+
+  async function leanCourseInPractice(h: Awaited<ReturnType<typeof harness>>) {
+    h.fake.script("planner", plan());
+    h.fake.script("examiner", examine(LEAN), examine(LEAN));
+    h.fake.script("solver", solve(LEAN_ANSWERS), solve(LEAN_ANSWERS));
+    const course = expectOk(await h.svc.startTopicCourse("alice", request));
+    const sessionId = expectOk(await h.svc.startSession("alice", course));
+    let view = expectOk(await h.svc.getView("alice", sessionId));
+    while (view.kind === "diagnostic_question") {
+      const q = view.question;
+      view = expectOk(await h.svc.submitAnswer("alice", sessionId, { questionId: q.id, response: KEYS.get(q.prompt) ?? "?", selfReportedConfidence: "high" }));
+    }
+    // A perfect diagnostic skips teaching and goes straight to practice on the target.
+    if (view.kind !== "practice_question") throw new Error(`expected practice, got ${view.kind}`);
+    return { sessionId, practice: view, slug: course.targetConceptId.split("--")[0] ?? "" };
+  }
+
+  test("a retry with no unseen question left generates, verifies and serves a new one", async () => {
+    const h = await harness();
+    const { sessionId, practice, slug } = await leanCourseInPractice(h);
+    expectOk(await h.svc.submitAnswer("alice", sessionId, { questionId: practice.question.id, response: "wrong", selfReportedConfidence: "low" }));
+    expectOk(await h.svc.continue("alice", sessionId)); // reteach
+
+    const fresh = [keyed("What is 2 + 2?", "4"), keyed("What is 2 + 3?", "5"), keyed("What is 1 + 2?", "3")];
+    h.fake.script("examiner", examine(fresh));
+    // The repeated prompt never reaches the solver, so it answers two questions.
+    h.fake.script("solver", solve(["4", "5"]));
+    const retry = expectOk(await h.svc.continue("alice", sessionId));
+    if (retry.kind !== "practice_question") throw new Error(`expected a retry question, got ${retry.kind}`);
+    expect(retry.question.id).toContain("--t-");
+    expect(["What is 2 + 2?", "What is 2 + 3?"]).toContain(retry.question.prompt);
+    expect(h.fake.callsFor("examiner")).toHaveLength(3);
+    // The top-up sees what the concept already has, so it does not repeat it.
+    expect(h.fake.callsFor("examiner")[2]?.user).toContain("What is 1 + 2?");
+
+    const stored = await loadCurriculum(h.db, slug);
+    expect(stored?.questions.filter((q) => q.id.includes("--t-"))).toHaveLength(2);
+    expect(stored?.questions.every((q) => q.source === "generated")).toBe(true);
+  });
+
+  test("a failed top-up ends the concept gracefully, as before", async () => {
+    const h = await harness();
+    const { sessionId, practice } = await leanCourseInPractice(h);
+    expectOk(await h.svc.submitAnswer("alice", sessionId, { questionId: practice.question.id, response: "wrong", selfReportedConfidence: "low" }));
+    expectOk(await h.svc.continue("alice", sessionId)); // reteach
+    const view = expectOk(await h.svc.continue("alice", sessionId));
+    expect(view.kind).toBe("mastery_summary");
+    if (view.kind === "mastery_summary") expect(view.bankExhausted).toBe(true);
+    expect(h.fake.callsFor("examiner")).toHaveLength(3);
+  });
+});

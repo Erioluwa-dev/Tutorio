@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { AnswerType, Concept, Curriculum, MisconceptionType, Question } from "./curriculum";
+import type { AnswerType, Concept, Curriculum, GenerationContext, MisconceptionType, Question } from "./curriculum";
 import { rubricProblems, type Rubric } from "./rubric";
 
 // Open-topic courses (D-8): contracts shared by the generator, its verification and storage.
@@ -105,6 +105,7 @@ export function draftProblems(d: QuestionDraft, domain: Domain): string[] {
 export interface GeneratedCourse {
   slug: string;
   title: string;
+  generation: GenerationContext;
   /** Prerequisites first; the last concept is the target. */
   concepts: PlannedConcept[];
   questions: ReadonlyMap<string, readonly QuestionDraft[]>;
@@ -129,6 +130,42 @@ function prerequisitesFirst(concepts: PlannedConcept[]): PlannedConcept[] {
   }
   // A cycle leaves concepts unplaced; keep them so validateCurriculum reports it instead of hiding it.
   return [...out, ...cleaned.filter((c) => !done.has(c.key))];
+}
+
+/**
+ * A stored question from a verified draft. Every generated question is its own variant group: no two are
+ * rewordings of each other. Rubric mistakes keep a misconception link only if `misconceptionId` resolves it.
+ */
+export function questionFromDraft(
+  d: QuestionDraft,
+  id: string,
+  conceptId: string,
+  misconceptionId: (key: string) => string | undefined,
+): Question {
+  const rubric =
+    d.rubric === null
+      ? undefined
+      : {
+          ...d.rubric,
+          common_mistakes: d.rubric.common_mistakes.map(({ misconception_id, ...m }) => {
+            const linked = misconception_id === undefined ? undefined : misconceptionId(misconception_id);
+            return linked === undefined ? m : { ...m, misconception_id: linked };
+          }),
+        };
+  return {
+    id,
+    concept_ids: [conceptId],
+    variant_group: id,
+    difficulty: d.difficulty,
+    answer_type: d.kind,
+    prompt: d.prompt,
+    ...(d.kind === "multiple_choice" && { options: d.options }),
+    ...(d.kind !== "free_text" && { expected_answer: d.answer.trim() }),
+    ...(rubric !== undefined && { rubric }),
+    authored_hints: d.hints,
+    is_transfer: d.is_transfer,
+    source: "generated",
+  };
 }
 
 /** Builds an ordinary curriculum from a generated course, with ids namespaced by the course slug. */
@@ -158,30 +195,7 @@ export function assembleCurriculum(course: GeneratedCourse): Curriculum {
         const mid = misconceptionId(c.key, w.misconception_key);
         indicators.set(mid, [...(indicators.get(mid) ?? []), `${id}: ${w.answer.trim()}`]);
       }
-      const rubric =
-        d.rubric === null
-          ? undefined
-          : {
-              ...d.rubric,
-              common_mistakes: d.rubric.common_mistakes.map(({ misconception_id, ...m }) =>
-                misconception_id !== undefined && known.has(misconception_id) ? { ...m, misconception_id: misconceptionId(c.key, misconception_id) } : m,
-              ),
-            };
-      questions.push({
-        id,
-        concept_ids: [conceptId(c.key)],
-        // Every generated question is its own variant group: no two are rewordings of each other.
-        variant_group: id,
-        difficulty: d.difficulty,
-        answer_type: d.kind,
-        prompt: d.prompt,
-        ...(d.kind === "multiple_choice" && { options: d.options }),
-        ...(d.kind !== "free_text" && { expected_answer: d.answer.trim() }),
-        ...(rubric !== undefined && { rubric }),
-        authored_hints: d.hints,
-        is_transfer: d.is_transfer,
-        source: "generated",
-      });
+      questions.push(questionFromDraft(d, id, conceptId(c.key), (key) => (known.has(key) ? misconceptionId(c.key, key) : undefined)));
     });
   }
 
@@ -192,5 +206,15 @@ export function assembleCurriculum(course: GeneratedCourse): Curriculum {
     }),
   );
 
-  return { id: curriculumId, slug: course.slug, title: course.title, version: "1", status: "generated", concepts, questions, misconceptions };
+  return {
+    id: curriculumId,
+    slug: course.slug,
+    title: course.title,
+    version: "1",
+    status: "generated",
+    generation: course.generation,
+    concepts,
+    questions,
+    misconceptions,
+  };
 }

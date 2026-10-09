@@ -3,6 +3,7 @@ import { recursionCurriculum } from "@tutorio/content";
 import { computeMastery, createSession as newSessionState, transition } from "@tutorio/core";
 import {
   addCurriculumAliases,
+  appendQuestions,
   applyMasteryResult,
   countCurriculaCreatedBy,
   createCurriculumIfAbsent,
@@ -243,6 +244,7 @@ describe("generated courses", () => {
     slug: "gen-x",
     title,
     status: "generated",
+    generation: { domain: "programming", topic: "recursion", goal: "class", level: "beginner" },
     concepts: recursionCurriculum.concepts.map((c) => ({ ...c, id: `gen-x--${c.id}`, curriculum_id: "cur-gen-x", prerequisite_concept_ids: c.prerequisite_concept_ids.map((p) => `gen-x--${p}`) })),
     questions: recursionCurriculum.questions.map((q) => ({ ...q, id: `gen-x--${q.id}`, concept_ids: q.concept_ids.map((c) => `gen-x--${c}`), source: "generated" as const })),
     misconceptions: [],
@@ -256,6 +258,20 @@ describe("generated courses", () => {
     expect(stored?.title).toBe("First");
     expect(stored?.questions.every((q) => q.source === "generated")).toBe(true);
     expect(stored?.questions).toHaveLength(recursionCurriculum.questions.length);
+  });
+
+  test("the generation context round-trips, and appended questions land after the existing ones", async () => {
+    const { db } = await setup();
+    await createCurriculumIfAbsent(db, generated("First"), "alice");
+    expect((await loadCurriculum(db, "gen-x"))?.generation).toEqual({ domain: "programming", topic: "recursion", goal: "class", level: "beginner" });
+    const base = recursionCurriculum.questions[0];
+    if (base === undefined) throw new Error("no question");
+    const extra = { ...base, id: "gen-x--extra-1", concept_ids: ["gen-x--base-case"], variant_group: "gen-x--extra-1", source: "generated" as const };
+    expect(await appendQuestions(db, "cur-gen-x", [extra])).toBe(1);
+    expect(await appendQuestions(db, "cur-gen-x", [extra])).toBe(0);
+    const stored = await loadCurriculum(db, "gen-x");
+    expect(stored?.questions.at(-1)?.id).toBe("gen-x--extra-1");
+    expect(stored?.questions).toHaveLength(recursionCurriculum.questions.length + 1);
   });
 
   test("aliases resolve to the course and the first alias for a key wins", async () => {

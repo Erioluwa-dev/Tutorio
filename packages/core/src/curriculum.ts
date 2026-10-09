@@ -40,12 +40,22 @@ export const MisconceptionTypeSchema = z.object({
 });
 export type MisconceptionType = z.infer<typeof MisconceptionTypeSchema>;
 
+/** How a generated course was requested, so more questions can be written for it later in the same context. */
+export const GenerationContextSchema = z.object({
+  domain: z.enum(["programming", "math"]),
+  topic: z.string().min(1),
+  goal: z.string().min(1),
+  level: z.string().min(1),
+});
+export type GenerationContext = z.infer<typeof GenerationContextSchema>;
+
 export const CurriculumSchema = z.object({
   id: z.string().min(1),
   slug: z.string().min(1),
   title: z.string().min(1),
   version: z.string().min(1),
   status: z.string().min(1),
+  generation: GenerationContextSchema.optional(),
   // Array order is the curriculum order used for "next concept" decisions.
   concepts: z.array(ConceptSchema),
   questions: z.array(QuestionSchema),

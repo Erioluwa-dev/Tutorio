@@ -1,4 +1,4 @@
-import { and, asc, count, eq, gte, inArray } from "drizzle-orm";
+import { and, asc, count, eq, gte, inArray, max } from "drizzle-orm";
 import type { Concept, Curriculum, MisconceptionType, Question } from "@tutorio/core";
 import type { Db } from "../client";
 import { concept, conceptPrerequisite, curriculum, curriculumAlias, misconceptionType, question } from "../schema";
@@ -22,7 +22,7 @@ export async function createCurriculumIfAbsent(db: Db, c: Curriculum, createdBy:
   return db.transaction(async (tx) => {
     const inserted = await tx
       .insert(curriculum)
-      .values({ id: c.id, slug: c.slug, title: c.title, version: c.version, status: c.status, createdBy })
+      .values({ id: c.id, slug: c.slug, title: c.title, version: c.version, status: c.status, generation: c.generation ?? null, createdBy })
       .onConflictDoNothing()
       .returning({ id: curriculum.id });
     if (inserted.length === 0) return false;
@@ -58,6 +58,40 @@ export async function countCurriculaCreatedBy(db: Db, userId: string, since: Dat
   return row?.n ?? 0;
 }
 
+function questionRow(curriculumId: string, q: Question, position: number) {
+  return {
+    curriculumId,
+    conceptIds: q.concept_ids,
+    variantGroup: q.variant_group,
+    difficulty: q.difficulty,
+    answerType: q.answer_type,
+    prompt: q.prompt,
+    options: q.options ?? null,
+    expectedAnswer: q.expected_answer ?? null,
+    rubric: q.rubric ?? null,
+    authoredHints: q.authored_hints ?? null,
+    isTransfer: q.is_transfer,
+    source: q.source,
+    position,
+  };
+}
+
+/** Adds questions to an existing course after its current ones; existing ids are left untouched. */
+export async function appendQuestions(db: Db, curriculumId: string, questions: readonly Question[]): Promise<number> {
+  if (questions.length === 0) return 0;
+  const [last] = await db
+    .select({ position: max(question.position) })
+    .from(question)
+    .where(eq(question.curriculumId, curriculumId));
+  const start = (last?.position ?? -1) + 1;
+  const inserted = await db
+    .insert(question)
+    .values(questions.map((q, i) => ({ id: q.id, ...questionRow(curriculumId, q, start + i) })))
+    .onConflictDoNothing()
+    .returning({ id: question.id });
+  return inserted.length;
+}
+
 async function writeContent(tx: Db, c: Curriculum): Promise<void> {
   for (const [position, k] of c.concepts.entries()) {
     const row = { curriculumId: c.id, name: k.name, description: k.description, difficulty: k.difficulty, position };
@@ -77,21 +111,7 @@ async function writeContent(tx: Db, c: Curriculum): Promise<void> {
   }
   // Upsert in place so content edits keep question ids that student attempts reference.
   for (const [position, q] of c.questions.entries()) {
-    const row = {
-      curriculumId: c.id,
-      conceptIds: q.concept_ids,
-      variantGroup: q.variant_group,
-      difficulty: q.difficulty,
-      answerType: q.answer_type,
-      prompt: q.prompt,
-      options: q.options ?? null,
-      expectedAnswer: q.expected_answer ?? null,
-      rubric: q.rubric ?? null,
-      authoredHints: q.authored_hints ?? null,
-      isTransfer: q.is_transfer,
-      source: q.source,
-      position,
-    };
+    const row = questionRow(c.id, q, position);
     await tx.insert(question).values({ id: q.id, ...row }).onConflictDoUpdate({ target: question.id, set: row });
   }
 
@@ -153,5 +173,15 @@ export async function loadCurriculum(db: Db, slug: string): Promise<Curriculum |
     description: r.description,
     indicators: r.indicators,
   }));
-  return { id: cur.id, slug: cur.slug, title: cur.title, version: cur.version, status: cur.status, concepts, questions, misconceptions };
+  return {
+    id: cur.id,
+    slug: cur.slug,
+    title: cur.title,
+    version: cur.version,
+    status: cur.status,
+    ...(cur.generation !== null && { generation: cur.generation }),
+    concepts,
+    questions,
+    misconceptions,
+  };
 }
