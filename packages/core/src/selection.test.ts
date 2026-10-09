@@ -40,8 +40,15 @@ describe("selectDiagnostic", () => {
     expect(qs.every((q) => q.concept_ids.some((c) => c === "base-case" || c === "call-stack"))).toBe(true);
   });
 
-  test("tops up to the minimum for a concept without prerequisites", () => {
-    expect(selectDiagnostic({ curriculum, conceptId: "functions" }).map((q) => q.id)).toEqual(["fn-1", "fn-2", "fn-t"]);
+  test("tops up from the target but never with a transfer item, even below the minimum", () => {
+    // functions has two non-transfer items and one transfer item.
+    expect(selectDiagnostic({ curriculum, conceptId: "functions" }).map((q) => q.id)).toEqual(["fn-1", "fn-2"]);
+  });
+
+  test("never includes transfer items", () => {
+    for (const c of curriculum.concepts) {
+      expect(selectDiagnostic({ curriculum, conceptId: c.id }).some((q) => q.is_transfer)).toBe(false);
+    }
   });
 
   test("skips seen questions and unknown concepts", () => {

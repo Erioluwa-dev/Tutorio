@@ -36,7 +36,12 @@ export function selectQuestion(input: SelectQuestionInput): Question | null {
   }
 }
 
-/** Questions for the target concept first, then its direct prerequisites, one per variant group. */
+/**
+ * Questions for the target concept first, then its direct prerequisites, one per variant group. Transfer items
+ * are never used: they are kept for the transfer step, and since PROFICIENT needs a transfer solve, a diagnostic
+ * can raise a concept at most to DEVELOPING. It steers the session but cannot award proficiency, which limits
+ * the damage of an undetected wrong key in a generated course (G-007).
+ */
 export function selectDiagnostic(input: {
   curriculum: Curriculum;
   conceptId: string;
@@ -51,7 +56,7 @@ export function selectDiagnostic(input: {
   const queues = ids.map((id) => {
     const groups = new Set<string>();
     return forConcept(curriculum, id).filter((q) => {
-      if (seen.includes(q.id) || groups.has(q.variant_group)) return false;
+      if (q.is_transfer || seen.includes(q.id) || groups.has(q.variant_group)) return false;
       groups.add(q.variant_group);
       return true;
     });

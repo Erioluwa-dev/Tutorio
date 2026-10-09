@@ -159,7 +159,7 @@ Topic entry screen and generation progress. Start-course form takes a free-text 
 "I don't know" answers. Diagnostic and practice offer "I don't know": recorded as incorrect without error analysis, so students are not pushed to guess.
 
 ### G-007
-Diagnostic answers on generated courses only steer. Diagnostic attempts on generated courses route the session but do not count as mastery evidence, limiting the damage of an undetected wrong key.
+Diagnostic answers only steer. Diagnostics never use transfer items, so (since PROFICIENT needs a transfer solve) a diagnostic can raise a concept at most to DEVELOPING: it routes the session but cannot award proficiency, which limits the damage of an undetected wrong key. Applies to every course; excluding diagnostic answers entirely was rejected because the session would then forget prerequisites the student had just shown.
 
 ### G-008
 Top up a generated question bank when it runs low. When practice for a generated concept is close to exhausted, generate and verify more questions instead of ending the concept.

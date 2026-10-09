@@ -213,6 +213,8 @@ describe("acceptance: new student learns the base case", () => {
     const answers = { "fn-args-1": "-6", "fn-define-1": "1", "fn-return-1": "5" };
     const practice = expectKind(await runDiagnostic(h, "alice", sessionId, answers), "practice_question");
     expect(Object.keys(answers)).not.toContain(practice.question.id);
+    // A perfect diagnostic steers straight to practice but cannot award proficiency (G-007).
+    expect((await getMasteryRecord(db(h), "alice", "functions"))?.state).toBe("DEVELOPING");
     expect((await listUserAttempts(db(h), "alice")).map((a) => a.questionId).sort()).toEqual(Object.keys(answers).sort());
   });
 

@@ -392,8 +392,8 @@
       "depends_on": [
         "G-004"
       ],
-      "status": "todo",
-      "title": "Diagnostic answers on generated courses only steer"
+      "status": "done",
+      "title": "Diagnostic answers only steer (cap at DEVELOPING)"
     },
     {
       "id": "G-008",
