@@ -2,7 +2,7 @@ import type { Gateway } from "@tutorio/ai";
 import type { AnswerType, LearningGoal, Level, MasteryState, NextActionKind } from "@tutorio/core";
 import type { Db } from "@tutorio/db";
 import type { RunBuffer } from "./env";
-import type { GenerationLimits } from "./generation";
+import type { GenerationLimits, GenerationStats } from "./generation";
 import type { CodeRunner } from "./sandbox";
 
 export type Confidence = "low" | "medium" | "high";
@@ -28,6 +28,8 @@ export interface LearningServiceOptions {
   generation?: Partial<GenerationLimits>;
   /** Sandbox for verifying generated code questions by running them; without one they rely on the independent solve. */
   codeRunner?: CodeRunner | null;
+  /** Statistics for every topic request; used by the generation benchmark. */
+  onGenerationStats?: (stats: GenerationStats) => void;
 }
 
 export type LearningErrorCode =

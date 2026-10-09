@@ -413,7 +413,7 @@
         "G-004",
         "O-004"
       ],
-      "status": "todo",
+      "status": "awaiting_human_review",
       "title": "Benchmark generated courses for programming and math"
     },
     {

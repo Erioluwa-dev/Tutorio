@@ -1,4 +1,4 @@
-import { and, desc, eq } from "drizzle-orm";
+import { and, count, desc, eq, isNull } from "drizzle-orm";
 import type { Db } from "../client";
 import { agentRun, learningRecommendation } from "../schema";
 import { newId } from "./ids";
@@ -34,4 +34,15 @@ export async function insertAgentRun(db: Db, input: NewAgentRun): Promise<typeof
   const [row] = await db.insert(agentRun).values({ ...input, id: newId() }).returning();
   if (row === undefined) throw new Error("agent_run insert returned no row");
   return row;
+}
+
+/** Model calls made outside any session (course generation), counted by role and status. */
+export async function countGenerationRuns(db: Db): Promise<{ role: string; status: string; count: number }[]> {
+  const rows = await db
+    .select({ role: agentRun.role, status: agentRun.status, count: count() })
+    .from(agentRun)
+    .where(isNull(agentRun.sessionId))
+    .groupBy(agentRun.role, agentRun.status)
+    .orderBy(agentRun.role, agentRun.status);
+  return rows.map((r) => ({ role: r.role, status: r.status, count: r.count }));
 }

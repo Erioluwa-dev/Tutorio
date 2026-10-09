@@ -2,6 +2,7 @@ import type { RunRecord } from "@tutorio/ai";
 import type { Curriculum } from "@tutorio/core";
 import { countSessionAgentCalls, insertAgentRun, loadCurriculum, type Db } from "@tutorio/db";
 import type { z } from "zod";
+import type { GenerationStats } from "./generation";
 import type { CodeRunner } from "./sandbox";
 import type { LlmGateway, Result, LearningError, LearningErrorCode } from "./types";
 
@@ -41,6 +42,8 @@ export interface Env {
   curriculum(slug: string): Promise<Curriculum | null>;
   /** Runs generated programs to verify output questions; null when no sandbox is available (G-010). */
   codeRunner: CodeRunner | null;
+  /** Receives statistics for every topic request (G-009 benchmark). */
+  onGenerationStats: ((stats: GenerationStats) => void) | undefined;
   /** Drops a cached course so the next read sees questions added since (generated top-ups). */
   forgetCurriculum(slug: string): void;
 }

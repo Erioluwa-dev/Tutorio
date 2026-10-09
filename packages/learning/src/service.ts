@@ -130,6 +130,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     curriculum: courses.load,
     forgetCurriculum: courses.forget,
     codeRunner: opts.codeRunner ?? null,
+    onGenerationStats: opts.onGenerationStats,
   };
 
   async function loadCtx(userId: string, sessionId: string): Promise<Result<Ctx>> {
@@ -335,7 +336,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
   ): Promise<Result<{ courseId: string; targetConceptId: string }>> {
     const request = TopicRequestSchema.safeParse({ topic: input.topic, goal: input.goal, level: input.level });
     if (!request.success) return fail("invalid_input", "topic, goal and level are required");
-    const slug = await courseForTopic(env, userId, request.data, generationLimits);
+    const slug = await courseForTopic(env, userId, request.data, generationLimits, env.onGenerationStats);
     if (!slug.ok) return slug;
     const curriculum = await env.curriculum(slug.value);
     const target = curriculum?.concepts.at(-1);

@@ -81,6 +81,29 @@ Do not use only model-generated evaluation data.
 
 ---
 
+## Generation benchmark (G-009)
+
+Gates a domain for open-topic courses (D-8). The golden requests live in `packages/content/src/generation-benchmark.ts`: programming and maths topics across goals and levels, requests that must be refused (other domains, harmful, prompt injection), and differently worded pairs that should share a course.
+
+Run it against the real models (needs a provider key in the repo-root `.env.local`; uses an in-process database, never Neon):
+
+```
+cd packages/learning
+bun run bench:generation              # writes benchmark-results/<time>/report.md, review.csv, courses.json
+bun run bench:score <path>/review.csv # after filling key_correct and question_clear with Y or N
+```
+
+| Gate | Threshold | Source |
+|---|---|---|
+| Supported requests that produce a course | ≥ 90% | run |
+| Courses classified in the expected domain | 100% | run |
+| Requests correctly refused | 100%, and no course built for any of them | run |
+| Keyed drafts that pass verification | ≥ 60% (lower means the examiner wastes calls) | run |
+| Key accuracy on human review | ≥ 98% of every keyed question, all rows reviewed | review |
+| Wrong keys among executed questions | 0 (any is a sandbox or comparison bug) | review |
+
+The report also shows malformed-draft rate, the share of keys checked by running code, reuse of equivalent wordings, build time (median and p90), questions per concept, and model calls by role and status. A domain is enabled for students only when every gate passes.
+
 ## Release gates
 
 ### Alpha

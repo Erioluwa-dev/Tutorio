@@ -37,6 +37,42 @@ export interface GenerationLimits {
 
 export const DEFAULT_GENERATION_LIMITS: GenerationLimits = { perUserPerDay: 5, enabledDomains: ["programming", "math"] };
 
+/** What happened while building one course; reported through `onGenerationStats` for the benchmark (G-009). */
+export interface GenerationStats {
+  outcome: "reused" | "generated" | "refused" | "limited" | "failed";
+  domain: Domain | null;
+  canonicalTopic: string | null;
+  concepts: number;
+  examinerRounds: number;
+  drafts: number;
+  structuralRejects: number;
+  duplicateRejects: number;
+  solverChecked: number;
+  solverAgreed: number;
+  executed: number;
+  executionAgreed: number;
+  /** Prompts whose key was confirmed by running their program, so reviewers can focus on solver-only keys. */
+  executedPrompts: string[];
+  conceptsFailed: number;
+}
+
+const emptyStats = (): GenerationStats => ({
+  outcome: "failed",
+  domain: null,
+  canonicalTopic: null,
+  concepts: 0,
+  examinerRounds: 0,
+  drafts: 0,
+  structuralRejects: 0,
+  duplicateRejects: 0,
+  solverChecked: 0,
+  solverAgreed: 0,
+  executed: 0,
+  executionAgreed: 0,
+  executedPrompts: [],
+  conceptsFailed: 0,
+});
+
 const DAY_MS = 24 * 60 * 60 * 1000;
 const MIN_CONCEPTS = 2;
 const MAX_CONCEPTS = 6;
@@ -49,7 +85,24 @@ const ROUNDS = 2;
 type Taught = "programming" | "math";
 
 /** Finds or builds the course for a topic request; returns its curriculum slug. */
-export async function courseForTopic(env: Env, userId: string, request: TopicRequest, limits: GenerationLimits): Promise<Result<string>> {
+export async function courseForTopic(
+  env: Env,
+  userId: string,
+  request: TopicRequest,
+  limits: GenerationLimits,
+  onStats?: (stats: GenerationStats) => void,
+): Promise<Result<string>> {
+  const stats = emptyStats();
+  const result = await buildCourse(env, userId, request, limits, stats);
+  if (result.ok) {
+    if (stats.outcome === "failed") stats.outcome = "reused";
+  } else if (result.error.code === "topic_not_supported") stats.outcome = "refused";
+  else if (result.error.code === "generation_limit") stats.outcome = "limited";
+  onStats?.(stats);
+  return result;
+}
+
+async function buildCourse(env: Env, userId: string, request: TopicRequest, limits: GenerationLimits, stats: GenerationStats): Promise<Result<string>> {
   const requestKey = topicKey(request.topic, request.goal, request.level);
   const known = await findCurriculumSlugByAlias(env.db, requestKey);
   if (known !== null) return ok(known);
@@ -70,10 +123,13 @@ export async function courseForTopic(env: Env, userId: string, request: TopicReq
   if (planned === null) return fail("generation_failed", "the course could not be planned");
   const plan = planned.result;
   const domain = plan.domain;
+  stats.domain = domain;
+  stats.canonicalTopic = plan.canonical_topic;
   if (plan.refusal.trim() !== "" || domain === "other" || !limits.enabledDomains.includes(domain)) {
     return fail("topic_not_supported", plan.refusal.trim() === "" ? `${domain} topics are not available yet` : plan.refusal.trim());
   }
   const concepts = cleanConcepts(plan);
+  stats.concepts = concepts.length;
   if (concepts.length < MIN_CONCEPTS || concepts.length > MAX_CONCEPTS) return fail("generation_failed", "the course plan was not usable");
 
   const canonical = plan.canonical_topic.trim() === "" ? request.topic : plan.canonical_topic;
@@ -86,8 +142,9 @@ export async function courseForTopic(env: Env, userId: string, request: TopicReq
   }
 
   const context = { domain, topic: canonical, goal: request.goal, level: request.level };
-  const perConcept = await Promise.all(concepts.map((c) => verifiedQuestions(env, scope, context, concepts, c, NEW_COURSE)));
-  if (perConcept.some((qs) => qs === null)) return fail("generation_failed", "not enough questions could be verified");
+  const perConcept = await Promise.all(concepts.map((c) => verifiedQuestions(env, scope, context, concepts, c, NEW_COURSE, stats)));
+  stats.conceptsFailed = perConcept.filter((qs) => qs === null).length;
+  if (stats.conceptsFailed > 0) return fail("generation_failed", "not enough questions could be verified");
 
   const slug = generatedSlug(canonical, request.goal, request.level);
   const curriculum = assembleCurriculum({
@@ -102,6 +159,7 @@ export async function courseForTopic(env: Env, userId: string, request: TopicReq
   // Another request may have stored the same course meanwhile; the first one stored wins either way.
   await createCurriculumIfAbsent(env.db, curriculum, userId);
   await addCurriculumAliases(env.db, curriculum.id, [requestKey, canonicalKey]);
+  stats.outcome = "generated";
   return ok(slug);
 }
 
@@ -172,6 +230,7 @@ async function verifiedQuestions(
   all: readonly PlannedConcept[],
   concept: PlannedConcept,
   plan: Rounds,
+  stats: GenerationStats = emptyStats(),
 ): Promise<QuestionDraft[] | null> {
   const kept: QuestionDraft[] = [];
   const misKeys = new Map(concept.misconceptions.map((m) => [m.key, m.key]));
@@ -191,11 +250,13 @@ async function verifiedQuestions(
       schema: ExaminerSchema,
       inputReference: `course-concept:${concept.key}`,
     });
+    stats.examinerRounds++;
     if (out === null) continue;
+    stats.drafts += out.result.questions.length;
     const seenPrompts = new Set([...plan.existing, ...kept.map((q) => q.prompt)].map(normalizedPrompt));
-    const drafts = out.result.questions
-      .map((q) => toDraft(q, misKeys))
-      .filter((d) => draftProblems(d, ctx.domain).length === 0)
+    const wellFormed = out.result.questions.map((q) => toDraft(q, misKeys)).filter((d) => draftProblems(d, ctx.domain).length === 0);
+    stats.structuralRejects += out.result.questions.length - wellFormed.length;
+    const drafts = wellFormed
       .filter((d) => {
         const p = normalizedPrompt(d.prompt);
         if (seenPrompts.has(p)) return false;
@@ -203,12 +264,19 @@ async function verifiedQuestions(
         return true;
       })
       .map(withoutLeakingHints);
+    stats.duplicateRejects += wellFormed.length - drafts.length;
 
     const keyed = drafts.filter((d) => d.kind !== "free_text");
     // Running the program is ground truth for an output question; everything else needs the independent solve.
     const runnable = env.codeRunner === null ? [] : keyed.filter((d) => d.run_code.trim() !== "");
     const executed = await confirmedByRunning(env.codeRunner, runnable);
-    const agreed = await independentlySolved(env, scope, concept.key, keyed.filter((d) => !runnable.includes(d)));
+    const toSolve = keyed.filter((d) => !runnable.includes(d));
+    const agreed = await independentlySolved(env, scope, concept.key, toSolve);
+    stats.executed += runnable.length;
+    stats.executionAgreed += executed.length;
+    stats.executedPrompts.push(...executed.map((d) => d.prompt));
+    stats.solverChecked += toSolve.length;
+    stats.solverAgreed += agreed.length;
     kept.push(...executed, ...agreed);
     const freeText = drafts.filter((d) => d.kind === "free_text");
     const room = MAX_FREE_TEXT - kept.filter((q) => q.kind === "free_text").length;

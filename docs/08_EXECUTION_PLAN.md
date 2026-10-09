@@ -165,7 +165,7 @@ Diagnostic answers only steer. Diagnostics never use transfer items, so (since P
 Top up a generated question bank when it runs low. When practice for a generated concept is close to exhausted, generate and verify more questions instead of ending the concept.
 
 ### G-009
-Benchmark generated courses for programming and math. Golden set of topic requests; score concept maps, key correctness and rubric quality against human review; gate enabling further domains on the result.
+Benchmark generated courses for programming and math. Golden set of topic requests; score concept maps, key correctness and rubric quality against human review; gate enabling further domains on the result. The harness and gates are in `06_EVALUATION.md`; the run against real models and the key review are the remaining human steps.
 
 ### G-010
 Sandboxed execution to verify generated code questions. Run generated code in a sandbox to compute the key instead of relying on the independent solve. Moved forward from Phase 6.

@@ -49,7 +49,8 @@ What has been built and what is left for the MVP. Task IDs refer to `08_EXECUTIO
 - [x] "I don't know" answers: recorded as an honest gap, no AI call, encouraging feedback (G-006)
 - [x] Diagnostic answers only steer: no transfer items in diagnostics, so a diagnostic can reach at most DEVELOPING (G-007)
 - [x] Top up a generated concept when a student runs out of questions, with the same verification (G-008)
-- [ ] Benchmark generated courses for programming and maths (G-009)
+- [x] Generation benchmark harness: golden requests, gates, report and human review sheet (G-009)
+- [ ] Run the generation benchmark against real models and review the keys (G-009 gate)
 - [x] Generated Python output questions verified by running them in a sandbox: Pyodide in a locked-down child process (G-010)
 
 ## Screens
@@ -67,7 +68,7 @@ What has been built and what is left for the MVP. Task IDs refer to `08_EXECUTIO
 - [ ] App run end to end against real Postgres and real models
 
 ## Testing and quality
-- [x] Unit and integration tests across all packages (171 passing)
+- [x] Unit and integration tests across all packages (188 passing)
 - [x] Acceptance flow tested with an in-process database and a fake AI provider
 - [x] Production build passes without environment variables
 - [ ] Browser-level tests of the screens and actions
