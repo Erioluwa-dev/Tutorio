@@ -139,6 +139,10 @@ export function QuestionForm({
         <button type="submit" disabled={pending}>
           {pending ? "Checking..." : "Submit answer"}
         </button>
+        {/* Skips the required answer and confidence: not knowing is a useful answer, guessing is not. */}
+        <button type="submit" name="dontKnow" value="1" formNoValidate className="secondary" disabled={pending}>
+          I don&apos;t know
+        </button>
       </form>
       {canHint && <Hints sessionId={sessionId} question={question} />}
     </>

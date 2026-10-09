@@ -3,6 +3,7 @@ import { recursionCurriculum } from "@tutorio/content";
 import type { Curriculum, Question } from "@tutorio/core";
 import {
   agentRun,
+  attempt,
   listMasteryEvents,
   listUserAttempts,
   seedCurriculum,
@@ -631,5 +632,37 @@ describe("question bank exhaustion", () => {
     expect(summary.nextAction.reason).toContain("No unseen practice questions");
     // The session can always continue from there.
     expectOk(await h.svc.continue("alice", sessionId));
+  });
+});
+
+describe("I don't know", () => {
+  const dontKnow = (h: Harness, sessionId: string, questionId: string) =>
+    h.svc.submitAnswer("alice", sessionId, { questionId, response: "", selfReportedConfidence: "low", dontKnow: true });
+
+  test("in the diagnostic it records an honest gap with no LLM call", async () => {
+    const h = await harness();
+    h.fake.script("teacher.explain", teach());
+    const { sessionId } = await begin(h, "alice", "base-case");
+    const first = expectKind(expectOk(await h.svc.getView("alice", sessionId)), "diagnostic_question");
+    expectOk(await dontKnow(h, sessionId, first.question.id));
+    const [row] = await db(h).select().from(attempt);
+    expect(row?.outcome).toBe("incorrect");
+    expect(row?.response).toBe("I don't know");
+    expect(h.fake.calls).toHaveLength(0);
+  });
+
+  test("in practice it gives encouraging feedback and skips error analysis", async () => {
+    const h = await harness();
+    h.fake.script("teacher.explain", teach());
+    const { sessionId } = await begin(h, "alice", "base-case");
+    await runDiagnostic(h, "alice", sessionId, BASE_CASE_DIAGNOSTIC);
+    const practice = expectKind(expectOk(await h.svc.continue("alice", sessionId)), "practice_question");
+    const feedback = expectKind(expectOk(await dontKnow(h, sessionId, practice.question.id)), "feedback");
+    expect(feedback.outcome).toBe("incorrect");
+    expect(feedback.whatWasWrong).toBe("You said you don't know this yet.");
+    expect(feedback.why).toContain("better than guessing");
+    expect(feedback.misconception).toBeNull();
+    expect(feedback.nextStep).toBe("reteach");
+    expect(h.fake.callsFor("error_analyzer")).toHaveLength(0);
   });
 });

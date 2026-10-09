@@ -46,7 +46,7 @@ What has been built and what is left for the MVP. Task IDs refer to `08_EXECUTIO
 - [x] Generated courses stored as ordinary curricula and reused by request key; race-safe; daily limit per student (G-004)
 - [x] Topic entry screen; "recursion" still opens the hand-written course (G-005)
 - [ ] Generation run against real models and reviewed (needs the Neon + Gemini run)
-- [ ] "I don't know" answers (G-006)
+- [x] "I don't know" answers: recorded as an honest gap, no AI call, encouraging feedback (G-006)
 - [ ] Diagnostic answers on generated courses only steer (G-007)
 - [ ] Top up a generated bank when it runs low (G-008)
 - [ ] Benchmark generated courses for programming and maths (G-009)

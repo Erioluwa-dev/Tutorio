@@ -107,11 +107,17 @@ const startCourseSchema = z.object({
     .optional(),
 });
 
-const answerSchema = z.object({
-  questionId: id,
-  response: z.string().trim().min(1).max(5000),
-  selfReportedConfidence: confidence,
-});
+// "I don't know" needs neither an answer nor a confidence rating, so it is checked first.
+const answerSchema = z.union([
+  z
+    .object({ questionId: id, dontKnow: z.literal("1") })
+    .transform((v) => ({ questionId: v.questionId, response: "", selfReportedConfidence: "low" as const, dontKnow: true })),
+  z.object({
+    questionId: id,
+    response: z.string().trim().min(1).max(5000),
+    selfReportedConfidence: confidence,
+  }),
+]);
 
 const hintSchema = z.object({ questionId: id, confirmFullSolution: z.boolean().optional() });
 const startSessionSchema = z.object({ courseId: id, targetConceptId: id.optional() });

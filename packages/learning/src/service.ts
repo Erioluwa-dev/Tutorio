@@ -35,6 +35,8 @@ import {
 import {
   conceptOf,
   diagnose,
+  DONT_KNOW_RESPONSE,
+  dontKnowDiagnosis,
   generateHint,
   generateReteach,
   generateTeaching,
@@ -103,6 +105,16 @@ function step(state: SessionState, event: SessionEvent): SessionState {
 }
 
 const maxHint = (ext: Ext): number => ext.question?.hints.reduce((m, h) => Math.max(m, h.level), 0) ?? 0;
+
+/** Counted as incorrect, so the mastery rules see an honest gap, but never graded or analysed by an LLM. */
+const DONT_KNOW_GRADE: FreeTextGrade & { gradedBy: "deterministic" } = {
+  outcome: "incorrect",
+  reasoningQuality: null,
+  right: null,
+  wrong: "You said you don't know this yet.",
+  misconceptionId: null,
+  gradedBy: "deterministic",
+};
 
 export function createLearningService(opts: LearningServiceOptions): LearningService {
   const { db } = opts;
@@ -401,7 +413,9 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     if (currentId === undefined || input.questionId !== currentId) {
       return fail("wrong_question", "that is not the current question");
     }
-    if (input.response.trim() === "" || input.response.length > MAX_RESPONSE_CHARS) {
+    const dontKnow = input.dontKnow === true;
+    const response = dontKnow ? DONT_KNOW_RESPONSE : input.response;
+    if (!dontKnow && (input.response.trim() === "" || input.response.length > MAX_RESPONSE_CHARS)) {
       return fail("invalid_input", "response must be between 1 and 4000 characters");
     }
     const q = ctx.curriculum.questions.find((x) => x.id === currentId);
@@ -413,12 +427,13 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     if (concept === null) return fail("not_found", "concept not found");
 
     const scope = scopeFor(ctx);
-    const graded = await grade(scope, q, input.response);
+    const graded = dontKnow ? DONT_KNOW_GRADE : await grade(scope, q, response);
     const outcome = graded.outcome;
     const hintLevel = status === "DIAGNOSTIC" ? 0 : maxHint(ctx.ext);
-    const diagnosis: Diagnosis | null =
-      outcome === "incorrect" || outcome === "partially_correct"
-        ? await diagnose(env, scope, ctx.curriculum, concept, q, input.response, status !== "DIAGNOSTIC", graded.misconceptionId)
+    const diagnosis: Diagnosis | null = dontKnow
+      ? dontKnowDiagnosis(q, concept)
+      : outcome === "incorrect" || outcome === "partially_correct"
+        ? await diagnose(env, scope, ctx.curriculum, concept, q, response, status !== "DIAGNOSTIC", graded.misconceptionId)
         : null;
 
     const isLastDiagnostic = status === "DIAGNOSTIC" && diag !== null && diag.index + 1 >= diag.items.length;
@@ -442,7 +457,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
         sessionId,
         questionId: q.id,
         conceptId,
-        response: input.response,
+        response,
         outcome,
         gradedBy: graded.gradedBy,
         maxHintLevel: hintLevel,
@@ -504,7 +519,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
             questionId: q.id,
             attemptId: attempt.id,
             outcome,
-            response: input.response.slice(0, STORED_RESPONSE_CHARS),
+            response: response.slice(0, STORED_RESPONSE_CHARS),
             errorType: diagnosis?.errorType ?? null,
             whatWasRight: right,
             whatWasWrong: wrong,

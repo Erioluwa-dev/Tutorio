@@ -73,6 +73,20 @@ export interface Diagnosis {
 const nextCorrectionFor = (q: Question, concept: Concept): string =>
   q.authored_hints?.[0] ?? `Revisit the key idea: ${concept.description}`;
 
+/** Stored as the response of an "I don't know" attempt. */
+export const DONT_KNOW_RESPONSE = "I don't know";
+
+/** An honest "I don't know" is not an error to analyse: no LLM call, and feedback that encourages rather than corrects. */
+export function dontKnowDiagnosis(q: Question, concept: Concept): Diagnosis {
+  return {
+    errorType: "unknown",
+    misconceptionId: null,
+    explanation: "Saying you don't know is better than guessing. It shows us exactly what to go over next.",
+    nextCorrection: nextCorrectionFor(q, concept),
+    confidence: 1,
+  };
+}
+
 /**
  * Catalog indicators first (free, exact); the Error Analyzer only runs when nothing matches, and anything it
  * returns outside the concept's catalog is discarded rather than trusted.

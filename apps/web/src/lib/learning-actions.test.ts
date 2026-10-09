@@ -68,6 +68,16 @@ describe("withUser", () => {
 });
 
 describe("flows", () => {
+  test("\"I don't know\" needs no answer or confidence and reaches the service as dontKnow", async () => {
+    const calls: Call[] = [];
+    const form = new FormData();
+    form.set("questionId", "q1");
+    form.set("dontKnow", "1");
+    const out = await submitAnswerFlow(fakeService(calls), "u1", "s1", formToObject(form));
+    expect(out.ok).toBe(true);
+    expect(calls[0]?.args[1]).toEqual({ questionId: "q1", response: "", selfReportedConfidence: "low", dontKnow: true });
+  });
+
   test("a client-supplied userId is ignored", async () => {
     const calls: Call[] = [];
     const out = await submitAnswerFlow(fakeService(calls), "u-session", "s1", {

@@ -275,8 +275,11 @@ export interface StartTopicCourseInput {
 
 export interface SubmitAnswerInput {
   questionId: string;
+  /** Ignored when `dontKnow` is set. */
   response: string;
   selfReportedConfidence: Confidence;
+  /** The student chose "I don't know" instead of guessing. */
+  dontKnow?: boolean;
 }
 
 export interface RequestHintInput {
