@@ -49,7 +49,7 @@ What has been built and what is left for the MVP. Task IDs refer to `08_EXECUTIO
 - [x] Neon project config (`neon.ts`, `hello.ts`)
 - [x] Neon project linked and database env set up locally
 - [x] Migrations, seed and `db:check` verified against a real Postgres 16 server
-- [ ] Migrations and seed confirmed on Neon (`db:migrate`, `db:seed`, `db:check` against a Neon dev branch)
+- [x] Migrations and seed confirmed on Neon (`db:migrate`, `db:seed`, `db:check` against a Neon dev branch)
 - [ ] App run end to end against real Postgres and real models
 
 ## Testing and quality
