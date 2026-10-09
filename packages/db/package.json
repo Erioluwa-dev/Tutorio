@@ -14,8 +14,9 @@
     "lint": "eslint -c ../../eslint.config.mjs src",
     "test": "bun test",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "bun src/migrate.ts",
-    "db:seed": "bun src/seed.ts"
+    "db:migrate": "bun --env-file=../../.env.local src/migrate.ts",
+    "db:seed": "bun --env-file=../../.env.local src/seed.ts",
+    "db:check": "bun --env-file=../../.env.local src/check.ts"
   },
   "dependencies": {
     "@electric-sql/pglite": "^0.5.8",

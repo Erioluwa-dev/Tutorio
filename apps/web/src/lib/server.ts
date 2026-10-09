@@ -8,7 +8,7 @@ const LEARNING_CURRICULUM = "recursion";
 function requireEnv(name: string): string {
   const value = process.env[name];
   if (value === undefined || value === "") {
-    throw new Error(`Missing required environment variable ${name}. See apps/web/.env.example.`);
+    throw new Error(`Missing required environment variable ${name}. Add it to the repo-root .env.local (see .env.example).`);
   }
   return value;
 }

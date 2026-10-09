@@ -1,15 +1,46 @@
+import { randomUUID } from "node:crypto";
 import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { migrate } from "drizzle-orm/pglite/migrator";
+import { drizzle as drizzlePostgres } from "drizzle-orm/postgres-js";
+import { migrate as migratePostgres } from "drizzle-orm/postgres-js/migrator";
+import postgres from "postgres";
 import type { Db } from "./client";
 import * as schema from "./schema";
 
 // Separate entry point so production bundles never pull in PGlite or the migrations folder.
 const MIGRATIONS_FOLDER = join(import.meta.dirname, "../drizzle");
 
+/** Prefix of the throwaway databases `createTestDb` makes on a real server; `test:pg` drops them afterwards. */
+export const TEST_DATABASE_PREFIX = "tutorio_test_";
+
+/**
+ * A fresh, migrated database. In-process PGlite by default; set TEST_DATABASE_URL to run against a
+ * real Postgres server instead, where concurrent requests really interleave across connections.
+ */
 export async function createTestDb(): Promise<Db> {
+  const serverUrl = process.env["TEST_DATABASE_URL"];
+  if (serverUrl !== undefined && serverUrl !== "") return createServerTestDb(serverUrl);
   const db = drizzle(new PGlite(), { schema });
   await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+  return db;
+}
+
+async function createServerTestDb(serverUrl: string): Promise<Db> {
+  // One database per call keeps tests as isolated as a fresh PGlite instance; the migration
+  // pins every object to the public schema, so per-test schemas would not isolate them.
+  const name = TEST_DATABASE_PREFIX + randomUUID().replaceAll("-", "");
+  const admin = postgres(serverUrl, { max: 1, onnotice: () => undefined });
+  try {
+    await admin.unsafe(`CREATE DATABASE "${name}"`);
+  } finally {
+    await admin.end();
+  }
+  const url = new URL(serverUrl);
+  url.pathname = `/${name}`;
+  const client = postgres(url.toString(), { max: 4, idle_timeout: 2, onnotice: () => undefined });
+  const db = drizzlePostgres(client, { schema });
+  await migratePostgres(db, { migrationsFolder: MIGRATIONS_FOLDER });
   return db;
 }

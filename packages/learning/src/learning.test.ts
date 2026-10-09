@@ -480,8 +480,11 @@ describe("isolation and concurrency", () => {
     const h = await harness();
     const { sessionId } = await begin(h, "alice", "base-case");
     const results = await Promise.all([answer(h, sessionId, "bc-identify-1", "b"), answer(h, sessionId, "bc-identify-1", "b")]);
-    const codes = results.map((r) => (r.ok ? "ok" : r.error.code)).sort();
-    expect(codes).toEqual(["conflict", "ok"]);
+    const codes = results.map((r) => (r.ok ? "ok" : r.error.code));
+    // On a real server the second request may load the session only after the first commits; it is then
+    // rejected as answering a non-current question instead of as a stale write. Either way exactly one lands.
+    expect(codes.filter((c) => c === "ok")).toHaveLength(1);
+    expect(codes.filter((c) => c === "conflict" || c === "wrong_question")).toHaveLength(1);
     expect(await listUserAttempts(db(h), "alice")).toHaveLength(1);
     expect(expectKind(expectOk(await h.svc.getView("alice", sessionId)), "diagnostic_question").progress.diagnostic?.current).toBe(2);
   });

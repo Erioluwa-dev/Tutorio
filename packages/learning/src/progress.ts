@@ -96,8 +96,9 @@ export async function seenQuestions(db: Db, userId: string): Promise<{ ids: stri
 }
 
 /**
- * Transfer items are kept for the transfer step, so practice and retry prefer other questions and only
- * dip into them when nothing else is left. A retry with no unseen variant group degrades to any unseen item.
+ * Transfer items are reserved for the transfer step: practice and retry never use them, because PROFICIENT
+ * needs an independent transfer solve and spending the item early would make that impossible.
+ * A retry with no unseen variant group degrades to any unseen non-transfer item.
  */
 export function pickQuestion(
   curriculum: Curriculum,
@@ -110,9 +111,9 @@ export function pickQuestion(
     selectQuestion({ curriculum: c, conceptId, purpose: p, seenQuestionIds: seen.ids, seenVariantGroups: seen.groups });
   switch (purpose) {
     case "practice":
-      return pick(nonTransfer, "practice") ?? pick(curriculum, "practice");
+      return pick(nonTransfer, "practice");
     case "retry":
-      return pick(nonTransfer, "retry") ?? pick(nonTransfer, "practice") ?? pick(curriculum, "retry") ?? pick(curriculum, "practice");
+      return pick(nonTransfer, "retry") ?? pick(nonTransfer, "practice");
     case "transfer":
       return pick(curriculum, "transfer");
   }

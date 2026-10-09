@@ -3,12 +3,9 @@ import { drizzle } from "drizzle-orm/postgres-js";
 import postgres from "postgres";
 import { fileURLToPath } from "url";
 import { dirname, resolve } from "path";
-import { loadRootEnv } from "./rootEnv";
-
-loadRootEnv();
 
 const url = process.env["DATABASE_URL"];
-if (url === undefined || url === "") throw new Error("DATABASE_URL is not set");
+if (url === undefined || url === "") throw new Error("DATABASE_URL is not set; add it to the repo-root .env.local");
 
 const client = postgres(url, { max: 1 });
 // Resolve the migrations folder relative to this file so it works on all

@@ -1,7 +1,4 @@
 import { defineConfig } from "drizzle-kit";
-import { loadRootEnv } from "./src/rootEnv";
-
-loadRootEnv();
 
 export default defineConfig({
   dialect: "postgresql",

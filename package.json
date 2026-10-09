@@ -5,7 +5,8 @@
   "scripts": {
     "typecheck": "bun run --filter '*' typecheck",
     "lint": "bun run --filter '*' lint",
-    "test": "bun run --filter '*' test"
+    "test": "bun run --filter '*' test",
+    "test:pg": "bun --env-file=.env.local packages/db/src/run-pg-tests.ts"
   },
   "devDependencies": {
     "@neon/config": "^1.8.6",
