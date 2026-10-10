@@ -86,6 +86,11 @@ export interface QuestionDraft {
 const squash = (s: string): string => s.replace(/\s+/g, " ").trim();
 
 const NUMBER = /^[+-]?(\d+\.?\d*|\.\d+)$/;
+const PRINTS_A_LITERAL = /^\s*print\(\s*(["']?)[\w./-]*\1\s*\)\s*$/;
+const OPTION_IDS = ["a", "b", "c", "d"];
+// Leftovers seen in benchmark output: broken `<code>` tags and the model thinking aloud inside a prompt.
+const STRAY_MARKUP = /<\/?code>|\bcode>/i;
+const THINKING_ALOUD = /\b(wait|hmm|oops|actually)\s*[,.]/i;
 
 /** Structural problems that disqualify a generated question before anyone tries to solve it. */
 export function draftProblems(d: QuestionDraft, domain: Domain): string[] {
@@ -94,12 +99,22 @@ export function draftProblems(d: QuestionDraft, domain: Domain): string[] {
   if (!Number.isInteger(d.difficulty) || d.difficulty < 1 || d.difficulty > 5) problems.push("difficulty out of range");
   if (d.hints.length < 1 || d.hints.length > 3 || d.hints.some((h) => h.trim() === "")) problems.push("needs 1-3 non-empty hints");
   if (d.run_code.trim() !== "") {
-    if (domain !== "programming" || d.kind !== "exact_value") problems.push("only programming exact-value questions can be run");
-    // The student must see the program that was run, or the verified key would belong to different code.
-    else if (!squash(d.prompt).includes(squash(d.run_code))) problems.push("the program that is run must appear in the prompt");
+    if (domain === "programming") {
+      if (d.kind !== "exact_value") problems.push("only programming exact-value questions can be run");
+      // The student must see the program that was run, or the verified key would belong to different code.
+      else if (!squash(d.prompt).includes(squash(d.run_code))) problems.push("the program that is run must appear in the prompt");
+    } else if (domain === "math") {
+      // A hidden solution program recomputes the key. Printing a literal would "verify" any key, so it is refused.
+      if (d.kind === "free_text") problems.push("only questions with a key can be computed");
+      else if (PRINTS_A_LITERAL.test(d.run_code)) problems.push("the solution program must compute the answer, not print it");
+    } else problems.push("only programming and maths questions can be run");
   }
+  const visible = [d.prompt, ...d.options.map((o) => o.text)];
+  if (visible.some((t) => STRAY_MARKUP.test(t))) problems.push("stray markup in the question");
+  if (THINKING_ALOUD.test(d.prompt)) problems.push("the prompt contains the writer's second thoughts");
   if (d.kind === "multiple_choice") {
     const ids = d.options.map((o) => o.id);
+    if (ids.some((id, i) => id !== OPTION_IDS[i])) problems.push("option ids must be a, b, c, d in order");
     const texts = d.options.map((o) => o.text.trim().toLowerCase());
     if (d.options.length < 3 || d.options.length > 4) problems.push("multiple choice needs 3-4 options");
     if (new Set(ids).size !== ids.length || new Set(texts).size !== texts.length) problems.push("duplicate options");

@@ -2,13 +2,16 @@ import {
   applyMasteryResult,
   getMasteryRecord,
   insertRecommendation,
+  listDueReviewConceptIds,
   listMasteryAttempts,
   listMasteryRecords,
   listUserAttempts,
+  setNextReview,
   type Db,
 } from "@tutorio/db";
 import {
   computeMastery,
+  nextReviewAt,
   recommendNextAction,
   selectQuestion,
   type Curriculum,
@@ -32,6 +35,7 @@ export async function masteryMap(db: Db, userId: string): Promise<MasteryMap> {
 export interface MasteryComputation {
   result: MasteryResult;
   counted: number;
+  nextReviewAt: string | null;
 }
 
 /**
@@ -54,17 +58,35 @@ export async function computeFor(
     taught: taught || current !== "UNKNOWN",
     attempts,
   });
-  return { result, counted: attempts.filter((a) => a.outcome !== "insufficient_evidence").length };
+  return {
+    result,
+    counted: attempts.filter((a) => a.outcome !== "insufficient_evidence").length,
+    nextReviewAt: nextReviewAt(result.state, attempts),
+  };
 }
 
 export async function applyFor(env: Env, db: Db, userId: string, conceptId: string, taught: boolean): Promise<MasteryResult> {
-  const { result, counted } = await computeFor(db, userId, conceptId, taught);
+  const { result, counted, nextReviewAt: due } = await computeFor(db, userId, conceptId, taught);
   await applyMasteryResult(db, userId, conceptId, result, env.now(), counted);
+  // Passing a review keeps the state at MASTERED (no event), so the schedule is written on every evaluation.
+  await setNextReview(db, userId, conceptId, due === null ? null : new Date(due));
   return result;
 }
 
-export function recommend(curriculum: Curriculum, targetConceptId: string, mastery: MasteryMap): NextAction {
-  return recommendNextAction({ curriculum, targetConceptId, mastery });
+/** Concepts due for review that still have an unseen practice question, so a review can always be served. */
+export async function reviewableConcepts(
+  db: Db,
+  userId: string,
+  now: Date,
+  curriculum: Curriculum,
+  seen: { ids: string[]; groups: string[] },
+): Promise<string[]> {
+  const inCourse = new Set(curriculum.concepts.map((c) => c.id));
+  return (await listDueReviewConceptIds(db, userId, now)).filter((id) => inCourse.has(id) && pickQuestion(curriculum, id, "practice", seen) !== null);
+}
+
+export function recommend(curriculum: Curriculum, targetConceptId: string, mastery: MasteryMap, dueForReview: readonly string[] = []): NextAction {
+  return recommendNextAction({ curriculum, targetConceptId, mastery, dueForReview });
 }
 
 export async function storeRecommendation(db: Db, userId: string, sessionId: string, rec: NextAction): Promise<void> {
@@ -82,6 +104,7 @@ export function routeFor(rec: NextAction, mastery: MasteryMap): Route {
     case "prerequisite_check":
       return { kind: "teach", conceptId: rec.concept_id };
     case "practice":
+    case "review":
       return { kind: "practice", conceptId: rec.concept_id };
     case "advance":
       return { kind: isWeak(mastery[rec.concept_id]) ? "teach" : "practice", conceptId: rec.concept_id };
@@ -125,11 +148,12 @@ export function recommendAvoidingExhausted(
   targetConceptId: string,
   mastery: MasteryMap,
   seen: { ids: string[]; groups: string[] },
+  dueForReview: readonly string[] = [],
 ): NextAction {
   const adjusted: MasteryMap = { ...mastery };
   for (const c of curriculum.concepts) {
     const exhausted = pickQuestion(curriculum, c.id, "practice", seen) === null;
     if (exhausted && adjusted[c.id] !== "MASTERED") adjusted[c.id] = "PROFICIENT";
   }
-  return recommendNextAction({ curriculum, targetConceptId, mastery: adjusted });
+  return recommendNextAction({ curriculum, targetConceptId, mastery: adjusted, dueForReview });
 }

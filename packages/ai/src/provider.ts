@@ -7,6 +7,7 @@ export interface ProviderRequest {
   schemaName: string;
   jsonSchema: Record<string, unknown>;
   timeoutMs: number;
+  maxOutputTokens?: number | undefined;
   /** Overrides the provider's own fetch when set (gateway injection). */
   fetch?: FetchLike | undefined;
 }
@@ -31,6 +32,11 @@ export interface OpenAICompatibleOptions {
   extraHeaders?: Record<string, string>;
   /** Extra top-level body fields (e.g. OpenRouter privacy routing). */
   extraBody?: Record<string, unknown>;
+  /**
+   * How the JSON shape is requested. "json_schema" sends the schema as a strict response_format; "json_object"
+   * is for APIs that only guarantee valid JSON, so the schema is put in the system prompt instead.
+   */
+  structured?: "json_schema" | "json_object";
   fetch?: FetchLike | undefined;
 }
 
@@ -39,6 +45,7 @@ function num(v: unknown): number {
 }
 
 export function openAICompatibleProvider(opts: OpenAICompatibleOptions): Provider {
+  const jsonObject = opts.structured === "json_object";
   return {
     name: opts.name,
     available: Boolean(opts.apiKey),
@@ -60,13 +67,16 @@ export function openAICompatibleProvider(opts: OpenAICompatibleOptions): Provide
           body: JSON.stringify({
             model: req.model,
             messages: [
-              { role: "system", content: req.system },
+              { role: "system", content: jsonObject ? `${req.system}
+
+Respond with one JSON object that matches this JSON Schema exactly:
+${JSON.stringify(req.jsonSchema)}` : req.system },
               { role: "user", content: req.user },
             ],
-            response_format: {
-              type: "json_schema",
-              json_schema: { name: req.schemaName, schema: req.jsonSchema, strict: true },
-            },
+            response_format: jsonObject
+              ? { type: "json_object" }
+              : { type: "json_schema", json_schema: { name: req.schemaName, schema: req.jsonSchema, strict: true } },
+            ...(req.maxOutputTokens !== undefined && { max_tokens: req.maxOutputTokens }),
             ...opts.extraBody,
           }),
         });
@@ -98,6 +108,7 @@ export function openAICompatibleProvider(opts: OpenAICompatibleOptions): Provide
 }
 
 export const OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions";
+export const CLEANAPIS_URL = "https://cleanapis.com/v1/chat/completions";
 export const GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
 
 export function createDefaultProviders(
@@ -111,6 +122,13 @@ export function createDefaultProviders(
       apiKey: env.OPENROUTER_API_KEY,
       // Privacy: never route to providers that train on our data.
       extraBody: { provider: { data_collection: "deny" } },
+      fetch: fetchImpl,
+    }),
+    openAICompatibleProvider({
+      name: "cleanapis",
+      baseUrl: CLEANAPIS_URL,
+      apiKey: env.CLEANAPIS_API_KEY,
+      structured: "json_object",
       fetch: fetchImpl,
     }),
     openAICompatibleProvider({

@@ -170,6 +170,18 @@ Benchmark generated courses for programming and math. Golden set of topic reques
 ### G-010
 Sandboxed execution to verify generated code questions. Run generated code in a sandbox to compute the key instead of relying on the independent solve. Moved forward from Phase 6.
 
+### G-011
+Layered answer-key verification (see `docs/LOGBOOK.md`, entries 9 to 14). Structural rules reject malformed drafts; maths keys are recomputed by a hidden solution program run in the sandbox; every maths key must also survive an independent solve by a different model family (the `verifier` tier, DeepSeek V4 Flash); per-course token and call budgets and per-model output caps bound the cost. Remaining: student-behaviour flagging and a report-question button (post-launch), and a monthly human sample.
+
+### G-012
+Spaced review (unlocks MASTERED). A PROFICIENT concept is due for review 7 days after it became PROFICIENT; each passed review widens the gap (7, 21, 60 days). One independent correct answer at least 7 days after PROFICIENT earns MASTERED. REGRESSED still needs two incorrect answers in a row. `review` is a next-action; `next_review_at` is stored on the mastery record.
+
+### G-013
+Review screens. Show due reviews on the dashboard and serve them in a session (the policy and storage exist; the screens do not yet).
+
+### N-001
+Study notes. A student can ask the Teacher for a per-concept study summary and export it. Notes are grounded in the verified question bank and the misconception catalog, not free generation. Starts after G-013.
+
 ---
 
 ## Phase 4 — Scout: focused implementation support
@@ -228,7 +240,7 @@ Only after MVP passes:
 1. additional seeded topics
 2. sandboxed code execution for student-submitted code (generated-question verification moved to G-010)
 3. generated questions for domains beyond the first enabled ones (see G-009)
-4. spaced repetition (unlocks MASTERED)
+4. spaced repetition screens (the scheduling itself is G-012)
 5. document ingestion and syllabus mapping
 6. knowledge graph
 7. exam mode

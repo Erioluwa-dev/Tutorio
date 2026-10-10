@@ -269,7 +269,11 @@ export function examinerPrompt(c: ExamContext): Prompt {
             "Put code in fenced code blocks, in Python unless the topic names another language. Output-prediction questions must be fully deterministic.",
             "run_code: for an exact_value question asking what a Python program prints, the complete program exactly as shown in the prompt, using only the standard library and no input(); it is run to check your answer, which must be its whole printed output. Otherwise an empty string.",
           ].join("\n")
-        : "Write maths in plain text a student can read without rendering (for example 3x^2 + 2). run_code is always an empty string.",
+        : [
+            "Write maths in plain text a student can read without rendering (for example 3x^2 + 2).",
+            "run_code: a short Python program that recomputes the answer from the numbers in the question, using only the standard library (use fractions.Fraction for exact arithmetic) and no input(). It is run to check your key, so it must do the work: never just print the answer.",
+            "For an exact_value question it prints the answer. For a multiple_choice question it works out each option's value or claim and prints only the id of the one correct option. Leave it empty only for a question that cannot be computed.",
+          ].join("\n"),
       "free_text: fill rubric_criteria with 2 to 4 key ideas (id, description), rubric_mistakes (id, description, misconception_key from the list or empty), rubric_no_credit examples and rubric_partial_min. For other kinds leave every rubric field empty and rubric_partial_min 0.",
       "hints: exactly 3 graded hints that never state or give away the answer.",
       "difficulty: 1 to 5 relative to the student's level.",

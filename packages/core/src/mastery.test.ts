@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { computeMastery, type AttemptOutcome, type MasteryAttempt, type MasteryState } from "./mastery";
+import { computeMastery, nextReviewAt, type AttemptOutcome, type MasteryAttempt, type MasteryState } from "./mastery";
 
 let n = 0;
 function at(outcome: AttemptOutcome, group = "g1", opts: { hint?: number; transfer?: boolean; id?: string } = {}): MasteryAttempt {
@@ -134,9 +134,64 @@ describe("computeMastery", () => {
       expect(r.event?.evidence_attempt_ids).toEqual([a.id, b.id]);
     });
   });
+});
 
-  test("MASTERED is never produced", () => {
-    const many = [at("correct", "g1"), at("correct", "g2", { transfer: true }), at("correct", "g3")];
-    expect(run("PROFICIENT", many).state).toBe("PROFICIENT");
+describe("delayed review", () => {
+  const DAY = 86_400_000;
+  const T0 = Date.parse("2026-01-01T00:00:00Z");
+  let k = 0;
+  const on = (day: number, outcome: AttemptOutcome, group: string, opts: { hint?: number; transfer?: boolean } = {}): MasteryAttempt => {
+    k += 1;
+    return { id: `r${String(k)}`, outcome, max_hint_level: opts.hint ?? 0, variant_group: group, is_transfer: opts.transfer ?? false, created_at: new Date(T0 + day * DAY).toISOString() };
+  };
+  const proficient = (): MasteryAttempt[] => [on(0, "correct", "g1"), on(0.1, "correct", "g2", { transfer: true })];
+
+  test("a correct independent attempt 7 days after PROFICIENT earns MASTERED", () => {
+    const review = on(7.1, "correct", "g3");
+    const r = run("PROFICIENT", [...proficient(), review]);
+    expect(r.state).toBe("MASTERED");
+    expect(r.event?.rule).toBe("mastered.delayed_independent_correct");
+    expect(r.event?.evidence_attempt_ids).toEqual([review.id]);
+  });
+
+  test("more correct attempts on the same day never earn MASTERED", () => {
+    expect(run("PROFICIENT", [...proficient(), on(0.2, "correct", "g3"), on(0.3, "correct", "g4")]).state).toBe("PROFICIENT");
+  });
+
+  test("an attempt before the 7 days are up, or one that used hints, does not earn MASTERED", () => {
+    expect(run("PROFICIENT", [...proficient(), on(3, "correct", "g3")]).state).toBe("PROFICIENT");
+    expect(run("PROFICIENT", [...proficient(), on(8, "correct", "g3", { hint: 2 })]).state).toBe("PROFICIENT");
+    expect(run("PROFICIENT", [...proficient(), on(8, "partially_correct", "g3")]).state).toBe("PROFICIENT");
+  });
+
+  test("one failed review does not regress; two in a row do", () => {
+    expect(run("PROFICIENT", [...proficient(), on(8, "incorrect", "g3")]).state).toBe("PROFICIENT");
+    const r = run("PROFICIENT", [...proficient(), on(8, "incorrect", "g3"), on(8.1, "incorrect", "g4")]);
+    expect(r.state).toBe("REGRESSED");
+  });
+
+  test("a late correct attempt after one failed review still earns MASTERED only if the latest attempt is not incorrect", () => {
+    const a = [...proficient(), on(8, "correct", "g3"), on(9, "incorrect", "g4")];
+    expect(run("PROFICIENT", a).state).toBe("PROFICIENT");
+  });
+
+  test("the review gap widens after each passed review", () => {
+    const base = proficient();
+    expect(nextReviewAt("PROFICIENT", base)).toBe(new Date(T0 + 0.1 * DAY + 7 * DAY).toISOString());
+    const one = [...base, on(8, "correct", "g3")];
+    expect(nextReviewAt("MASTERED", one)).toBe(new Date(T0 + 8 * DAY + 21 * DAY).toISOString());
+    const two = [...one, on(30, "correct", "g4")];
+    expect(nextReviewAt("MASTERED", two)).toBe(new Date(T0 + 30 * DAY + 60 * DAY).toISOString());
+    expect(nextReviewAt("DEVELOPING", base)).toBeNull();
+  });
+
+  test("after a regression the schedule restarts from the recovery, not the old history", () => {
+    const old = [...proficient(), on(8, "correct", "g3")];
+    const fail = [on(40, "incorrect", "g4"), on(40.1, "incorrect", "g5")];
+    const recover = [on(41, "correct", "g6"), on(41.1, "correct", "g7", { transfer: true })];
+    const all = [...old, ...fail, ...recover];
+    expect(run("REGRESSED", all).state).toBe("PROFICIENT");
+    expect(nextReviewAt("PROFICIENT", all)).toBe(new Date(T0 + 41.1 * DAY + 7 * DAY).toISOString());
+    expect(run("PROFICIENT", all).state).toBe("PROFICIENT");
   });
 });

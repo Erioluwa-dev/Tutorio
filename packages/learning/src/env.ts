@@ -48,12 +48,21 @@ export interface Env {
   forgetCurriculum(slug: string): void;
 }
 
+export interface Spend {
+  tokens: number;
+  calls: number;
+  maxTokens: number;
+  maxCalls: number;
+}
+
 /** Mutable per-command bag: LLM budget flag raised while the command runs. */
 export interface Scope {
   userId: string;
   /** Null for work outside a session (course generation), which the daily generation limit bounds instead. */
   sessionId: string | null;
   budgetExceeded: boolean;
+  /** Token and call limits for one piece of work (a generated course); runAgent stops calling models once spent. */
+  spend?: Spend;
 }
 
 export const ok = <T>(value: T): Result<T> => ({ ok: true, value });
@@ -85,7 +94,7 @@ export function curriculumLoader(
 }
 
 export interface AgentCall<S extends z.ZodType<{ confidence: number }>> {
-  tier: "fast" | "standard" | "reasoning";
+  tier: "fast" | "standard" | "reasoning" | "verifier";
   role: string;
   system: string;
   user: string;
@@ -104,10 +113,12 @@ export async function runAgent<S extends z.ZodType<{ confidence: number }>>(
   call: AgentCall<S>,
 ): Promise<z.output<S> | null> {
   const used = scope.sessionId === null ? 0 : await countSessionAgentCalls(env.db, scope.userId, scope.sessionId);
-  if (used >= env.maxLlmCalls) {
+  const spend = scope.spend;
+  if (used >= env.maxLlmCalls || (spend !== undefined && (spend.tokens >= spend.maxTokens || spend.calls >= spend.maxCalls))) {
     scope.budgetExceeded = true;
     return null;
   }
+  if (spend !== undefined) spend.calls += 1;
   const traceId = env.newId();
   const res = await env.gateway.call({
     tier: call.tier,
@@ -121,6 +132,7 @@ export async function runAgent<S extends z.ZodType<{ confidence: number }>>(
   const records = buffered.length > 0 ? buffered : res.ok ? [res.run] : res.runs;
   const output: z.output<S> | null = res.ok ? res.output : null;
   for (const r of records) {
+    if (spend !== undefined) spend.tokens += r.tokensIn + r.tokensOut;
     const succeeded = r.status === "succeeded" && output !== null;
     await insertAgentRun(env.db, {
       sessionId: scope.sessionId,

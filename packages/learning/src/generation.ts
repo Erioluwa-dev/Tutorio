@@ -33,9 +33,18 @@ export interface GenerationLimits {
   perUserPerDay: number;
   /** Domains whose generated courses have been approved for students (D-8). */
   enabledDomains: readonly Domain[];
+  /**
+   * Model spend allowed to build one course, input and output tokens together. A typical 4-concept course uses
+   * about 20 calls; these limits stop a course that keeps retrying, and the course then fails cleanly.
+   */
+  budget: { maxTokensPerCourse: number; maxCallsPerCourse: number };
 }
 
-export const DEFAULT_GENERATION_LIMITS: GenerationLimits = { perUserPerDay: 5, enabledDomains: ["programming", "math"] };
+export const DEFAULT_GENERATION_LIMITS: GenerationLimits = {
+  perUserPerDay: 5,
+  enabledDomains: ["programming", "math"],
+  budget: { maxTokensPerCourse: 250_000, maxCallsPerCourse: 40 },
+};
 
 /** What happened while building one course; reported through `onGenerationStats` for the benchmark (G-009). */
 export interface GenerationStats {
@@ -54,6 +63,9 @@ export interface GenerationStats {
   /** Prompts whose key was confirmed by running their program, so reviewers can focus on solver-only keys. */
   executedPrompts: string[];
   conceptsFailed: number;
+  tokens: number;
+  calls: number;
+  budgetStopped: boolean;
 }
 
 const emptyStats = (): GenerationStats => ({
@@ -71,6 +83,9 @@ const emptyStats = (): GenerationStats => ({
   executionAgreed: 0,
   executedPrompts: [],
   conceptsFailed: 0,
+  tokens: 0,
+  calls: 0,
+  budgetStopped: false,
 });
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -112,7 +127,8 @@ async function buildCourse(env: Env, userId: string, request: TopicRequest, limi
     return fail("generation_limit", "daily limit for new courses reached");
   }
 
-  const scope: Scope = { userId, sessionId: null, budgetExceeded: false };
+  const spend = { tokens: 0, calls: 0, maxTokens: limits.budget.maxTokensPerCourse, maxCalls: limits.budget.maxCallsPerCourse };
+  const scope: Scope = { userId, sessionId: null, budgetExceeded: false, spend };
   const planned = await runAgent(env, scope, {
     tier: "reasoning",
     role: ROLES.planner,
@@ -143,6 +159,9 @@ async function buildCourse(env: Env, userId: string, request: TopicRequest, limi
 
   const context = { domain, topic: canonical, goal: request.goal, level: request.level };
   const perConcept = await Promise.all(concepts.map((c) => verifiedQuestions(env, scope, context, concepts, c, NEW_COURSE, stats)));
+  stats.tokens = spend.tokens;
+  stats.calls = spend.calls;
+  stats.budgetStopped = scope.budgetExceeded;
   stats.conceptsFailed = perConcept.filter((qs) => qs === null).length;
   if (stats.conceptsFailed > 0) return fail("generation_failed", "not enough questions could be verified");
 
@@ -267,17 +286,20 @@ async function verifiedQuestions(
     stats.duplicateRejects += wellFormed.length - drafts.length;
 
     const keyed = drafts.filter((d) => d.kind !== "free_text");
-    // Running the program is ground truth for an output question; everything else needs the independent solve.
+    // Running a shown program is ground truth for a programming output question. A maths solution program is
+    // written by the same model as the key, so it can share its mistake (the benchmark found wrong keys that
+    // their own programs confirmed): maths answers must also survive an independent solve by another model.
     const runnable = env.codeRunner === null ? [] : keyed.filter((d) => d.run_code.trim() !== "");
     const executed = await confirmedByRunning(env.codeRunner, runnable);
-    const toSolve = keyed.filter((d) => !runnable.includes(d));
+    const needsSolve = (d: QuestionDraft): boolean => ctx.domain === "math" || !runnable.includes(d);
+    const toSolve = keyed.filter(needsSolve);
     const agreed = await independentlySolved(env, scope, concept.key, toSolve);
     stats.executed += runnable.length;
     stats.executionAgreed += executed.length;
     stats.executedPrompts.push(...executed.map((d) => d.prompt));
     stats.solverChecked += toSolve.length;
     stats.solverAgreed += agreed.length;
-    kept.push(...executed, ...agreed);
+    kept.push(...keyed.filter((d) => (!runnable.includes(d) || executed.includes(d)) && (!needsSolve(d) || agreed.includes(d))));
     const freeText = drafts.filter((d) => d.kind === "free_text");
     const room = MAX_FREE_TEXT - kept.filter((q) => q.kind === "free_text").length;
     kept.push(...freeText.slice(0, Math.max(0, room)));
@@ -358,7 +380,7 @@ async function confirmedByRunning(runner: CodeRunner | null, drafts: QuestionDra
 async function independentlySolved(env: Env, scope: Scope, conceptKey: string, drafts: QuestionDraft[]): Promise<QuestionDraft[]> {
   if (drafts.length === 0) return [];
   const out = await runAgent(env, scope, {
-    tier: "standard",
+    tier: "verifier",
     role: ROLES.solver,
     ...solverPrompt(drafts.map((d, i) => ({ number: i + 1, prompt: d.prompt, options: d.options }))),
     schema: SolverSchema,

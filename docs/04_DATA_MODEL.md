@@ -142,7 +142,7 @@ Current state per student per concept.
 - state
 - evidence_count
 - last_evaluated_at
-- next_review_at *(post-MVP)*
+- next_review_at (7 days after PROFICIENT, then 21 and 60 days after each passed review)
 
 ### MasteryEvent
 Append-only audit trail. Every change to a MasteryRecord writes one.
@@ -220,8 +220,8 @@ Definitions:
 | INTRODUCED | concept taught or attempted, no correct attempt yet |
 | DEVELOPING | at least 1 correct attempt (any hint level ≤ 4) |
 | PROFICIENT | at least 2 independent correct attempts from different variant groups, including at least 1 transfer item, and the latest attempt on the concept is not `incorrect` |
-| MASTERED *(post-MVP)* | PROFICIENT plus an independent correct attempt at least 7 days later |
-| REGRESSED | was PROFICIENT or MASTERED, then 2 consecutive incorrect attempts or a failed delayed review |
+| MASTERED | PROFICIENT plus an independent correct attempt at least 7 days after the attempt that made it PROFICIENT |
+| REGRESSED | was PROFICIENT or MASTERED, then 2 consecutive incorrect attempts (a single failed review does not regress; keys can be wrong) |
 
 Additional rules:
 - An attempt with `max_hint_level` = 5 never counts toward an increase. After one, the concept cannot increase until the student independently solves a fresh question.

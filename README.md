@@ -1,6 +1,6 @@
 # Tutorio
 
-Student AI Learning System — production planning pack. Planning documents live in [`docs/`](docs/).
+Student AI Learning System. An adaptive tutor that models what a student knows, picks the next learning action with rules (not the LLM), and proves mastery through evidence. Planning documents live in [`docs/`](docs/); a dated record of what was built and why is in [`docs/LOGBOOK.md`](docs/LOGBOOK.md).
 
 ## North Star
 Build an adaptive AI learning system that moves a student from a learning goal to demonstrated mastery through diagnosis, teaching, active practice, error diagnosis, targeted reteaching, assessment, and (post-MVP) spaced review.
@@ -8,7 +8,24 @@ Build an adaptive AI learning system that moves a student from a learning goal t
 ## MVP
 Topic → diagnostic → targeted teaching → practice → evaluation → misconception detection → reteach → retry → novel transfer question → mastery state → persistent progress.
 
-The MVP ships with one hand-authored topic: **recursion**.
+The MVP ships with one hand-authored topic, **recursion**, and can also build a verified course for any basic programming or maths topic a student names (open topics, D-8). Mastery is earned in steps: DEVELOPING, PROFICIENT, then MASTERED after an independent correct answer at least 7 days later (spaced review). Review screens and study notes are next.
+
+## Getting started
+
+Requires [Bun](https://bun.sh). Copy `.env.example` to `.env.local` at the repo root and set the database URL and at least one model key (`GEMINI_API_KEY`, `OPENROUTER_API_KEY` or `CLEANAPIS_API_KEY`). `.env.local` is untracked; never commit it.
+
+```bash
+bun install
+bun run typecheck
+bun run lint
+bun run test
+```
+
+Other commands:
+- `bun run test:pg` runs the database tests against a real Postgres server.
+- From `packages/learning`: `bun run bench:generation` runs the generation benchmark against real models (slow; it paces itself for free-tier rate limits and writes to the untracked `benchmark-results/`), and `bun run bench:score <review.csv>` scores a filled-in key review.
+
+Layout: `apps/web` (Next.js), `packages/core` (pure rules: mastery, selection, grading, review schedule), `packages/db` (Drizzle and repositories), `packages/learning` (the learning service and course generation), `packages/ai` (the model gateway), `packages/content` (the recursion curriculum and benchmark requests).
 
 ## Two separate kinds of "model" in this project
 
@@ -27,7 +44,9 @@ Rules:
 See `docs/09_AGENT_WORK_PROTOCOL.md`.
 
 ### 2. Runtime AI (what the product calls while a student learns)
-The product calls LLMs through a provider-agnostic **model gateway** using capability tiers (`fast`, `standard`, `reasoning`), not vendor model names. The provider is chosen in task O-005 and must be swappable by configuration. Anthropic models are **not** used at runtime at launch (they are used only in the development workflow).
+The product calls LLMs through a provider-agnostic **model gateway** using capability tiers (`fast`, `standard`, `reasoning`, `verifier`), not vendor model names. Providers are OpenRouter, Google Gemini and CleanAPIs, with ordered failover per tier and different models for different jobs (a cheap model writes questions, a different model family independently checks the answers). Model ids live only in the gateway config. Anthropic models are **not** used at runtime at launch (they are used only in the development workflow).
+
+Generated questions are verified in layers: structural rules, a recomputed answer run in a sandbox, and an independent solve by another model. Each course has a token and call budget. See the logbook for why.
 
 See `docs/02_SYSTEM_ARCHITECTURE.md` and `docs/03_AI_ORCHESTRATION.md`.
 
@@ -46,6 +65,7 @@ The product is not "a council of chatbots." Agents are an internal orchestration
 - [`docs/08_EXECUTION_PLAN.md`](docs/08_EXECUTION_PLAN.md) — phased delivery plan and task split
 - [`docs/09_AGENT_WORK_PROTOCOL.md`](docs/09_AGENT_WORK_PROTOCOL.md) — rules for development-agent collaboration
 - [`docs/PROGRESS.md`](docs/PROGRESS.md) — checklist of what is built and what is left
+- [`docs/LOGBOOK.md`](docs/LOGBOOK.md) — what was done, in order, and the decisions behind it
 - [`docs/TASK_BOARD.json`](docs/TASK_BOARD.json) — machine-readable task list (must match `08_EXECUTION_PLAN.md`)
 
 ## Definition of MVP

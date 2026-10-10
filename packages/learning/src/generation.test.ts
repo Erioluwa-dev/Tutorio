@@ -94,6 +94,15 @@ function scriptHappyPath(fake: ReturnType<typeof createFakeGateway>): void {
 }
 
 describe("open-topic courses", () => {
+  test("a course that exhausts its call budget stops asking the models and fails cleanly", async () => {
+    const h = await harness({ budget: { maxTokensPerCourse: 1_000_000, maxCallsPerCourse: 1 } });
+    scriptHappyPath(h.fake);
+    const r = await h.svc.startTopicCourse("alice", request);
+    expect(r.ok).toBe(false);
+    expect(h.fake.callsFor("planner")).toHaveLength(1);
+    expect(h.fake.callsFor("examiner")).toHaveLength(0);
+  });
+
   test("a new topic is planned, generated, verified, stored and started on its target concept", async () => {
     const h = await harness();
     scriptHappyPath(h.fake);
@@ -321,6 +330,25 @@ describe("verifying output questions by running them (G-010)", () => {
     const stored = await loadCurriculum(h.db, targetConceptId.split("--")[0] ?? "");
     const prompts = stored?.questions.filter((q) => q.concept_ids[0] === targetConceptId).map((q) => q.expected_answer);
     expect(prompts).toEqual(["3", "6", "4", "15"]);
+  });
+
+  test("maths keys confirmed by their own program are still dropped when the independent solver disagrees", async () => {
+    const solution = (n: number) => `print(${String(n)} + ${String(n)})`;
+    const math = (n: number, extra: Record<string, unknown> = {}) => keyed(`What is ${String(n)} + ${String(n)}? Enter a number.`, String(n * 2), { run_code: solution(n), ...extra });
+    const drafts = [math(1), math(2), math(3), math(4), math(5, { is_transfer: true })];
+    const runner = fakeRunner(Object.fromEntries([1, 2, 3, 4, 5].map((n) => [solution(n), { ok: true, stdout: `${String(n * 2)}
+` }])));
+    const h = await harness({}, runner);
+    h.fake.script("planner", plan({ domain: "math" }));
+    h.fake.script("examiner", examine(drafts), examine(drafts));
+    // The program agrees with every key; the solver disagrees about question 2 only.
+    const answers = ["2", "5", "6", "8", "10"];
+    h.fake.script("solver", solve(answers), solve(answers));
+    const { targetConceptId } = expectOk(await h.svc.startTopicCourse("alice", request));
+    expect(h.fake.callsFor("solver")).toHaveLength(2);
+    const stored = await loadCurriculum(h.db, targetConceptId.split("--")[0] ?? "");
+    const kept = stored?.questions.filter((q) => q.concept_ids[0] === targetConceptId).map((q) => q.expected_answer);
+    expect(kept).toEqual(["2", "6", "8", "10"]);
   });
 
   test("without a sandbox the same questions fall back to the independent solve", async () => {

@@ -1,4 +1,4 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray, lte } from "drizzle-orm";
 import type { MasteryResult } from "@tutorio/core";
 import type { Db } from "../client";
 import { masteryEvent, masteryRecord } from "../schema";
@@ -59,4 +59,28 @@ export async function applyMasteryResult(
     });
   });
   return true;
+}
+
+/** Stores when a concept is next due for review; a no-op for a concept with no mastery record yet. */
+export async function setNextReview(db: Db, userId: string, conceptId: string, at: Date | null): Promise<void> {
+  await db
+    .update(masteryRecord)
+    .set({ nextReviewAt: at })
+    .where(and(eq(masteryRecord.userId, userId), eq(masteryRecord.conceptId, conceptId)));
+}
+
+/** Concepts the student has reached PROFICIENT or MASTERED whose scheduled review is due. */
+export async function listDueReviewConceptIds(db: Db, userId: string, now: Date): Promise<string[]> {
+  const rows = await db
+    .select({ conceptId: masteryRecord.conceptId })
+    .from(masteryRecord)
+    .where(
+      and(
+        eq(masteryRecord.userId, userId),
+        inArray(masteryRecord.state, ["PROFICIENT", "MASTERED"]),
+        lte(masteryRecord.nextReviewAt, now),
+      ),
+    )
+    .orderBy(asc(masteryRecord.nextReviewAt));
+  return rows.map((r) => r.conceptId);
 }

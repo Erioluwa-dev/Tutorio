@@ -24,7 +24,7 @@ What has been built and what is left for the MVP. Task IDs refer to `08_EXECUTIO
 - [x] Database schema and migrations with Drizzle (S-003)
 - [x] User-scoped repositories, optimistic session saves, atomic mastery updates (S-004)
 - [x] AI gateway: tiers, OpenRouter + Gemini, failover, circuit breaker, schema-validated output, run telemetry (S-006, S-007)
-- [ ] Real model ids chosen for each tier (config still has placeholders)
+- [ ] Real model ids chosen for each tier (Gemini ids are pinned; OpenRouter entries are still placeholders)
 
 ## Learning loop
 - [x] Diagnostic flow (S-008)
@@ -50,7 +50,10 @@ What has been built and what is left for the MVP. Task IDs refer to `08_EXECUTIO
 - [x] Diagnostic answers only steer: no transfer items in diagnostics, so a diagnostic can reach at most DEVELOPING (G-007)
 - [x] Top up a generated concept when a student runs out of questions, with the same verification (G-008)
 - [x] Generation benchmark harness: golden requests, gates, report and human review sheet (G-009)
-- [ ] Run the generation benchmark against real models and review the keys (G-009 gate)
+- [x] Generation benchmark run against real models; all automatic gates pass (see `docs/LOGBOOK.md`, entries 5 to 15)
+- [ ] Human review of the generation benchmark keys (G-009 gate). A model review (`review.model.csv`) found 8 wrong keys in 408; a person must check the flagged rows and a sample
+- [x] Layered answer-key verification: structural rules, computed maths answers, different-family Solver (DeepSeek V4 Flash), per-course budgets (G-011)
+- [ ] Student-behaviour flagging of suspect questions and a report-question button (post-launch)
 - [x] Generated Python output questions verified by running them in a sandbox: Pyodide in a locked-down child process (G-010)
 
 ## Screens
@@ -68,7 +71,7 @@ What has been built and what is left for the MVP. Task IDs refer to `08_EXECUTIO
 - [ ] App run end to end against real Postgres and real models
 
 ## Testing and quality
-- [x] Unit and integration tests across all packages (188 passing)
+- [x] Unit and integration tests across all packages (201 passing)
 - [x] Acceptance flow tested with an in-process database and a fake AI provider
 - [x] Production build passes without environment variables
 - [ ] Browser-level tests of the screens and actions
@@ -84,8 +87,8 @@ What has been built and what is left for the MVP. Task IDs refer to `08_EXECUTIO
 - [ ] MVP go/no-go (O-011)
 
 ## Post-MVP
-- [ ] Spaced review (unlocks MASTERED)
+- [x] Spaced review: review schedule, MASTERED, `review` next-action (G-012)
+- [ ] Review screens: due reviews on the dashboard and in sessions (G-013)
+- [ ] Study notes written by the Teacher on request, with export (N-001)
 - [ ] More topics
-- [ ] Sandboxed code execution
-- [ ] LLM-generated questions with answer verification
 - [ ] Exam mode, project mode, document ingestion

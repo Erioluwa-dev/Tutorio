@@ -1,0 +1,132 @@
+# Logbook
+
+A dated record of what was done, in order, and why. Each entry gives the situation, the action, the reasoning and what it cost or risked. Decisions are numbered (D-L1, D-L2, …) so later docs can point at them. Task ids refer to `08_EXECUTION_PLAN.md`.
+
+Session of 2026-10-10. Starting point: `main` at `d000c27`, the generation benchmark harness (G-009) built but never successfully run against real models.
+
+## Summary of decisions
+
+| Id | Decision | Why, in one line |
+|---|---|---|
+| D-L1 | Per-test timeout of 60 s and a 20 s sandbox load budget | The suite ran on a slow machine; PGlite setup takes 6 to 15 s per database |
+| D-L2 | Split models by role: flash-lite for volume, 3.8-flash for planning only | `gemini-3.8-flash` was erratic (88 s to 123 s per call) and rate limited |
+| D-L3 | Pace the benchmark 60 s between requests | The free tier limits requests per minute, not per day |
+| D-L4 | Add flash-lite as a last-resort planner target | A single target taking a 429 took the whole tier down |
+| D-L5 | MASTERED needs one independent correct answer 7+ days after PROFICIENT | The data model already specified it; it was only switched off |
+| D-L6 | REGRESSED needs two incorrect answers in a row, review or not | A single miss may be a slip or a wrong key |
+| D-L7 | Review gaps of 7, 21, 60 days | The first gap is from the data model; the rest are a starting guess to tune |
+| D-L8 | Notes are per-concept summaries plus export, written by the Teacher on request, after spaced review | Scope set by the owner; grounded in verified material |
+| D-L9 | Structural rules reject malformed drafts before any model sees them | The review found duplicates, bad ids and stray markup that a rule catches for free |
+| D-L10 | Maths keys are recomputed by a hidden solution program run in the sandbox | Four wrong keys were arithmetic slips |
+| D-L11 | A different model family (DeepSeek V4 Flash) is the independent Solver | Same-family checking repeated the Examiner's mistakes |
+| D-L12 | Maths answers need both the program and the Solver to agree | Wrong keys were found that their own programs had confirmed |
+| D-L13 | Token and call budgets per course, output caps per model | Bound cost and stop a retrying course |
+| D-L14 | No human-verified claim from a model review | The review of 408 keys was done by a model; a person must sample it |
+
+## Entries
+
+### 1. Pull and overview
+**Situation.** The owner asked for a pull from `main` and an overview against `docs/PROGRESS.md`.
+**Action.** `main` was already up to date. Read PROGRESS, the task board and the git log, and counted files and tests per package.
+**Finding.** The foundation, learning loop and open-topic generation were built. The first benchmark run (2026-10-09) had failed every gate. Two items in PROGRESS contradicted the code: sandboxed execution and LLM-generated questions were listed as post-MVP but already existed as G-010 and G-003.
+**Why it matters.** The benchmark gates G-009, which gates enabling more domains.
+
+### 2. Why the first benchmark failed
+**Situation.** Every request ended in `generation_failed`; after the first, they failed in 0.0 s.
+**Action.** Called the Examiner once against real Gemini with logging.
+**Finding.** On the `standard` tier the 30 s timeout expired twice (the model needed about 88 s for a 2.8k-token reply). Three timeouts open the circuit breaker for that model, and `standard` and `reasoning` shared `gemini-3.8-flash`, so every later call was refused instantly. The benchmark report never recorded the underlying error.
+**Change.** Raised the standard and reasoning timeouts (120 s and 150 s) and fixed the two PROGRESS contradictions.
+**Reasoning.** Fix the cause that is certain (timeouts) before changing models.
+
+### 3. Pivot discussion
+**Situation.** The owner pasted an "Adaptive AI Learning System" design document and proposed pivoting to it.
+**Action.** Compared it with the PRD, architecture, data model and what is built.
+**Decision.** No pivot. The pasted design and Tutorio describe the same system: externalised student state, policy decides the next action, evidence-based mastery, item bank, misconception model, prerequisite graph. Tutorio is ahead on grading rigour, generation verification and the gateway.
+**What was taken from it.** Spaced review and decay, a calibration intervention, and a pre/post learning-gain study as the real proof of the thesis.
+**What was declined.** Neo4j, pgvector and a workflow engine (a graph of a few dozen concepts fits Postgres), and cross-domain transfer for now (it needs a second stable subject and a way to measure it).
+**Agreed order.** Finish the benchmark and key review, add spaced review, then run a small pre/post study with real students; cross-domain and new subjects after.
+
+### 4. The slow tests were the machine, not Postgres or quota
+**Situation.** Three tests in `learning` failed, also without our changes.
+**Finding.** The tests use an in-process database (PGlite), not a server, and no network. Building one takes 6 to 15 s on this machine against bun's 5 s default timeout. The sandbox test failed because three parallel Pyodide loads exceeded the 5 s load budget.
+**Change (D-L1).** `bun test --timeout 60000` in `packages/learning`, and the sandbox load budget raised from 5 s to 20 s.
+**Result.** 53 of 53 pass.
+
+### 5. Model split by role
+**Situation.** A trivial 13-token reply took 123 s on `gemini-3.8-flash`; the same Examiner call took 7 s on `gemini-3.5-flash-lite`.
+**Decision (D-L2).** The `standard` tier (Examiner, Solver, Teacher, Evaluator) starts on flash-lite; 3.8-flash is its fallback and the planner/escalation model. Benchmark errors are now recorded per role and model.
+**Result.** Run 2: 9 of 16 requests built, then the planner took a 503 and two 429s, which opened the breaker.
+
+### 6. Rate limits and the planner
+**Situation.** Run 3 got worse: both Gemini models returned 429.
+**Finding.** A later plain call worked, so it is a per-minute limit; a course fires many calls at once.
+**Decisions.** D-L4: flash-lite as the last target of the reasoning tier. D-L3: a 60 s pause between benchmark requests (benchmark only; the gateway still fails over on 429 without retry because a test pins that, and changing it is a separate decision).
+**Result.** Paced run: 16 of 16 built, 4 of 4 refusals correct, 95% of keyed drafts verified. The 19 planner 429s all fell back to flash-lite.
+
+### 7. Reviewing the answer keys
+**Situation.** The G-009 gate needs a human key review of 946 rows.
+**Action.** 408 keyed rows were reviewed by Claude (maths worked by hand, programming read, 36 code-verified rows re-run). The result is in `review.model.csv`; `review.csv` was left blank.
+**Result.** 8 wrong keys (2.2%), 16 unclear questions. Four of the wrong keys were arithmetic slips in multi-step algebra; two were conceptual (binary search); one was a SQL fact; one was an incoherent question.
+**Decision (D-L14).** This is a model review, not a human one. It passes the 95% gate on its own terms but must not be recorded as the human review. A person should check the flagged rows and a random sample.
+**Why the failures mattered.** Every wrong key had been "verified" by the independent solve. A model re-solving a model's problem repeats its mistakes.
+
+### 8. Scope: spaced review, then notes
+**Decisions.** D-L8: notes are per-concept summaries and an export, written by the Teacher when a student asks, after spaced review. D-L6: REGRESSED after two incorrect answers, not one.
+**Note.** The engine already regressed after two consecutive incorrect answers; the data model's phrase "or a failed delayed review" was clarified to match.
+
+### 9. Spaced review (G-012)
+**Built.** `reviewSchedule` and `nextReviewAt` in core; MASTERED from a delayed independent correct answer; a `review` next-action that comes before new material; `next_review_at` written on every evaluation (a passed review keeps the state MASTERED, so it produces no state-change event); due concepts are only offered if an unseen practice question remains.
+**Decisions.** D-L5 (rule), D-L7 (gaps), and the schedule restarts from the recovery after a regression.
+**Tests.** Seven core tests, plus an integration test against a real database that takes a student from PROFICIENT to due to MASTERED.
+**Not built.** Screens (G-013).
+
+### 10. Structural rules (G-011, layer 1)
+**Decision (D-L9).** Reject, before any model sees the draft: option ids that are not a, b, c, d in order; stray `code>` markup; "Wait," style second thoughts in a prompt. Existing rules already caught duplicate options.
+**Why not broader.** An HTML-tag rule would reject legitimate questions about generics and markup, so only the observed `code` tag is matched.
+
+### 11. Computed maths answers (G-011, layer 2)
+**Decision (D-L10).** The Examiner now writes a short Python program that recomputes each maths key (fractions allowed, standard library only), run in the existing sandbox. A program that just prints a literal is refused.
+**Reasoning.** It reuses the sandbox built for G-010 and needs no new dependency.
+
+### 12. A different model for the Solver (G-011, layer 3)
+**Situation.** The owner supplied a CleanAPIs key and asked for DeepSeek V4 Flash as the Solver.
+**Action.** Read the provider docs at the owner's link. It is an OpenAI-style API at `https://cleanapis.com/v1/chat/completions` that supports `json_object` but not `json_schema`, and its docs do not list the model, so the id `deepseek-v4-flash-0731` was confirmed with a live call. The key went only into the untracked `.env.local`.
+**Change (D-L11).** A `cleanapis` provider (schema placed in the system prompt) and a new `verifier` tier (DeepSeek first, flash-lite as fallback), used only by the Solver.
+
+### 13. Budget limits (D-L13)
+**Change.** Per course: 250,000 tokens and 40 model calls (a typical course used about 20 calls), enforced where agents are called, so a course that retries stops and fails cleanly. Output caps per model (Examiner 8,000 tokens, Solver 4,000). The benchmark report adds tokens per course and per kept question and how many courses hit the limit.
+**Status.** The numbers are first guesses; they should be tightened from measured usage.
+
+### 14. What the second run showed, and the correction (D-L12)
+**Run 2 results.** 15 of 16 built, 63% of keys code-verified, 18,572 tokens per course, 716 per kept question, no course hit a limit. One failure (quadratics by factoring) is undiagnosed.
+**Review of the new run.** 6 wrong keys of 348 (1.7%), five of them maths keys that passed the code check, because one model wrote both the key and the program.
+**Solver comparison** on 14 known-wrong and 60 correct keys:
+
+| Model | Wrong keys caught | Correct keys rejected |
+|---|---|---|
+| DeepSeek V4 Flash 0731 | 11 of 14 | 2 of 60 |
+| Gemini 3.5 Flash Lite | 1 of 14 | 0 of 60 |
+| Gemini 3.8 Flash | not measurable (all calls rate limited) | |
+
+**Decision (D-L12).** Maths answers must pass both the computed check and the DeepSeek solve. Previously the Solver was skipped for code-verified questions.
+**Test.** A key confirmed by its program but contradicted by the Solver is dropped.
+
+### 15. Third run: the final pipeline
+**Run.** The paced benchmark with every layer on (structural rules, computed maths answers, DeepSeek Solver on all maths answers, budgets).
+**Result.** All automatic gates pass: 100% of supported requests built, 100% domain accuracy, 100% correct refusals, 94% of keyed drafts verified, 7.9 questions per concept. Cost 24,838 tokens per course and 870 per kept question; no course reached the 250,000-token limit. Build time 29.6 s median, 69.5 s p90. Equivalent wordings reused one course in 1 of 2 pairs (earlier runs: 2 of 2; not investigated).
+**Provider noise.** 22 planner 429s on `gemini-3.8-flash` (all covered by the fallback); DeepSeek had 3 network failures and 1 invalid reply (all covered).
+**Key quality.** A spot-check of the hardest maths courses (systems, derivatives, quadratics, linear equations; about 110 rows) found no wrong keys, against five wrong maths keys in comparable rows of run 2. The 167 conceptual (Solver-only) questions were not reviewed in this run, so this is a spot-check and not a full review.
+**Tests.** 201 passing (ai 13, core 90, content 7, db 20, learning 57, web 14); typecheck and lint clean.
+
+### 16. Docs and release
+README rewritten for the current state; PROGRESS, plan, task board, data model and PRD updated for G-011 to G-013 and N-001. Committed and pushed to `main` at the owner's explicit request, after confirming the branch.
+
+## Open items
+
+- A human must sample the key review (flagged rows plus a random 30).
+- Gemini 3.8 Flash could not be assessed; a better Gemini quota would remove the constant fallback.
+- Review screens (G-013), then notes (N-001), then the pre/post study.
+- Student-behaviour flagging and a report-question button (G-011, post-launch).
+- Free-text rubrics were not reviewed.
+- The gateway does not retry on 429; decide whether it should.
+- Rotate the CleanAPIs key, which appeared in a chat.

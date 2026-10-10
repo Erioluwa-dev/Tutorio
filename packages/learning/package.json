@@ -9,7 +9,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "lint": "eslint -c ../../eslint.config.mjs src",
-    "test": "bun test",
+    "test": "bun test --timeout 60000",
     "bench:generation": "bun --env-file=../../.env.local src/benchmark-cli.ts run",
     "bench:score": "bun src/benchmark-cli.ts score"
   },

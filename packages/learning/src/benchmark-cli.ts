@@ -5,7 +5,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createDefaultProviders, createGateway, defaultConfig } from "@tutorio/ai";
+import { createDefaultProviders, createGateway, defaultConfig, type RunRecord } from "@tutorio/ai";
 import { GENERATION_BENCHMARK, GENERATION_EQUIVALENT_PAIRS } from "@tutorio/content";
 import { createTestDb } from "@tutorio/db/testing";
 import { renderReport, reviewCsv, runGenerationBenchmark, scoreReview, summarize } from "./benchmark";
@@ -29,9 +29,11 @@ if (command === "score") {
   const when = new Date();
   const out = arg ?? join(repoRoot, "benchmark-results", when.toISOString().replaceAll(":", "-"));
   const codeRunner = createPyodideRunner();
+  // The report only counts calls; the provider error kinds explain why a run failed.
+  const failedRuns: RunRecord[] = [];
   console.log(`code execution: ${codeRunner === null ? "unavailable (solver only)" : "available"}`);
   const result = await runGenerationBenchmark(
-    { db: await createTestDb(), gateway: createGateway({ config: defaultConfig, providers }), codeRunner },
+    { db: await createTestDb(), gateway: createGateway({ config: defaultConfig, providers, onRun: (r) => { if (r.status !== "succeeded") failedRuns.push(r); } }), codeRunner, pauseMs: 60_000 },
     GENERATION_BENCHMARK,
     GENERATION_EQUIVALENT_PAIRS,
     (line) => {
@@ -39,7 +41,15 @@ if (command === "score") {
     },
   );
   mkdirSync(out, { recursive: true });
-  const report = renderReport(result, summarize(result), when);
+  const failureCounts = new Map<string, number>();
+  for (const r of failedRuns) {
+    const k = `| ${r.role} | ${r.provider}/${r.model} | ${r.error ?? r.status} |`;
+    failureCounts.set(k, (failureCounts.get(k) ?? 0) + 1);
+  }
+  const failureTable = [...failureCounts].map(([k, n]) => `${k} ${String(n)} |`);
+  const report =
+    renderReport(result, summarize(result), when) +
+    (failureTable.length === 0 ? "" : ["", "## Provider failures", "", "| Role | Model | Error | Count |", "|---|---|---|---|", ...failureTable, ""].join("\n"));
   writeFileSync(join(out, "report.md"), report);
   writeFileSync(join(out, "review.csv"), reviewCsv(result));
   writeFileSync(join(out, "courses.json"), JSON.stringify(result.results.map((r) => ({ request: r.request, stats: r.stats, course: r.course })), null, 2));

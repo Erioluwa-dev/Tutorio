@@ -1,7 +1,7 @@
 import type { Curriculum } from "./curriculum";
 import type { MasteryState } from "./mastery";
 
-export type NextActionKind = "teach" | "practice" | "prerequisite_check" | "advance" | "complete";
+export type NextActionKind = "teach" | "practice" | "prerequisite_check" | "advance" | "review" | "complete";
 
 export interface NextAction {
   action: NextActionKind;
@@ -14,6 +14,8 @@ export interface NextActionInput {
   targetConceptId: string;
   /** Missing entries are treated as UNKNOWN. */
   mastery: Readonly<Record<string, MasteryState | undefined>>;
+  /** Concepts whose scheduled review is due; reviews come before new material. */
+  dueForReview?: readonly string[];
 }
 
 const stateOf = (m: NextActionInput["mastery"], id: string): MasteryState => m[id] ?? "UNKNOWN";
@@ -39,6 +41,12 @@ export function recommendNextAction(input: NextActionInput): NextAction {
   }
   if (state === "DEVELOPING" || state === "REGRESSED") {
     return { action: "practice", concept_id: targetConceptId, reason: `${targetConceptId} is ${state}` };
+  }
+
+  const due = input.dueForReview ?? [];
+  const review = due.includes(targetConceptId) ? targetConceptId : curriculum.concepts.find((c) => due.includes(c.id))?.id;
+  if (review !== undefined) {
+    return { action: "review", concept_id: review, reason: `${review} is due for review` };
   }
 
   const next = curriculum.concepts.slice(index + 1).find((c) => {

@@ -207,7 +207,7 @@ Each concept has a mastery state:
 
 Mastery must be based on evidence from attempts, not only conversation. Transition rules are defined in `04_DATA_MODEL.md`.
 
-MASTERED requires retention after a delay (spaced review), which is post-MVP. The highest state reachable within MVP is PROFICIENT.
+MASTERED requires retention after a delay (spaced review, G-012): an independent correct answer at least 7 days after PROFICIENT. The review screens (G-013) are not built yet.
 
 ### FR-010 Persistent progress
 System persists:

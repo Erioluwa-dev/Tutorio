@@ -1,8 +1,12 @@
 export const MASTERY_STATES = ["UNKNOWN", "INTRODUCED", "DEVELOPING", "PROFICIENT", "MASTERED", "REGRESSED"] as const;
 export type MasteryState = (typeof MASTERY_STATES)[number];
 
-/** MASTERED needs a delayed review (7+ days later); post-MVP, so computeMastery never produces it. */
-export const MASTERED_IS_POST_MVP = true;
+/**
+ * Days to wait before each review of a PROFICIENT concept: the first review (which earns MASTERED) is 7 days after
+ * PROFICIENT, then the gap widens after every passed review. The first value is the data model's rule; the rest are a starting guess.
+ */
+export const REVIEW_INTERVAL_DAYS = [7, 21, 60] as const;
+const DAY_MS = 86_400_000;
 
 export type AttemptOutcome = "correct" | "partially_correct" | "incorrect" | "insufficient_evidence";
 
@@ -100,6 +104,49 @@ function regressionPoint(counted: readonly MasteryAttempt[]): number {
   return points.at(-1) ?? -1;
 }
 
+export interface ReviewSchedule {
+  /** Independent correct attempts made at or after their due time, oldest first. */
+  passedReviewIds: string[];
+  nextDueAt: string;
+}
+
+/**
+ * Review chain for a concept: due 7 days after the attempt that made it PROFICIENT, then each independent correct
+ * attempt made once due pushes the next review further out. Null when the attempts never reached PROFICIENT.
+ */
+export function reviewSchedule(attempts: readonly MasteryAttempt[]): ReviewSchedule | null {
+  const counted = attempts.filter((a) => a.outcome !== "insufficient_evidence");
+  const entry = counted.findIndex((_, i) => {
+    const prefix = counted.slice(0, i + 1);
+    return evaluate(prefix, false, prefix).state === "PROFICIENT";
+  });
+  const entered = counted[entry];
+  if (!entered) return null;
+  const interval = (passes: number): number => (REVIEW_INTERVAL_DAYS[Math.min(passes, REVIEW_INTERVAL_DAYS.length - 1)] ?? 0) * DAY_MS;
+  let due = Date.parse(entered.created_at) + interval(0);
+  const passedReviewIds: string[] = [];
+  for (const a of counted.slice(entry + 1)) {
+    const at = Date.parse(a.created_at);
+    if (a.outcome === "correct" && isIndependent(a) && at >= due) {
+      passedReviewIds.push(a.id);
+      due = at + interval(passedReviewIds.length);
+    }
+  }
+  return { passedReviewIds, nextDueAt: new Date(due).toISOString() };
+}
+
+/** When the next review of a concept is due, or null while it is not PROFICIENT or MASTERED. */
+export function nextReviewAt(state: MasteryState, attempts: readonly MasteryAttempt[]): string | null {
+  if (state !== "PROFICIENT" && state !== "MASTERED") return null;
+  return reviewSchedule(sinceRegression(attempts))?.nextDueAt ?? null;
+}
+
+/** Attempts made after the most recent regression; the earlier history cannot schedule or earn a review. */
+function sinceRegression(attempts: readonly MasteryAttempt[]): readonly MasteryAttempt[] {
+  const counted = attempts.filter((a) => a.outcome !== "insufficient_evidence");
+  return counted.slice(regressionPoint(counted) + 1);
+}
+
 export function computeMastery(input: MasteryInput): MasteryResult {
   const from = input.current_state;
   const counted = input.attempts.filter((a) => a.outcome !== "insufficient_evidence");
@@ -116,6 +163,11 @@ export function computeMastery(input: MasteryInput): MasteryResult {
     const lastTwo = counted.filter((a) => a.outcome !== "partially_correct").slice(-2);
     if (lastTwo.length === 2 && lastTwo.every((a) => a.outcome === "incorrect")) {
       return change("REGRESSED", "regressed.two_consecutive_incorrect", lastTwo.map((a) => a.id));
+    }
+    const passed = from === "PROFICIENT" ? reviewSchedule(sinceRegression(counted))?.passedReviewIds[0] : undefined;
+    const latestDecisive = counted.findLast((a) => a.outcome === "correct" || a.outcome === "incorrect");
+    if (passed !== undefined && latestDecisive?.outcome !== "incorrect") {
+      return change("MASTERED", "mastered.delayed_independent_correct", [passed]);
     }
     return { state: from, event: null };
   }

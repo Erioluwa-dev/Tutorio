@@ -62,6 +62,22 @@ describe("draftProblems", () => {
     expect(draftProblems(dupes, "math")).toContain("duplicate options");
   });
 
+  test("a maths question can carry a hidden solution program, but not one that just prints the key", () => {
+    const solve = "from fractions import Fraction\nprint(Fraction(16, 3))";
+    expect(draftProblems(exact("5.33", { run_code: solve }), "math")).toEqual([]);
+    expect(draftProblems(mc("b", { run_code: solve }), "math")).toEqual([]);
+    expect(draftProblems(exact("5", { run_code: "print(5)" }), "math")).toContain("the solution program must compute the answer, not print it");
+    expect(draftProblems(mc("b", { run_code: 'print("b")' }), "math")).toContain("the solution program must compute the answer, not print it");
+  });
+
+  test("rejects the structural defects seen in the benchmark review", () => {
+    const skipped = mc("e", { options: [{ id: "a", text: "C" }, { id: "b", text: "O" }, { id: "c", text: "D" }, { id: "e", text: "E" }] });
+    expect(draftProblems(skipped, "programming")).toContain("option ids must be a, b, c, d in order");
+    expect(draftProblems(mc("b", { prompt: "if the element at code>mid</code> is less" }), "programming")).toContain("stray markup in the question");
+    expect(draftProblems(exact("3", { prompt: "What fraction? Wait, enter the numerator." }), "math")).toContain("the prompt contains the writer's second thoughts");
+    expect(draftProblems(mc("b", { prompt: "Which keeps `a < b` and `x[i]` valid?" }), "programming")).toEqual([]);
+  });
+
   test("math exact answers must be plain numbers; any exact answer must be one token", () => {
     expect(draftProblems(exact("x=4"), "math")).toContain("math exact answer must be a plain number");
     expect(draftProblems(exact("x=4"), "programming")).toEqual([]);
@@ -73,7 +89,7 @@ describe("draftProblems", () => {
     const shown = exact("5", { prompt: `What does this print?\n\n\`\`\`python\n${code}\n\`\`\``, run_code: code });
     expect(draftProblems(shown, "programming")).toEqual([]);
     expect(draftProblems({ ...shown, prompt: "What does it print?" }, "programming")).toContain("the program that is run must appear in the prompt");
-    expect(draftProblems(shown, "math")).toContain("only programming exact-value questions can be run");
+    expect(draftProblems(shown, "other")).toContain("only programming and maths questions can be run");
     expect(draftProblems(mc("a", { run_code: code }), "programming")).toContain("only programming exact-value questions can be run");
   });
 

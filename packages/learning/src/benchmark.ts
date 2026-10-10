@@ -42,7 +42,8 @@ export const GATES = {
 const BENCH_USER = "benchmark";
 
 export async function runGenerationBenchmark(
-  deps: { db: Db; gateway: LlmGateway; codeRunner: CodeRunner | null; now?: () => Date },
+  /** pauseMs spaces requests out so a free-tier per-minute quota (429) refills between courses. */
+  deps: { db: Db; gateway: LlmGateway; codeRunner: CodeRunner | null; now?: () => Date; pauseMs?: number },
   requests: readonly BenchmarkRequest[],
   pairs: readonly (readonly [BenchmarkRequest, BenchmarkRequest])[],
   onProgress: (line: string) => void = () => undefined,
@@ -67,6 +68,7 @@ export async function runGenerationBenchmark(
     const ms = Date.now() - started;
     const slug = r.ok ? r.value.targetConceptId.split("--")[0] : undefined;
     const course = slug === undefined ? null : await loadCurriculum(deps.db, slug);
+    if (deps.pauseMs !== undefined && deps.pauseMs > 0) await new Promise((resolve) => setTimeout(resolve, deps.pauseMs));
     onProgress(`${r.ok ? "ok  " : "FAIL"} ${request.topic} (${request.goal}, ${request.level}) ${String(ms)} ms${r.ok ? "" : ` ${r.error.code}`}`);
     return { request, ok: r.ok, errorCode: r.ok ? null : r.error.code, ms, stats: last, course };
   };
@@ -96,6 +98,9 @@ export interface BenchmarkSummary {
   medianMs: number;
   p90Ms: number;
   questionsPerConcept: number;
+  tokensPerCourse: number;
+  tokensPerQuestion: number;
+  budgetStops: number;
 }
 
 const ratio = (n: number, d: number): number => (d === 0 ? 0 : n / d);
@@ -128,6 +133,9 @@ export function summarize(b: BenchmarkResult): BenchmarkSummary {
     medianMs: percentile(generatedMs, 0.5),
     p90Ms: percentile(generatedMs, 0.9),
     questionsPerConcept: ratio(questions, concepts),
+    tokensPerCourse: ratio(sum((s) => s.tokens), generatedMs.length),
+    tokensPerQuestion: ratio(sum((s) => s.tokens), questions),
+    budgetStops: stats.filter((s) => s.budgetStopped).length,
   };
 }
 
@@ -155,6 +163,8 @@ export function renderReport(b: BenchmarkResult, s: BenchmarkSummary, when: Date
     `| Equivalent wordings that reused one course | ${String(s.pairsReused)} of ${String(b.pairs.length)} |`,
     `| Time to build a course, median / p90 | ${(s.medianMs / 1000).toFixed(1)} s / ${(s.p90Ms / 1000).toFixed(1)} s |`,
     `| Questions per concept | ${s.questionsPerConcept.toFixed(1)} |`,
+    `| Tokens per generated course / per kept question | ${String(Math.round(s.tokensPerCourse))} / ${String(Math.round(s.tokensPerQuestion))} |`,
+    `| Courses stopped by the spend limit | ${String(s.budgetStops)} |`,
     "",
     "## Requests",
     "",

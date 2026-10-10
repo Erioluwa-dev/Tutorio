@@ -62,7 +62,8 @@ for (const code of programs) {
 process.stdout.write(JSON.stringify(results));
 `;
 
-const LOAD_MS = 5_000;
+// Pyodide takes ~2 s to load on a fast machine but over 8 s on a slow one, and the one-by-one retry loads it in parallel.
+const LOAD_MS = 20_000;
 const PER_PROGRAM_MS = 3_000;
 const MAX_OUTPUT_CHARS = 200_000;
 

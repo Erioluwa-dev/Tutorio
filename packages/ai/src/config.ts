@@ -1,10 +1,12 @@
-export type Tier = "fast" | "standard" | "reasoning";
-export type ProviderName = "openrouter" | "gemini";
+export type Tier = "fast" | "standard" | "reasoning" | "verifier";
+export type ProviderName = "openrouter" | "gemini" | "cleanapis";
 
 export interface Target {
   provider: ProviderName;
   model: string;
   timeoutMs?: number;
+  /** Caps the reply length so one runaway answer cannot burn the budget. Omit for the provider's default. */
+  maxOutputTokens?: number;
   inputCostPerMTok?: number;
   outputCostPerMTok?: number;
 }

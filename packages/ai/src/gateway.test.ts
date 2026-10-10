@@ -55,6 +55,7 @@ const cfg = (over: Partial<GatewayConfig> = {}, strategy?: "rotate"): GatewayCon
     },
     standard: { targets: [] },
     reasoning: { targets: [] },
+    verifier: { targets: [] },
   },
   ...over,
 });

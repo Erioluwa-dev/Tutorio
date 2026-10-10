@@ -54,6 +54,7 @@ import {
   pickQuestion,
   recommend,
   recommendAvoidingExhausted,
+  reviewableConcepts,
   routeFor,
   seenQuestions,
   storeRecommendation,
@@ -207,7 +208,8 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
   async function exhaustedStep(ctx: Ctx, state: SessionState, conceptId: string): Promise<Step> {
     const mastery = await masteryMap(db, ctx.userId);
     const seen = await seenQuestions(db, ctx.userId);
-    const rec = recommendAvoidingExhausted(ctx.curriculum, ctx.stored.targetConceptId, mastery, seen);
+    const due = await reviewableConcepts(db, ctx.userId, env.now(), ctx.curriculum, seen);
+    const rec = recommendAvoidingExhausted(ctx.curriculum, ctx.stored.targetConceptId, mastery, seen, due);
     const events = await listMasteryEvents(db, ctx.userId, conceptId);
     const last = events.at(-1);
     return {
@@ -283,7 +285,8 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     const conceptId = state.concept_id;
     const events = await listMasteryEvents(db, ctx.userId, conceptId);
     const last = events.at(-1);
-    const rec = recommend(ctx.curriculum, ctx.stored.targetConceptId, mastery);
+    const due = await reviewableConcepts(db, ctx.userId, env.now(), ctx.curriculum, await seenQuestions(db, ctx.userId));
+    const rec = recommend(ctx.curriculum, ctx.stored.targetConceptId, mastery, due);
     return {
       state,
       ext: {
@@ -529,7 +532,8 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
       }
 
       await applyFor(env, tx, userId, conceptId, ctx.ext.taught.includes(conceptId));
-      await storeRecommendation(tx, userId, sessionId, recommend(ctx.curriculum, ctx.stored.targetConceptId, await masteryMap(tx, userId)));
+      const due = await reviewableConcepts(tx, userId, env.now(), ctx.curriculum, await seenQuestions(tx, userId));
+      await storeRecommendation(tx, userId, sessionId, recommend(ctx.curriculum, ctx.stored.targetConceptId, await masteryMap(tx, userId), due));
 
       const nextState = step(state, { type: "answer_submitted", outcome });
       const right = outcome === "correct" ? (graded.right ?? "Your answer is correct.") : (graded.right ?? (outcome === "partially_correct" ? "Part of your answer is right." : null));

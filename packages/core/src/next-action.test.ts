@@ -44,4 +44,11 @@ describe("recommendNextAction", () => {
   test("unknown target throws", () => {
     expect(() => rec("ghost", {})).toThrow();
   });
+
+  test("a PROFICIENT concept that is due for review is reviewed before advancing", () => {
+    const mastery: Record<string, MasteryState> = { "call-stack": "PROFICIENT", "base-case": "PROFICIENT" };
+    expect(recommendNextAction({ curriculum, targetConceptId: "base-case", mastery, dueForReview: ["base-case"] })).toMatchObject({ action: "review", concept_id: "base-case" });
+    expect(recommendNextAction({ curriculum, targetConceptId: "base-case", mastery, dueForReview: ["call-stack"] })).toMatchObject({ action: "review", concept_id: "call-stack" });
+    expect(recommendNextAction({ curriculum, targetConceptId: "base-case", mastery, dueForReview: [] }).action).toBe("advance");
+  });
 });

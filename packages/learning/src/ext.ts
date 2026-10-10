@@ -55,7 +55,7 @@ export const ExtSchema = z.object({
         })
         .nullable(),
       nextAction: z.object({
-        action: z.enum(["teach", "practice", "prerequisite_check", "advance", "complete"]),
+        action: z.enum(["teach", "practice", "prerequisite_check", "advance", "review", "complete"]),
         conceptId: z.string(),
         reason: z.string(),
       }),

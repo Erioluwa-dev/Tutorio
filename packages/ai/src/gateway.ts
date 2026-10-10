@@ -131,6 +131,7 @@ export function createGateway(opts: GatewayOptions) {
           schemaName,
           jsonSchema,
           timeoutMs: target.timeoutMs ?? defaultTimeout,
+          maxOutputTokens: target.maxOutputTokens,
           fetch: opts.fetch,
         });
         const latencyMs = Math.max(0, now() - started);

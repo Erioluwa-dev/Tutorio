@@ -3,7 +3,11 @@ import type { GatewayConfig } from "./config";
 // Verified 2026-10-09 against the Gemini free tier with a live key: the 2.5 series is
 // retired for new keys and gemini-3.1-pro-preview has a free-tier limit of 0, so the
 // highest working models are gemini-3.8-flash (standard/reasoning) and
-// gemini-3.5-flash-lite (fast). OpenRouter entries stay as placeholders (no key configured).
+// gemini-3.5-flash-lite (fast). The examiner's ~2.8k-token output took 88 s on gemini-3.8-flash, so the
+// standard and reasoning timeouts leave headroom: a timeout counts as a failure and 3 of them open the circuit
+// for every call to that model. gemini-3.8-flash was also erratic (a 13-token reply took 123 s), so the high-volume
+// standard roles (examiner, solver, teacher, evaluator) start on flash-lite (7 s for the same Examiner call) and
+// only fall back to 3.8-flash; the planner and escalations stay on the reasoning tier. OpenRouter entries stay as placeholders (no key configured).
 export const defaultConfig: GatewayConfig = {
   tiers: {
     fast: {
@@ -15,14 +19,25 @@ export const defaultConfig: GatewayConfig = {
     },
     standard: {
       targets: [
-        { provider: "openrouter", model: "TODO-choose-after-benchmark-standard-a" },
-        { provider: "gemini", model: "gemini-3.8-flash" },
+        { provider: "gemini", model: "gemini-3.5-flash-lite", timeoutMs: 60_000, maxOutputTokens: 8_000 },
+        { provider: "openrouter", model: "TODO-choose-after-benchmark-standard-a", timeoutMs: 120_000 },
+        { provider: "gemini", model: "gemini-3.8-flash", timeoutMs: 120_000 },
+      ],
+    },
+    // The Solver re-derives each key without seeing it. A different model family from the Examiner keeps the
+    // two from making the same mistake; flash-lite is only a fallback when this provider is down.
+    verifier: {
+      targets: [
+        { provider: "cleanapis", model: "deepseek-v4-flash-0731", timeoutMs: 90_000, maxOutputTokens: 4_000 },
+        { provider: "gemini", model: "gemini-3.5-flash-lite", timeoutMs: 60_000, maxOutputTokens: 4_000 },
       ],
     },
     reasoning: {
       targets: [
-        { provider: "openrouter", model: "TODO-choose-after-benchmark-reasoning-a", timeoutMs: 90_000 },
-        { provider: "gemini", model: "gemini-3.8-flash", timeoutMs: 90_000 },
+        { provider: "openrouter", model: "TODO-choose-after-benchmark-reasoning-a", timeoutMs: 150_000 },
+        { provider: "gemini", model: "gemini-3.8-flash", timeoutMs: 150_000 },
+        // Last resort: 3.8-flash returned 503/429 during the benchmark and, as the only target, took the tier down.
+        { provider: "gemini", model: "gemini-3.5-flash-lite", timeoutMs: 60_000 },
       ],
     },
   },
