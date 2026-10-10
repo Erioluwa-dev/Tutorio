@@ -182,6 +182,28 @@ Review screens. Show due reviews on the dashboard and serve them in a session (t
 ### N-001
 Study notes. A student can ask the Teacher for a per-concept study summary and export it. Notes are grounded in the verified question bank and the misconception catalog, not free generation. Starts after G-013.
 
+## Phase 3c — Screens
+
+Screen-by-screen plan in `10_SCREEN_PLAN.md`. U-001 to U-004 are MVP, in that order; U-005 and U-006 are post-MVP. The Review session screen is G-013.
+
+### U-001
+Start course and generating screens. Start-course form (topic, goal, level, self-confidence, target date, domain hint), a dedicated generating screen with progress copy, and refused, limited (daily cap) and failed states with friendly messages. Extends G-005.
+
+### U-002
+Learning session sub-states. Designed screens for diagnostic, prerequisite check, teaching, practice (by answer type), progressive hint reveal, inline feedback, mastery update, and paused/completed/failed, with the "what, why, what next" context bar.
+
+### U-003
+Course detail (`/courses/[id]`), Concept mastery page and Session summary. Progress header, concept list with mastery badges, study queue, evidence and remaining weakness per concept, end-of-session recap.
+
+### U-004
+Dashboard rework. Next-best action card, resume strip, per-course mastery badges, weak areas in plain language, recent activity, first-run empty state and load error, and a hidden "reviews due" slot.
+
+### U-005
+Settings (post-MVP). Profile, password, sign out; account deletion only if `07_SECURITY_PRIVACY.md` requires it.
+
+### U-006
+Admin review queue (post-MVP, internal only). UI for the template and fact-card review queue that already exists in the backend.
+
 ---
 
 ## Phase 4 — Scout: focused implementation support
