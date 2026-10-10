@@ -8,6 +8,8 @@ export interface SelectQuestionInput {
   purpose: SelectionPurpose;
   seenQuestionIds: readonly string[];
   seenVariantGroups: readonly string[];
+  /** Questions drawn from these templates are never served (retired templates). */
+  excludedTemplateIds?: readonly string[];
 }
 
 const DIAGNOSTIC_MIN = 3;
@@ -22,8 +24,14 @@ function forConcept(curriculum: Curriculum, conceptId: string): Question[] {
   return curriculum.questions.filter((q) => q.concept_ids.includes(conceptId)).sort(byDifficultyThenId);
 }
 
+function usable(q: Question, excluded: readonly string[] | undefined): boolean {
+  return q.template_id === undefined || excluded === undefined || !excluded.includes(q.template_id);
+}
+
 export function selectQuestion(input: SelectQuestionInput): Question | null {
-  const unseen = forConcept(input.curriculum, input.conceptId).filter((q) => !input.seenQuestionIds.includes(q.id));
+  const unseen = forConcept(input.curriculum, input.conceptId).filter(
+    (q) => !input.seenQuestionIds.includes(q.id) && usable(q, input.excludedTemplateIds),
+  );
   const freshGroup = (q: Question): boolean => !input.seenVariantGroups.includes(q.variant_group);
   switch (input.purpose) {
     case "diagnostic":
@@ -46,6 +54,7 @@ export function selectDiagnostic(input: {
   curriculum: Curriculum;
   conceptId: string;
   seenQuestionIds?: readonly string[];
+  excludedTemplateIds?: readonly string[];
 }): Question[] {
   const { curriculum, conceptId } = input;
   const seen = input.seenQuestionIds ?? [];
@@ -56,7 +65,7 @@ export function selectDiagnostic(input: {
   const queues = ids.map((id) => {
     const groups = new Set<string>();
     return forConcept(curriculum, id).filter((q) => {
-      if (q.is_transfer || seen.includes(q.id) || groups.has(q.variant_group)) return false;
+      if (q.is_transfer || seen.includes(q.id) || groups.has(q.variant_group) || !usable(q, input.excludedTemplateIds)) return false;
       groups.add(q.variant_group);
       return true;
     });

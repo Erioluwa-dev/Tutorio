@@ -60,7 +60,7 @@ export async function computeFor(
   });
   return {
     result,
-    counted: attempts.filter((a) => a.outcome !== "insufficient_evidence").length,
+    counted: attempts.filter((a) => a.outcome !== "insufficient_evidence" && a.verification_tier !== "unverified").length,
     nextReviewAt: nextReviewAt(result.state, attempts),
   };
 }
@@ -80,9 +80,12 @@ export async function reviewableConcepts(
   now: Date,
   curriculum: Curriculum,
   seen: { ids: string[]; groups: string[] },
+  excludedTemplateIds: ReadonlySet<string> = new Set(),
 ): Promise<string[]> {
   const inCourse = new Set(curriculum.concepts.map((c) => c.id));
-  return (await listDueReviewConceptIds(db, userId, now)).filter((id) => inCourse.has(id) && pickQuestion(curriculum, id, "practice", seen) !== null);
+  return (await listDueReviewConceptIds(db, userId, now)).filter(
+    (id) => inCourse.has(id) && pickQuestion(curriculum, id, "practice", seen, excludedTemplateIds) !== null,
+  );
 }
 
 export function recommend(curriculum: Curriculum, targetConceptId: string, mastery: MasteryMap, dueForReview: readonly string[] = []): NextAction {
@@ -128,10 +131,12 @@ export function pickQuestion(
   conceptId: string,
   purpose: "practice" | "retry" | "transfer",
   seen: { ids: string[]; groups: string[] },
+  excludedTemplateIds: ReadonlySet<string> = new Set(),
 ): Question | null {
   const nonTransfer: Curriculum = { ...curriculum, questions: curriculum.questions.filter((q) => !q.is_transfer) };
+  const excluded = [...excludedTemplateIds];
   const pick = (c: Curriculum, p: SelectionPurpose): Question | null =>
-    selectQuestion({ curriculum: c, conceptId, purpose: p, seenQuestionIds: seen.ids, seenVariantGroups: seen.groups });
+    selectQuestion({ curriculum: c, conceptId, purpose: p, seenQuestionIds: seen.ids, seenVariantGroups: seen.groups, excludedTemplateIds: excluded });
   switch (purpose) {
     case "practice":
       return pick(nonTransfer, "practice");
@@ -149,10 +154,11 @@ export function recommendAvoidingExhausted(
   mastery: MasteryMap,
   seen: { ids: string[]; groups: string[] },
   dueForReview: readonly string[] = [],
+  excludedTemplateIds: ReadonlySet<string> = new Set(),
 ): NextAction {
   const adjusted: MasteryMap = { ...mastery };
   for (const c of curriculum.concepts) {
-    const exhausted = pickQuestion(curriculum, c.id, "practice", seen) === null;
+    const exhausted = pickQuestion(curriculum, c.id, "practice", seen, excludedTemplateIds) === null;
     if (exhausted && adjusted[c.id] !== "MASTERED") adjusted[c.id] = "PROFICIENT";
   }
   return recommendNextAction({ curriculum, targetConceptId, mastery: adjusted, dueForReview });

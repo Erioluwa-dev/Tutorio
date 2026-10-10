@@ -49,4 +49,14 @@ describe("pickQuestion", () => {
   test("transfer still gets the transfer item", () => {
     expect(pickQuestion(curriculum, "c", "transfer", { ids: ["a-1", "b-1"], groups: ["a", "b"] })?.id).toBe("t-1");
   });
+
+  test("questions from excluded templates are never served while others still are", () => {
+    const retired = new Set(["tpl-bad"]);
+    const tagged = { ...curriculum, questions: curriculum.questions.map((x) => ({ ...x, template_id: "tpl-bad" })) };
+    expect(pickQuestion(tagged, "c", "practice", none, retired)).toBeNull();
+    const oneBad = { ...curriculum, questions: curriculum.questions.map((x) => (x.id === "a-1" ? { ...x, template_id: "tpl-bad" } : x)) };
+    const served = pickQuestion(oneBad, "c", "practice", none, retired);
+    expect(served).not.toBeNull();
+    expect(served?.id).not.toBe("a-1");
+  });
 });

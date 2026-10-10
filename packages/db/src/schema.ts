@@ -12,7 +12,7 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
-import type { AnswerType, GenerationContext, MasteryEvent as CoreMasteryEvent, Rubric, SessionState } from "@tutorio/core";
+import type { AnswerType, CompareRule, GenerationContext, MasteryEvent as CoreMasteryEvent, Rubric, SessionState, VerificationTier } from "@tutorio/core";
 
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 const createdAt = () => ts("created_at").notNull().defaultNow();
@@ -34,6 +34,8 @@ export const errorTypeEnum = pgEnum("error_type", [
 ]);
 export const misconceptionStatusEnum = pgEnum("misconception_status", ["active", "resolved"]);
 export const agentRunStatusEnum = pgEnum("agent_run_status", ["succeeded", "failed", "invalid_output", "timed_out"]);
+export const verificationTierEnum = pgEnum("verification_tier", ["computed", "grounded", "model_agreed", "unverified"]);
+export const entailmentReviewStatusEnum = pgEnum("entailment_review_status", ["pending", "accepted", "rejected"]);
 
 // ---------- auth (Better Auth core schema) ----------
 export const user = pgTable("user", {
@@ -161,9 +163,13 @@ export const question = pgTable(
     authoredHints: jsonb("authored_hints").$type<string[]>(),
     isTransfer: boolean("is_transfer").notNull(),
     source: text("source").notNull().default("authored"),
+    verificationTier: verificationTierEnum("verification_tier").$type<VerificationTier>().notNull().default("unverified"),
+    templateId: text("template_id").references(() => questionTemplate.id, { onDelete: "set null" }),
+    params: jsonb("params").$type<Record<string, unknown>>(),
+    grading: jsonb("grading").$type<CompareRule>(),
     position: integer("position").notNull(),
   },
-  (t) => [index("question_curriculum_idx").on(t.curriculumId), index("question_variant_idx").on(t.variantGroup)],
+  (t) => [index("question_curriculum_idx").on(t.curriculumId), index("question_variant_idx").on(t.variantGroup), index("question_template_idx").on(t.templateId)],
 );
 
 export const misconceptionType = pgTable(
@@ -343,4 +349,65 @@ export const agentRun = pgTable(
     createdAt: createdAt(),
   },
   (t) => [index("agent_run_session_idx").on(t.sessionId), index("agent_run_trace_idx").on(t.traceId)],
+);
+
+export const questionTemplate = pgTable("question_template", {
+  id: text("id").primaryKey(),
+  codeHash: text("code_hash").notNull().unique(),
+  /** Canonical approved template body this row was hashed from. */
+  body: jsonb("body").$type<Record<string, unknown>>().notNull(),
+  /** pending | confirmed (machine checks + independent solve) | reviewed (human sign-off) | retired (do not use). */
+  status: text("status").notNull().default("pending"),
+  approvedBy: text("approved_by").references(() => user.id, { onDelete: "set null" }),
+  createdAt: createdAt(),
+});
+
+export const formula = pgTable(
+  "formula",
+  {
+    id: text("id").primaryKey(),
+    subject: text("subject").notNull(),
+    expression: text("expression").notNull(),
+    units: text("units"),
+    constants: jsonb("constants").$type<Record<string, number>>(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("formula_subject_idx").on(t.subject)],
+);
+
+export const factCard = pgTable(
+  "fact_card",
+  {
+    id: text("id").primaryKey(),
+    syllabusCode: text("syllabus_code").notNull(),
+    subject: text("subject").notNull(),
+    text: text("text").notNull(),
+    version: text("version").notNull().default("1"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("fact_card_syllabus_idx").on(t.syllabusCode)],
+);
+
+/** Teacher queue: does this question's key follow from its cited fact card? */
+export const entailmentReview = pgTable(
+  "entailment_review",
+  {
+    id: text("id").primaryKey(),
+    factCardId: text("fact_card_id")
+      .notNull()
+      .references(() => factCard.id, { onDelete: "cascade" }),
+    questionId: text("question_id")
+      .notNull()
+      .references(() => question.id, { onDelete: "cascade" }),
+    status: entailmentReviewStatusEnum("status").notNull().default("pending"),
+    reviewer: text("reviewer"),
+    note: text("note"),
+    createdAt: createdAt(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("entailment_review_pair_uq").on(t.factCardId, t.questionId),
+    index("entailment_review_status_idx").on(t.status),
+    index("entailment_review_card_idx").on(t.factCardId),
+  ],
 );

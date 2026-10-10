@@ -3,6 +3,7 @@ import {
   draftProblems,
   generatedSlug,
   gradeDeterministic,
+  isQuantitative,
   questionFromDraft,
   topicKey,
   validateCurriculum,
@@ -20,12 +21,15 @@ import {
   countCurriculaCreatedBy,
   createCurriculumIfAbsent,
   findCurriculumSlugByAlias,
+  isUsableTemplateStatus,
+  upsertTemplate,
 } from "@tutorio/db";
-import { ExaminerSchema, PlannerSchema, ROLES, SolverSchema, type ExaminerOutput, type PlannerOutput } from "./agents";
+import { ExaminerSchema, PlannerSchema, ROLES, SolverSchema, TemplateAuthorSchema, type ExaminerOutput, type PlannerOutput } from "./agents";
 import { leaksAnswer } from "./checks";
 import { fail, ok, runAgent, type Env, type Scope } from "./env";
 import type { CodeRunner } from "./sandbox";
-import { examinerPrompt, plannerPrompt, solverPrompt } from "./prompts";
+import { examinerPrompt, plannerPrompt, solverPrompt, templateAuthorPrompt } from "./prompts";
+import { templatedDrafts } from "./templates";
 import type { Result } from "./types";
 
 export interface GenerationLimits {
@@ -42,7 +46,7 @@ export interface GenerationLimits {
 
 export const DEFAULT_GENERATION_LIMITS: GenerationLimits = {
   perUserPerDay: 5,
-  enabledDomains: ["programming", "math"],
+  enabledDomains: ["programming", "math", "physics", "chemistry"],
   budget: { maxTokensPerCourse: 250_000, maxCallsPerCourse: 40 },
 };
 
@@ -63,6 +67,10 @@ export interface GenerationStats {
   /** Prompts whose key was confirmed by running their program, so reviewers can focus on solver-only keys. */
   executedPrompts: string[];
   conceptsFailed: number;
+  /** Template path (maths): templates written, templates that passed the property checks, templates whose sample an independent solve confirmed. */
+  templatesAuthored: number;
+  templatesApproved: number;
+  templatesConfirmed: number;
   tokens: number;
   calls: number;
   budgetStopped: boolean;
@@ -83,6 +91,9 @@ const emptyStats = (): GenerationStats => ({
   executionAgreed: 0,
   executedPrompts: [],
   conceptsFailed: 0,
+  templatesAuthored: 0,
+  templatesApproved: 0,
+  templatesConfirmed: 0,
   tokens: 0,
   calls: 0,
   budgetStopped: false,
@@ -97,7 +108,7 @@ const MIN_TRANSFER = 1;
 const MAX_FREE_TEXT = 1;
 const ROUNDS = 2;
 
-type Taught = "programming" | "math";
+type Taught = Exclude<Domain, "other">;
 
 /** Finds or builds the course for a topic request; returns its curriculum slug. */
 export async function courseForTopic(
@@ -255,6 +266,10 @@ async function verifiedQuestions(
   const misKeys = new Map(concept.misconceptions.map((m) => [m.key, m.key]));
   const enough = (): boolean => plan.enough(kept);
 
+  if (isQuantitative(ctx.domain)) {
+    kept.push(...(await templatedQuestions(env, scope, ctx, ctx.domain, concept, plan, stats)));
+  }
+
   for (let round = 0; round < plan.rounds && !enough(); round++) {
     const out = await runAgent(env, scope, {
       tier: "standard",
@@ -291,7 +306,7 @@ async function verifiedQuestions(
     // their own programs confirmed): maths answers must also survive an independent solve by another model.
     const runnable = env.codeRunner === null ? [] : keyed.filter((d) => d.run_code.trim() !== "");
     const executed = await confirmedByRunning(env.codeRunner, runnable);
-    const needsSolve = (d: QuestionDraft): boolean => ctx.domain === "math" || !runnable.includes(d);
+    const needsSolve = (d: QuestionDraft): boolean => isQuantitative(ctx.domain) || !runnable.includes(d);
     const toSolve = keyed.filter(needsSolve);
     const agreed = await independentlySolved(env, scope, concept.key, toSolve);
     stats.executed += runnable.length;
@@ -299,12 +314,64 @@ async function verifiedQuestions(
     stats.executedPrompts.push(...executed.map((d) => d.prompt));
     stats.solverChecked += toSolve.length;
     stats.solverAgreed += agreed.length;
-    kept.push(...keyed.filter((d) => (!runnable.includes(d) || executed.includes(d)) && (!needsSolve(d) || agreed.includes(d))));
+    for (const d of keyed.filter((d) => (!runnable.includes(d) || executed.includes(d)) && (!needsSolve(d) || agreed.includes(d)))) {
+      d.verification_tier = executed.includes(d) ? "computed" : "model_agreed";
+      kept.push(d);
+    }
     const freeText = drafts.filter((d) => d.kind === "free_text");
     const room = MAX_FREE_TEXT - kept.filter((q) => q.kind === "free_text").length;
     kept.push(...freeText.slice(0, Math.max(0, room)));
   }
   return enough() ? kept : null;
+}
+
+/** Instances drawn from each template that an independent solver must reproduce before the template is trusted. */
+const TEMPLATE_SAMPLE = 2;
+
+/**
+ * Maths questions whose keys are computed from model-written templates. The code-computed key cannot be wrong
+ * arithmetic, but a template can still describe the wrong formula, so a sample of each template's instances must also
+ * survive an independent solve by another model. Returns every instance of the templates that pass.
+ */
+async function templatedQuestions(
+  env: Env,
+  scope: Scope,
+  ctx: CourseContext,
+  domain: "math" | "physics" | "chemistry",
+  concept: PlannedConcept,
+  plan: Rounds,
+  stats: GenerationStats,
+): Promise<QuestionDraft[]> {
+  const out = await runAgent(env, scope, {
+    tier: "standard",
+    role: ROLES.templateAuthor,
+    ...templateAuthorPrompt({ ...ctx, domain, concept, misconceptions: concept.misconceptions }),
+    schema: TemplateAuthorSchema,
+    inputReference: `course-concept:${concept.key}`,
+  });
+  if (out === null) return [];
+  const batch = templatedDrafts(out.result, new Set(concept.misconceptions.map((m) => m.key)), plan.existing.length, domain);
+  stats.templatesAuthored += batch.authored;
+  stats.templatesApproved += batch.approved;
+
+  const existing = new Set(plan.existing.map(normalizedPrompt));
+  const fresh = batch.groups.map((g) => g.drafts.filter((d) => !existing.has(normalizedPrompt(d.prompt))));
+  const sample = fresh.flatMap((drafts) => drafts.slice(0, TEMPLATE_SAMPLE));
+  const agreed = new Set(await independentlySolved(env, scope, concept.key, sample));
+  const kept: QuestionDraft[] = [];
+  for (const [gi, drafts] of fresh.entries()) {
+    const group = batch.groups[gi];
+    if (group === undefined) continue;
+    const sampled = drafts.slice(0, TEMPLATE_SAMPLE);
+    if (sampled.length < TEMPLATE_SAMPLE || !sampled.every((d) => agreed.has(d))) continue;
+    // Persist the approved body first: identical templates across courses share one row, and a retired
+    // row drops the whole group so a bad template stops producing questions.
+    const row = await upsertTemplate(env.db, group.template);
+    if (!isUsableTemplateStatus(row.status)) continue;
+    stats.templatesConfirmed++;
+    kept.push(...drafts.map(withoutLeakingHints).map((d) => ({ ...d, template_id: row.id })));
+  }
+  return kept;
 }
 
 function normalizedPrompt(p: string): string {

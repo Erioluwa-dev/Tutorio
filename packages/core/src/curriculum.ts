@@ -16,6 +16,25 @@ export type Concept = z.infer<typeof ConceptSchema>;
 
 export const QuestionOptionSchema = z.object({ id: z.string().min(1), text: z.string() });
 
+/** How a question's key was verified. Only the first three feed mastery; `unverified` never does. */
+export const VerificationTierSchema = z.enum(["computed", "grounded", "model_agreed", "unverified"]);
+export type VerificationTier = z.infer<typeof VerificationTierSchema>;
+
+/** Per-question grading options for code-compared answers (units, tolerance, formulae). */
+export const CompareRuleSchema = z.object({
+  /** Relative tolerance for numeric comparison. Default 1e-9; physics templates use ~0.01. */
+  relTol: z.number().nonnegative().optional(),
+  /** Absolute tolerance floor (needed near zero). Default 1e-9. */
+  absTol: z.number().nonnegative().optional(),
+  /** When true, a trailing unit is parsed and must match via alias (e.g. "m/s" == "ms-1"). */
+  allowUnits: z.boolean().optional(),
+  /** When true, chemical-formula normalization applies (subscripts, spacing; case-insensitive). */
+  formula: z.boolean().optional(),
+  /** Significant figures the template asked for. Recorded for future strictness; grading stays tolerance-based. */
+  sigfigs: z.number().int().min(1).optional(),
+});
+export type CompareRule = z.infer<typeof CompareRuleSchema>;
+
 export const QuestionSchema = z.object({
   id: z.string().min(1),
   concept_ids: z.array(z.string()).min(1),
@@ -29,6 +48,10 @@ export const QuestionSchema = z.object({
   authored_hints: z.array(z.string()).max(3).optional(),
   is_transfer: z.boolean(),
   source: z.enum(["authored", "generated"]),
+  verification_tier: VerificationTierSchema.optional(),
+  grading: CompareRuleSchema.optional(),
+  template_id: z.string().min(1).optional(),
+  params: z.record(z.string(), z.unknown()).optional(),
 });
 export type Question = z.infer<typeof QuestionSchema>;
 
@@ -42,7 +65,7 @@ export type MisconceptionType = z.infer<typeof MisconceptionTypeSchema>;
 
 /** How a generated course was requested, so more questions can be written for it later in the same context. */
 export const GenerationContextSchema = z.object({
-  domain: z.enum(["programming", "math"]),
+  domain: z.enum(["programming", "math", "physics", "chemistry"]),
   topic: z.string().min(1),
   goal: z.string().min(1),
   level: z.string().min(1),

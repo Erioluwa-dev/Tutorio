@@ -79,7 +79,7 @@ describe("draftProblems", () => {
   });
 
   test("math exact answers must be plain numbers; any exact answer must be one token", () => {
-    expect(draftProblems(exact("x=4"), "math")).toContain("math exact answer must be a plain number");
+    expect(draftProblems(exact("x=4"), "math")).toContain("a numeric exact answer must be a plain number");
     expect(draftProblems(exact("x=4"), "programming")).toEqual([]);
     expect(draftProblems(exact("two words"), "programming")).toContain("exact answer must be a single token");
   });

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { Question } from "./curriculum";
-import { gradeDeterministic } from "./grading";
+import { compareAnswer, gradeDeterministic } from "./grading";
 
 const base: Question = {
   id: "q", concept_ids: ["c"], variant_group: "g", difficulty: 1, answer_type: "exact_value",
@@ -35,5 +35,38 @@ describe("gradeDeterministic", () => {
   test("missing expected_answer is never correct", () => {
     const { expected_answer: _unused, ...rest } = base;
     expect(outcome(rest, "")).toEqual({ kind: "graded", outcome: "incorrect" });
+  });
+});
+
+describe("compareAnswer", () => {
+  test("numeric tolerance applies when a rule sets it", () => {
+    expect(compareAnswer("9.81", "9.8", { allowUnits: false, relTol: 0.01 })).toBe(true);
+    expect(compareAnswer("9.81", "9.0", { relTol: 0.01 })).toBe(false);
+    expect(compareAnswer("3", "3.0")).toBe(true);
+  });
+
+  test("units must match via alias", () => {
+    expect(compareAnswer("9.8 m/s", "9.81 m/s", { allowUnits: true })).toBe(true);
+    expect(compareAnswer("9.8 m/s", "9.8 m/s2", { allowUnits: true })).toBe(false);
+    expect(compareAnswer("10 N", "10 newtons", { allowUnits: true })).toBe(true);
+  });
+
+  test("units are lenient when one side omits them", () => {
+    expect(compareAnswer("9.81", "9.8 m/s2", { allowUnits: true, relTol: 0.01 })).toBe(true);
+    expect(compareAnswer("9.81 m/s2", "9.8", { allowUnits: true, relTol: 0.01 })).toBe(true);
+    expect(compareAnswer("9.81", "9.8 blorps", { allowUnits: true, relTol: 0.01 })).toBe(false);
+    expect(compareAnswer("9.81", "1.0 m/s2", { allowUnits: true, relTol: 0.01 })).toBe(false);
+  });
+
+  test("formulae keep case: CO is not Co", () => {
+    expect(compareAnswer("H2SO4", "H₂SO₄", { formula: true })).toBe(true);
+    expect(compareAnswer("H2SO4", "H2SO3", { formula: true })).toBe(false);
+    expect(compareAnswer("CO", "Co", { formula: true })).toBe(false);
+  });
+
+  test("grading uses the question's rule", () => {
+    const q: Question = { ...base, expected_answer: "9.81 m/s", grading: { allowUnits: true } };
+    expect(gradeDeterministic(q, "9.8 m/s")).toEqual({ kind: "graded", outcome: "correct" });
+    expect(gradeDeterministic(q, "9.8 m/s2")).toEqual({ kind: "graded", outcome: "incorrect" });
   });
 });

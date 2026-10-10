@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { agentRun, loadCurriculum, user, type Db } from "@tutorio/db";
+import { agentRun, loadCurriculum, questionTemplate, user, type Db } from "@tutorio/db";
 import { createTestDb } from "@tutorio/db/testing";
 import type { GenerationLimits } from "./generation";
 import type { CodeRunner, RunResult } from "./sandbox";
@@ -361,5 +361,73 @@ describe("verifying output questions by running them (G-010)", () => {
     expect(h.fake.callsFor("solver")[0]?.user).toContain("total += i");
     const stored = await loadCurriculum(h.db, targetConceptId.split("--")[0] ?? "");
     expect(stored?.questions.filter((q) => q.concept_ids[0] === targetConceptId)).toHaveLength(6);
+  });
+});
+
+describe("templated maths courses", () => {
+  const minusItself = {
+    id: "minus-itself",
+    kind: "exact_value",
+    prompt: "What is {a} minus itself?",
+    is_transfer: false,
+    difficulty: 2,
+    params: [{ name: "a", type: "int", min: 2, max: 9, decimals: 0, nonzero: false }],
+    derived: [],
+    answer_expr: "a - a",
+    answer_format: "integer",
+    answer_decimals: 0,
+    answer_unit: "",
+    distractors: [],
+    tolerance_rel: 0,
+    hints: ["Think about subtracting a number from itself.", "Try it with any small number first.", "What is left when you take everything away?"],
+  };
+  const mathPlan = () =>
+    plan({
+      domain: "math",
+      canonical_topic: "taking away",
+      title: "Taking away",
+      concepts: [
+        { key: "take-away", name: "Take away", description: "Subtracting a number from itself.", prerequisite_keys: [], difficulty: 1, misconceptions: [] },
+        { key: "take-away-more", name: "Take away more", description: "Subtracting again.", prerequisite_keys: ["take-away"], difficulty: 2, misconceptions: [] },
+      ],
+    });
+  const author = () => ({ out: agentOutput({ templates: [minusItself] }) });
+
+  test("template instances are stored with their template_id on one shared confirmed row", async () => {
+    const h = await harness();
+    h.fake.script("planner", mathPlan());
+    h.fake.script("template_author", author(), author());
+    h.fake.script("solver", solve(["0", "0"]), solve(["0", "0"]), solve(["0"]), solve(["0"]));
+    h.fake.script(
+      "examiner",
+      examine([keyed("What is ten minus ten, as a digit?", "0", { is_transfer: true })]),
+      examine([keyed("What is ten minus ten, as a digit?", "0", { is_transfer: true })]),
+    );
+    const { targetConceptId } = expectOk(await h.svc.startTopicCourse("alice", request));
+    expect(h.fake.callsFor("template_author")).toHaveLength(2);
+    const slug = targetConceptId.split("--")[0] ?? "";
+    const stored = await loadCurriculum(h.db, slug);
+    const conceptQuestions = stored?.questions.filter((q) => q.concept_ids[0] === targetConceptId) ?? [];
+    expect(conceptQuestions).toHaveLength(4);
+    const templated = conceptQuestions.filter((q) => !q.is_transfer);
+    expect(templated).toHaveLength(3);
+    expect(templated.map((q) => q.expected_answer)).toEqual(["0", "0", "0"]);
+    const ids = new Set(templated.map((q) => q.template_id));
+    expect(ids.size).toBe(1);
+    const [templateId] = ids;
+    expect(typeof templateId).toBe("string");
+    // The transfer question came from the Examiner, so it links to no template.
+    expect(conceptQuestions.find((q) => q.is_transfer)?.template_id).toBeUndefined();
+    // Both concepts drew the same template body, so they share one confirmed row.
+    const rows = await h.db.select().from(questionTemplate);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]?.status).toBe("confirmed");
+    expect(rows[0]?.id).toBe(templateId);
+    // Each instance records the seed and drawn values it was rendered from.
+    for (const q of templated) {
+      const params = q.params as { seed?: unknown; values?: unknown } | undefined;
+      expect(typeof params?.seed).toBe("number");
+      expect(typeof (params?.values as Record<string, unknown> | undefined)?.["a"]).toBe("number");
+    }
   });
 });

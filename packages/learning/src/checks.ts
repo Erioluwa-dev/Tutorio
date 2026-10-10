@@ -1,6 +1,4 @@
-import type { MisconceptionType, Question } from "@tutorio/core";
-
-const NUMERIC = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/;
+import { compareAnswer, type MisconceptionType, type Question } from "@tutorio/core";
 
 /** Same normalization as core's deterministic grader, so catalog matching agrees with grading. */
 export function normalize(s: string): string {
@@ -8,12 +6,7 @@ export function normalize(s: string): string {
 }
 
 function equivalent(a: string, b: string): boolean {
-  if (NUMERIC.test(a) && NUMERIC.test(b)) {
-    const x = Number(a);
-    const y = Number(b);
-    if (Number.isFinite(x) && Number.isFinite(y)) return x === y;
-  }
-  return a === b;
+  return compareAnswer(a, b);
 }
 
 /** Indicators look like "<questionId>: <value>"; the value is an MC option id or an exact answer. */

@@ -17,6 +17,11 @@ export interface MasteryAttempt {
   variant_group: string;
   is_transfer: boolean;
   created_at: string;
+  verification_tier?: "computed" | "grounded" | "model_agreed" | "unverified";
+}
+
+function isCounted(a: MasteryAttempt): boolean {
+  return a.outcome !== "insufficient_evidence" && a.verification_tier !== "unverified";
 }
 
 export interface MasteryInput {
@@ -115,7 +120,7 @@ export interface ReviewSchedule {
  * attempt made once due pushes the next review further out. Null when the attempts never reached PROFICIENT.
  */
 export function reviewSchedule(attempts: readonly MasteryAttempt[]): ReviewSchedule | null {
-  const counted = attempts.filter((a) => a.outcome !== "insufficient_evidence");
+  const counted = attempts.filter(isCounted);
   const entry = counted.findIndex((_, i) => {
     const prefix = counted.slice(0, i + 1);
     return evaluate(prefix, false, prefix).state === "PROFICIENT";
@@ -143,13 +148,13 @@ export function nextReviewAt(state: MasteryState, attempts: readonly MasteryAtte
 
 /** Attempts made after the most recent regression; the earlier history cannot schedule or earn a review. */
 function sinceRegression(attempts: readonly MasteryAttempt[]): readonly MasteryAttempt[] {
-  const counted = attempts.filter((a) => a.outcome !== "insufficient_evidence");
+  const counted = attempts.filter(isCounted);
   return counted.slice(regressionPoint(counted) + 1);
 }
 
 export function computeMastery(input: MasteryInput): MasteryResult {
   const from = input.current_state;
-  const counted = input.attempts.filter((a) => a.outcome !== "insufficient_evidence");
+  const counted = input.attempts.filter(isCounted);
   const change = (to: MasteryState, rule: string, evidence: string[]): MasteryResult =>
     to === from ? { state: from, event: null } : { state: to, event: { from_state: from, to_state: to, rule, evidence_attempt_ids: evidence } };
 

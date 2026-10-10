@@ -20,6 +20,7 @@ import {
   listMasteryEvents,
   listMasteryRecords,
   listRecommendations,
+  listRetiredTemplateIds,
   listSessions,
   listStudentMisconceptions,
   listUserAttempts,
@@ -89,6 +90,8 @@ interface Ctx {
   stored: StoredSession;
   ext: Ext;
   curriculum: Curriculum;
+  /** Retired template ids, fetched once per session load; their questions are never served. */
+  retiredTemplateIds: ReadonlySet<string>;
 }
 
 /** The state/ext to persist, plus the concepts whose "taught" flag must be applied in the same transaction. */
@@ -141,7 +144,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     if (course === null) return fail("not_found", "course not found");
     const curriculum = await env.curriculum(course.curriculumSlug);
     if (curriculum === null) return fail("curriculum_not_found", "curriculum not found");
-    return ok({ userId, stored, ext: readExt(stored.state), curriculum });
+    return ok({ userId, stored, ext: readExt(stored.state), curriculum, retiredTemplateIds: new Set(await listRetiredTemplateIds(db)) });
   }
 
   /** Runs `produce` and the version-checked state write in one transaction; a stale version rolls everything back. */
@@ -208,8 +211,8 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
   async function exhaustedStep(ctx: Ctx, state: SessionState, conceptId: string): Promise<Step> {
     const mastery = await masteryMap(db, ctx.userId);
     const seen = await seenQuestions(db, ctx.userId);
-    const due = await reviewableConcepts(db, ctx.userId, env.now(), ctx.curriculum, seen);
-    const rec = recommendAvoidingExhausted(ctx.curriculum, ctx.stored.targetConceptId, mastery, seen, due);
+    const due = await reviewableConcepts(db, ctx.userId, env.now(), ctx.curriculum, seen, ctx.retiredTemplateIds);
+    const rec = recommendAvoidingExhausted(ctx.curriculum, ctx.stored.targetConceptId, mastery, seen, due, ctx.retiredTemplateIds);
     const events = await listMasteryEvents(db, ctx.userId, conceptId);
     const last = events.at(-1);
     return {
@@ -249,11 +252,11 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     purpose: "practice" | "retry" | "transfer",
     seen: { ids: string[]; groups: string[] },
   ): Promise<Question | null> {
-    const q = pickQuestion(ctx.curriculum, conceptId, purpose, seen);
+    const q = pickQuestion(ctx.curriculum, conceptId, purpose, seen, ctx.retiredTemplateIds);
     if (q !== null || ctx.curriculum.status !== "generated") return q;
     if ((await topUpConcept(env, scope, ctx.curriculum, conceptId)) === 0) return null;
     const fresh = await env.curriculum(ctx.curriculum.slug);
-    return fresh === null ? null : pickQuestion(fresh, conceptId, purpose, seen);
+    return fresh === null ? null : pickQuestion(fresh, conceptId, purpose, seen, ctx.retiredTemplateIds);
   }
 
   /**
@@ -285,7 +288,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     const conceptId = state.concept_id;
     const events = await listMasteryEvents(db, ctx.userId, conceptId);
     const last = events.at(-1);
-    const due = await reviewableConcepts(db, ctx.userId, env.now(), ctx.curriculum, await seenQuestions(db, ctx.userId));
+    const due = await reviewableConcepts(db, ctx.userId, env.now(), ctx.curriculum, await seenQuestions(db, ctx.userId), ctx.retiredTemplateIds);
     const rec = recommend(ctx.curriculum, ctx.stored.targetConceptId, mastery, due);
     return {
       state,
@@ -387,7 +390,8 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
 
     const seen = await seenQuestions(db, userId);
     const order = [target, ...(conceptOf(curriculum, target)?.prerequisite_concept_ids ?? [])];
-    const items = selectDiagnostic({ curriculum, conceptId: target, seenQuestionIds: seen.ids })
+    const retired = await listRetiredTemplateIds(db);
+    const items = selectDiagnostic({ curriculum, conceptId: target, seenQuestionIds: seen.ids, excludedTemplateIds: retired })
       .filter((q) => q.answer_type !== "free_text")
       .map((q) => ({ questionId: q.id, conceptId: order.find((id) => q.concept_ids.includes(id)) ?? target }));
 
@@ -532,7 +536,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
       }
 
       await applyFor(env, tx, userId, conceptId, ctx.ext.taught.includes(conceptId));
-      const due = await reviewableConcepts(tx, userId, env.now(), ctx.curriculum, await seenQuestions(tx, userId));
+      const due = await reviewableConcepts(tx, userId, env.now(), ctx.curriculum, await seenQuestions(tx, userId), ctx.retiredTemplateIds);
       await storeRecommendation(tx, userId, sessionId, recommend(ctx.curriculum, ctx.stored.targetConceptId, await masteryMap(tx, userId), due));
 
       const nextState = step(state, { type: "answer_submitted", outcome });

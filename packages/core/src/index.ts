@@ -6,3 +6,5 @@ export * from "./mastery";
 export * from "./session";
 export * from "./selection";
 export * from "./next-action";
+export * from "./template";
+export * from "./fact-card";

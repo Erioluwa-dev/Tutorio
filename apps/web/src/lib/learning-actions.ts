@@ -38,7 +38,7 @@ const FRIENDLY: Record<LearningErrorCode, string> = {
   hint_limit: "You have used all the hints for this question.",
   hint_unavailable: "No further hint is available for this question.",
   conflict: "This screen was out of date, so we refreshed it. Please try again.",
-  topic_not_supported: "For now Tutorio can build courses on programming and maths topics. Try a topic in one of those.",
+  topic_not_supported: "For now Tutorio can build courses on programming, maths, physics and chemistry topics. Try a topic in one of those.",
   generation_failed: "We couldn't build a reliable course for that topic. Try rephrasing it, or try again later.",
   generation_limit: "You've reached today's limit for new courses. Topics other students have already started still work.",
 };

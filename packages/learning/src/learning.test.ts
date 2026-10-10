@@ -39,6 +39,7 @@ const freeQuestion: Question = {
   authored_hints: [],
   is_transfer: false,
   source: "authored",
+  verification_tier: "grounded",
 };
 const withFreeText: Curriculum = { ...recursionCurriculum, questions: [...recursionCurriculum.questions, freeQuestion] };
 

@@ -17,11 +17,11 @@ export function StartCourseForm() {
           required
           minLength={2}
           maxLength={200}
-          placeholder="For example: recursion, Python for loops, solving linear equations"
+          placeholder="For example: recursion, Newton's second law, solving linear equations"
           aria-describedby="topic-help"
         />
         <p id="topic-help" className="help">
-          Programming and maths topics for now. Recursion has a hand-written course; other topics get a course built for you.
+          Programming, maths, physics and chemistry topics for now. Recursion has a hand-written course; other topics get a course built for you.
         </p>
       </div>
       <div className="field">

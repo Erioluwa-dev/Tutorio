@@ -7,20 +7,29 @@ import {
   applyMasteryResult,
   countCurriculaCreatedBy,
   createCurriculumIfAbsent,
+  decideReview,
   findCurriculumSlugByAlias,
   createCourse,
   createSession,
   getMasteryRecord,
   getSession,
+  insertFactCard,
+  listFactCardsBySyllabus,
   listMasteryAttempts,
   listMasteryEvents,
+  listPendingReviews,
+  listQuestionIdsByTemplate,
+  listRetiredTemplateIds,
   loadCurriculum,
+  queueEntailmentReview,
   recordAttempt,
   recordHintEvent,
+  retireTemplate,
   saveSessionState,
   seedCurriculum,
   insertAgentRun,
   insertRecommendation,
+  upsertTemplate,
   user,
   type Db,
 } from "./index";
@@ -290,5 +299,71 @@ describe("generated courses", () => {
     expect(await countCurriculaCreatedBy(db, "alice", new Date(Date.now() - 60_000))).toBe(1);
     expect(await countCurriculaCreatedBy(db, "alice", new Date(Date.now() + 60_000))).toBe(0);
     expect(await countCurriculaCreatedBy(db, "bob", new Date(0))).toBe(0);
+  });
+});
+
+describe("question templates", () => {
+  const body = { id: "minus-itself", version: 1, answer: { expr: "a - a" } };
+
+  test("the same body upserts to one confirmed row; a different body gets its own", async () => {
+    const db = await createTestDb();
+    const first = await upsertTemplate(db, body);
+    expect(first.created).toBe(true);
+    expect(first.status).toBe("confirmed");
+    const second = await upsertTemplate(db, { answer: { expr: "a - a" }, version: 1, id: "minus-itself" });
+    expect(second.created).toBe(false);
+    expect(second.id).toBe(first.id);
+    const other = await upsertTemplate(db, { id: "other", version: 1 });
+    expect(other.id).not.toBe(first.id);
+  });
+
+  test("retire flips status and lists the template as retired; unknown ids return false", async () => {
+    const db = await createTestDb();
+    const row = await upsertTemplate(db, body);
+    expect(await listRetiredTemplateIds(db)).toEqual([]);
+    expect(await retireTemplate(db, row.id)).toBe(true);
+    expect(await listRetiredTemplateIds(db)).toEqual([row.id]);
+    expect(await retireTemplate(db, "no-such-template")).toBe(false);
+  });
+
+  test("linked questions are found by template and round-trip their template_id", async () => {
+    const db = await createTestDb();
+    await seedCurriculum(db, recursionCurriculum);
+    const row = await upsertTemplate(db, body);
+    const base = recursionCurriculum.questions[0];
+    if (base === undefined) throw new Error("no question");
+    const linked = { ...base, id: "tpl-q-1", variant_group: "tpl-q-1", template_id: row.id, params: { seed: 7, values: { a: 5 } } };
+    expect(await appendQuestions(db, recursionCurriculum.id, [linked])).toBe(1);
+    expect(await listQuestionIdsByTemplate(db, row.id)).toEqual(["tpl-q-1"]);
+    expect(await listQuestionIdsByTemplate(db, "no-such-template")).toEqual([]);
+    const stored = await loadCurriculum(db, recursionCurriculum.slug);
+    expect(stored?.questions.find((q) => q.id === "tpl-q-1")?.template_id).toBe(row.id);
+    expect(stored?.questions.find((q) => q.id === "tpl-q-1")?.params).toEqual({ seed: 7, values: { a: 5 } });
+  });
+});
+
+describe("fact cards and the entailment review queue", () => {
+  test("cards accumulate versions under one syllabus code", async () => {
+    const db = await createTestDb();
+    await insertFactCard(db, { syllabusCode: "WAEC-PHY-01", subject: "physics", text: "Speed is distance over time." });
+    await insertFactCard(db, { syllabusCode: "WAEC-PHY-01", subject: "physics", text: "Speed is distance over time.", version: "2" });
+    const cards = await listFactCardsBySyllabus(db, "WAEC-PHY-01");
+    expect(cards.map((c) => c.version)).toEqual(["1", "2"]);
+    expect(await listFactCardsBySyllabus(db, "WAEC-UNKNOWN")).toEqual([]);
+  });
+
+  test("one pair queues once; decisions are final and drain the pending queue", async () => {
+    const db = await createTestDb();
+    await seedCurriculum(db, recursionCurriculum);
+    const card = await insertFactCard(db, { syllabusCode: "WAEC-BIO-01", subject: "biology", text: "Mitochondria release energy." });
+    const qid = recursionCurriculum.questions[0]?.id ?? "";
+    const first = await queueEntailmentReview(db, card.id, qid);
+    expect(first.status).toBe("pending");
+    expect((await queueEntailmentReview(db, card.id, qid)).id).toBe(first.id);
+    expect(await listPendingReviews(db)).toHaveLength(1);
+    expect(await decideReview(db, first.id, { status: "accepted", reviewer: "teacher-ada" })).toBe(true);
+    expect(await listPendingReviews(db)).toHaveLength(0);
+    expect(await decideReview(db, first.id, { status: "rejected", reviewer: "teacher-ada" })).toBe(false);
+    expect(await decideReview(db, "no-such-review", { status: "accepted", reviewer: "x" })).toBe(false);
   });
 });

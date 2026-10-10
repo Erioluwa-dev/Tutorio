@@ -49,7 +49,7 @@ export type ErrorAnalyzerOutput = z.infer<typeof ErrorAnalyzerSchema>;
 
 export const PlannerSchema = contract(
   z.object({
-    domain: z.enum(["programming", "math", "other"]),
+    domain: z.enum(["programming", "math", "physics", "chemistry", "other"]),
     /** Non-empty when the request is not a learnable topic or must not be taught. */
     refusal: z.string(),
     canonical_topic: z.string(),
@@ -91,6 +91,62 @@ export const ExaminerSchema = contract(
 );
 export type ExaminerOutput = z.infer<typeof ExaminerSchema>;
 
+/**
+ * Question templates for maths: the model writes expressions, never the key. The shape is flat (arrays instead of
+ * records, empty string for "none") for structured-output providers; `templateFromAuthored` rebuilds the core format.
+ */
+export const TemplateAuthorSchema = contract(
+  z.object({
+    templates: z.array(
+      z.object({
+        id: z.string(),
+        kind: z.enum(["multiple_choice", "exact_value"]),
+        prompt: z.string(),
+        is_transfer: z.boolean(),
+        difficulty: z.number().int(),
+        params: z.array(
+          z.object({ name: z.string(), type: z.enum(["int", "decimal"]), min: z.number(), max: z.number(), decimals: z.number().int(), nonzero: z.boolean() }),
+        ),
+        derived: z.array(z.object({ name: z.string(), expr: z.string() })),
+        answer_expr: z.string(),
+        answer_format: z.enum(["integer", "decimal", "fraction"]),
+        answer_decimals: z.number().int(),
+        answer_unit: z.string(),
+        distractors: z.array(z.object({ misconception_key: z.string(), expr: z.string() })),
+        tolerance_rel: z.number(),
+        hints: z.array(z.string()),
+      }),
+    ),
+  }),
+);
+export type TemplateAuthorOutput = z.infer<typeof TemplateAuthorSchema>;
+
+/** Descriptive subjects: every question cites the fact card it comes from and the words in it that state the answer. */
+export const FactExaminerSchema = contract(
+  z.object({
+    questions: z.array(
+      z.object({
+        card_id: z.string(),
+        span: z.string(),
+        prompt: z.string(),
+        options: z.array(z.object({ id: z.string(), text: z.string() })),
+        answer: z.string(),
+        hints: z.array(z.string()),
+        difficulty: z.number().int(),
+      }),
+    ),
+  }),
+);
+export type FactExaminerOutput = z.infer<typeof FactExaminerSchema>;
+
+/** A judge that sees only the card and the claimed answer, never the writer's reasoning. */
+export const EntailmentSchema = contract(
+  z.object({
+    judgments: z.array(z.object({ number: z.number().int(), verdict: z.enum(["entailed", "contradicted", "not_stated"]), quote: z.string() })),
+  }),
+);
+export type EntailmentOutput = z.infer<typeof EntailmentSchema>;
+
 export const SolverSchema = contract(z.object({ answers: z.array(z.object({ number: z.number().int(), answer: z.string() })) }));
 export type SolverOutput = z.infer<typeof SolverSchema>;
 
@@ -102,6 +158,9 @@ export const ROLES = {
   errorAnalyzer: "error_analyzer",
   planner: "planner",
   examiner: "examiner",
+  templateAuthor: "template_author",
+  factExaminer: "fact_examiner",
+  entailment: "entailment_judge",
   solver: "solver",
 } as const;
 

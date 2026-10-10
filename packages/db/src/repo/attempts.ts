@@ -54,6 +54,7 @@ export async function listMasteryAttempts(db: Db, userId: string, conceptId: str
       maxHintLevel: attempt.maxHintLevel,
       variantGroup: question.variantGroup,
       isTransfer: question.isTransfer,
+      verificationTier: question.verificationTier,
       createdAt: attempt.createdAt,
     })
     .from(attempt)
@@ -67,6 +68,7 @@ export async function listMasteryAttempts(db: Db, userId: string, conceptId: str
     max_hint_level: r.maxHintLevel,
     variant_group: r.variantGroup,
     is_transfer: r.isTransfer,
+    verification_tier: r.verificationTier,
     created_at: r.createdAt.toISOString(),
   }));
 }

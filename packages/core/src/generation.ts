@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { AnswerType, Concept, Curriculum, GenerationContext, MisconceptionType, Question } from "./curriculum";
+import type { AnswerType, CompareRule, Concept, Curriculum, GenerationContext, MisconceptionType, Question, VerificationTier } from "./curriculum";
 import { rubricProblems, type Rubric } from "./rubric";
 
 // Open-topic courses (D-8): contracts shared by the generator, its verification and storage.
@@ -8,8 +8,13 @@ export const LEARNING_GOALS = ["exam", "class", "work", "curiosity"] as const;
 export type LearningGoal = (typeof LEARNING_GOALS)[number];
 export const LEVELS = ["beginner", "intermediate", "advanced"] as const;
 export type Level = (typeof LEVELS)[number];
-export const DOMAINS = ["programming", "math", "other"] as const;
+export const DOMAINS = ["programming", "math", "physics", "chemistry", "other"] as const;
 export type Domain = (typeof DOMAINS)[number];
+
+/** Domains whose answers are numbers that code can recompute, so keys come from computation and not from a model. */
+export function isQuantitative(domain: Domain): domain is "math" | "physics" | "chemistry" {
+  return domain === "math" || domain === "physics" || domain === "chemistry";
+}
 
 export const TopicRequestSchema = z.object({
   topic: z.string().trim().min(2).max(200),
@@ -81,6 +86,17 @@ export interface QuestionDraft {
    * verify it (G-010). Empty when the question is not verified by execution.
    */
   run_code: string;
+  /**
+   * Set by verification (never by the Examiner): `computed` when the key was confirmed by running code,
+   * `model_agreed` when an independent solve agreed. Unset means unverified.
+   */
+  verification_tier?: VerificationTier;
+  /** Set on drafts instantiated from a template, whose key is computed by code and compared with a tolerance. */
+  grading?: CompareRule;
+  /** Database id of the approved template row this draft was drawn from, if any. */
+  template_id?: string;
+  /** Per-instance parameter values used to render this draft, if recorded. */
+  params?: Record<string, unknown>;
 }
 
 const squash = (s: string): string => s.replace(/\s+/g, " ").trim();
@@ -103,7 +119,7 @@ export function draftProblems(d: QuestionDraft, domain: Domain): string[] {
       if (d.kind !== "exact_value") problems.push("only programming exact-value questions can be run");
       // The student must see the program that was run, or the verified key would belong to different code.
       else if (!squash(d.prompt).includes(squash(d.run_code))) problems.push("the program that is run must appear in the prompt");
-    } else if (domain === "math") {
+    } else if (isQuantitative(domain)) {
       // A hidden solution program recomputes the key. Printing a literal would "verify" any key, so it is refused.
       if (d.kind === "free_text") problems.push("only questions with a key can be computed");
       else if (PRINTS_A_LITERAL.test(d.run_code)) problems.push("the solution program must compute the answer, not print it");
@@ -121,7 +137,7 @@ export function draftProblems(d: QuestionDraft, domain: Domain): string[] {
     if (!ids.includes(d.answer)) problems.push("answer is not one of the options");
   } else if (d.kind === "exact_value") {
     if (d.answer.trim() === "" || /\s/.test(d.answer.trim())) problems.push("exact answer must be a single token");
-    else if (domain === "math" && !NUMBER.test(d.answer.trim())) problems.push("math exact answer must be a plain number");
+    else if (isQuantitative(domain) && !NUMBER.test(d.answer.trim())) problems.push("a numeric exact answer must be a plain number");
   } else {
     if (d.rubric === null) problems.push("free text needs a rubric");
     else problems.push(...rubricProblems(d.rubric));
@@ -192,6 +208,10 @@ export function questionFromDraft(
     authored_hints: d.hints,
     is_transfer: d.is_transfer,
     source: "generated",
+    ...(d.verification_tier !== undefined && { verification_tier: d.verification_tier }),
+    ...(d.grading !== undefined && { grading: d.grading }),
+    ...(d.template_id !== undefined && { template_id: d.template_id }),
+    ...(d.params !== undefined && { params: d.params }),
   };
 }
 

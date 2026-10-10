@@ -11,5 +11,5 @@
     "lint": "eslint -c ../../eslint.config.mjs src",
     "test": "bun test"
   },
-  "dependencies": { "@tutorio/core": "workspace:*" }
+  "dependencies": { "@tutorio/core": "workspace:*", "zod": "^4" }
 }

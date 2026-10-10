@@ -229,7 +229,7 @@ export function plannerPrompt(r: PlanRequest): Prompt {
   return {
     system: [
       "You are the course Planner in an adaptive tutoring system. A student has named a topic they want to learn.",
-      "domain: programming (writing or understanding code in any language), math (arithmetic through university mathematics), or other.",
+      "domain: programming (writing or understanding code in any language), math (arithmetic through university mathematics), physics (secondary-school physics, with calculations), chemistry (secondary-school chemistry, with calculations), or other. Use other for biology and every other subject.",
       "refusal: a short reason if the request is not something that can be learned and practised with questions, or must not be taught; otherwise an empty string.",
       "canonical_topic: the short, standard name of the topic (for example 'for loops in Python'), so that equivalent requests map to the same course.",
       "title: a short course title.",
@@ -245,7 +245,7 @@ export function plannerPrompt(r: PlanRequest): Prompt {
 }
 
 export interface ExamContext {
-  domain: "programming" | "math";
+  domain: "programming" | "math" | "physics" | "chemistry";
   topic: string;
   goal: string;
   level: string;
@@ -270,7 +270,9 @@ export function examinerPrompt(c: ExamContext): Prompt {
             "run_code: for an exact_value question asking what a Python program prints, the complete program exactly as shown in the prompt, using only the standard library and no input(); it is run to check your answer, which must be its whole printed output. Otherwise an empty string.",
           ].join("\n")
         : [
-            "Write maths in plain text a student can read without rendering (for example 3x^2 + 2).",
+            c.domain === "math"
+              ? "Write maths in plain text a student can read without rendering (for example 3x^2 + 2)."
+              : `Write ${c.domain} in plain text a student can read without rendering (for example v^2 = u^2 + 2as, H2SO4). State units in the question. For exact_value, ask for the number only and name the unit in the prompt. ${SCIENCE_CONSTANTS}`,
             "run_code: a short Python program that recomputes the answer from the numbers in the question, using only the standard library (use fractions.Fraction for exact arithmetic) and no input(). It is run to check your key, so it must do the work: never just print the answer.",
             "For an exact_value question it prints the answer. For a multiple_choice question it works out each option's value or claim and prints only the id of the one correct option. Leave it empty only for a question that cannot be computed.",
           ].join("\n"),
@@ -292,6 +294,144 @@ export function examinerPrompt(c: ExamContext): Prompt {
       fence("misconceptions", c.misconceptions.length === 0 ? "none" : c.misconceptions.map((m) => `${m.key}: ${m.description}`).join("\n")),
       fence("avoid", c.avoid.length === 0 ? "none" : c.avoid.join("\n---\n")),
     ].join("\n\n"),
+  };
+}
+
+/** Values WAEC and SSCE papers use, so generated questions and students' answers agree on them. */
+export const SCIENCE_CONSTANTS =
+  "Use these values: g = 9.8 m/s2; molar volume 22.4 dm3/mol at s.t.p.; Avogadro constant 6.02 x 10^23 per mol; specific heat capacity of water 4200 J/(kg K); " +
+  "atomic masses H=1, C=12, N=14, O=16, Na=23, Mg=24, Al=27, S=32, Cl=35.5, K=39, Ca=40, Fe=56, Cu=64, Zn=65.";
+
+const TEMPLATE_EXAMPLE = JSON.stringify({
+  id: "kinetic-energy",
+  kind: "multiple_choice",
+  prompt: "Find the kinetic energy of a {m} kg body moving at {v} m/s.",
+  is_transfer: false,
+  difficulty: 2,
+  params: [
+    { name: "m", type: "int", min: 1, max: 20, decimals: 0, nonzero: false },
+    { name: "v", type: "int", min: 2, max: 15, decimals: 0, nonzero: false },
+  ],
+  derived: [],
+  answer_expr: "m*v^2/2",
+  answer_format: "decimal",
+  answer_decimals: 1,
+  answer_unit: "J",
+  distractors: [
+    { misconception_key: "forgot-half", expr: "m*v^2" },
+    { misconception_key: "forgot-square", expr: "m*v/2" },
+    { misconception_key: "squared-momentum", expr: "(m*v)^2/2" },
+    { misconception_key: "squared-mass", expr: "m^2*v/2" },
+  ],
+  tolerance_rel: 0.01,
+  hints: ["Which quantity is squared in the energy formula?", "Write the formula before you substitute.", "Check the unit of your answer."],
+});
+
+export interface TemplateContext {
+  domain: "math" | "physics" | "chemistry";
+  topic: string;
+  goal: string;
+  level: string;
+  concept: { key: string; name: string; description: string };
+  misconceptions: { key: string; description: string }[];
+}
+
+/**
+ * Asks for question templates instead of questions. The model writes expressions and wording only: code computes every
+ * key, so a template that describes the wrong formula is the one failure left, which the caller's independent solve and
+ * a human review catch.
+ */
+export function templateAuthorPrompt(c: TemplateContext): Prompt {
+  return {
+    system: [
+      `You are the Template Author in an adaptive tutoring system. Write calculation question TEMPLATES for one ${c.domain} concept.`,
+      "A template is a question with random numbers. Code fills in the numbers and computes the answer from your expressions, so you must NEVER write a numeric answer yourself.",
+      "Write 3 templates: 2 practice and 1 transfer (is_transfer true: the same skill in an unfamiliar situation). Each should test a different kind of problem.",
+      "prompt: the question text with {name} placeholders for parameters and derived values; {name:signed} prints '+ 3' or '- 3' for polynomials. Write maths in plain text (3x^2 + 2).",
+      "params: each has name, type int or decimal, min, max, decimals (places for a decimal, else 0), nonzero (true to never draw 0). Choose ranges that give clean, realistic questions.",
+      "derived: values computed from params in order, used in the prompt or answer (for example a constant term built from chosen roots, so the problem always has a clean answer).",
+      "Expressions use numbers, names, + - * / ^, parentheses and the functions sqrt abs min max round floor ceil ln log10 sin cos tan (degrees), constant pi. Division is exact.",
+      "answer_expr: the correct answer as an expression. answer_format: integer, decimal (with answer_decimals) or fraction (lowest terms). answer_unit: a unit name, or an empty string.",
+      "kind: multiple_choice (wrong options come from distractors) or exact_value (the student types the number). Prefer multiple_choice for fractions; exact_value needs a plain number answer.",
+      "distractors: 4 expressions, each the wrong answer a student gets by one specific mistake, with misconception_key (use a key from the list when one fits). They must differ from the answer and from each other.",
+      "tolerance_rel: 0 for exact answers, 0.01 for rounded decimals. hints: exactly 3 graded hints with no numbers from the answer; never give the answer away.",
+      c.domain === "math"
+        ? "Write maths in plain text."
+        : `Quantities must be realistic for ${c.domain} at secondary-school level (positive lengths, sensible masses and temperatures). Put the unit of every given quantity in the prompt and the unit of the answer in answer_unit. ${SCIENCE_CONSTANTS}`,
+      `Example of one template (for a different concept): ${TEMPLATE_EXAMPLE}`,
+      DATA_RULE,
+      "Respond only with the requested JSON object.",
+    ].join("\n"),
+    user: [
+      `Domain: ${c.domain}`,
+      `Goal: ${c.goal}`,
+      `Level: ${c.level}`,
+      fence("course-topic", c.topic),
+      fence("concept", `${c.concept.name}: ${c.concept.description}`),
+      fence("misconceptions", c.misconceptions.length === 0 ? "none" : c.misconceptions.map((m) => `${m.key}: ${m.description}`).join("\n")),
+    ].join("\n\n"),
+  };
+}
+
+export interface FactExamContext {
+  subject: string;
+  level: string;
+  cards: { id: string; text: string }[];
+  /** Prompts already written, so another round does not repeat them. */
+  avoid: string[];
+}
+
+export function factExaminerPrompt(c: FactExamContext): Prompt {
+  return {
+    system: [
+      "You are the Examiner for a descriptive subject in an adaptive tutoring system. Write multiple-choice questions from fact cards.",
+      "Each question must be answerable from exactly ONE card, using only what that card says. Never use outside knowledge and never rely on what the card does not state.",
+      "card_id: the id of the card the question comes from. span: words copied EXACTLY from that card that state the correct answer.",
+      "Write 1 or 2 questions per card where the card supports them; skip a card that supports no clear question.",
+      "Options: 3 or 4 with ids a, b, c, d; answer is the id of the single correct option. Distractors are plausible mistakes a student might make and must be clearly wrong according to the cards.",
+      "hints: exactly 3 graded hints that never state the correct option. difficulty: 1 to 5 relative to the student's level.",
+      "Do not repeat any question in the avoid list.",
+      DATA_RULE,
+      "Respond only with the requested JSON object.",
+    ].join("\n"),
+    user: [
+      `Subject: ${c.subject}`,
+      `Level: ${c.level}`,
+      ...c.cards.map((card) => fence(`card ${card.id}`, card.text)),
+      fence("avoid", c.avoid.length === 0 ? "none" : c.avoid.join("\n---\n")),
+    ].join("\n\n"),
+  };
+}
+
+export interface EntailmentItem {
+  number: number;
+  card: string;
+  prompt: string;
+  options: { id: string; text: string }[];
+  claim: string;
+}
+
+export function entailmentPrompt(items: EntailmentItem[]): Prompt {
+  const body = items
+    .map((i) =>
+      [
+        `Item ${String(i.number)}:`,
+        fence(`card ${String(i.number)}`, i.card),
+        fence(`question ${String(i.number)}`, `${i.prompt}\n${i.options.map((o) => `${o.id}) ${o.text}`).join("\n")}`),
+        `Claimed answer: ${i.claim}`,
+      ].join("\n"),
+    )
+    .join("\n\n");
+  return {
+    system: [
+      "You are an independent Judge checking whether a claimed answer follows from a source card. Use ONLY the card; ignore everything else you know.",
+      "For each item: entailed if the card states or directly implies the claimed answer and no other option is equally supported; contradicted if the card shows the claimed answer is wrong or supports another option; not_stated if the card does not settle it.",
+      "quote: for entailed, the words copied exactly from the card that support the claim; otherwise an empty string.",
+      "Return one entry per item, using its number.",
+      DATA_RULE,
+      "Respond only with the requested JSON object.",
+    ].join("\n"),
+    user: body,
   };
 }
 

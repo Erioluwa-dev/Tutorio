@@ -50,6 +50,7 @@
       "version": "0.0.0",
       "dependencies": {
         "@tutorio/core": "workspace:*",
+        "zod": "^4",
       },
     },
     "packages/core": {

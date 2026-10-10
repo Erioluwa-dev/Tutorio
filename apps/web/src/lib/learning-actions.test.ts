@@ -124,7 +124,7 @@ describe("flows", () => {
   });
 
   test("generation errors get friendly messages", () => {
-    expect(friendlyMessage("topic_not_supported")).toContain("programming and maths");
+    expect(friendlyMessage("topic_not_supported")).toContain("physics and chemistry");
     expect(friendlyMessage("generation_limit")).toContain("today's limit");
     expect(friendlyMessage("generation_failed")).toContain("couldn't build");
   });

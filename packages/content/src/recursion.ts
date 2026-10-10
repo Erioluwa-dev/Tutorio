@@ -37,6 +37,7 @@ function q(s: Spec): Question {
     authored_hints: s.hints,
     is_transfer: s.transfer ?? false,
     source: "authored",
+    verification_tier: "grounded",
   };
 }
 

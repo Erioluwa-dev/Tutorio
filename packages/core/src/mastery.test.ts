@@ -28,6 +28,13 @@ describe("computeMastery", () => {
     expect(run("UNKNOWN", [at("insufficient_evidence")])).toEqual({ state: "UNKNOWN", event: null });
   });
 
+  test("unverified attempts never count as evidence", () => {
+    const a: MasteryAttempt = { ...at("correct", "g1"), verification_tier: "unverified" };
+    expect(run("UNKNOWN", [a])).toEqual({ state: "UNKNOWN", event: null });
+    const b: MasteryAttempt = { ...at("correct", "g2"), verification_tier: "computed" };
+    expect(run("INTRODUCED", [a, b]).state).toBe("DEVELOPING");
+  });
+
   test("first correct (hint 4) gives DEVELOPING", () => {
     const a = at("correct", "g1", { hint: 4 });
     const r = run("INTRODUCED", [a]);

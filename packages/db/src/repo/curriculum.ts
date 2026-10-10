@@ -72,6 +72,10 @@ function questionRow(curriculumId: string, q: Question, position: number) {
     authoredHints: q.authored_hints ?? null,
     isTransfer: q.is_transfer,
     source: q.source,
+    verificationTier: q.verification_tier ?? "unverified",
+    templateId: q.template_id ?? null,
+    params: q.params ?? null,
+    grading: q.grading ?? null,
     position,
   };
 }
@@ -166,6 +170,10 @@ export async function loadCurriculum(db: Db, slug: string): Promise<Curriculum |
     ...(r.authoredHints !== null && { authored_hints: r.authoredHints }),
     is_transfer: r.isTransfer,
     source: r.source === "generated" ? "generated" : "authored",
+    ...(r.verificationTier !== "unverified" && { verification_tier: r.verificationTier }),
+    ...(r.grading !== null && { grading: r.grading }),
+    ...(r.templateId !== null && { template_id: r.templateId }),
+    ...(r.params !== null && { params: r.params }),
   }));
   const misconceptions: MisconceptionType[] = misRows.map((r) => ({
     id: r.id,

@@ -29,6 +29,15 @@ describe("selectQuestion", () => {
   test("is deterministic", () => {
     expect(selectQuestion({ ...base, purpose: "retry" })).toEqual(selectQuestion({ ...base, purpose: "retry" }));
   });
+
+  test("excluded templates are never served while others still are", () => {
+    const tagged = { ...curriculum, questions: curriculum.questions.map((q) => ({ ...q, template_id: "tpl-bad" })) };
+    expect(selectQuestion({ ...base, curriculum: tagged, purpose: "practice", excludedTemplateIds: ["tpl-bad"] })).toBeNull();
+    const oneBad = { ...curriculum, questions: curriculum.questions.map((q) => (q.id === "bc-1" ? { ...q, template_id: "tpl-bad" } : q)) };
+    const served = selectQuestion({ ...base, curriculum: oneBad, purpose: "practice", excludedTemplateIds: ["tpl-bad"] });
+    expect(served).not.toBeNull();
+    expect(served?.id).not.toBe("bc-1");
+  });
 });
 
 describe("selectDiagnostic", () => {
@@ -54,5 +63,12 @@ describe("selectDiagnostic", () => {
   test("skips seen questions and unknown concepts", () => {
     expect(selectDiagnostic({ curriculum, conceptId: "base-case", seenQuestionIds: ["bc-1"] }).map((q) => q.id)).not.toContain("bc-1");
     expect(selectDiagnostic({ curriculum, conceptId: "ghost" })).toEqual([]);
+  });
+
+  test("excluded templates never appear in diagnostics", () => {
+    const tagged = { ...curriculum, questions: curriculum.questions.map((q) => ({ ...q, template_id: "tpl-bad" })) };
+    expect(selectDiagnostic({ curriculum: tagged, conceptId: "base-case", excludedTemplateIds: ["tpl-bad"] })).toEqual([]);
+    const served = selectDiagnostic({ curriculum, conceptId: "base-case", excludedTemplateIds: ["tpl-bad"] });
+    expect(served.length).toBeGreaterThan(0);
   });
 });
