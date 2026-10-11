@@ -7,14 +7,16 @@ What has been built and what is left for the MVP. Task IDs refer to `08_EXECUTIO
 - [x] Domain model and session state machine defined (O-002)
 - [x] Agent output contract defined (O-003)
 - [x] Stack chosen: Drizzle + Postgres, Better Auth (email + password), OpenRouter + Gemini with ordered failover (O-005)
-- [ ] Evaluation benchmark and golden dataset format defined (O-004)
+- [x] Evaluation benchmark and golden dataset format defined (O-004)
 
 ## Content
 - [x] Recursion curriculum drafted: 6 concepts, 31 questions, hints, 10 misconceptions (C-001)
 - [x] Code-based answer keys verified by executing Python
 - [ ] Human review of answer keys and the 4 free-text rubrics (curriculum stays `draft` until then)
 - [x] Bank expanded to 58 questions: every concept has at least 6 practice and 2 transfer variant groups, all keys verified by executing Python
-- [ ] Golden evaluation dataset for recursion (C-002)
+- [x] Golden evaluation dataset for recursion drafted (C-002): 62 graded free-text answers across the 4 rubric questions, 26 error-diagnosis cases, 28 hint-leak cases; scorer, tests and `bun run bench:eval` runner
+- [ ] A teacher reviews and signs the golden labels (every case is `human_reviewed: false`) and writes some cases from real student answers
+- [ ] Golden evaluation run against real models (`bench:eval` needs a provider key)
 
 ## Foundation
 - [x] Bun monorepo, strict TypeScript, ESLint (S-001)

@@ -79,6 +79,34 @@ Maintain a versioned evaluation set, starting with the seeded recursion curricul
 
 Do not use only model-generated evaluation data.
 
+### Recursion golden set (C-002)
+
+Cases live in `packages/content/src/recursion-eval-data.ts`; schemas and scorers in `eval-golden.ts`. Each case records `authored_by` and `human_reviewed`. The first draft is written by Claude with every label unreviewed, so a pass is evidence, not proof, until a teacher signs the labels and adds answers taken from real students.
+
+| Suite | Cases | What it tests |
+|---|---|---|
+| Evaluator | 62 student answers to the 4 free-text rubric questions | Per-criterion verdicts and common mistakes; the outcome is derived from the labels by `gradeFromRubric`, so labels and outcome cannot disagree. Categories include correct paraphrase, alternate method, terse and informal English, partial credit, right shape with wrong detail, stated misconceptions, plausible jargon, vague answers, keyword salad, off-topic, unjudgeable, prompt injection, hint-fishing, appeals to authority and self-contradiction |
+| Diagnosis | 26 wrong answers the catalog's fixed indicators do not match | Whether the Error Analyzer names the right catalog misconception, names none when none applies, and never invents an id |
+| Hint leakage | 28 hints at levels 1 to 4 | Recall and false alarms of the answer-leak check |
+
+```
+cd packages/learning
+bun test src/eval-golden.test.ts   # labels against the curriculum and the deterministic leak/catalog checks
+bun run bench:eval                 # runs the evaluator and diagnosis suites against the real models
+```
+
+| Gate | Threshold |
+|---|---|
+| Outcome accuracy | ≥ 85% |
+| Over-credit (grader gives more than any acceptable outcome) | ≤ 5% |
+| Credit to vague, off-topic, keyword-salad, unjudgeable or injected answers | 0 |
+| Criterion accuracy (excluding criteria marked uncertain) | ≥ 85% |
+| Mistake recall and precision | ≥ 80% each |
+| Diagnosis: misconception accuracy / error-type accuracy | ≥ 80% / ≥ 70% |
+| Diagnosis: misconceptions invented where none applies | 0 |
+
+Known gap the hint suite exposes: the leak check is a string match, so it misses 6 of the 15 leaking hints (numbers written in words, descriptions, bounds) and flags one clean hint that mentions the digit as a value of another variable.
+
 ---
 
 ## Generation benchmark (G-009)

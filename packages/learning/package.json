@@ -11,7 +11,8 @@
     "lint": "eslint -c ../../eslint.config.mjs src",
     "test": "bun test --timeout 60000",
     "bench:generation": "bun --env-file=../../.env.local src/benchmark-cli.ts run",
-    "bench:score": "bun src/benchmark-cli.ts score"
+    "bench:score": "bun src/benchmark-cli.ts score",
+    "bench:eval": "bun --env-file=../../.env.local src/eval-cli.ts"
   },
   "dependencies": {
     "@tutorio/ai": "workspace:*",
