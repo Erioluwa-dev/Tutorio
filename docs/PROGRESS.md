@@ -14,9 +14,8 @@ What has been built and what is left for the MVP. Task IDs refer to `08_EXECUTIO
 - [x] Code-based answer keys verified by executing Python
 - [ ] Human review of answer keys and the 4 free-text rubrics (curriculum stays `draft` until then)
 - [x] Bank expanded to 58 questions: every concept has at least 6 practice and 2 transfer variant groups, all keys verified by executing Python
-- [x] Golden evaluation dataset for recursion drafted (C-002): 62 graded free-text answers across the 4 rubric questions, 26 error-diagnosis cases, 28 hint-leak cases; scorer, tests and `bun run bench:eval` runner
-- [ ] A teacher reviews and signs the golden labels (every case is `human_reviewed: false`) and writes some cases from real student answers
-- [ ] Golden evaluation run against real models (`bench:eval` needs a provider key)
+- [x] Model capability eval (`bench:models`) and tutor reply suite (`bench:tutor`); first runs: flash-lite fits solver, hint, evaluator, analyzer and planner; DeepSeek fits solver, evaluator and analyzer but fails planner JSON; gemini-3.8-flash untested (free-tier quota exhausted)
+- [x] Hand-written recursion golden set removed (C-002 dropped: no self-written evaluation notes); evaluator capability is measured with code-verified probes instead (`bench:models`)
 
 ## Foundation
 - [x] Bun monorepo, strict TypeScript, ESLint (S-001)

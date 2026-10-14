@@ -5,7 +5,9 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import {
   formToObject,
+  regenerateNotesFlow,
   requestHintFlow,
+  requestNotesFlow,
   sessionStepFlow,
   startCourseFlow,
   startSessionFlow,
@@ -74,5 +76,21 @@ export async function pauseAction(sessionId: string): Promise<FormState> {
 
 export async function resumeAction(sessionId: string): Promise<FormState> {
   return step("resume", sessionId);
+}
+
+function notesPath(courseId: string, conceptId: string): string {
+  return `/courses/${courseId}/concepts/${conceptId}`;
+}
+
+export async function requestNotesAction(courseId: string, conceptId: string): Promise<FormState> {
+  const outcome = await authed((userId) => requestNotesFlow(getLearning(), userId, { courseId, conceptId }));
+  if (outcome.ok) revalidatePath(notesPath(courseId, conceptId));
+  return { error: outcome.ok ? null : outcome.message };
+}
+
+export async function regenerateNotesAction(courseId: string, conceptId: string): Promise<FormState> {
+  const outcome = await authed((userId) => regenerateNotesFlow(getLearning(), userId, { courseId, conceptId }));
+  if (outcome.ok) revalidatePath(notesPath(courseId, conceptId));
+  return { error: outcome.ok ? null : outcome.message };
 }
 

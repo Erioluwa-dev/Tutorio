@@ -41,6 +41,8 @@ const FRIENDLY: Record<LearningErrorCode, string> = {
   topic_not_supported: "For now Tutorio can build courses on programming, maths, physics and chemistry topics. Try a topic in one of those.",
   generation_failed: "We couldn't build a reliable course for that topic. Try rephrasing it, or try again later.",
   generation_limit: "You've reached today's limit for new courses. Topics other students have already started still work.",
+  notes_locked: "Study notes unlock once you've started developing this concept. Keep practicing.",
+  notes_limit: "You've reached today's limit for study notes. Try again tomorrow.",
 };
 
 const GENERIC = "Something went wrong. Please try again.";
@@ -122,6 +124,7 @@ const answerSchema = z.union([
 const hintSchema = z.object({ questionId: id, confirmFullSolution: z.boolean().optional() });
 const startSessionSchema = z.object({ courseId: id, targetConceptId: id.optional() });
 const sessionIdSchema = id;
+const notesSchema = z.object({ courseId: id, conceptId: id });
 
 /** Empty form fields arrive as "" and mean "not provided". */
 export function formToObject(form: FormData): Record<string, unknown> {
@@ -203,6 +206,26 @@ export async function requestHintFlow(
 }
 
 export type SessionStep = "continue" | "pause" | "resume";
+
+export async function requestNotesFlow(
+  learning: LearningService,
+  userId: string,
+  raw: unknown,
+): Promise<Outcome<null>> {
+  const parsed = notesSchema.safeParse(raw);
+  if (!parsed.success) return invalid();
+  return fromResult(await learning.requestStudyNote(userId, parsed.data.courseId, parsed.data.conceptId), () => null);
+}
+
+export async function regenerateNotesFlow(
+  learning: LearningService,
+  userId: string,
+  raw: unknown,
+): Promise<Outcome<null>> {
+  const parsed = notesSchema.safeParse(raw);
+  if (!parsed.success) return invalid();
+  return fromResult(await learning.regenerateStudyNote(userId, parsed.data.courseId, parsed.data.conceptId), () => null);
+}
 
 export async function sessionStepFlow(
   learning: LearningService,

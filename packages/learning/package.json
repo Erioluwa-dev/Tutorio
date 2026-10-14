@@ -12,7 +12,8 @@
     "test": "bun test --timeout 60000",
     "bench:generation": "bun --env-file=../../.env.local src/benchmark-cli.ts run",
     "bench:score": "bun src/benchmark-cli.ts score",
-    "bench:eval": "bun --env-file=../../.env.local src/eval-cli.ts"
+    "bench:models": "bun --env-file=../../.env.local src/model-eval/cli.ts",
+    "bench:tutor": "bun --env-file=../../.env.local src/tutor-eval/cli.ts"
   },
   "dependencies": {
     "@tutorio/ai": "workspace:*",

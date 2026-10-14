@@ -12,7 +12,7 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
-import type { AnswerType, CompareRule, GenerationContext, MasteryEvent as CoreMasteryEvent, Rubric, SessionState, VerificationTier } from "@tutorio/core";
+import type { AnswerType, CompareRule, GenerationContext, MasteryEvent as CoreMasteryEvent, Rubric, SessionState, StudyNoteContent, VerificationTier, VisualSpec } from "@tutorio/core";
 
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 const createdAt = () => ts("created_at").notNull().defaultNow();
@@ -409,5 +409,26 @@ export const entailmentReview = pgTable(
     uniqueIndex("entailment_review_pair_uq").on(t.factCardId, t.questionId),
     index("entailment_review_status_idx").on(t.status),
     index("entailment_review_card_idx").on(t.factCardId),
+  ],
+);
+
+/** Per-concept study note (N-001): Teacher-written on request, grounded in verified material. */
+export const studyNote = pgTable(
+  "study_note",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    conceptId: text("concept_id").notNull().references(() => concept.id, { onDelete: "cascade" }),
+    content: jsonb("content").$type<StudyNoteContent>().notNull(),
+    visual: jsonb("visual").$type<VisualSpec>(),
+    groundedHash: text("grounded_hash").notNull(),
+    model: text("model"),
+    traceId: text("trace_id"),
+    createdAt: createdAt(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [
+    uniqueIndex("study_note_user_concept_uq").on(t.userId, t.conceptId),
+    index("study_note_user_idx").on(t.userId),
   ],
 );

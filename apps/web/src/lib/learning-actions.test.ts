@@ -3,6 +3,8 @@ import type { LearningService } from "@tutorio/learning";
 import {
   formToObject,
   friendlyMessage,
+  regenerateNotesFlow,
+  requestNotesFlow,
   sessionStepFlow,
   startCourseFlow,
   submitAnswerFlow,
@@ -29,6 +31,8 @@ function fakeService(calls: Call[], failWith?: "conflict" | "not_found"): Learni
   const startTopicCourse = record("startTopicCourse");
   const startSession = record("startSession");
   const submitAnswer = record("submitAnswer");
+  const requestStudyNote = record("requestStudyNote");
+  const regenerateStudyNote = record("regenerateStudyNote");
   const step = record("step");
   return {
     startCourse: (u, i) => (startCourse(u, i), reply("course-1")),
@@ -41,6 +45,10 @@ function fakeService(calls: Call[], failWith?: "conflict" | "not_found"): Learni
     requestHint: () => reply({ level: 1, text: "t", fallback: false }),
     getView: () => reply(null as never),
     getDashboard: () => Promise.reject(new Error("unused")),
+    getStudyNote: () => reply(null),
+    requestStudyNote: (u, c, k) => (requestStudyNote(u, c, k), reply(null as never)),
+    regenerateStudyNote: (u, c, k) => (regenerateStudyNote(u, c, k), reply(null as never)),
+    exportStudyNote: () => reply({ title: "t", markdown: "m" }),
   };
 }
 
@@ -142,5 +150,15 @@ describe("flows", () => {
     const out = await sessionStepFlow(fakeService([], "conflict"), "u1", "continue", "s1");
     expect(out).toEqual({ ok: false, message: friendlyMessage("conflict"), refresh: true });
     expect(JSON.stringify(out)).not.toContain("INTERNAL");
+  });
+
+  test("notes flows reach the service and lock messages are friendly", async () => {
+    const calls: Call[] = [];
+    const svc = fakeService(calls);
+    expect(await requestNotesFlow(svc, "u1", { courseId: "c1", conceptId: "k1" })).toEqual({ ok: true, value: null });
+    expect(await regenerateNotesFlow(svc, "u1", { courseId: "c1", conceptId: "k1" })).toEqual({ ok: true, value: null });
+    expect(calls.map((c) => c.method)).toEqual(["requestStudyNote", "regenerateStudyNote"]);
+    expect(friendlyMessage("notes_locked")).toContain("unlock");
+    expect(friendlyMessage("notes_limit")).toContain("today's limit");
   });
 });

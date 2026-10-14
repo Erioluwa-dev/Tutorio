@@ -17,6 +17,8 @@ export interface RunRecord {
   tokensOut: number;
   costEstimate: number;
   error?: string;
+  /** From the provider's `Retry-After` header on a 429, when one was sent. */
+  retryAfterMs?: number;
 }
 
 export interface CallInput<T extends z.ZodType> {
@@ -194,6 +196,7 @@ export function createGateway(opts: GatewayOptions) {
             : failKind === "invalid_json" || failKind === "schema_mismatch"
               ? "invalid_output"
               : "failed";
+        const wait = res.ok ? undefined : res.retryAfterMs;
         const run: RunRecord = {
           ...base,
           status,
@@ -201,6 +204,7 @@ export function createGateway(opts: GatewayOptions) {
           tokensOut,
           costEstimate: cost(target, tokensIn, tokensOut),
           error: failKind + detail,
+          ...(wait === undefined ? {} : { retryAfterMs: wait }),
         };
         runs.push(run);
         emit(run);

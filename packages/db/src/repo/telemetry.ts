@@ -1,4 +1,4 @@
-import { and, count, desc, eq, isNull } from "drizzle-orm";
+import { and, count, countDistinct, desc, eq, gte, isNull } from "drizzle-orm";
 import type { Db } from "../client";
 import { agentRun, learningRecommendation } from "../schema";
 import { newId } from "./ids";
@@ -37,12 +37,20 @@ export async function insertAgentRun(db: Db, input: NewAgentRun): Promise<typeof
 }
 
 /** Model calls made outside any session (course generation), counted by role and status. */
-export async function countGenerationRuns(db: Db): Promise<{ role: string; status: string; count: number }[]> {
-  const rows = await db
+export async function countGenerationRuns(db: Db): Promise<{ role: string; status: string; count: number }[]> {  const rows = await db
     .select({ role: agentRun.role, status: agentRun.status, count: count() })
     .from(agentRun)
     .where(isNull(agentRun.sessionId))
     .groupBy(agentRun.role, agentRun.status)
     .orderBy(agentRun.role, agentRun.status);
   return rows.map((r) => ({ role: r.role, status: r.status, count: r.count }));
+}
+
+/** Distinct model-call traces for one user, role and window; backs the per-day notes budget. */
+export async function countUserAgentTraces(db: Db, userId: string, role: string, since: Date): Promise<number> {
+  const [row] = await db
+    .select({ count: countDistinct(agentRun.traceId) })
+    .from(agentRun)
+    .where(and(eq(agentRun.userId, userId), eq(agentRun.role, role), gte(agentRun.createdAt, since)));
+  return row?.count ?? 0;
 }

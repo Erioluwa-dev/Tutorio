@@ -180,7 +180,7 @@ Spaced review (unlocks MASTERED). A PROFICIENT concept is due for review 7 days 
 Review screens. Show due reviews on the dashboard and serve them in a session (the policy and storage exist; the screens do not yet).
 
 ### N-001
-Study notes. A student can ask the Teacher for a per-concept study summary and export it. Notes are grounded in the verified question bank and the misconception catalog, not free generation. Starts after G-013.
+Study notes. A student can ask the Teacher for a per-concept study summary and export it. Notes are grounded in the verified question bank and the misconception catalog, not free generation. The G-013 dependency is relaxed: notes need no review-screen code. Notes gate on DEVELOPING or higher, cap at 10 per day, and render an allowlisted visual set as deterministic SVG.
 
 ## Phase 3c — Screens
 

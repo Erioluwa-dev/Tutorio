@@ -94,7 +94,8 @@ export default async function DashboardPage() {
                 <ul className="plain">
                   {course.mastery.map((m) => (
                     <li key={m.conceptId}>
-                      {m.name} <MasteryBadge state={m.state} />
+                      {m.name} <MasteryBadge state={m.state} />{" "}
+                      <Link href={`/courses/${course.courseId}/concepts/${m.conceptId}`}>Study notes</Link>
                     </li>
                   ))}
                 </ul>

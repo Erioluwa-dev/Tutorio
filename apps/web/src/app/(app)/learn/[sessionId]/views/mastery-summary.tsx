@@ -1,4 +1,5 @@
 import type { AttemptOutcome, MasterySummaryView } from "@tutorio/learning";
+import Link from "next/link";
 import { continueAction } from "@/app/actions";
 import { MasteryBadge } from "../../../_components/mastery-badge";
 import { StepButton } from "../../../_components/step-button";
@@ -37,6 +38,9 @@ export function MasterySummary({ view }: { view: MasterySummaryView }) {
         </section>
       )}
       {view.bankExhausted && <p className="notice">You have seen all the practice questions for this concept.</p>}
+      <p>
+        <Link href={`/courses/${view.courseId}/concepts/${view.conceptId}`}>Study notes for {view.conceptName}</Link>
+      </p>
       <section aria-labelledby="next-heading">
         <h3 id="next-heading">Recommended next step</h3>
         <p>

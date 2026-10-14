@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { TeacherVisualSchema } from "@tutorio/core";
 
 /** Every agent returns the 03 contract; student-facing text lives inside `result`. */
 function contract<R extends z.ZodType>(result: R) {
@@ -150,10 +151,29 @@ export type EntailmentOutput = z.infer<typeof EntailmentSchema>;
 export const SolverSchema = contract(z.object({ answers: z.array(z.object({ number: z.number().int(), answer: z.string() })) }));
 export type SolverOutput = z.infer<typeof SolverSchema>;
 
+// Study notes (N-001). Flat like the generation schemas: empty strings and arrays mean "none".
+// The worked example is verified in code afterwards (bank reuse, code run, or Solver agreement).
+export const NotesSchema = contract(
+  z.object({
+    tldr: z.string(),
+    key_ideas: z.array(z.string()),
+    worked_example_prompt: z.string(),
+    worked_example_answer: z.string(),
+    worked_example_steps: z.array(z.string()),
+    /** Id of the example-pool question reused, or empty for a fresh example. */
+    source_question_id: z.string(),
+    pitfalls: z.array(z.object({ misconception_id: z.string(), text: z.string() })),
+    try_next: z.string(),
+    visual: TeacherVisualSchema,
+  }),
+);
+export type NotesOutput = z.infer<typeof NotesSchema>;
+
 export const ROLES = {
   teach: "teacher.explain",
   reteach: "teacher.reteach",
   hint: "teacher.hint",
+  notes: "teacher.notes",
   evaluator: "evaluator",
   errorAnalyzer: "error_analyzer",
   planner: "planner",

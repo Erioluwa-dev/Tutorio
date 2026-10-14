@@ -1,5 +1,5 @@
 import type { Gateway } from "@tutorio/ai";
-import type { AnswerType, LearningGoal, Level, MasteryState, NextActionKind } from "@tutorio/core";
+import type { AnswerType, LearningGoal, Level, MasteryState, NextActionKind, StudyNoteContent, VisualSpec } from "@tutorio/core";
 import type { Db } from "@tutorio/db";
 import type { RunBuffer } from "./env";
 import type { GenerationLimits, GenerationStats } from "./generation";
@@ -45,7 +45,9 @@ export type LearningErrorCode =
   | "conflict"
   | "topic_not_supported"
   | "generation_failed"
-  | "generation_limit";
+  | "generation_limit"
+  | "notes_locked"
+  | "notes_limit";
 
 export interface LearningError {
   code: LearningErrorCode;
@@ -293,6 +295,14 @@ export interface RequestHintInput {
   confirmFullSolution?: boolean;
 }
 
+export interface StudyNoteView {
+  conceptName: string;
+  content: StudyNoteContent;
+  visual: VisualSpec | null;
+  outOfDate: boolean;
+  updatedAt: string;
+}
+
 export interface LearningService {
   startCourse(userId: string, input: StartCourseInput): Promise<Result<string>>;
   /** Finds or generates a course for any topic (D-8); the target is the topic's own concept. */
@@ -305,4 +315,8 @@ export interface LearningService {
   pause(userId: string, sessionId: string): Promise<Result<SessionView>>;
   resume(userId: string, sessionId: string): Promise<Result<SessionView>>;
   getDashboard(userId: string): Promise<Dashboard>;
+  getStudyNote(userId: string, courseId: string, conceptId: string): Promise<Result<StudyNoteView | null>>;
+  requestStudyNote(userId: string, courseId: string, conceptId: string): Promise<Result<StudyNoteView>>;
+  regenerateStudyNote(userId: string, courseId: string, conceptId: string): Promise<Result<StudyNoteView>>;
+  exportStudyNote(userId: string, courseId: string, conceptId: string): Promise<Result<{ title: string; markdown: string }>>;
 }

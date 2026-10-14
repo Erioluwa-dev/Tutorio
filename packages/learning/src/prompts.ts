@@ -1,4 +1,5 @@
 import type { Concept, GradingMode, MisconceptionType, Question, Rubric, RubricProfile } from "@tutorio/core";
+import type { NotesBundle } from "./notes/bundle";
 
 export interface Prompt {
   system: string;
@@ -440,7 +441,6 @@ export interface SolveItem {
   prompt: string;
   options: { id: string; text: string }[];
 }
-
 export function solverPrompt(items: SolveItem[]): Prompt {
   const body = items
     .map((i) => {
@@ -458,5 +458,36 @@ export function solverPrompt(items: SolveItem[]): Prompt {
       "Respond only with the requested JSON object.",
     ].join("\n"),
     user: fence("questions", body),
+  };
+}
+
+export function notesPrompt(b: NotesBundle): Prompt {
+  const examples =
+    b.examples.length === 0
+      ? "none yet: leave source_question_id empty and write a small fresh example"
+      : b.examples.map((e) => `[${e.id}] ${e.prompt}\nAnswer: ${e.answer}`).join("\n\n");
+  const catalog =
+    b.misconceptions.length === 0
+      ? "none"
+      : b.misconceptions.map((m) => `${m.id}${m.active ? " (you have shown this)" : ""}: ${m.description}`).join("\n");
+  return {
+    system: [
+      "You are the Teacher in an adaptive tutoring system, writing study notes for one concept the student asked to revise.",
+      "tldr: 1-2 sentences. key_ideas: 3 to 5 short bullets of what matters most.",
+      "Worked example: prefer reusing one example from the list by its id (source_question_id); only write a fresh one when none fits, with short steps that show the working. Never invent a question id.",
+      "pitfalls: short warnings drawn only from the misconception list, with its id; empty array when none apply.",
+      "try_next: one sentence pointing at what to practise next. Never state an answer to an unseen question.",
+      "visual: one of none, flow, table, timeline (labels only, short; numbers must already appear in the concept or examples), or call-stack / recursion-tree to request a diagram traced from one listed example (set source_question_id to that example).",
+      "Write for a beginner. Be concise: no essays.",
+      DATA_RULE,
+      STYLE,
+    ].join("\n"),
+    user: [
+      `Concept: ${b.concept.name}`,
+      fence("concept-description", b.concept.description),
+      fence("prerequisites", b.prerequisites.length === 0 ? "none" : b.prerequisites.map((p) => `${p.name}=${p.state}`).join("\n")),
+      fence("misconceptions", catalog),
+      fence("examples", examples),
+    ].join("\n\n"),
   };
 }

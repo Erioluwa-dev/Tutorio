@@ -16,7 +16,7 @@ export type ProviderErrorKind = "timeout" | "network" | "http_429" | "http_5xx" 
 
 export type ProviderResult =
   | { ok: true; content: string; tokensIn: number; tokensOut: number }
-  | { ok: false; kind: ProviderErrorKind; status?: number };
+  | { ok: false; kind: ProviderErrorKind; status?: number; retryAfterMs?: number };
 
 export interface Provider {
   name: string;
@@ -42,6 +42,19 @@ export interface OpenAICompatibleOptions {
 
 function num(v: unknown): number {
   return typeof v === "number" && Number.isFinite(v) ? v : 0;
+}
+
+/**
+ * Milliseconds until a 429 may be retried, from the `Retry-After` response header (seconds or an HTTP date).
+ * Undefined when the header is absent or unparsable; the caller decides the fallback backoff.
+ */
+function retryAfterMs(headers: Headers): number | undefined {
+  const raw = headers.get("retry-after");
+  if (raw === null) return undefined;
+  const s = raw.trim();
+  if (/^\d+$/.test(s)) return Number(s) * 1000;
+  const at = Date.parse(s);
+  return Number.isNaN(at) ? undefined : Math.max(0, at - Date.now());
 }
 
 export function openAICompatibleProvider(opts: OpenAICompatibleOptions): Provider {
@@ -83,7 +96,8 @@ ${JSON.stringify(req.jsonSchema)}` : req.system },
         if (!res.ok) {
           const kind: ProviderErrorKind =
             res.status === 429 ? "http_429" : res.status >= 500 ? "http_5xx" : "http_4xx";
-          return { ok: false, kind, status: res.status };
+          const wait = retryAfterMs(res.headers);
+          return { ok: false, kind, status: res.status, ...(wait === undefined ? {} : { retryAfterMs: wait }) };
         }
         const data: unknown = await res.json();
         const d = data as {

@@ -16,6 +16,7 @@ import {
   createSession as insertSession,
   getCourse,
   getSession,
+  getStudyNote as loadStudyNote,
   listCourses,
   listMasteryEvents,
   listMasteryRecords,
@@ -69,9 +70,12 @@ import type {
   LearningServiceOptions,
   Result,
   SessionView,
+  StudyNoteView,
 } from "./types";
 import { buildView } from "./view";
 import { courseForTopic, DEFAULT_GENERATION_LIMITS, topUpConcept, type GenerationLimits } from "./generation";
+import { buildNote, currentHash } from "./notes/service";
+import { noteMarkdown } from "./notes/markdown";
 
 const DEFAULT_MAX_LLM_CALLS = 60;
 const MAX_RESPONSE_CHARS = 4000;
@@ -707,6 +711,63 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     return commitStep(ctx, scopeFor(ctx), { state: r.state, ext: ctx.ext });
   }
 
+  async function notesContext(
+    userId: string,
+    courseId: string,
+    conceptId: string,
+  ): Promise<Result<{ curriculum: Curriculum; conceptId: string }>> {
+    const course = await getCourse(db, userId, courseId);
+    if (course === null) return fail("not_found", "course not found");
+    const curriculum = await env.curriculum(course.curriculumSlug);
+    if (curriculum === null) return fail("curriculum_not_found", "curriculum not found");
+    if (conceptOf(curriculum, conceptId) === null) return fail("not_found", "concept not found");
+    return ok({ curriculum, conceptId });
+  }
+
+  async function getStudyNoteView(userId: string, courseId: string, conceptId: string): Promise<Result<StudyNoteView | null>> {
+    const ctx = await notesContext(userId, courseId, conceptId);
+    if (!ctx.ok) return ctx;
+    const stored = await loadStudyNote(db, userId, conceptId);
+    if (stored === null) return ok(null);
+    const concept = conceptOf(ctx.value.curriculum, conceptId);
+    if (concept === null) return fail("not_found", "concept not found");
+    const hash = await currentHash(env, userId, ctx.value.curriculum, concept);
+    return ok({ conceptName: concept.name, content: stored.content, visual: stored.visual, outOfDate: stored.groundedHash !== hash, updatedAt: stored.updatedAt.toISOString() });
+  }
+
+  async function buildNoteView(userId: string, courseId: string, conceptId: string, force: boolean): Promise<Result<StudyNoteView>> {
+    const ctx = await notesContext(userId, courseId, conceptId);
+    if (!ctx.ok) return ctx;
+    const concept = conceptOf(ctx.value.curriculum, conceptId);
+    if (concept === null) return fail("not_found", "concept not found");
+    const built = await buildNote(env, { userId, sessionId: null, budgetExceeded: false }, ctx.value.curriculum, concept, force);
+    if (!built.ok) {
+      return built.code === "notes_locked"
+        ? fail("notes_locked", "study notes unlock once the concept is developing")
+        : fail("notes_limit", "daily notes limit reached; try again tomorrow");
+    }
+    const stored = await loadStudyNote(db, userId, conceptId);
+    if (stored === null) {
+      return ok({ conceptName: concept.name, content: built.note.content, visual: built.note.visual, outOfDate: false, updatedAt: env.now().toISOString() });
+    }
+    const hash = await currentHash(env, userId, ctx.value.curriculum, concept);
+    return ok({ conceptName: concept.name, content: stored.content, visual: stored.visual, outOfDate: stored.groundedHash !== hash, updatedAt: stored.updatedAt.toISOString() });
+  }
+
+  async function exportStudyNote(
+    userId: string,
+    courseId: string,
+    conceptId: string,
+  ): Promise<Result<{ title: string; markdown: string }>> {
+    const ctx = await notesContext(userId, courseId, conceptId);
+    if (!ctx.ok) return ctx;
+    const concept = conceptOf(ctx.value.curriculum, conceptId);
+    if (concept === null) return fail("not_found", "concept not found");
+    const stored = await loadStudyNote(db, userId, conceptId);
+    if (stored === null) return fail("not_found", "no study notes for this concept yet");
+    return ok({ title: `${concept.name} study notes`, markdown: noteMarkdown(concept.name, stored.content, stored.visual) });
+  }
+
   async function getDashboard(userId: string): Promise<Dashboard> {
     const courses = await listCourses(db, userId);
     const records = await listMasteryRecords(db, userId);
@@ -823,5 +884,9 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     pause: (userId, sessionId) => pauseResume(userId, sessionId, "pause"),
     resume: (userId, sessionId) => pauseResume(userId, sessionId, "resume"),
     getDashboard,
+    getStudyNote: getStudyNoteView,
+    requestStudyNote: (userId, courseId, conceptId) => buildNoteView(userId, courseId, conceptId, false),
+    regenerateStudyNote: (userId, courseId, conceptId) => buildNoteView(userId, courseId, conceptId, true),
+    exportStudyNote,
   };
 }

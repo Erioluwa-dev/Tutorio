@@ -8,3 +8,4 @@ export * from "./selection";
 export * from "./next-action";
 export * from "./template";
 export * from "./fact-card";
+export * from "./study-note";

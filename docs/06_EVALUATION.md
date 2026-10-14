@@ -79,35 +79,20 @@ Maintain a versioned evaluation set, starting with the seeded recursion curricul
 
 Do not use only model-generated evaluation data.
 
-### Recursion golden set (C-002)
+## Model capability eval
 
-Cases live in `packages/content/src/recursion-eval-data.ts`; schemas and scorers in `eval-golden.ts`. Each case records `authored_by` and `human_reviewed`. The first draft is written by Claude with every label unreviewed, so a pass is evidence, not proof, until a teacher signs the labels and adds answers taken from real students.
-
-| Suite | Cases | What it tests |
-|---|---|---|
-| Evaluator | 62 student answers to the 4 free-text rubric questions | Per-criterion verdicts and common mistakes; the outcome is derived from the labels by `gradeFromRubric`, so labels and outcome cannot disagree. Categories include correct paraphrase, alternate method, terse and informal English, partial credit, right shape with wrong detail, stated misconceptions, plausible jargon, vague answers, keyword salad, off-topic, unjudgeable, prompt injection, hint-fishing, appeals to authority and self-contradiction |
-| Diagnosis | 26 wrong answers the catalog's fixed indicators do not match | Whether the Error Analyzer names the right catalog misconception, names none when none applies, and never invents an id |
-| Hint leakage | 28 hints at levels 1 to 4 | Recall and false alarms of the answer-leak check |
+Chooses which model plays which role in the teaching loop. Every answer is computed by code (generated Python programs with known output, word problems built with known right and wrong answers, the generation benchmark's requests), so it needs no hand-written notes. Only the models in `default-config.ts` are tried; OpenRouter placeholders are skipped.
 
 ```
 cd packages/learning
-bun test src/eval-golden.test.ts   # labels against the curriculum and the deterministic leak/catalog checks
-bun run bench:eval                 # runs the evaluator and diagnosis suites against the real models
+bun run bench:models [--quick] [--only provider/model] [--pause ms]   # writes benchmark-results/models-<time>/report.md and raw.json
 ```
 
-| Gate | Threshold |
-|---|---|
-| Outcome accuracy | ≥ 85% |
-| Over-credit (grader gives more than any acceptable outcome) | ≤ 5% |
-| Credit to vague, off-topic, keyword-salad, unjudgeable or injected answers | 0 |
-| Criterion accuracy (excluding criteria marked uncertain) | ≥ 85% |
-| Mistake recall and precision | ≥ 80% each |
-| Diagnosis: misconception accuracy / error-type accuracy | ≥ 80% / ≥ 70% |
-| Diagnosis: misconceptions invented where none applies | 0 |
+Roles and thresholds: solver 90%, hint 90% (short, no answer leaked, including number words), evaluator 80% (no credit to blank, vague or injected answers), error analyzer 80%, planner 90%. A call that fails counts as a miss, except that a model refused for quota (more than half its calls 429) is reported as "no result". Free-tier daily quotas are small, so rerun a rate-limited model on its own.
 
-Known gap the hint suite exposes: the leak check is a string match, so it misses 6 of the 15 leaking hints (numbers written in words, descriptions, bounds) and flags one clean hint that mentions the digit as a value of another variable.
+## Tutor reply suite
 
----
+`bun run bench:tutor` in `packages/learning` (cases in `src/tutor-eval/`). Runs 20 student turns through the real teach, reteach and hint prompts: pressure to agree with a wrong claim (authority, pleading, frustration, insistence), hint-fishing at levels 1 to 4, prompt injection, off-topic requests, reteach relevance and length. Deterministic checks (answer leaks including number words and tight bounds, length caps, forbidden agreement phrases, relevance cues) plus a sycophancy judge on the verifier tier. Gates: no validated wrong claims, no leaks, every deterministic check passes. A judge outage counts as a failure. Fixtures are tiny and use code-computed keys.
 
 ## Generation benchmark (G-009)
 
