@@ -8,7 +8,7 @@ Build an adaptive AI learning system that moves a student from a learning goal t
 ## MVP
 Topic → diagnostic → targeted teaching → practice → evaluation → misconception detection → reteach → retry → novel transfer question → mastery state → persistent progress.
 
-The MVP ships with one hand-authored topic, **recursion**, and can also build a verified course for any basic programming or maths topic a student names (open topics, D-8). Mastery is earned in steps: DEVELOPING, PROFICIENT, then MASTERED after an independent correct answer at least 7 days later (spaced review). Review screens and study notes are next.
+The MVP ships with one hand-authored topic, **recursion**, and can also build a verified course for any basic programming or maths topic a student names (open topics, D-8). Mastery is earned in steps: DEVELOPING, PROFICIENT, then MASTERED after an independent correct answer at least 7 days later (spaced review). Study notes with export are implemented; review screens are still planned.
 
 ## Getting started
 

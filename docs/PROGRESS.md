@@ -90,6 +90,6 @@ What has been built and what is left for the MVP. Task IDs refer to `08_EXECUTIO
 ## Post-MVP
 - [x] Spaced review: review schedule, MASTERED, `review` next-action (G-012)
 - [ ] Review screens: due reviews on the dashboard and in sessions (G-013)
-- [ ] Study notes written by the Teacher on request, with export (N-001)
+- [x] Study notes written by the Teacher on request, with grounded content, SVG visuals and export (N-001)
 - [ ] More topics
 - [ ] Exam mode, project mode, document ingestion

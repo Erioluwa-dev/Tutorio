@@ -121,11 +121,15 @@ Session of 2026-10-10. Starting point: `main` at `d000c27`, the generation bench
 ### 16. Docs and release
 README rewritten for the current state; PROGRESS, plan, task board, data model and PRD updated for G-011 to G-013 and N-001. Committed and pushed to `main` at the owner's explicit request, after confirming the branch.
 
+### 17. Study notes shipped (N-001)
+**Built.** Students can request grounded per-concept study notes with deterministic SVG visuals and export. Notes use verified course material and misconception data, are persisted, and have generation/leak checks.
+**Status.** N-001 is complete. G-013 (due-review screens) remains open; study notes do not depend on those screens.
+
 ## Open items
 
 - A human must sample the key review (flagged rows plus a random 30).
 - Gemini 3.8 Flash could not be assessed; a better Gemini quota would remove the constant fallback.
-- Review screens (G-013), then notes (N-001), then the pre/post study.
+- Review screens (G-013), then the pre/post study.
 - Student-behaviour flagging and a report-question button (G-011, post-launch).
 - Free-text rubrics were not reviewed.
 - The gateway does not retry on 429; decide whether it should.
