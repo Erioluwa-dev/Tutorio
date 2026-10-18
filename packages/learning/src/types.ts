@@ -242,6 +242,7 @@ export interface DashboardRecommendation {
   action: string;
   conceptId: string;
   conceptName: string;
+  courseId: string | null;
   reason: string;
   sessionId: string | null;
   createdAt: string;
@@ -256,8 +257,16 @@ export interface DashboardSession {
   startedAt: string;
 }
 
+export interface DashboardDueReview {
+  courseId: string;
+  conceptId: string;
+  conceptName: string;
+}
+
 export interface Dashboard {
   courses: DashboardCourse[];
+  /** Reviews due now that still have an unseen practice question, grouped by enrolled course. */
+  dueReviews: DashboardDueReview[];
   weakAreas: { concepts: DashboardWeakConcept[]; misconceptions: DashboardMisconception[] };
   recentActivity: DashboardActivity[];
   nextRecommendedAction: DashboardRecommendation | null;

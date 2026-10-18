@@ -22,6 +22,7 @@ const ACTIONS: Record<string, string> = {
   practice: "Practice",
   prerequisite_check: "Review a prerequisite for",
   advance: "Move on to",
+  review: "Review",
   complete: "Finish up",
 };
 
@@ -31,8 +32,9 @@ function Recommendation({ dashboard }: { dashboard: Dashboard }) {
   const rec = dashboard.nextRecommendedAction;
   if (rec === null) return null;
   const resumable = dashboard.resumableSessions.find((s) => s.sessionId === rec.sessionId);
-  const course =
-    dashboard.courses.find((c) => c.mastery.some((m) => m.conceptId === rec.conceptId)) ?? dashboard.courses[0];
+  const course = dashboard.courses.find((c) => c.courseId === rec.courseId) ??
+    dashboard.courses.find((c) => c.mastery.some((m) => m.conceptId === rec.conceptId)) ??
+    dashboard.courses[0];
   return (
     <section aria-labelledby="next-heading">
       <h2 id="next-heading">Next step</h2>
@@ -62,6 +64,9 @@ export default async function DashboardPage() {
   return (
     <>
       <h1>Welcome, {session.user.name}</h1>
+      <p>
+        <Link className="button" href="/courses/new">Start a new course</Link>
+      </p>
       {dashboard.courses.length === 0 ? (
         <section aria-labelledby="start-heading">
           <h2 id="start-heading">Start learning something new</h2>
@@ -71,6 +76,21 @@ export default async function DashboardPage() {
       ) : (
         <>
           <Recommendation dashboard={dashboard} />
+
+          <section aria-labelledby="reviews-heading">
+            <h2 id="reviews-heading">Reviews due</h2>
+            {dashboard.dueReviews.length === 0 ? (
+              <p>No reviews are due right now.</p>
+            ) : (
+              <ul>
+                {dashboard.dueReviews.map((review) => (
+                  <li key={`${review.courseId}:${review.conceptId}`}>
+                    {review.conceptName} <StartSessionForm courseId={review.courseId} conceptId={review.conceptId} label="Practice due concept" />
+                  </li>
+                ))}
+              </ul>
+            )}
+          </section>
 
           {dashboard.resumableSessions.length > 0 && (
             <section aria-labelledby="resume-heading">
@@ -90,7 +110,7 @@ export default async function DashboardPage() {
             <h2 id="courses-heading">Your progress</h2>
             {dashboard.courses.map((course) => (
               <article key={course.courseId}>
-                <h3>{course.title}</h3>
+                <h3><Link href={`/courses/${course.courseId}`}>{course.title}</Link></h3>
                 <ul className="plain">
                   {course.mastery.map((m) => (
                     <li key={m.conceptId}>

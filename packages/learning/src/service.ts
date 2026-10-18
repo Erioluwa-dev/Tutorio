@@ -771,6 +771,8 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
   async function getDashboard(userId: string): Promise<Dashboard> {
     const courses = await listCourses(db, userId);
     const records = await listMasteryRecords(db, userId);
+    const seen = await seenQuestions(db, userId);
+    const retiredTemplateIds = new Set(await listRetiredTemplateIds(db));
     const curricula = new Map<string, Curriculum>();
     for (const c of courses) {
       const cur = await env.curriculum(c.curriculumSlug);
@@ -780,6 +782,16 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     for (const cur of curricula.values()) for (const k of cur.concepts) names.set(k.id, k.name);
     const nameOf = (id: string): string => names.get(id) ?? id;
     const stateOf = (id: string) => records.find((r) => r.conceptId === id)?.state ?? "UNKNOWN";
+
+    const dueReviews: Dashboard["dueReviews"] = [];
+    for (const c of courses) {
+      const cur = curricula.get(c.curriculumSlug);
+      if (cur === undefined) continue;
+      const due = await reviewableConcepts(db, userId, env.now(), cur, seen, retiredTemplateIds);
+      for (const conceptId of due) {
+        dueReviews.push({ courseId: c.course.id, conceptId, conceptName: nameOf(conceptId) });
+      }
+    }
 
     const dashCourses: Dashboard["courses"] = [];
     for (const c of courses) {
@@ -843,10 +855,11 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
       createdAt: a.createdAt.toISOString(),
     }));
 
-    const latest = (await listRecommendations(db, userId))[0];
     const sessions = await listSessions(db, userId);
+    const latest = (await listRecommendations(db, userId))[0];
     return {
       courses: dashCourses,
+      dueReviews,
       weakAreas: { concepts: weakConcepts, misconceptions },
       recentActivity: recent,
       nextRecommendedAction:
@@ -856,6 +869,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
               action: latest.action,
               conceptId: latest.conceptId,
               conceptName: nameOf(latest.conceptId),
+              courseId: sessions.find((s) => s.id === latest.sessionId)?.courseId ?? null,
               reason: latest.reason,
               sessionId: latest.sessionId,
               createdAt: latest.createdAt.toISOString(),

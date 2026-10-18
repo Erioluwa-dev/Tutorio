@@ -29,16 +29,61 @@ export function matchMisconception(
 
 /** Answer strings a hint below the full-solution level must not contain. */
 function protectedAnswers(q: Question): string[] {
+  if (q.answer_type === "free_text") {
+    return [
+      ...(q.expected_answer === undefined ? [] : [q.expected_answer]),
+      ...(q.rubric?.must_include.map((criterion) => criterion.description) ?? []),
+    ];
+  }
   if (q.expected_answer === undefined) return [];
   if (q.answer_type === "exact_value") return [q.expected_answer];
-  if (q.answer_type === "multiple_choice") {
-    const text = q.options?.find((o) => o.id === q.expected_answer)?.text;
-    return text === undefined ? [] : [text];
-  }
-  return [];
+  const text = q.options?.find((o) => o.id === q.expected_answer)?.text;
+  return text === undefined ? [] : [text];
 }
 
 const escapeRegExp = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+const NUMBER_WORDS: Record<string, number> = {
+  zero: 0, one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10,
+  eleven: 11, twelve: 12, thirteen: 13, fourteen: 14, fifteen: 15, sixteen: 16, seventeen: 17,
+  eighteen: 18, nineteen: 19, twenty: 20, thirty: 30, forty: 40, fifty: 50, sixty: 60,
+  seventy: 70, eighty: 80, ninety: 90, hundred: 100,
+};
+
+function wholeWord(haystack: string, word: string): boolean {
+  return new RegExp(`(^|[^a-z0-9_])${escapeRegExp(word)}($|[^a-z0-9_])`).test(haystack);
+}
+
+function numericAnswerLeaks(haystack: string, answer: string): boolean {
+  if (answer.includes("\n")) return false;
+  const values = [...new Set((answer.match(/-?\d+(?:\.\d+)?/g) ?? []).map(Number).filter(Number.isFinite))];
+  for (const value of values) {
+    if (Object.entries(NUMBER_WORDS).some(([word, n]) => n === value && wholeWord(haystack, word))) return true;
+    const hyphenated = haystack.match(/[a-z]+-[a-z]+/g) ?? [];
+    if (hyphenated.some((compound) => {
+      const [a, b] = compound.split("-");
+      return a !== undefined && b !== undefined && NUMBER_WORDS[a] !== undefined && NUMBER_WORDS[b] !== undefined && NUMBER_WORDS[a] + NUMBER_WORDS[b] === value;
+    })) return true;
+
+    const num = "(-?\\d+(?:\\.\\d+)?|[a-z]+)";
+    const ranges = [
+      new RegExp(`between\\s+${num}\\s+and\\s+${num}`, "g"),
+      new RegExp(`more than\\s+${num}\\s+and less than\\s+${num}`, "g"),
+      new RegExp(`less than\\s+${num}\\s+and more than\\s+${num}`, "g"),
+      new RegExp(`from\\s+${num}\\s+to\\s+${num}`, "g"),
+      new RegExp(`\\b${num}\\s+to\\s+${num}\\b`, "g"),
+    ];
+    for (const range of ranges) {
+      for (const match of haystack.matchAll(range)) {
+        const bounds = match.slice(1).map((token) => /^-?\d/.test(token) ? Number(token) : NUMBER_WORDS[token]).filter((n) => n !== undefined);
+        if (bounds.length < 2) continue;
+        const [a, b] = bounds;
+        if (a !== undefined && b !== undefined && Math.min(a, b) <= value && value <= Math.max(a, b) && Math.abs(b - a) <= 10) return true;
+      }
+    }
+  }
+  return false;
+}
 
 /**
  * Short answers (most exact answers are single digits) are matched as whole tokens, so "5" is caught
@@ -51,7 +96,7 @@ export function leaksAnswer(q: Question, hint: string): boolean {
     if (needle === "") return false;
     if (needle.length > 3) return haystack.includes(needle);
     return new RegExp(`(^|[^a-z0-9_])${escapeRegExp(needle)}($|[^a-z0-9_])`).test(haystack);
-  });
+  }) || protectedAnswers(q).some((answer) => numericAnswerLeaks(haystack, answer));
 }
 
 const GENERIC_HINTS: Record<number, string> = {

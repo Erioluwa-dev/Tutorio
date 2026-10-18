@@ -146,7 +146,7 @@ export async function startCourseFlow(
   if (!parsed.success) return invalid();
   const { topic, goal, level, selfReportedConfidence, targetDate } = parsed.data;
   const date = targetDate === undefined ? undefined : new Date(`${targetDate}T00:00:00.000Z`);
-  if (date !== undefined && Number.isNaN(date.getTime())) return invalid();
+  if (date !== undefined && (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== targetDate)) return invalid();
   const dated = date === undefined ? {} : { targetDate: date };
 
   const authored = AUTHORED_TOPICS[normalizeTopic(topic)];

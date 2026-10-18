@@ -2,6 +2,8 @@
 
 What has been built and what is left for the MVP. Task IDs refer to `08_EXECUTION_PLAN.md`.
 
+Updated after the 18 October 2026 status audit. The code checklist below is historical in some counts; the audit and latest implementation notes at the end supersede stale counts and statuses.
+
 ## Planning and decisions
 - [x] Planning pack reviewed, inconsistencies fixed (O-001)
 - [x] Domain model and session state machine defined (O-002)
@@ -34,7 +36,7 @@ What has been built and what is left for the MVP. Task IDs refer to `08_EXECUTIO
 - [x] Grading: deterministic first, LLM rubric for free text with escalation (S-011)
 - [x] Structured rubrics: per-criterion verdicts from the Evaluator, grade computed in code, learning and exam strictness
 - [x] Error diagnosis: catalog match first, LLM fallback (S-012)
-- [x] Hint ladder with answer-leak check and full-solution confirmation (S-013)
+- [x] Hint ladder with runtime answer-leak checks for digits, number words, and narrow ranges, plus full-solution confirmation (S-013)
 - [x] Mastery rules with audit trail (S-015)
 - [x] Next-action recommendation
 - [x] LLM failure fallbacks and per-session LLM budget
@@ -42,7 +44,7 @@ What has been built and what is left for the MVP. Task IDs refer to `08_EXECUTIO
 
 ## Open topics (D-8, Phase 3b)
 - [x] Plan, design and decision record (G-001)
-- [x] Topic intake and concept-map planner with a domain gate: programming and maths enabled (G-002)
+- [x] Topic intake and concept-map planner with a domain gate: programming, maths, physics, and chemistry enabled (G-002)
 - [x] Question generation with structural checks, independent solve and hint leak check (G-003)
 - [x] Generated courses stored as ordinary curricula and reused by request key; race-safe; daily limit per student (G-004)
 - [x] Topic entry screen; "recursion" still opens the hand-written course (G-005)
@@ -59,8 +61,8 @@ What has been built and what is left for the MVP. Task IDs refer to `08_EXECUTIO
 
 ## Screens
 - [x] Sign-up, sign-in, sign-out
-- [x] Dashboard: mastery per concept, weak areas, recent activity, next action, resumable sessions (S-016)
-- [x] Start-course form
+- [x] Dashboard: mastery per concept, weak areas, recent activity, next action, resumable sessions, and live due-review entry points (S-016, G-013)
+- [x] Start-course form; `/courses/new` is available from the dashboard after the first course
 - [x] Learning session screens for every step, with feedback and mastery evidence (S-005)
 - [ ] UX review against learning principles (O-010)
 
@@ -89,7 +91,16 @@ What has been built and what is left for the MVP. Task IDs refer to `08_EXECUTIO
 
 ## Post-MVP
 - [x] Spaced review: review schedule, MASTERED, `review` next-action (G-012)
-- [ ] Review screens: due reviews on the dashboard and in sessions (G-013)
+- [x] Dashboard due-review list starts a targeted learning session for each due concept (G-013 foundation)
+- [ ] Dedicated review-mode session flow, with review-specific selection and mastery evidence (G-013)
 - [x] Study notes written by the Teacher on request, with grounded content, SVG visuals and export (N-001)
 - [ ] More topics
 - [ ] Exam mode, project mode, document ingestion
+
+## 18 October 2026 audit follow-up
+- [x] Applied the existing study-notes migration to Neon `dev` and configured `production` branches; read-only table audit confirms all 26 mapped tables, including `study_note`.
+- [x] Added recovery for ungradable practice answers, with a Continue action.
+- [x] Saved fallback study notes so provider failure produces visible, downloadable notes; cached note evidence is refreshed when read.
+- [x] Added a retryable app-level error screen and aligned free-text/date validation with service limits.
+- [ ] Human review remains required for authored curriculum keys/rubrics, generated benchmark keys, and final MVP quality gates.
+- [ ] No full test suite or browser traversal was run after these follow-up code changes.

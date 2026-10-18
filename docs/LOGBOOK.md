@@ -22,6 +22,7 @@ Session of 2026-10-10. Starting point: `main` at `d000c27`, the generation bench
 | D-L12 | Maths answers need both the program and the Solver to agree | Wrong keys were found that their own programs had confirmed |
 | D-L13 | Token and call budgets per course, output caps per model | Bound cost and stop a retrying course |
 | D-L14 | No human-verified claim from a model review | The review of 408 keys was done by a model; a person must sample it |
+| D-L15 | Close audited user-flow and database blockers before broadening scope | Core learning works, but several entry, recovery and review gaps block a reliable release |
 
 ## Entries
 
@@ -134,3 +135,10 @@ README rewritten for the current state; PROGRESS, plan, task board, data model a
 - Free-text rubrics were not reviewed.
 - The gateway does not retry on 429; decide whether it should.
 - Rotate the CleanAPIs key, which appeared in a chat.
+
+### 18. Audit remediation and PR preparation (2026-10-18)
+**Situation.** The owner asked to build and fix the feature gaps from the current status audit.
+**Change.** Added an always-available `/courses/new` path, a course overview page, current due-review discovery on the dashboard, and a Continue action for ungradable answers. Added hint/reteach leak checks for number words and narrow numeric ranges, including authored and rubric-based free-text hints. Fallback notes are now stored and shown after provider failure, and cached note evidence refreshes when read. Added a retryable app error screen and corrected date and answer-length validation; dashboard recommendations now resolve their originating course where possible.
+**Database.** Tested the existing study-notes migration on Neon `dev`, then applied it to the configured `production` branch. The read-only database audit now passes for all 26 mapped tables, and the curriculum check still matches the source.
+**Checks.** Learning and web typecheck/lint passed; `git diff --check` passed. The test suite and browser flow were not rerun after these code changes.
+**Remaining.** Due-review entries start a targeted regular learning session; a dedicated review mode and review-specific question selection remain open. Human answer-key/rubric review and final learning-quality/security gates remain required. Generation still runs synchronously without a resumable progress screen.
