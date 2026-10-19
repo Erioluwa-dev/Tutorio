@@ -12,13 +12,12 @@ export default async function CoursePage({ params }: { params: Promise<{ courseI
   const { courseId } = await params;
   const session = await getAuth().api.getSession({ headers: await headers() });
   if (session === null) redirect("/sign-in");
-  const dashboard = await getLearning().getDashboard(session.user.id);
-  const course = dashboard.courses.find((c) => c.courseId === courseId);
-  if (course === undefined) notFound();
+  const course = await getLearning().getCourseProgress(session.user.id, courseId);
+  if (course === null) notFound();
   const completed = course.mastery.filter((concept) => completedStates.has(concept.state)).length;
 
   return (
-    <main>
+    <div>
       <p><Link href="/dashboard">Back to dashboard</Link></p>
       <h1>{course.title}</h1>
       <p>
@@ -34,6 +33,6 @@ export default async function CoursePage({ params }: { params: Promise<{ courseI
           </li>
         ))}
       </ul>
-    </main>
+    </div>
   );
 }

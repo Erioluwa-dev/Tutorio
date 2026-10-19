@@ -165,7 +165,6 @@ export async function generateReteach(
     const text = `${safeFallback}\n\n${TRY_A_QUESTION}`;
     return { text: leaksAnswer(q, text) ? safeFallback : text, fallback: true };
   }
-  if (leaksAnswer(q, out.result.explanation)) return { text: safeFallback, fallback: true };
   return { text: out.result.explanation, fallback: false };
 }
 

@@ -6,6 +6,7 @@ import {
   attempt,
   listMasteryEvents,
   listUserAttempts,
+  masteryRecord,
   seedCurriculum,
   user,
   getMasteryRecord,
@@ -197,6 +198,8 @@ describe("acceptance: new student learns the base case", () => {
     expect(again.fake.calls).toHaveLength(0);
     const dash = await again.svc.getDashboard("alice");
     expect(dash.nextRecommendedAction?.action).toBe("advance");
+    expect(dash.nextRecommendedAction?.courseId).toBe(dash.courses[0]?.courseId);
+    expect(dash.dueReviews).toEqual([]);
     expect(dash.recentActivity).toHaveLength(7);
     expect(dash.recentActivity[0]?.questionId).toBe("bc-transfer-1");
     expect(dash.resumableSessions.map((s) => s.sessionId)).toEqual([sessionId]);
@@ -548,6 +551,10 @@ describe("isolation and concurrency", () => {
     expect(dash.courses).toEqual([]);
     expect(dash.resumableSessions).toEqual([]);
     expect(dash.recentActivity).toEqual([]);
+    expect(await h.svc.getCourseProgress("bob", courseId)).toBeNull();
+    const own = await h.svc.getCourseProgress("alice", courseId);
+    expect(own?.courseId).toBe(courseId);
+    expect(own).toEqual((await h.svc.getDashboard("alice")).courses.find((c) => c.courseId === courseId) ?? null);
     expect(code(await h.svc.getView("alice", sessionId))).toBe("ok");
   });
 
@@ -635,6 +642,24 @@ describe("question bank exhaustion", () => {
     expect(summary.nextAction.reason).toContain("No unseen practice questions");
     // The session can always continue from there.
     expectOk(await h.svc.continue("alice", sessionId));
+  });
+});
+
+describe("dashboard due reviews", () => {
+  test("lists a proficient concept whose review date has passed, tagged with its course", async () => {
+    const h = await harness();
+    const courseId = expectOk(await h.svc.startCourse("alice", { curriculumSlug: SLUG, selfReportedConfidence: "low" }));
+    expect((await h.svc.getDashboard("alice")).dueReviews).toEqual([]);
+    await h.db.insert(masteryRecord).values({
+      id: "mr-due",
+      userId: "alice",
+      conceptId: "base-case",
+      state: "PROFICIENT",
+      nextReviewAt: new Date("2025-12-01T00:00:00Z"),
+    });
+    const { dueReviews } = await h.svc.getDashboard("alice");
+    expect(dueReviews.map((r) => [r.courseId, r.conceptId])).toEqual([[courseId, "base-case"]]);
+    expect(dueReviews[0]?.conceptName).toBe(recursionCurriculum.concepts.find((c) => c.id === "base-case")?.name);
   });
 });
 

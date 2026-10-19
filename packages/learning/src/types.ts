@@ -324,6 +324,8 @@ export interface LearningService {
   pause(userId: string, sessionId: string): Promise<Result<SessionView>>;
   resume(userId: string, sessionId: string): Promise<Result<SessionView>>;
   getDashboard(userId: string): Promise<Dashboard>;
+  /** One enrolled course with mastery, or null when the user is not enrolled in it. */
+  getCourseProgress(userId: string, courseId: string): Promise<DashboardCourse | null>;
   getStudyNote(userId: string, courseId: string, conceptId: string): Promise<Result<StudyNoteView | null>>;
   requestStudyNote(userId: string, courseId: string, conceptId: string): Promise<Result<StudyNoteView>>;
   regenerateStudyNote(userId: string, courseId: string, conceptId: string): Promise<Result<StudyNoteView>>;

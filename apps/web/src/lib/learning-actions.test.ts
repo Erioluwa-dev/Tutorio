@@ -45,6 +45,7 @@ function fakeService(calls: Call[], failWith?: "conflict" | "not_found"): Learni
     requestHint: () => reply({ level: 1, text: "t", fallback: false }),
     getView: () => reply(null as never),
     getDashboard: () => Promise.reject(new Error("unused")),
+    getCourseProgress: () => Promise.reject(new Error("unused")),
     getStudyNote: () => reply(null),
     requestStudyNote: (u, c, k) => (requestStudyNote(u, c, k), reply(null as never)),
     regenerateStudyNote: (u, c, k) => (regenerateStudyNote(u, c, k), reply(null as never)),

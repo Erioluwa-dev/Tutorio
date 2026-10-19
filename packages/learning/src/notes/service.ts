@@ -118,20 +118,16 @@ export async function buildNote(
   const catalogIds = bundle.misconceptions.map((m) => m.id);
   const hash = await currentHash(env, scope.userId, curriculum, concept);
   const stored: StudyNoteRow | null = await getStudyNote(env.db, scope.userId, concept.id);
-  if (stored !== null && !force) {
+  const cachedNote = async (row: StudyNoteRow): Promise<BuiltNote> => {
     const evidence = await evidenceFor(env, scope.userId, curriculum, concept, now);
-    return {
-      ok: true,
-      note: {
-        content: { ...stored.content, evidence },
-        visual: stored.visual,
-        cached: true,
-        outOfDate: stored.groundedHash !== hash,
-      },
-    };
+    return { content: { ...row.content, evidence }, visual: row.visual, cached: true, outOfDate: row.groundedHash !== hash };
+  };
+  if (stored !== null && !force && !stored.content.fallback) {
+    return { ok: true, note: await cachedNote(stored) };
   }
   const dayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000);
   if ((await countUserAgentTraces(env.db, scope.userId, NOTES_ROLE, dayAgo)) >= NOTES_DAILY_LIMIT) {
+    if (stored !== null && !force) return { ok: true, note: await cachedNote(stored) };
     return { ok: false, code: "notes_limit" };
   }
 
