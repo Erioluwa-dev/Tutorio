@@ -2,7 +2,7 @@
 
 What has been built and what is left for the MVP. Task IDs refer to `08_EXECUTION_PLAN.md`.
 
-Updated after the 18 October 2026 status audit. The code checklist below is historical in some counts; the audit and latest implementation notes at the end supersede stale counts and statuses.
+Updated for PR #1 on 19 October 2026. The dated audit preserves the original observations; its remediation table and `PR_VALIDATION_2026-10-19.json` record the follow-up status and validation. Human review and post-MVP items remain open explicitly.
 
 ## Planning and decisions
 - [x] Planning pack reviewed, inconsistencies fixed (O-001)
@@ -12,10 +12,10 @@ Updated after the 18 October 2026 status audit. The code checklist below is hist
 - [x] Evaluation benchmark and golden dataset format defined (O-004)
 
 ## Content
-- [x] Recursion curriculum drafted: 6 concepts, 31 questions, hints, 10 misconceptions (C-001)
+- [x] Recursion curriculum drafted and expanded: 6 concepts, 61 questions, hints, 12 misconceptions (C-001)
 - [x] Code-based answer keys verified by executing Python
 - [ ] Human review of answer keys and the 4 free-text rubrics (curriculum stays `draft` until then)
-- [x] Bank expanded to 58 questions: every concept has at least 6 practice and 2 transfer variant groups, all keys verified by executing Python
+- [x] Bank expanded to 61 questions: every concept has at least 6 practice and 2 transfer variant groups, code answer keys verified by executing Python
 - [x] Model capability eval (`bench:models`) and tutor reply suite (`bench:tutor`); first runs: flash-lite fits solver, hint, evaluator, analyzer and planner; DeepSeek fits solver, evaluator and analyzer but fails planner JSON; gemini-3.8-flash untested (free-tier quota exhausted)
 - [x] Hand-written recursion golden set removed (C-002 dropped: no self-written evaluation notes); evaluator capability is measured with code-verified probes instead (`bench:models`)
 
@@ -48,7 +48,7 @@ Updated after the 18 October 2026 status audit. The code checklist below is hist
 - [x] Question generation with structural checks, independent solve and hint leak check (G-003)
 - [x] Generated courses stored as ordinary curricula and reused by request key; race-safe; daily limit per student (G-004)
 - [x] Topic entry screen; "recursion" still opens the hand-written course (G-005)
-- [ ] Generation run against real models and reviewed (needs the Neon + Gemini run)
+- [x] Real-provider generation smoke test recorded for a fresh maths course; human review remains a separate gate below
 - [x] "I don't know" answers: recorded as an honest gap, no AI call, encouraging feedback (G-006)
 - [x] Diagnostic answers only steer: no transfer items in diagnostics, so a diagnostic can reach at most DEVELOPING (G-007)
 - [x] Top up a generated concept when a student runs out of questions, with the same verification (G-008)
@@ -71,16 +71,16 @@ Updated after the 18 October 2026 status audit. The code checklist below is hist
 - [x] Neon project linked and database env set up locally
 - [x] Migrations, seed and `db:check` verified against a real Postgres 16 server
 - [x] Migrations and seed confirmed on Neon (`db:migrate`, `db:seed`, `db:check` against a Neon dev branch)
-- [ ] App run end to end against real Postgres and real models
+- [x] Separate browser/Postgres and real-provider/PGlite smoke tests recorded in the audit; exhaustive combined coverage remains open
 
 ## Testing and quality
-- [x] Unit and integration tests across all packages (201 passing)
+- [x] Unit and integration tests across all packages: 486 passing on the final application code (core 169, AI 13, content 92, database 30, learning 158, web 24)
 - [x] Acceptance flow tested with an in-process database and a fake AI provider
 - [x] Production build passes without environment variables
-- [ ] Browser-level tests of the screens and actions
+- [x] Manual browser smoke script and historical screenshots recorded for signup, learning, hints, pause/resume, dashboard, and persistence; final post-fix browser traversal remains open
 - [x] Real-Postgres test run, including concurrent requests (`bun run test:pg`)
 - [ ] Prompts checked against real models
-- [ ] Repository-wide static check summary (H-011)
+- [x] Repository-wide typecheck/lint and recorded results (H-011; `PR_VALIDATION_2026-10-19.json`)
 
 ## MVP review and release
 - [ ] Core learning loop review (O-006)
@@ -103,4 +103,7 @@ Updated after the 18 October 2026 status audit. The code checklist below is hist
 - [x] Saved fallback study notes so provider failure produces visible, downloadable notes; cached note evidence is refreshed when read.
 - [x] Added a retryable app-level error screen and aligned free-text/date validation with service limits.
 - [ ] Human review remains required for authored curriculum keys/rubrics, generated benchmark keys, and final MVP quality gates.
-- [ ] No full test suite or browser traversal was run after these follow-up code changes.
+- [x] PR review fixes added coverage for compound number phrases/ranges, fallback retries, scoped course progress, and due reviews. Reteach feedback may explain answers after grading.
+- [x] All 486 workspace tests passed with learning test files in separate processes and an outer hard time limit; no file timed out. Results are in `PR_VALIDATION_2026-10-19.json`.
+- [x] Final production build passed; runtime Node-path annotations removed the two Turbopack tracing warnings.
+- [ ] A complete live browser traversal of the final code, every note visual, and printed/PDF output remains unverified.

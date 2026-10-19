@@ -1,0 +1,106 @@
+[
+  {
+    "table": "account",
+    "ok": true
+  },
+  {
+    "table": "agent_run",
+    "ok": true
+  },
+  {
+    "table": "attempt",
+    "ok": true
+  },
+  {
+    "table": "concept",
+    "ok": true
+  },
+  {
+    "table": "concept_prerequisite",
+    "ok": true
+  },
+  {
+    "table": "course",
+    "ok": true
+  },
+  {
+    "table": "curriculum",
+    "ok": true
+  },
+  {
+    "table": "curriculum_alias",
+    "ok": true
+  },
+  {
+    "table": "entailment_review",
+    "ok": true
+  },
+  {
+    "table": "error_diagnosis",
+    "ok": true
+  },
+  {
+    "table": "fact_card",
+    "ok": true
+  },
+  {
+    "table": "formula",
+    "ok": true
+  },
+  {
+    "table": "hint_event",
+    "ok": true
+  },
+  {
+    "table": "learning_recommendation",
+    "ok": true
+  },
+  {
+    "table": "learning_session",
+    "ok": true
+  },
+  {
+    "table": "mastery_event",
+    "ok": true
+  },
+  {
+    "table": "mastery_record",
+    "ok": true
+  },
+  {
+    "table": "misconception_type",
+    "ok": true
+  },
+  {
+    "table": "question",
+    "ok": true
+  },
+  {
+    "table": "question_template",
+    "ok": true
+  },
+  {
+    "table": "session",
+    "ok": true
+  },
+  {
+    "table": "student_misconception",
+    "ok": true
+  },
+  {
+    "table": "study_note",
+    "ok": true
+  },
+  {
+    "table": "user",
+    "ok": true
+  },
+  {
+    "table": "user_profile",
+    "ok": true
+  },
+  {
+    "table": "verification",
+    "ok": true
+  }
+]

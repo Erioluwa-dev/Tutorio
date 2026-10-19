@@ -71,8 +71,9 @@ function findNode(): string | null {
   if (/(^|[\\/])node(\.exe)?$/.test(process.execPath)) return process.execPath;
   for (const dir of (process.env["PATH"] ?? "").split(delimiter)) {
     for (const name of ["node", "node.exe"]) {
-      const candidate = join(dir, name);
-      if (existsSync(candidate)) return candidate;
+      // Node is supplied by the runtime host; its PATH locations are not bundle assets.
+      const candidate = join(/* turbopackIgnore: true */ dir, name);
+      if (existsSync(/* turbopackIgnore: true */ candidate)) return candidate;
     }
   }
   return null;

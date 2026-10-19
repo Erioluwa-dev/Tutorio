@@ -1,0 +1,281 @@
+{
+  "date": "2026-10-19",
+  "sourceCommit": "6f4010c",
+  "database": "isolated PGlite; TEST_DATABASE_URL unset",
+  "steps": [
+    {
+      "name": "workspace typecheck",
+      "command": "bun run typecheck",
+      "exitCode": 0,
+      "timedOut": false,
+      "seconds": 42.8,
+      "passed": null,
+      "failed": null
+    },
+    {
+      "name": "workspace lint",
+      "command": "bun run lint",
+      "exitCode": 0,
+      "timedOut": false,
+      "seconds": 78.51,
+      "passed": null,
+      "failed": null
+    },
+    {
+      "name": "core tests",
+      "command": "bun test packages/core/src --timeout 60000",
+      "exitCode": 0,
+      "timedOut": false,
+      "seconds": 1.71,
+      "passed": 169,
+      "failed": 0
+    },
+    {
+      "name": "ai tests",
+      "command": "bun test packages/ai/src --timeout 60000",
+      "exitCode": 0,
+      "timedOut": false,
+      "seconds": 0.49,
+      "passed": 13,
+      "failed": 0
+    },
+    {
+      "name": "content tests",
+      "command": "bun test packages/content/src --timeout 60000",
+      "exitCode": 0,
+      "timedOut": false,
+      "seconds": 1.76,
+      "passed": 92,
+      "failed": 0
+    },
+    {
+      "name": "db tests",
+      "command": "bun test packages/db/src --timeout 60000",
+      "exitCode": 0,
+      "timedOut": false,
+      "seconds": 120.98,
+      "passed": 30,
+      "failed": 0
+    },
+    {
+      "name": "web tests",
+      "command": "bun test apps/web/src --timeout 60000",
+      "exitCode": 0,
+      "timedOut": false,
+      "seconds": 17.11,
+      "passed": 24,
+      "failed": 0
+    },
+    {
+      "name": "learning: benchmark.test.ts",
+      "command": "bun test packages/learning/src/benchmark.test.ts --timeout 60000",
+      "exitCode": 0,
+      "timedOut": false,
+      "seconds": 15.05,
+      "passed": 3,
+      "failed": 0
+    },
+    {
+      "name": "learning: checks.test.ts",
+      "command": "bun test packages/learning/src/checks.test.ts --timeout 60000",
+      "exitCode": 0,
+      "timedOut": false,
+      "seconds": 0.38,
+      "passed": 6,
+      "failed": 0
+    },
+    {
+      "name": "learning: generation.test.ts",
+      "command": "bun test packages/learning/src/generation.test.ts --timeout 60000",
+      "exitCode": 0,
+      "timedOut": false,
+      "seconds": 73.42,
+      "passed": 16,
+      "failed": 0
+    },
+    {
+      "name": "learning: grounded.test.ts",
+      "command": "bun test packages/learning/src/grounded.test.ts --timeout 60000",
+      "exitCode": 0,
+      "timedOut": false,
+      "seconds": 28.28,
+      "passed": 6,
+      "failed": 0
+    },
+    {
+      "name": "learning: learning.test.ts",
+      "command": "bun test packages/learning/src/learning.test.ts --timeout 60000",
+      "exitCode": 0,
+      "timedOut": false,
+      "seconds": 85.78,
+      "passed": 26,
+      "failed": 0
+    },
+    {
+      "name": "learning: probes.test.ts",
+      "command": "bun test packages/learning/src/model-eval/probes.test.ts --timeout 60000",
+      "exitCode": 0,
+      "timedOut": false,
+      "seconds": 0.46,
+      "passed": 14,
+      "failed": 0
+    },
+    {
+      "name": "learning: run.test.ts",
+      "command": "bun test packages/learning/src/model-eval/run.test.ts --timeout 60000",
+      "exitCode": 0,
+      "timedOut": false,
+      "seconds": 0.49,
+      "passed": 5,
+      "failed": 0
+    },
+    {
+      "name": "learning: bundle.test.ts",
+      "command": "bun test packages/learning/src/notes/bundle.test.ts --timeout 60000",
+      "exitCode": 0,
+      "timedOut": false,
+      "seconds": 4.5,
+      "passed": 2,
+      "failed": 0
+    },
+    {
+      "name": "learning: leak.test.ts",
+      "command": "bun test packages/learning/src/notes/leak.test.ts --timeout 60000",
+      "exitCode": 0,
+      "timedOut": false,
+      "seconds": 0.22,
+      "passed": 8,
+      "failed": 0
+    },
+    {
+      "name": "learning: notes.test.ts",
+      "command": "bun test packages/learning/src/notes/notes.test.ts --timeout 60000",
+      "exitCode": 0,
+      "timedOut": false,
+      "seconds": 46.52,
+      "passed": 15,
+      "failed": 0
+    },
+    {
+      "name": "learning: trace.test.ts",
+      "command": "bun test packages/learning/src/notes/trace.test.ts --timeout 60000",
+      "exitCode": 0,
+      "timedOut": false,
+      "seconds": 10.82,
+      "passed": 8,
+      "failed": 0
+    },
+    {
+      "name": "learning: worked-example.test.ts",
+      "command": "bun test packages/learning/src/notes/worked-example.test.ts --timeout 60000",
+      "exitCode": 0,
+      "timedOut": false,
+      "seconds": 16.22,
+      "passed": 5,
+      "failed": 0
+    },
+    {
+      "name": "learning: progress.test.ts",
+      "command": "bun test packages/learning/src/progress.test.ts --timeout 60000",
+      "exitCode": 0,
+      "timedOut": false,
+      "seconds": 0.61,
+      "passed": 6,
+      "failed": 0
+    },
+    {
+      "name": "learning: review.test.ts",
+      "command": "bun test packages/learning/src/review.test.ts --timeout 60000",
+      "exitCode": 0,
+      "timedOut": false,
+      "seconds": 12.96,
+      "passed": 2,
+      "failed": 0
+    },
+    {
+      "name": "learning: sandbox.test.ts",
+      "command": "bun test packages/learning/src/sandbox.test.ts --timeout 60000",
+      "exitCode": 0,
+      "timedOut": false,
+      "seconds": 59.36,
+      "passed": 4,
+      "failed": 0
+    },
+    {
+      "name": "learning: templates.test.ts",
+      "command": "bun test packages/learning/src/templates.test.ts --timeout 60000",
+      "exitCode": 0,
+      "timedOut": false,
+      "seconds": 18.31,
+      "passed": 13,
+      "failed": 0
+    },
+    {
+      "name": "learning: tutor-eval.test.ts",
+      "command": "bun test packages/learning/src/tutor-eval/tutor-eval.test.ts --timeout 60000",
+      "exitCode": 0,
+      "timedOut": false,
+      "seconds": 0.42,
+      "passed": 19,
+      "failed": 0
+    },
+    {
+      "name": "web production build",
+      "command": "bun run --filter @tutorio/web build",
+      "exitCode": 0,
+      "timedOut": false,
+      "seconds": 51.62,
+      "passed": null,
+      "failed": null,
+      "dynamicFilesystemTracingWarnings": true,
+      "supersededBy": "web build after runtime Node tracing annotations (unrestricted)"
+    },
+    {
+      "name": "web build after runtime Node tracing annotations",
+      "command": "bun run --filter @tutorio/web build",
+      "exitCode": 1,
+      "timedOut": false,
+      "seconds": 10.69,
+      "passed": null,
+      "failed": null,
+      "dynamicFilesystemTracingWarnings": false,
+      "environmentBlocked": true,
+      "note": "The restricted sandbox could not resolve installed Next.js modules. The unrestricted retry below passed.",
+      "supersededBy": "web build after runtime Node tracing annotations (unrestricted)"
+    },
+    {
+      "name": "web build after runtime Node tracing annotations (unrestricted)",
+      "command": "bun run --filter @tutorio/web build",
+      "exitCode": 0,
+      "timedOut": false,
+      "seconds": 19.12,
+      "passed": null,
+      "failed": null,
+      "dynamicFilesystemTracingWarnings": false
+    }
+  ],
+  "workingTreeScope": "Audit documentation, manual audit scripts, and runtime-only Node tracing annotations; tutoring behavior unchanged since sourceCommit.",
+  "auditScriptChecks": {
+    "typecheck": {
+      "command": "bun run --filter @tutorio/db --filter @tutorio/learning typecheck",
+      "exitCode": 0
+    },
+    "lint": {
+      "command": "bun run --filter @tutorio/db --filter @tutorio/learning lint",
+      "exitCode": 0
+    },
+    "liveScriptsExecuted": false
+  },
+  "summary": {
+    "testsPassed": 486,
+    "testsFailed": 0,
+    "testProcessesTimedOut": 0,
+    "finalBuildPassed": true,
+    "finalBuildTracingWarnings": false,
+    "sandboxBlockedAttempts": 1
+  },
+  "runtime": {
+    "bun": "1.3.14",
+    "node": "24.16.0"
+  }
+}
