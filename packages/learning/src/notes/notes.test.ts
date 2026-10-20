@@ -189,7 +189,7 @@ describe("study notes service", () => {
     expect(view.content.tldr).not.toBe(leaked);
   });
 
-  test("stale stored note is returned as-is without new calls", async () => {
+  test("stale note keeps generated content but refreshes evidence without new calls", async () => {
     const { db, svc, fake, develop, courseFor } = await harness();
     await develop("alice");
     const courseId = await courseFor("alice");
@@ -200,19 +200,31 @@ describe("study notes service", () => {
     await upsertStudentMisconception(db, "alice", misconception.id, new Date("2026-01-02T00:00:00Z"));
     const second = expectOk(await svc.requestStudyNote("alice", courseId, CONCEPT));
     expect(second.outOfDate).toBe(true);
-    expect(second.content).toEqual(first.content);
+    expect(second.content).toEqual({ ...first.content, evidence: second.content.evidence });
+    expect(second.content.evidence.activeMisconceptions).toBe(1);
+    expect(second.content.evidence.asOf).not.toBe(first.content.evidence.asOf);
     expect(fake.callsFor("teacher.notes")).toHaveLength(1);
   });
 
-  test("answering another question does not mark the note out of date", async () => {
+  test("new attempts refresh page, cached-request and exported evidence without regenerating content", async () => {
     const { svc, fake, develop, courseFor, attemptOn } = await harness();
     await develop("alice");
     const courseId = await courseFor("alice");
     fake.script("teacher.notes", noteOut());
-    expectOk(await svc.requestStudyNote("alice", courseId, CONCEPT));
+    const first = expectOk(await svc.requestStudyNote("alice", courseId, CONCEPT));
+    expect(first.content.evidence.attemptsCounted).toBe(0);
     await attemptOn("alice", courseId, poolQuestion().id);
     const view = expectOk(await svc.getStudyNote("alice", courseId, CONCEPT));
     expect(view?.outOfDate).toBe(false);
+    expect(view?.content.evidence).toMatchObject({ attemptsCounted: 1, correct: 1, independentCorrect: 1 });
+    expect(view?.updatedAt).toBe(first.updatedAt);
+    const cached = expectOk(await svc.requestStudyNote("alice", courseId, CONCEPT));
+    expect(cached.content.evidence.attemptsCounted).toBe(1);
+    expect(cached.content.tldr).toBe(first.content.tldr);
+    expect(cached.updatedAt).toBe(first.updatedAt);
+    const exported = expectOk(await svc.exportStudyNote("alice", courseId, CONCEPT));
+    expect(exported.markdown).toContain("1 attempts counted (1 correct, 1 independent");
+    expect(fake.callsFor("teacher.notes")).toHaveLength(1);
   });
 
   test("daily limit counts regenerations", async () => {
@@ -226,6 +238,21 @@ describe("study notes service", () => {
     const r = await svc.requestStudyNote("alice", courseId, CONCEPT);
     expect(r.ok).toBe(false);
     if (!r.ok) expect(r.error.code).toBe("notes_limit");
+  });
+
+  test("note evidence excludes unverified attempts just like mastery rules", async () => {
+    const { db, svc, fake, develop, courseFor, attemptOn } = await harness();
+    await develop("alice");
+    const courseId = await courseFor("alice");
+    const q = poolQuestion();
+    await seedCurriculum(db, {
+      ...recursionCurriculum,
+      questions: recursionCurriculum.questions.map((item) => item.id === q.id ? { ...item, verification_tier: "unverified" as const } : item),
+    });
+    await attemptOn("alice", courseId, q.id);
+    fake.script("teacher.notes", noteOut());
+    const note = expectOk(await svc.requestStudyNote("alice", courseId, CONCEPT));
+    expect(note.content.evidence).toMatchObject({ attemptsCounted: 0, correct: 0, independentCorrect: 0, transferCorrect: 0 });
   });
 
   test("gateway failure persists a fallback note and the next request retries generation", async () => {

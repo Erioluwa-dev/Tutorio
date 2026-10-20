@@ -39,7 +39,7 @@ export function groundedHash(curriculumVersion: string, conceptId: string, quest
 
 async function evidenceFor(env: Env, userId: string, curriculum: Curriculum, concept: Concept, now: Date): Promise<StudyNoteContent["evidence"]> {
   const attempts = await listMasteryAttempts(env.db, userId, concept.id);
-  const counted = attempts.filter((a) => a.outcome !== "insufficient_evidence");
+  const counted = attempts.filter((a) => a.outcome !== "insufficient_evidence" && a.verification_tier !== "unverified");
   const correct = counted.filter((a) => a.outcome === "correct");
   const states = await masteryMap(env.db, userId);
   const active = (await listStudentMisconceptions(env.db, userId)).filter((m) => m.status === "active" && m.conceptId === concept.id).length;
@@ -84,6 +84,17 @@ export interface BuiltNote {
   visual: VisualSpec | null;
   cached: boolean;
   outOfDate: boolean;
+}
+
+/** Refresh learning evidence without changing generated content or spending model quota. */
+export async function refreshNoteEvidence(
+  env: Env,
+  userId: string,
+  curriculum: Curriculum,
+  concept: Concept,
+  content: StudyNoteContent,
+): Promise<StudyNoteContent> {
+  return { ...content, evidence: await evidenceFor(env, userId, curriculum, concept, env.now()) };
 }
 
 export async function currentHash(env: Env, userId: string, curriculum: Curriculum, concept: Concept): Promise<string> {

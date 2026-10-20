@@ -10,7 +10,7 @@ Entities marked *(post-MVP)* can be deferred; the schema should not block adding
 - title
 - version
 - status (`draft`, `reviewed`, or `generated` for courses built from a topic request, D-8)
-- created_by (the student who triggered generation; null for authored seeds; counts toward the daily generation limit)
+- created_by (the student who triggered generation; null for authored seeds)
 - created_at
 
 Generated courses namespace every concept, question and misconception id with their slug, and each generated question is its own variant group.
@@ -69,6 +69,13 @@ A mistake linked to a catalog misconception becomes the attempt's diagnosis with
 The catalog of known misconceptions per concept. The Error Analyzer may only reference ids from this table.
 
 ## Student data
+
+### CourseGenerationAttempt
+- id
+- user_id (deleted with the user)
+- created_at
+
+Before model work starts, a transaction locks the student's user row, counts attempts in the last 24 hours, and reserves a slot if fewer than five exist. Failed, refused, and planner-canonicalized requests consume attempts; known request aliases reuse courses without a reservation or model call. The lock is released before provider work. Migration 0008 backfills existing generated curricula so upgrading preserves their quota usage.
 
 ### User
 - id

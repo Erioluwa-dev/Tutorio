@@ -57,6 +57,13 @@
       "when": 1791972047384,
       "tag": "0007_dizzy_newton_destine",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1792511167333,
+      "tag": "0008_tricky_pete_wisdom",
+      "breakpoints": true
     }
   ]
 }

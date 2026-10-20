@@ -75,7 +75,7 @@ import type {
 } from "./types";
 import { buildView } from "./view";
 import { courseForTopic, DEFAULT_GENERATION_LIMITS, topUpConcept, type GenerationLimits } from "./generation";
-import { buildNote, currentHash } from "./notes/service";
+import { buildNote, currentHash, refreshNoteEvidence } from "./notes/service";
 import { noteMarkdown } from "./notes/markdown";
 
 const DEFAULT_MAX_LLM_CALLS = 60;
@@ -733,7 +733,8 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     const concept = conceptOf(ctx.value.curriculum, conceptId);
     if (concept === null) return fail("not_found", "concept not found");
     const hash = await currentHash(env, userId, ctx.value.curriculum, concept);
-    return ok({ conceptName: concept.name, content: stored.content, visual: stored.visual, outOfDate: stored.groundedHash !== hash, updatedAt: stored.updatedAt.toISOString() });
+    const content = await refreshNoteEvidence(env, userId, ctx.value.curriculum, concept, stored.content);
+    return ok({ conceptName: concept.name, content, visual: stored.visual, outOfDate: stored.groundedHash !== hash, updatedAt: stored.updatedAt.toISOString() });
   }
 
   async function buildNoteView(userId: string, courseId: string, conceptId: string, force: boolean): Promise<Result<StudyNoteView>> {
@@ -748,11 +749,13 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
         : fail("notes_limit", "daily notes limit reached; try again tomorrow");
     }
     const stored = await loadStudyNote(db, userId, conceptId);
-    if (stored === null) {
-      return ok({ conceptName: concept.name, content: built.note.content, visual: built.note.visual, outOfDate: false, updatedAt: env.now().toISOString() });
-    }
-    const hash = await currentHash(env, userId, ctx.value.curriculum, concept);
-    return ok({ conceptName: concept.name, content: stored.content, visual: stored.visual, outOfDate: stored.groundedHash !== hash, updatedAt: stored.updatedAt.toISOString() });
+    return ok({
+      conceptName: concept.name,
+      content: built.note.content,
+      visual: built.note.visual,
+      outOfDate: built.note.outOfDate,
+      updatedAt: (stored?.updatedAt ?? env.now()).toISOString(),
+    });
   }
 
   async function exportStudyNote(
@@ -760,13 +763,11 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     courseId: string,
     conceptId: string,
   ): Promise<Result<{ title: string; markdown: string }>> {
-    const ctx = await notesContext(userId, courseId, conceptId);
-    if (!ctx.ok) return ctx;
-    const concept = conceptOf(ctx.value.curriculum, conceptId);
-    if (concept === null) return fail("not_found", "concept not found");
-    const stored = await loadStudyNote(db, userId, conceptId);
-    if (stored === null) return fail("not_found", "no study notes for this concept yet");
-    return ok({ title: `${concept.name} study notes`, markdown: noteMarkdown(concept.name, stored.content, stored.visual) });
+    const result = await getStudyNoteView(userId, courseId, conceptId);
+    if (!result.ok) return result;
+    const note = result.value;
+    if (note === null) return fail("not_found", "no study notes for this concept yet");
+    return ok({ title: `${note.conceptName} study notes`, markdown: noteMarkdown(note.conceptName, note.content, note.visual) });
   }
 
   async function dashboardCourse(

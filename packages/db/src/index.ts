@@ -1,6 +1,7 @@
 export * from "./schema";
 export * from "./client";
 export * from "./repo/curriculum";
+export * from "./repo/generation";
 export * from "./repo/fact-cards";
 export * from "./repo/templates";
 export * from "./repo/sessions";

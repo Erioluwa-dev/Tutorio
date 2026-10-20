@@ -2,7 +2,7 @@
 
 What has been built and what is left for the MVP. Task IDs refer to `08_EXECUTION_PLAN.md`.
 
-Updated for PR #1 on 19 October 2026. The dated audit preserves the original observations; its remediation table and `PR_VALIDATION_2026-10-19.json` record the follow-up status and validation. Human review and post-MVP items remain open explicitly.
+Updated through 20 October 2026. The dated audit preserves the original observations; its remediation table and `PR_VALIDATION_2026-10-19.json` record PR #1. The review follow-up is listed below, with verification in `REVIEW_VALIDATION_2026-10-20.json`. Human review and post-MVP items remain open explicitly.
 
 ## Planning and decisions
 - [x] Planning pack reviewed, inconsistencies fixed (O-001)
@@ -46,7 +46,7 @@ Updated for PR #1 on 19 October 2026. The dated audit preserves the original obs
 - [x] Plan, design and decision record (G-001)
 - [x] Topic intake and concept-map planner with a domain gate: programming, maths, physics, and chemistry enabled (G-002)
 - [x] Question generation with structural checks, independent solve and hint leak check (G-003)
-- [x] Generated courses stored as ordinary curricula and reused by request key; race-safe; daily limit per student (G-004)
+- [x] Generated courses stored as ordinary curricula and reused by request key; race-safe; atomic daily attempt limit per student, including failed/refused generation (G-004)
 - [x] Topic entry screen; "recursion" still opens the hand-written course (G-005)
 - [x] Real-provider generation smoke test recorded for a fresh maths course; human review remains a separate gate below
 - [x] "I don't know" answers: recorded as an honest gap, no AI call, encouraging feedback (G-006)
@@ -74,7 +74,7 @@ Updated for PR #1 on 19 October 2026. The dated audit preserves the original obs
 - [x] Separate browser/Postgres and real-provider/PGlite smoke tests recorded in the audit; exhaustive combined coverage remains open
 
 ## Testing and quality
-- [x] Unit and integration tests across all packages: 486 passing on the final application code (core 169, AI 13, content 92, database 30, learning 158, web 24)
+- [x] Unit and integration coverage across all packages: 497 passing after the 20 October follow-up (core 169, AI 13, content 92, database 34, learning 161, web 28). `REVIEW_VALIDATION_2026-10-20.json` records the Postgres workspace run and corrected-fixture rerun.
 - [x] Acceptance flow tested with an in-process database and a fake AI provider
 - [x] Production build passes without environment variables
 - [x] Manual browser smoke script and historical screenshots recorded for signup, learning, hints, pause/resume, dashboard, and persistence; final post-fix browser traversal remains open
@@ -107,3 +107,10 @@ Updated for PR #1 on 19 October 2026. The dated audit preserves the original obs
 - [x] All 486 workspace tests passed with learning test files in separate processes and an outer hard time limit; no file timed out. Results are in `PR_VALIDATION_2026-10-19.json`.
 - [x] Final production build passed; runtime Node-path annotations removed the two Turbopack tracing warnings.
 - [ ] A complete live browser traversal of the final code, every note visual, and printed/PDF output remains unverified.
+
+## 20 October 2026 review follow-up
+- [x] Refresh study-note evidence on page reads, cached requests and Markdown exports without regenerating content; exclude unverified attempts from counted evidence.
+- [x] Reserve course-generation attempts atomically before provider calls. Failed and refused requests count toward the rolling 24-hour limit; known aliases remain reusable without model calls.
+- [x] Add migration 0008 for the attempt ledger, preserving quota usage from existing generated curricula.
+- [x] Show course completion only when every concept is proficient/mastered; otherwise describe an ended session. Correct paused-session labels and enforce the same 4,000-character answer limit in the UI, action and service.
+- [x] Verify 497 unique tests using a real local Postgres workspace run plus the corrected generation-file rerun, 37 selected PGlite regressions, static checks and production build. Live browser/provider and human-review gates remain separate.

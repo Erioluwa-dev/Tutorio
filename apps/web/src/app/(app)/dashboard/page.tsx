@@ -99,7 +99,7 @@ export default async function DashboardPage() {
                 {dashboard.resumableSessions.map((s) => (
                   <li key={s.sessionId}>
                     <Link href={`/learn/${s.sessionId}`}>{s.conceptName}</Link>{" "}
-                    {s.status === "paused" ? "(paused)" : "(in progress)"}, started {day(s.startedAt)}
+                    {s.status === "PAUSED" ? "(paused)" : "(in progress)"}, started {day(s.startedAt)}
                   </li>
                 ))}
               </ul>
