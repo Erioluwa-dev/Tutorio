@@ -118,7 +118,7 @@ export function QuestionForm({
         ) : (
           <div className="field">
             <label htmlFor="response">Your answer</label>
-            <textarea id="response" name="response" rows={6} required maxLength={5000} />
+            <textarea id="response" name="response" rows={6} required maxLength={4000} />
           </div>
         )}
         <fieldset>

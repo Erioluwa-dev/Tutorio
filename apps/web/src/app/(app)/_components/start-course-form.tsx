@@ -63,8 +63,13 @@ export function StartCourseForm() {
           {state.error}
         </p>
       )}
+      <p role={pending ? "status" : undefined} aria-live="polite">
+        {pending
+          ? "Creating your course. This can take a little while; keep this page open."
+          : "Course creation can take a little while. You will continue to your first session when it is ready."}
+      </p>
       <button type="submit" disabled={pending}>
-        {pending ? "Building your course. This can take up to a minute..." : "Start learning"}
+        {pending ? "Creating your course…" : "Start learning"}
       </button>
     </form>
   );

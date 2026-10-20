@@ -582,7 +582,7 @@
       "depends_on": [
         "S-016"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Repository-wide static checks and failure summary"
     },
     {

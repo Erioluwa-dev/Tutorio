@@ -118,11 +118,16 @@ export async function buildNote(
   const catalogIds = bundle.misconceptions.map((m) => m.id);
   const hash = await currentHash(env, scope.userId, curriculum, concept);
   const stored: StudyNoteRow | null = await getStudyNote(env.db, scope.userId, concept.id);
-  if (stored !== null && !force) {
-    return { ok: true, note: { content: stored.content, visual: stored.visual, cached: true, outOfDate: stored.groundedHash !== hash } };
+  const cachedNote = async (row: StudyNoteRow): Promise<BuiltNote> => {
+    const evidence = await evidenceFor(env, scope.userId, curriculum, concept, now);
+    return { content: { ...row.content, evidence }, visual: row.visual, cached: true, outOfDate: row.groundedHash !== hash };
+  };
+  if (stored !== null && !force && !stored.content.fallback) {
+    return { ok: true, note: await cachedNote(stored) };
   }
   const dayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000);
   if ((await countUserAgentTraces(env.db, scope.userId, NOTES_ROLE, dayAgo)) >= NOTES_DAILY_LIMIT) {
+    if (stored !== null && !force) return { ok: true, note: await cachedNote(stored) };
     return { ok: false, code: "notes_limit" };
   }
 
@@ -131,6 +136,16 @@ export async function buildNote(
     misconceptionId: m.id,
     text: m.description.slice(0, NOTE_CAPS.pitfall),
   }));
+  const saveFallback = async (): Promise<BuiltNote> => {
+    const content = fallbackContent(curriculum, concept, evidence, catalogPitfalls);
+    const saved = await upsertStudyNote(
+      env.db,
+      scope.userId,
+      { conceptId: concept.id, content, visual: null, groundedHash: hash, model: null, traceId: null },
+      now,
+    );
+    return { content: saved.content, visual: saved.visual, cached: false, outOfDate: false };
+  };
   const out = await runAgent(env, scope, {
     tier: "standard",
     role: NOTES_ROLE,
@@ -139,7 +154,7 @@ export async function buildNote(
     inputReference: `concept:${concept.id}`,
   });
   if (out === null) {
-    return { ok: true, note: { content: fallbackContent(curriculum, concept, evidence, catalogPitfalls), visual: null, cached: false, outOfDate: false } };
+    return { ok: true, note: await saveFallback() };
   }
 
   const example = await workedExample(env, scope, bundle, {
@@ -200,7 +215,7 @@ export async function buildNote(
   const scrubbed = scrubNote(draft, visual, { transfer, unseen: targets, fallbackTldr: concept.description.slice(0, NOTE_CAPS.tldr) });
   const parsed = StudyNoteContentSchema.safeParse(scrubbed.content);
   if (!parsed.success || parsed.data.tldr.trim() === "") {
-    return { ok: true, note: { content: fallbackContent(curriculum, concept, evidence, catalogPitfalls), visual: null, cached: false, outOfDate: false } };
+    return { ok: true, note: await saveFallback() };
   }
   const saved = await upsertStudyNote(
     env.db,

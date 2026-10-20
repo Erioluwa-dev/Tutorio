@@ -64,6 +64,7 @@ import {
 } from "./progress";
 import type {
   Dashboard,
+  DashboardCourse,
   HintResult,
   LearningError,
   LearningService,
@@ -768,9 +769,54 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     return ok({ title: `${concept.name} study notes`, markdown: noteMarkdown(concept.name, stored.content, stored.visual) });
   }
 
+  async function dashboardCourse(
+    userId: string,
+    c: Awaited<ReturnType<typeof listCourses>>[number],
+    cur: Curriculum | undefined,
+    stateOf: (conceptId: string) => DashboardCourse["mastery"][number]["state"],
+  ): Promise<DashboardCourse> {
+    const mastery: DashboardCourse["mastery"] = [];
+    for (const k of cur?.concepts ?? []) {
+      const last = (await listMasteryEvents(db, userId, k.id)).at(-1);
+      mastery.push({
+        conceptId: k.id,
+        name: k.name,
+        state: stateOf(k.id),
+        latestEvent:
+          last === undefined
+            ? null
+            : {
+                rule: last.rule,
+                fromState: last.fromState,
+                toState: last.toState,
+                evidenceAttemptIds: last.evidenceAttemptIds,
+                createdAt: last.createdAt.toISOString(),
+              },
+      });
+    }
+    return {
+      courseId: c.course.id,
+      curriculumSlug: c.curriculumSlug,
+      title: c.curriculumTitle,
+      status: c.course.status,
+      createdAt: c.course.createdAt.toISOString(),
+      mastery,
+    };
+  }
+
+  async function getCourseProgress(userId: string, courseId: string): Promise<DashboardCourse | null> {
+    const c = (await listCourses(db, userId)).find((x) => x.course.id === courseId);
+    if (c === undefined) return null;
+    const records = await listMasteryRecords(db, userId);
+    const cur = (await env.curriculum(c.curriculumSlug)) ?? undefined;
+    return dashboardCourse(userId, c, cur, (id) => records.find((r) => r.conceptId === id)?.state ?? "UNKNOWN");
+  }
+
   async function getDashboard(userId: string): Promise<Dashboard> {
     const courses = await listCourses(db, userId);
     const records = await listMasteryRecords(db, userId);
+    const seen = await seenQuestions(db, userId);
+    const retiredTemplateIds = new Set(await listRetiredTemplateIds(db));
     const curricula = new Map<string, Curriculum>();
     for (const c of courses) {
       const cur = await env.curriculum(c.curriculumSlug);
@@ -781,36 +827,19 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     const nameOf = (id: string): string => names.get(id) ?? id;
     const stateOf = (id: string) => records.find((r) => r.conceptId === id)?.state ?? "UNKNOWN";
 
-    const dashCourses: Dashboard["courses"] = [];
+    const dueReviews: Dashboard["dueReviews"] = [];
     for (const c of courses) {
       const cur = curricula.get(c.curriculumSlug);
-      const mastery: Dashboard["courses"][number]["mastery"] = [];
-      for (const k of cur?.concepts ?? []) {
-        const last = (await listMasteryEvents(db, userId, k.id)).at(-1);
-        mastery.push({
-          conceptId: k.id,
-          name: k.name,
-          state: stateOf(k.id),
-          latestEvent:
-            last === undefined
-              ? null
-              : {
-                  rule: last.rule,
-                  fromState: last.fromState,
-                  toState: last.toState,
-                  evidenceAttemptIds: last.evidenceAttemptIds,
-                  createdAt: last.createdAt.toISOString(),
-                },
-        });
+      if (cur === undefined) continue;
+      const due = await reviewableConcepts(db, userId, env.now(), cur, seen, retiredTemplateIds);
+      for (const conceptId of due) {
+        dueReviews.push({ courseId: c.course.id, conceptId, conceptName: nameOf(conceptId) });
       }
-      dashCourses.push({
-        courseId: c.course.id,
-        curriculumSlug: c.curriculumSlug,
-        title: c.curriculumTitle,
-        status: c.course.status,
-        createdAt: c.course.createdAt.toISOString(),
-        mastery,
-      });
+    }
+
+    const dashCourses: Dashboard["courses"] = [];
+    for (const c of courses) {
+      dashCourses.push(await dashboardCourse(userId, c, curricula.get(c.curriculumSlug), stateOf));
     }
 
     const weakConcepts: Dashboard["weakAreas"]["concepts"] = [];
@@ -843,10 +872,11 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
       createdAt: a.createdAt.toISOString(),
     }));
 
-    const latest = (await listRecommendations(db, userId))[0];
     const sessions = await listSessions(db, userId);
+    const latest = (await listRecommendations(db, userId))[0];
     return {
       courses: dashCourses,
+      dueReviews,
       weakAreas: { concepts: weakConcepts, misconceptions },
       recentActivity: recent,
       nextRecommendedAction:
@@ -856,6 +886,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
               action: latest.action,
               conceptId: latest.conceptId,
               conceptName: nameOf(latest.conceptId),
+              courseId: sessions.find((s) => s.id === latest.sessionId)?.courseId ?? null,
               reason: latest.reason,
               sessionId: latest.sessionId,
               createdAt: latest.createdAt.toISOString(),
@@ -884,6 +915,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     pause: (userId, sessionId) => pauseResume(userId, sessionId, "pause"),
     resume: (userId, sessionId) => pauseResume(userId, sessionId, "resume"),
     getDashboard,
+    getCourseProgress,
     getStudyNote: getStudyNoteView,
     requestStudyNote: (userId, courseId, conceptId) => buildNoteView(userId, courseId, conceptId, false),
     regenerateStudyNote: (userId, courseId, conceptId) => buildNoteView(userId, courseId, conceptId, true),

@@ -228,14 +228,20 @@ describe("study notes service", () => {
     if (!r.ok) expect(r.error.code).toBe("notes_limit");
   });
 
-  test("gateway failure returns an unstored fallback", async () => {
+  test("gateway failure persists a fallback note and the next request retries generation", async () => {
     const { svc, fake, develop, courseFor } = await harness();
     await develop("alice");
     const courseId = await courseFor("alice");
     fake.script("teacher.notes", "fail");
     const view = expectOk(await svc.requestStudyNote("alice", courseId, CONCEPT));
     expect(view.content.fallback).toBe(true);
-    expect(expectOk(await svc.getStudyNote("alice", courseId, CONCEPT))).toBeNull();
+    expect(expectOk(await svc.getStudyNote("alice", courseId, CONCEPT))?.content.fallback).toBe(true);
+
+    fake.script("teacher.notes", noteOut());
+    const callCount = fake.callsFor("teacher.notes").length;
+    const retried = expectOk(await svc.requestStudyNote("alice", courseId, CONCEPT));
+    expect(retried.content.fallback).toBe(false);
+    expect(fake.callsFor("teacher.notes").length).toBeGreaterThan(callCount);
   });
 
   test("notes are isolated per user", async () => {

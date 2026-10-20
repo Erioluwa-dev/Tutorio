@@ -1,0 +1,81 @@
+[
+  {
+    "label": "landing",
+    "data": {
+      "heading": "Don't just read. Actually learn."
+    }
+  },
+  {
+    "label": "signup-dashboard",
+    "data": {
+      "hasStartForm": true
+    }
+  },
+  {
+    "label": "start-course",
+    "data": {
+      "route": "/learn/4df22115-690b-4b57-b951-1e5693949b3d"
+    }
+  },
+  {
+    "label": "after-diagnostic",
+    "data": {
+      "text": "Dashboard\n\nFunctions and return values\n\nHere is the idea you need next.\n\n◔ Introduced (concept 1 of 6)\n\nThink of a function like a specialized machine in a factory. You feed raw materials into it, called arguments, and it does some work. If it has a return statement, it spits out a finished product that you can capture and use elsewhere in your code. For example, a function called addNumbers(3, 5) might take those two numbers and return 8. If the machine doesn't have a return statement, it still does the work, but it hands back nothing, which Python represents as None. Would you like to try a practice question to see how this works?\n\nI'm ready to practice\n\nPause"
+    }
+  },
+  {
+    "label": "hint",
+    "data": {
+      "shown": true
+    }
+  },
+  {
+    "label": "pause",
+    "data": {
+      "ok": true
+    }
+  },
+  {
+    "label": "resume",
+    "data": {
+      "ok": true
+    }
+  },
+  {
+    "label": "feedback",
+    "data": {
+      "shown": true
+    }
+  },
+  {
+    "label": "dashboard-after-course",
+    "data": {
+      "hasStartForm": false,
+      "hasResume": true
+    }
+  },
+  {
+    "label": "invalid-session",
+    "data": {
+      "notFound": true
+    }
+  },
+  {
+    "label": "signout",
+    "data": {
+      "ok": true
+    }
+  },
+  {
+    "label": "signin-persistence",
+    "data": {
+      "ok": true
+    }
+  },
+  {
+    "label": "cleanup-account",
+    "data": {
+      "deleted": 1
+    }
+  }
+]

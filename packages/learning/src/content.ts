@@ -148,6 +148,11 @@ export async function generateReteach(
   response: string,
   diagnosis: { errorType: string; explanation: string },
 ): Promise<Generated> {
+  const safeFallback = [
+    diagnosis.explanation,
+    concept.description,
+    "Let's review the idea, then try another question.",
+  ].find((text) => text.trim() !== "" && !leaksAnswer(q, text)) ?? "Let's review the idea, then try another question.";
   const ctx = await teachContext(env, scope, curriculum, concept);
   const out = await runAgent(env, scope, {
     tier: "standard",
@@ -157,7 +162,8 @@ export async function generateReteach(
     inputReference: `question:${q.id}`,
   });
   if (out === null) {
-    return { text: `${diagnosis.explanation}\n\n${concept.description}\n\n${TRY_A_QUESTION}`, fallback: true };
+    const text = `${safeFallback}\n\n${TRY_A_QUESTION}`;
+    return { text: leaksAnswer(q, text) ? safeFallback : text, fallback: true };
   }
   return { text: out.result.explanation, fallback: false };
 }
@@ -214,13 +220,15 @@ export async function generateHint(
   previous: string[],
 ): Promise<{ text: string; fallback: boolean } | null> {
   const authored = q.authored_hints?.[level - 1];
-  if (level <= 3 && authored !== undefined) return { text: authored, fallback: true };
+  const safeAuthored = authored !== undefined && !leaksAnswer(q, authored) ? authored : undefined;
+  if (level <= 3 && safeAuthored !== undefined) return { text: safeAuthored, fallback: true };
   const fallback = (): { text: string; fallback: boolean } | null => {
     if (level === 5) {
       const solution = revealedSolution(q);
       return solution === null ? null : { text: solution, fallback: true };
     }
-    return { text: authored ?? genericHint(level), fallback: true };
+    const text = safeAuthored ?? genericHint(level);
+    return { text: leaksAnswer(q, text) ? "Review the steps and try again." : text, fallback: true };
   };
   const out = await runAgent(env, scope, {
     tier: level <= 2 ? "fast" : "standard",

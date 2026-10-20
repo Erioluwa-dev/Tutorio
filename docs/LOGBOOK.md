@@ -22,6 +22,7 @@ Session of 2026-10-10. Starting point: `main` at `d000c27`, the generation bench
 | D-L12 | Maths answers need both the program and the Solver to agree | Wrong keys were found that their own programs had confirmed |
 | D-L13 | Token and call budgets per course, output caps per model | Bound cost and stop a retrying course |
 | D-L14 | No human-verified claim from a model review | The review of 408 keys was done by a model; a person must sample it |
+| D-L15 | Close audited user-flow and database blockers before broadening scope | Core learning works, but several entry, recovery and review gaps block a reliable release |
 
 ## Entries
 
@@ -134,3 +135,21 @@ README rewritten for the current state; PROGRESS, plan, task board, data model a
 - Free-text rubrics were not reviewed.
 - The gateway does not retry on 429; decide whether it should.
 - Rotate the CleanAPIs key, which appeared in a chat.
+
+### 18. Audit remediation and PR preparation (2026-10-18)
+**Situation.** The owner asked to build and fix the feature gaps from the current status audit.
+**Change.** Added an always-available `/courses/new` path, a course overview page, current due-review discovery on the dashboard, and a Continue action for ungradable answers. Added hint/reteach leak checks for number words and narrow numeric ranges, including authored and rubric-based free-text hints. Fallback notes are now stored and shown after provider failure, and cached note evidence refreshes when read. Added a retryable app error screen and corrected date and answer-length validation; dashboard recommendations now resolve their originating course where possible.
+**Database.** Tested the existing study-notes migration on Neon `dev`, then applied it to the configured `production` branch. The read-only database audit now passes for all 26 mapped tables, and the curriculum check still matches the source.
+**Checks.** Learning and web typecheck/lint passed; `git diff --check` passed. The test suite and browser flow were not rerun after these code changes.
+**Remaining.** Due-review entries start a targeted regular learning session; a dedicated review mode and review-specific question selection remain open. Human answer-key/rubric review and final learning-quality/security gates remain required. Generation still runs synchronously without a resumable progress screen.
+
+### 19. PR review fixes, evidence, and final validation (2026-10-19)
+**Changes.** Fixed compound spoken-number leaks and narrow word ranges, including standalone forms such as “twelve hundred,” while preserving ordinary “one step” wording and whole-sequence protection for multi-line answers. Successful reteach feedback may explain the correct answer after grading. Stored fallback notes now retry generation on the next ordinary request when quota permits. Course details use a scoped `getCourseProgress` query, and the course/error pages no longer create nested main landmarks. Added regression coverage for the affected checks, fallback retries, course ownership, recommendation course IDs, and positive due-review discovery.
+
+**Evidence.** Published the original audit JSON/screenshots with explicit dates and remediation notes. The database JSON reflects the post-migration 26-table pass; the browser/runtime captures remain historical smoke evidence. Moved manual reproduction scripts into their typed package source trees, and documented their configured resources, temporary-account cleanup, and generated outputs in `AUDIT_REPRODUCTION.md`.
+
+**Build.** The final production build passed. Turbopack's recommended annotations exclude the host's Node executable lookup from bundle tracing, removing both original whole-project tracing warnings. This changes bundler analysis while preserving the runtime lookup. The restricted sandbox's module-resolution failure and successful unrestricted retry are recorded in the validation JSON.
+
+**Validation.** All 486 tests passed: core 169, AI 13, content 92, database 30, learning 158, web 24. `PR_VALIDATION_2026-10-19.json` records repository-wide typecheck/lint, all workspace test files, and the production web build with exit codes and durations. Learning files run in separate processes with an outer hard limit; no file timed out. No real provider calls, browser accounts, production migrations, or real Postgres concurrency tests are part of this automated validation.
+
+**Review and scope.** Claude reviewed the application changes and the final spoken-number adjustment with no blocking findings. H-011 is complete and the execution plan/task board agree. Human curriculum/rubric review, dedicated review mode, and the broader release/product roadmap remain explicit follow-up work.

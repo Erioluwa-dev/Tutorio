@@ -1,0 +1,457 @@
+{
+  "events": [
+    {
+      "label": "sandbox",
+      "data": {
+        "available": true,
+        "result": [
+          {
+            "ok": true,
+            "stdout": "5\n"
+          }
+        ]
+      }
+    },
+    {
+      "label": "leak-reproduction",
+      "data": {
+        "digit": true,
+        "word": false
+      }
+    },
+    {
+      "label": "view",
+      "data": {
+        "kind": "diagnostic_question",
+        "concept": "base-case",
+        "mastery": "UNKNOWN"
+      }
+    },
+    {
+      "label": "view",
+      "data": {
+        "kind": "diagnostic_question",
+        "concept": "base-case",
+        "mastery": "UNKNOWN"
+      }
+    },
+    {
+      "label": "view",
+      "data": {
+        "kind": "diagnostic_question",
+        "concept": "base-case",
+        "mastery": "UNKNOWN"
+      }
+    },
+    {
+      "label": "view",
+      "data": {
+        "kind": "diagnostic_question",
+        "concept": "base-case",
+        "mastery": "UNKNOWN"
+      }
+    },
+    {
+      "label": "provider",
+      "data": {
+        "role": "teacher.explain",
+        "provider": "gemini",
+        "model": "gemini-3.5-flash-lite",
+        "status": "succeeded",
+        "latencyMs": 1541
+      }
+    },
+    {
+      "label": "view",
+      "data": {
+        "kind": "teaching",
+        "concept": "base-case",
+        "mastery": "INTRODUCED",
+        "fallback": false
+      }
+    },
+    {
+      "label": "view",
+      "data": {
+        "kind": "practice_question",
+        "concept": "base-case",
+        "mastery": "INTRODUCED",
+        "phase": "practice"
+      }
+    },
+    {
+      "label": "hint",
+      "data": {
+        "ok": true,
+        "value": {
+          "level": 1,
+          "text": "The empty list has nothing to add up.",
+          "fallback": true
+        }
+      }
+    },
+    {
+      "label": "provider",
+      "data": {
+        "role": "error_analyzer",
+        "provider": "gemini",
+        "model": "gemini-3.5-flash-lite",
+        "status": "succeeded",
+        "latencyMs": 1338
+      }
+    },
+    {
+      "label": "view",
+      "data": {
+        "kind": "feedback",
+        "concept": "base-case",
+        "mastery": "INTRODUCED"
+      }
+    },
+    {
+      "label": "provider",
+      "data": {
+        "role": "teacher.reteach",
+        "provider": "gemini",
+        "model": "gemini-3.5-flash-lite",
+        "status": "succeeded",
+        "latencyMs": 1231
+      }
+    },
+    {
+      "label": "view",
+      "data": {
+        "kind": "reteach",
+        "concept": "base-case",
+        "mastery": "INTRODUCED",
+        "fallback": false
+      }
+    },
+    {
+      "label": "view",
+      "data": {
+        "kind": "practice_question",
+        "concept": "base-case",
+        "mastery": "INTRODUCED",
+        "phase": "retry"
+      }
+    },
+    {
+      "label": "view",
+      "data": {
+        "kind": "feedback",
+        "concept": "base-case",
+        "mastery": "DEVELOPING"
+      }
+    },
+    {
+      "label": "view",
+      "data": {
+        "kind": "practice_question",
+        "concept": "base-case",
+        "mastery": "DEVELOPING",
+        "phase": "transfer"
+      }
+    },
+    {
+      "label": "view",
+      "data": {
+        "kind": "feedback",
+        "concept": "base-case",
+        "mastery": "PROFICIENT"
+      }
+    },
+    {
+      "label": "view",
+      "data": {
+        "kind": "mastery_summary",
+        "concept": "base-case",
+        "mastery": "PROFICIENT"
+      }
+    },
+    {
+      "label": "dashboard",
+      "data": {
+        "courses": [
+          {
+            "title": "Recursion",
+            "mastery": [
+              {
+                "concept": "functions",
+                "state": "UNKNOWN"
+              },
+              {
+                "concept": "call-stack",
+                "state": "DEVELOPING"
+              },
+              {
+                "concept": "base-case",
+                "state": "PROFICIENT"
+              },
+              {
+                "concept": "recursive-case",
+                "state": "UNKNOWN"
+              },
+              {
+                "concept": "tracing",
+                "state": "UNKNOWN"
+              },
+              {
+                "concept": "tree-recursion",
+                "state": "UNKNOWN"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "label": "provider",
+      "data": {
+        "role": "teacher.notes",
+        "provider": "gemini",
+        "model": "gemini-3.5-flash-lite",
+        "status": "succeeded",
+        "latencyMs": 2372
+      }
+    },
+    {
+      "label": "notes",
+      "data": {
+        "ok": true,
+        "fallback": false,
+        "workedExample": true
+      }
+    },
+    {
+      "label": "export",
+      "data": {
+        "ok": true,
+        "characters": 1276
+      }
+    },
+    {
+      "label": "pause",
+      "data": true
+    },
+    {
+      "label": "resume",
+      "data": true
+    },
+    {
+      "label": "provider",
+      "data": {
+        "role": "audit.verifier",
+        "provider": "cleanapis",
+        "model": "deepseek-v4-flash-0731",
+        "status": "succeeded",
+        "latencyMs": 4233
+      }
+    },
+    {
+      "label": "verifier",
+      "data": {
+        "ok": true,
+        "answer": "42",
+        "provider": "cleanapis"
+      }
+    },
+    {
+      "label": "generation-start",
+      "data": {}
+    },
+    {
+      "label": "provider",
+      "data": {
+        "role": "planner",
+        "provider": "gemini",
+        "model": "gemini-3.8-flash",
+        "status": "succeeded",
+        "latencyMs": 6733
+      }
+    },
+    {
+      "label": "provider",
+      "data": {
+        "role": "template_author",
+        "provider": "gemini",
+        "model": "gemini-3.5-flash-lite",
+        "status": "succeeded",
+        "latencyMs": 3866
+      }
+    },
+    {
+      "label": "provider",
+      "data": {
+        "role": "template_author",
+        "provider": "gemini",
+        "model": "gemini-3.5-flash-lite",
+        "status": "succeeded",
+        "latencyMs": 4417
+      }
+    },
+    {
+      "label": "provider",
+      "data": {
+        "role": "template_author",
+        "provider": "gemini",
+        "model": "gemini-3.5-flash-lite",
+        "status": "succeeded",
+        "latencyMs": 5165
+      }
+    },
+    {
+      "label": "provider",
+      "data": {
+        "role": "solver",
+        "provider": "cleanapis",
+        "model": "deepseek-v4-flash-0731",
+        "status": "succeeded",
+        "latencyMs": 12330
+      }
+    },
+    {
+      "label": "provider",
+      "data": {
+        "role": "solver",
+        "provider": "cleanapis",
+        "model": "deepseek-v4-flash-0731",
+        "status": "succeeded",
+        "latencyMs": 14131
+      }
+    },
+    {
+      "label": "provider",
+      "data": {
+        "role": "examiner",
+        "provider": "gemini",
+        "model": "gemini-3.5-flash-lite",
+        "status": "succeeded",
+        "latencyMs": 7165
+      }
+    },
+    {
+      "label": "provider",
+      "data": {
+        "role": "examiner",
+        "provider": "gemini",
+        "model": "gemini-3.5-flash-lite",
+        "status": "succeeded",
+        "latencyMs": 8037
+      }
+    },
+    {
+      "label": "provider",
+      "data": {
+        "role": "solver",
+        "provider": "cleanapis",
+        "model": "deepseek-v4-flash-0731",
+        "status": "succeeded",
+        "latencyMs": 21998
+      }
+    },
+    {
+      "label": "provider",
+      "data": {
+        "role": "examiner",
+        "provider": "gemini",
+        "model": "gemini-3.5-flash-lite",
+        "status": "succeeded",
+        "latencyMs": 7128
+      }
+    },
+    {
+      "label": "provider",
+      "data": {
+        "role": "solver",
+        "provider": "cleanapis",
+        "model": "deepseek-v4-flash-0731",
+        "status": "succeeded",
+        "latencyMs": 8263
+      }
+    },
+    {
+      "label": "provider",
+      "data": {
+        "role": "solver",
+        "provider": "cleanapis",
+        "model": "deepseek-v4-flash-0731",
+        "status": "succeeded",
+        "latencyMs": 9075
+      }
+    },
+    {
+      "label": "provider",
+      "data": {
+        "role": "solver",
+        "provider": "cleanapis",
+        "model": "deepseek-v4-flash-0731",
+        "status": "succeeded",
+        "latencyMs": 8114
+      }
+    },
+    {
+      "label": "generation-stats",
+      "data": {
+        "outcome": "generated",
+        "domain": "math",
+        "canonicalTopic": "Single-digit addition",
+        "concepts": 3,
+        "examinerRounds": 3,
+        "drafts": 27,
+        "structuralRejects": 3,
+        "duplicateRejects": 0,
+        "solverChecked": 21,
+        "solverAgreed": 21,
+        "executed": 21,
+        "executionAgreed": 21,
+        "executedPrompts": [
+          "You are counting a group of 4 toy blocks. As you touch each block, you say: \"1, 2, 3, 4\". What does the last number you said (4) tell you about the group of blocks?",
+          "Count the stars shown below. Enter just the final number as a single digit.\n* * * * *",
+          "Leo counts 6 marbles in a jar. He touches them and counts: \"1, 2, 3, 4, 5, 6\". His friend asks him how many marbles are in the jar. What should Leo say?",
+          "A plate has some cookies on it: (C) (C) (C). Type the number that represents the total quantity of cookies.",
+          "Mia is counting 7 crayons. She points to them in a random order and says number words up to 7, but ends up saying \"7\" while pointing to a crayon she already counted earlier. Why does her final number word 7 not give the correct total?",
+          "Sam counts his toy cars: 1, 2, 3, 4, 5, 6, 7, 8. What is the total number of toy cars Sam has? Enter the number.",
+          "Transfer Question: A security guard counts people walking through a door by silently tapping their counter up to 9 as each person passes. When the 9th person walks through, the counter displays the digit 9. What does this digit 9 represent in this new situation?",
+          "Transfer Question: A chef places 1, 2, 3, 4, 5, 6, 7, 8, 9, 10 dumplings onto a serving tray one by one, saying the numbers aloud. What number should the chef write on the ticket to show the total number of dumplings on the tray? Enter the number.",
+          "What is the sum of 4 and 5?",
+          "Find the total when you add 2 to 7. Enter your answer as a single number.",
+          "If you know that 2 plus 6 equals 8, what does 6 plus 2 equal?",
+          "Calculate 6 + 4. Enter your answer as a single number.",
+          "What is 9 + 7?",
+          "Find the sum of 5 and 4. Enter your answer as a single number.",
+          "Maya has 4 red blocks and she collects 5 blue blocks. How many blocks does she have in total?",
+          "A tree has 7 apples on its branches and 3 apples on the ground. What is the total number of apples? Enter your answer as a single number.",
+          "Start at 5 and count on 3 more steps. What number do you land on? Type only the number.",
+          "Start at 1 and count on 4 more steps. What number do you land on? Type only the number.",
+          "You have a group of 6 toy blocks and you put together another group of 3 toy blocks. How many toy blocks do you have in total? Type only the number.",
+          "A farmer collects 4 eggs in the morning and 4 eggs in the afternoon. How many eggs did the farmer collect in total? Type only the number.",
+          "You are playing a board game. Your game piece is on space 2. You spin the spinner and move forward 5 more spaces. What space number do you land on? Type only the number."
+        ],
+        "conceptsFailed": 0,
+        "templatesAuthored": 9,
+        "templatesApproved": 9,
+        "templatesConfirmed": 3,
+        "tokens": 30458,
+        "calls": 13,
+        "budgetStopped": false
+      }
+    },
+    {
+      "label": "generated-course",
+      "data": {
+        "ok": true
+      }
+    },
+    {
+      "label": "generated-session",
+      "data": {
+        "ok": true
+      }
+    }
+  ],
+  "summary": {
+    "calls": 18,
+    "succeeded": 18
+  }
+}

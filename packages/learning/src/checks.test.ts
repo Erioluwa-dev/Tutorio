@@ -14,6 +14,24 @@ const exact = (answer: string): Question => ({
   source: "authored",
 });
 
+const freeText = (criterion: string): Question => ({
+  id: "q",
+  concept_ids: ["c"],
+  variant_group: "g",
+  difficulty: 1,
+  answer_type: "free_text",
+  prompt: "p",
+  rubric: {
+    profile: "explain_concept",
+    must_include: [{ id: "key", description: criterion }],
+    common_mistakes: [],
+    no_credit: [],
+    partial_min: 1,
+  },
+  is_transfer: false,
+  source: "authored",
+});
+
 describe("leaksAnswer", () => {
   test("catches single-digit answers as whole tokens", () => {
     expect(leaksAnswer(exact("5"), "So the answer is 5.")).toBe(true);
@@ -23,6 +41,29 @@ describe("leaksAnswer", () => {
   test("ignores digits inside other numbers or identifiers", () => {
     expect(leaksAnswer(exact("5"), "Try it with 15 or x5 first.")).toBe(false);
     expect(leaksAnswer(exact("1"), "Call f(n - 2) and compare.")).toBe(false);
+  });
+
+  test("matches full compound number phrases but rejects malformed hyphenated words", () => {
+    expect(leaksAnswer(exact("125"), "The answer is one hundred twenty-five.")).toBe(true);
+    expect(leaksAnswer(exact("125"), "The answer is one hundred and twenty-five.")).toBe(true);
+    expect(leaksAnswer(exact("1200"), "The answer is twelve hundred.")).toBe(true);
+    expect(leaksAnswer(exact("3"), "Try the one-two pattern first.")).toBe(false);
+    expect(leaksAnswer(freeText("The result is\n125"), "one hundred twenty-five")).toBe(false);
+    expect(leaksAnswer(freeText("0\n2\n4"), "The output is 0 2 4.")).toBe(true);
+  });
+
+  test("does not treat ordinary one and zero wording as an answer", () => {
+    expect(leaksAnswer(exact("1"), "No one needs to guess; take one step at a time.")).toBe(false);
+    expect(leaksAnswer(exact("0"), "Think about zero-based indexing.")).toBe(false);
+    expect(leaksAnswer(exact("1"), "The answer is one.")).toBe(true);
+    expect(leaksAnswer(exact("0"), "The result is zero.")).toBe(true);
+    expect(leaksAnswer(exact("1"), "Take one step, then the answer is one.")).toBe(true);
+  });
+
+  test("detects narrow numeric ranges containing the answer", () => {
+    expect(leaksAnswer(exact("23"), "The value falls between 20 and 25.")).toBe(true);
+    expect(leaksAnswer(exact("23"), "The value falls between 20 and 40.")).toBe(false);
+    expect(leaksAnswer(exact("23"), "The value falls between twenty and twenty-five.")).toBe(true);
   });
 
   test("short words match case-insensitively; longer answers match as substrings", () => {

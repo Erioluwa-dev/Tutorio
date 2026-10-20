@@ -8,7 +8,7 @@ Build an adaptive AI learning system that moves a student from a learning goal t
 ## MVP
 Topic → diagnostic → targeted teaching → practice → evaluation → misconception detection → reteach → retry → novel transfer question → mastery state → persistent progress.
 
-The MVP ships with one hand-authored topic, **recursion**, and can also build a verified course for any basic programming or maths topic a student names (open topics, D-8). Mastery is earned in steps: DEVELOPING, PROFICIENT, then MASTERED after an independent correct answer at least 7 days later (spaced review). Study notes with export are implemented; review screens are still planned.
+The MVP ships with one hand-authored topic, **recursion**, and can also build a verified course for basic programming, maths, physics, and chemistry topics (open topics, D-8). Mastery is earned in steps: DEVELOPING, PROFICIENT, then MASTERED after an independent correct answer at least 7 days later (spaced review). Study notes with export and dashboard due-review entry points are implemented. Due reviews currently start targeted regular sessions; a dedicated review mode remains planned.
 
 ## Getting started
 
@@ -65,6 +65,8 @@ The product is not "a council of chatbots." Agents are an internal orchestration
 - [`docs/08_EXECUTION_PLAN.md`](docs/08_EXECUTION_PLAN.md) — phased delivery plan and task split
 - [`docs/09_AGENT_WORK_PROTOCOL.md`](docs/09_AGENT_WORK_PROTOCOL.md) — rules for development-agent collaboration
 - [`docs/PROGRESS.md`](docs/PROGRESS.md) — checklist of what is built and what is left
+- [`docs/PROJECT_STATUS_AUDIT_2026-10-18.md`](docs/PROJECT_STATUS_AUDIT_2026-10-18.md) — audit findings, evidence, and PR #1 remediation status
+- [`docs/AUDIT_REPRODUCTION.md`](docs/AUDIT_REPRODUCTION.md) — manual audit commands and their scope
 - [`docs/LOGBOOK.md`](docs/LOGBOOK.md) — what was done, in order, and the decisions behind it
 - [`docs/TASK_BOARD.json`](docs/TASK_BOARD.json) — machine-readable task list (must match `08_EXECUTION_PLAN.md`)
 

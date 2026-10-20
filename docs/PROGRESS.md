@@ -2,6 +2,8 @@
 
 What has been built and what is left for the MVP. Task IDs refer to `08_EXECUTION_PLAN.md`.
 
+Updated for PR #1 on 19 October 2026. The dated audit preserves the original observations; its remediation table and `PR_VALIDATION_2026-10-19.json` record the follow-up status and validation. Human review and post-MVP items remain open explicitly.
+
 ## Planning and decisions
 - [x] Planning pack reviewed, inconsistencies fixed (O-001)
 - [x] Domain model and session state machine defined (O-002)
@@ -10,10 +12,10 @@ What has been built and what is left for the MVP. Task IDs refer to `08_EXECUTIO
 - [x] Evaluation benchmark and golden dataset format defined (O-004)
 
 ## Content
-- [x] Recursion curriculum drafted: 6 concepts, 31 questions, hints, 10 misconceptions (C-001)
+- [x] Recursion curriculum drafted and expanded: 6 concepts, 61 questions, hints, 12 misconceptions (C-001)
 - [x] Code-based answer keys verified by executing Python
 - [ ] Human review of answer keys and the 4 free-text rubrics (curriculum stays `draft` until then)
-- [x] Bank expanded to 58 questions: every concept has at least 6 practice and 2 transfer variant groups, all keys verified by executing Python
+- [x] Bank expanded to 61 questions: every concept has at least 6 practice and 2 transfer variant groups, code answer keys verified by executing Python
 - [x] Model capability eval (`bench:models`) and tutor reply suite (`bench:tutor`); first runs: flash-lite fits solver, hint, evaluator, analyzer and planner; DeepSeek fits solver, evaluator and analyzer but fails planner JSON; gemini-3.8-flash untested (free-tier quota exhausted)
 - [x] Hand-written recursion golden set removed (C-002 dropped: no self-written evaluation notes); evaluator capability is measured with code-verified probes instead (`bench:models`)
 
@@ -34,7 +36,7 @@ What has been built and what is left for the MVP. Task IDs refer to `08_EXECUTIO
 - [x] Grading: deterministic first, LLM rubric for free text with escalation (S-011)
 - [x] Structured rubrics: per-criterion verdicts from the Evaluator, grade computed in code, learning and exam strictness
 - [x] Error diagnosis: catalog match first, LLM fallback (S-012)
-- [x] Hint ladder with answer-leak check and full-solution confirmation (S-013)
+- [x] Hint ladder with runtime answer-leak checks for digits, number words, and narrow ranges, plus full-solution confirmation (S-013)
 - [x] Mastery rules with audit trail (S-015)
 - [x] Next-action recommendation
 - [x] LLM failure fallbacks and per-session LLM budget
@@ -42,11 +44,11 @@ What has been built and what is left for the MVP. Task IDs refer to `08_EXECUTIO
 
 ## Open topics (D-8, Phase 3b)
 - [x] Plan, design and decision record (G-001)
-- [x] Topic intake and concept-map planner with a domain gate: programming and maths enabled (G-002)
+- [x] Topic intake and concept-map planner with a domain gate: programming, maths, physics, and chemistry enabled (G-002)
 - [x] Question generation with structural checks, independent solve and hint leak check (G-003)
 - [x] Generated courses stored as ordinary curricula and reused by request key; race-safe; daily limit per student (G-004)
 - [x] Topic entry screen; "recursion" still opens the hand-written course (G-005)
-- [ ] Generation run against real models and reviewed (needs the Neon + Gemini run)
+- [x] Real-provider generation smoke test recorded for a fresh maths course; human review remains a separate gate below
 - [x] "I don't know" answers: recorded as an honest gap, no AI call, encouraging feedback (G-006)
 - [x] Diagnostic answers only steer: no transfer items in diagnostics, so a diagnostic can reach at most DEVELOPING (G-007)
 - [x] Top up a generated concept when a student runs out of questions, with the same verification (G-008)
@@ -59,8 +61,8 @@ What has been built and what is left for the MVP. Task IDs refer to `08_EXECUTIO
 
 ## Screens
 - [x] Sign-up, sign-in, sign-out
-- [x] Dashboard: mastery per concept, weak areas, recent activity, next action, resumable sessions (S-016)
-- [x] Start-course form
+- [x] Dashboard: mastery per concept, weak areas, recent activity, next action, resumable sessions, and live due-review entry points (S-016, G-013)
+- [x] Start-course form; `/courses/new` is available from the dashboard after the first course
 - [x] Learning session screens for every step, with feedback and mastery evidence (S-005)
 - [ ] UX review against learning principles (O-010)
 
@@ -69,16 +71,16 @@ What has been built and what is left for the MVP. Task IDs refer to `08_EXECUTIO
 - [x] Neon project linked and database env set up locally
 - [x] Migrations, seed and `db:check` verified against a real Postgres 16 server
 - [x] Migrations and seed confirmed on Neon (`db:migrate`, `db:seed`, `db:check` against a Neon dev branch)
-- [ ] App run end to end against real Postgres and real models
+- [x] Separate browser/Postgres and real-provider/PGlite smoke tests recorded in the audit; exhaustive combined coverage remains open
 
 ## Testing and quality
-- [x] Unit and integration tests across all packages (201 passing)
+- [x] Unit and integration tests across all packages: 486 passing on the final application code (core 169, AI 13, content 92, database 30, learning 158, web 24)
 - [x] Acceptance flow tested with an in-process database and a fake AI provider
 - [x] Production build passes without environment variables
-- [ ] Browser-level tests of the screens and actions
+- [x] Manual browser smoke script and historical screenshots recorded for signup, learning, hints, pause/resume, dashboard, and persistence; final post-fix browser traversal remains open
 - [x] Real-Postgres test run, including concurrent requests (`bun run test:pg`)
 - [ ] Prompts checked against real models
-- [ ] Repository-wide static check summary (H-011)
+- [x] Repository-wide typecheck/lint and recorded results (H-011; `PR_VALIDATION_2026-10-19.json`)
 
 ## MVP review and release
 - [ ] Core learning loop review (O-006)
@@ -89,7 +91,19 @@ What has been built and what is left for the MVP. Task IDs refer to `08_EXECUTIO
 
 ## Post-MVP
 - [x] Spaced review: review schedule, MASTERED, `review` next-action (G-012)
-- [ ] Review screens: due reviews on the dashboard and in sessions (G-013)
+- [x] Dashboard due-review list starts a targeted learning session for each due concept (G-013 foundation)
+- [ ] Dedicated review-mode session flow, with review-specific selection and mastery evidence (G-013)
 - [x] Study notes written by the Teacher on request, with grounded content, SVG visuals and export (N-001)
 - [ ] More topics
 - [ ] Exam mode, project mode, document ingestion
+
+## 18 October 2026 audit follow-up
+- [x] Applied the existing study-notes migration to Neon `dev` and configured `production` branches; read-only table audit confirms all 26 mapped tables, including `study_note`.
+- [x] Added recovery for ungradable practice answers, with a Continue action.
+- [x] Saved fallback study notes so provider failure produces visible, downloadable notes; cached note evidence is refreshed when read.
+- [x] Added a retryable app-level error screen and aligned free-text/date validation with service limits.
+- [ ] Human review remains required for authored curriculum keys/rubrics, generated benchmark keys, and final MVP quality gates.
+- [x] PR review fixes added coverage for compound number phrases/ranges, fallback retries, scoped course progress, and due reviews. Reteach feedback may explain answers after grading.
+- [x] All 486 workspace tests passed with learning test files in separate processes and an outer hard time limit; no file timed out. Results are in `PR_VALIDATION_2026-10-19.json`.
+- [x] Final production build passed; runtime Node-path annotations removed the two Turbopack tracing warnings.
+- [ ] A complete live browser traversal of the final code, every note visual, and printed/PDF output remains unverified.

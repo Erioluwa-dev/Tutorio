@@ -420,13 +420,13 @@ function asQuestion(d: QuestionDraft): Question {
     prompt: d.prompt,
     ...(d.kind === "multiple_choice" && { options: d.options }),
     ...(d.kind !== "free_text" && { expected_answer: d.answer }),
+    ...(d.rubric !== null && { rubric: d.rubric }),
     is_transfer: d.is_transfer,
     source: "generated",
   };
 }
 
 function withoutLeakingHints(d: QuestionDraft): QuestionDraft {
-  if (d.kind === "free_text") return d;
   const q = asQuestion(d);
   return { ...d, hints: d.hints.filter((h) => !leaksAnswer(q, h)) };
 }
