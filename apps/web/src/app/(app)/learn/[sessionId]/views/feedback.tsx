@@ -22,11 +22,11 @@ export function Feedback({ view }: { view: FeedbackView }) {
   ];
   return (
     <ViewFrame view={view}>
-      <h2>{OUTCOME[view.outcome]}</h2>
+      <h2 className="verdict" data-outcome={view.outcome}>{OUTCOME[view.outcome]}</h2>
       {items.map(
         (item) =>
           item.text !== null && (
-            <section key={item.heading}>
+            <section key={item.heading} className="note">
               <h3>{item.heading}</h3>
               <RichText text={item.text} />
             </section>

@@ -44,7 +44,7 @@ export function StartCourseForm() {
           ))}
         </select>
       </div>
-      <fieldset>
+      <fieldset className="segmented">
         <legend>How confident are you with this topic right now?</legend>
         {(["low", "medium", "high"] as const).map((level) => (
           <label key={level} className="choice">
@@ -63,13 +63,22 @@ export function StartCourseForm() {
           {state.error}
         </p>
       )}
-      <p role={pending ? "status" : undefined} aria-live="polite">
-        {pending
-          ? "Creating your course. This can take a little while; keep this page open."
-          : "Course creation can take a little while. You will continue to your first session when it is ready."}
-      </p>
-      <button type="submit" disabled={pending}>
-        {pending ? "Creating your course…" : "Start learning"}
+      <div aria-live="polite">
+        {pending ? (
+          <div role="status" className="generating">
+            <span className="generating-bar" aria-hidden="true" />
+            <p><strong>Building your course.</strong></p>
+            <p className="muted small">
+              Mapping the concepts, writing questions and checking every answer key. Keep this page open; you
+              will go straight to your first check when it is ready.
+            </p>
+          </div>
+        ) : (
+          <p className="muted small">Building a new course usually takes under a minute.</p>
+        )}
+      </div>
+      <button type="submit" className="wide" disabled={pending}>
+        {pending ? "Building…" : "Start learning →"}
       </button>
     </form>
   );

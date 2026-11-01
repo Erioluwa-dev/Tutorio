@@ -8,17 +8,19 @@ export function StartSessionForm({
   courseId,
   conceptId,
   label,
+  variant,
 }: {
   courseId: string;
   conceptId?: string;
   label: string;
+  variant?: "quiet" | undefined;
 }) {
   const [state, action, pending] = useActionState(startSessionAction, initialFormState);
   return (
-    <form action={action}>
+    <form action={action} className="inline-form">
       <input type="hidden" name="courseId" value={courseId} />
       {conceptId !== undefined && <input type="hidden" name="targetConceptId" value={conceptId} />}
-      <button type="submit" disabled={pending}>
+      <button type="submit" className={variant} disabled={pending}>
         {pending ? "Starting..." : label}
       </button>
       {state.error && (

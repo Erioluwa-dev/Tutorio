@@ -44,13 +44,13 @@ function Hints({ sessionId, question }: { sessionId: string; question: QuestionV
   }
 
   return (
-    <section aria-labelledby="hints-heading">
+    <section aria-labelledby="hints-heading" className="hints">
       <h2 id="hints-heading">Hints</h2>
       <div aria-live="polite">
         {hints.length === 0 && <p className="muted">No hints used yet.</p>}
         <ol className="plain">
           {hints.map((h) => (
-            <li key={h.level}>
+            <li key={h.level} className="hint">
               <strong>Hint {h.level}:</strong> <RichText text={h.text} />
             </li>
           ))}
@@ -101,7 +101,7 @@ export function QuestionForm({
         <input type="hidden" name="questionId" value={question.id} />
         <RichText text={question.prompt} />
         {question.answerType === "multiple_choice" && question.options ? (
-          <fieldset>
+          <fieldset className="options">
             <legend>Choose one answer</legend>
             {question.options.map((o) => (
               <label key={o.id} className="choice">
@@ -118,10 +118,10 @@ export function QuestionForm({
         ) : (
           <div className="field">
             <label htmlFor="response">Your answer</label>
-            <textarea id="response" name="response" rows={6} required maxLength={4000} />
+            <textarea className="mono" id="response" name="response" rows={6} required maxLength={4000} />
           </div>
         )}
-        <fieldset>
+        <fieldset className="segmented">
           <legend>How confident are you in this answer?</legend>
           {(["low", "medium", "high"] as const).map((level) => (
             <label key={level} className="choice">
@@ -136,6 +136,7 @@ export function QuestionForm({
             {state.error}
           </p>
         )}
+        <div className="row">
         <button type="submit" disabled={pending}>
           {pending ? "Checking..." : "Submit answer"}
         </button>
@@ -143,6 +144,7 @@ export function QuestionForm({
         <button type="submit" name="dontKnow" value="1" formNoValidate className="secondary" disabled={pending}>
           I don&apos;t know
         </button>
+        </div>
       </form>
       {canHint && <Hints sessionId={sessionId} question={question} />}
     </>

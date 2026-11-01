@@ -17,42 +17,57 @@ const PURPOSE: Record<SessionView["kind"], string> = {
   completed: "You have worked through every concept.",
 };
 
+const STAGE: Record<SessionView["kind"], string> = {
+  diagnostic_question: "Checking where to start",
+  teaching: "Learn",
+  practice_question: "Practice",
+  feedback: "Feedback",
+  reteach: "Another explanation",
+  prerequisite_check: "Quick check on foundations",
+  mastery_summary: "Progress",
+  paused: "Paused",
+  completed: "Complete",
+};
+
 /** Header, notices and the pause control shared by every view. */
 export function ViewFrame({ view, children }: { view: SessionView; children: ReactNode }) {
   const { progress } = view;
+  const diag = progress.diagnostic;
   return (
-    <>
-      <header>
-        <p>
-          <Link href="/dashboard">Dashboard</Link>
-        </p>
-        <h1>{view.conceptName}</h1>
-        <p>{PURPOSE[view.kind]}</p>
-        <p aria-label="Progress">
-          {progress.diagnostic ? (
-            <>
-              Question {progress.diagnostic.current} of {progress.diagnostic.total}
-            </>
+    <div className="session" data-kind={view.kind}>
+      <header className="session-bar">
+        <Link href="/dashboard" className="small">← Today</Link>
+        <span className="session-stage small">{STAGE[view.kind]}</span>
+        <span className="muted small num" aria-label="Concept position">
+          Concept {progress.concept.position}/{progress.concept.total}
+        </span>
+        {view.allowedActions.includes("pause") && (
+          <StepButton secondary action={pauseAction.bind(null, view.sessionId)} label="Pause" pendingLabel="Pausing..." />
+        )}
+      </header>
+      <div
+        className="session-rail"
+        aria-hidden="true"
+        style={{ ["--p" as string]: String(diag ? diag.current / diag.total : progress.concept.position / progress.concept.total) }}
+      />
+      <div className="session-head">
+        <h1 className="display">{view.conceptName}</h1>
+        <p className="lede">{PURPOSE[view.kind]}</p>
+        <p aria-label="Progress" className="small">
+          {diag ? (
+            <span className="num">Question {diag.current} of {diag.total}</span>
           ) : (
             <MasteryBadge state={progress.masteryState} />
-          )}{" "}
-          <span className="muted">
-            (concept {progress.concept.position} of {progress.concept.total})
-          </span>
+          )}
         </p>
-      </header>
+      </div>
       {view.budgetExceeded && (
         <p role="status" className="notice">
           We have reached this session&apos;s limit for personalised help, so some content comes from our standard
           material instead.
         </p>
       )}
-      {children}
-      {view.allowedActions.includes("pause") && (
-        <p>
-          <StepButton secondary action={pauseAction.bind(null, view.sessionId)} label="Pause" pendingLabel="Pausing..." />
-        </p>
-      )}
-    </>
+      <div className="session-body">{children}</div>
+    </div>
   );
 }

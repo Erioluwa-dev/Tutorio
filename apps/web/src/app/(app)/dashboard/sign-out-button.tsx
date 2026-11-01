@@ -25,13 +25,13 @@ export function SignOutButton() {
 
   return (
     <>
-      <button type="button" onClick={() => void onClick()}>
+      <button type="button" className="link-button" onClick={() => void onClick()}>
         Sign out
       </button>
       {error && (
-        <p role="alert" className="error">
+        <span role="alert" className="error">
           {error}
-        </p>
+        </span>
       )}
     </>
   );
