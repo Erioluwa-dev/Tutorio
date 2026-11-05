@@ -204,6 +204,37 @@ Settings (post-MVP). Profile, password, sign out; account deletion only if `07_S
 ### U-006
 Admin review queue (post-MVP, internal only). UI for the template and fact-card review queue that already exists in the backend.
 
+## Phase 3d — Input, output and tools
+
+Plan and rules in `11_INPUT_OUTPUT_AND_TOOLS.md`. The orchestrator calls tools, not the model; photos, uploads and speech become text before grading. Wave 1: T-001 (with the gateway half of T-009), T-002, T-003, T-007, T-008. Wave 2: T-004, the screen half of T-009, T-005.
+
+### T-001
+Gateway attachments and capability flags. Provider requests can carry images and documents; each target declares what it supports (image input, document input, streaming); failover skips targets that lack a capability the request needs, and the request fails clearly when none qualifies.
+
+### T-002
+Maths checker tool. SymPy in the Pyodide sandbox decides expression equivalence and unit conversion for exact-value maths answers, so equivalent forms are marked correct without an LLM.
+
+### T-003
+Run student code. A code-editor answer type for programming questions; student code runs in the sandbox with a timeout and output cap, and its output is compared with the key. Moved forward from Phase 6 item 2.
+
+### T-004
+Photo of handwritten working. Practice questions accept a photo; the `fast` tier transcribes it (T-001); the student confirms or edits the text; the rubric Evaluator grades the text. The image is not stored after transcription and never logged.
+
+### T-005
+Upload notes, syllabus and past papers. PDF, Word and photos go to object storage; text is extracted and mapped to concepts; retrieval over the student's own notes uses Postgres vector or hybrid search; uploaded text is fenced as untrusted data. Moved forward from Phase 6 item 5.
+
+### T-006
+Security and privacy rules for uploads, photos and voice in `07_SECURITY_PRIVACY.md`: retention, faces and personal details in photos, no raw uploads in logs, size and type limits.
+
+### T-007
+Voice input. A microphone button on text answers uses the browser's Web Speech API; the transcript fills the answer box for the student to edit before submitting; the button is hidden where the API is unsupported. No audio leaves the browser through our servers.
+
+### T-008
+Read-aloud. A play/stop control on teaching text and feedback uses the browser's speech synthesis; it reads prose and skips code blocks and formulas it cannot pronounce.
+
+### T-009
+Stream teaching prose. The gateway can stream a completion; only the prose fields of teaching replies stream to the screen; the full reply is still validated against its schema before it is saved or used, and a validation failure replaces the streamed text with the friendly error path.
+
 ---
 
 ## Phase 4 — Scout: focused implementation support
@@ -262,10 +293,10 @@ Approve or reject MVP readiness.
 Only after MVP passes:
 
 1. additional seeded topics
-2. sandboxed code execution for student-submitted code (generated-question verification moved to G-010)
+2. sandboxed code execution for student-submitted code (generated-question verification moved to G-010; student code moved to T-003)
 3. generated questions for domains beyond the first enabled ones (see G-009)
 4. spaced repetition screens (the scheduling itself is G-012)
-5. document ingestion and syllabus mapping
+5. document ingestion and syllabus mapping (upload and retrieval moved to T-005)
 6. knowledge graph
 7. exam mode
 8. project mode

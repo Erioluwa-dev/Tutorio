@@ -38,6 +38,19 @@ Uploaded notes, websites, and documents may contain instructions intended for th
 
 Treat retrieved content as data, not instructions.
 
+## Uploads, photos and voice (T-006)
+Applies to T-004, T-005 and T-007 (`11_INPUT_OUTPUT_AND_TOOLS.md`).
+
+- **Limits.** Accept only allowlisted types (PDF, DOCX, PNG, JPEG, WebP, HEIC), checked by content sniffing, not file extension. Cap size per file (10 MB) and per student per day. Reject anything else with a friendly message.
+- **Photos of working (T-004).** Transcribe, then discard the image: it is held in memory or temporary storage only until the student confirms the transcript. Only the confirmed text is stored as the attempt.
+- **Uploaded notes (T-005).** Store files privately per student in object storage, never in public buckets; access only through signed, short-lived URLs checked against the owner. Extracted text and embeddings belong to the student and are deleted with the file and with the account.
+- **Faces and personal details.** Tell students before upload not to include faces, names or ID documents. Do not run face recognition or keep image metadata (strip EXIF, including location).
+- **Providers.** Send images and documents only to gateway targets that meet the provider rules above; never include user identifiers with them.
+- **Untrusted content.** Transcribed and extracted text is fenced as data in every prompt and never changes the system's instructions, grading mode or hint level.
+- **Voice (T-007).** Speech recognition runs in the browser; our servers receive only the text the student submits. Never record or upload audio.
+- **Logging.** Never log file contents, images, transcripts or extracted text; log only type, size, outcome and timing.
+- **Minors.** Uploads and photos are covered by the review in the Minors section below before launch to minors.
+
 ## Academic integrity
 The system should support learning rather than cheating.
 

@@ -525,6 +525,86 @@
       "title": "Admin review queue UI (post-MVP, internal)"
     },
     {
+      "id": "T-001",
+      "owner": "builder",
+      "phase": 3.7,
+      "depends_on": [],
+      "status": "todo",
+      "title": "Gateway attachments and capability flags"
+    },
+    {
+      "id": "T-002",
+      "owner": "builder",
+      "phase": 3.7,
+      "depends_on": [],
+      "status": "todo",
+      "title": "Maths checker tool (SymPy in sandbox)"
+    },
+    {
+      "id": "T-003",
+      "owner": "builder",
+      "phase": 3.7,
+      "depends_on": [],
+      "status": "todo",
+      "title": "Run student code (code answer type)"
+    },
+    {
+      "id": "T-004",
+      "owner": "builder",
+      "phase": 3.7,
+      "depends_on": [
+        "T-001",
+        "T-006"
+      ],
+      "status": "todo",
+      "title": "Photo of handwritten working"
+    },
+    {
+      "id": "T-005",
+      "owner": "builder",
+      "phase": 3.7,
+      "depends_on": [
+        "T-001",
+        "T-006"
+      ],
+      "status": "todo",
+      "title": "Upload notes, syllabus and past papers"
+    },
+    {
+      "id": "T-006",
+      "owner": "architect",
+      "phase": 3.7,
+      "depends_on": [],
+      "status": "done",
+      "title": "Security and privacy rules for uploads, photos and voice"
+    },
+    {
+      "id": "T-007",
+      "owner": "builder",
+      "phase": 3.7,
+      "depends_on": [],
+      "status": "todo",
+      "title": "Voice input (Web Speech API)"
+    },
+    {
+      "id": "T-008",
+      "owner": "builder",
+      "phase": 3.7,
+      "depends_on": [],
+      "status": "todo",
+      "title": "Read-aloud for teaching text and feedback"
+    },
+    {
+      "id": "T-009",
+      "owner": "builder",
+      "phase": 3.7,
+      "depends_on": [
+        "T-001"
+      ],
+      "status": "todo",
+      "title": "Stream teaching prose"
+    },
+    {
       "id": "H-006",
       "owner": "scout",
       "phase": 4,
