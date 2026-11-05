@@ -1,6 +1,6 @@
 import {
   createSession as newSessionState,
-  gradeDeterministic,
+  gradeAnswer,
   selectDiagnostic,
   TopicRequestSchema,
   transition,
@@ -139,6 +139,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     curriculum: courses.load,
     forgetCurriculum: courses.forget,
     codeRunner: opts.codeRunner ?? null,
+    mathChecker: opts.mathChecker ?? null,
     onGenerationStats: opts.onGenerationStats,
   };
 
@@ -421,9 +422,10 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
   }
 
   async function grade(scope: Scope, q: Question, response: string): Promise<FreeTextGrade & { gradedBy: "deterministic" | "llm" }> {
-    const det = gradeDeterministic(q, response);
+    // Exact answers (including maths and code) are decided by code and tools, never by an LLM.
+    const det = await gradeAnswer(q, response, { mathChecker: env.mathChecker ?? null, codeExecutor: env.codeRunner });
     if (det.kind === "graded") {
-      return { outcome: det.outcome, reasoningQuality: null, right: null, wrong: null, misconceptionId: null, gradedBy: "deterministic" };
+      return { outcome: det.outcome, reasoningQuality: null, right: null, wrong: det.note ?? null, misconceptionId: null, gradedBy: "deterministic" };
     }
     // Sessions have no exam mode yet (post-MVP); exam preparation will pass "exam" for stricter grading.
     return { ...(await gradeFreeText(env, scope, q, response, "learning")), gradedBy: "llm" };

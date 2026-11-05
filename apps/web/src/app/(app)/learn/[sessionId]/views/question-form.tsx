@@ -6,6 +6,7 @@ import { requestHintAction, submitAnswerAction } from "@/app/actions";
 import { initialFormState } from "@/lib/learning-actions";
 import { RichText } from "../../../_components/rich-text";
 import { VoiceInputButton } from "../../../_components/voice-input-button";
+import { CodeEditor } from "./code-editor";
 
 interface Hint {
   level: number;
@@ -111,6 +112,8 @@ export function QuestionForm({
               </label>
             ))}
           </fieldset>
+        ) : question.answerType === "code" ? (
+          <CodeEditor />
         ) : question.answerType === "exact_value" ? (
           <div className="field">
             <label htmlFor="response">Your answer</label>

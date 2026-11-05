@@ -3,7 +3,9 @@ import type { QuestionTemplate } from "./template";
 
 export type DeterministicGrade =
   | { kind: "graded"; outcome: "correct" | "incorrect" }
-  | { kind: "needs_llm" };
+  | { kind: "needs_llm" }
+  /** A `code` answer: it can only be graded by running it (see `gradeAnswer`). */
+  | { kind: "needs_execution" };
 
 const NUMERIC = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/;
 
@@ -94,6 +96,7 @@ export function compareAnswer(expected: string, response: string, rule?: Compare
 
 export function gradeDeterministic(question: Question, response: string): DeterministicGrade {
   if (question.answer_type === "free_text") return { kind: "needs_llm" };
+  if (question.answer_type === "code" && question.expected_answer !== undefined) return { kind: "needs_execution" };
   // A missing expected_answer is a curriculum error; never award credit for it.
   if (question.expected_answer === undefined) return { kind: "graded", outcome: "incorrect" };
   const ok = compareAnswer(question.expected_answer, response, question.grading);

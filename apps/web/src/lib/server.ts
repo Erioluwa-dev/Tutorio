@@ -1,6 +1,6 @@
 import { createDefaultProviders, createGateway, defaultConfig } from "@tutorio/ai";
 import { createDb, type Db } from "@tutorio/db";
-import { createLearningService, createPyodideRunner, createRunBuffer, type LearningService } from "@tutorio/learning";
+import { createLearningService, createMathChecker, createPyodideRunner, createRunBuffer, type LearningService } from "@tutorio/learning";
 import { createAuth, type Auth } from "./auth";
 
 const LEARNING_CURRICULUM = "recursion";
@@ -40,14 +40,17 @@ export function getLearning(): LearningService {
       providers: createDefaultProviders(process.env),
       onRun: runs.onRun,
     });
+    const runner = createPyodideRunner();
     learning = createLearningService({
       db: getDb(),
       gateway,
       now: () => new Date(),
       runs,
       curriculumSlug: LEARNING_CURRICULUM,
-      // Verifies generated code questions by running them; null (solver-only) where Node or Pyodide is missing.
-      codeRunner: createPyodideRunner(),
+      // Verifies generated code questions and runs student code; null (solver-only) where Node or Pyodide is missing.
+      codeRunner: runner,
+      // Equivalent maths answers ("2(x+1)" for "2x+2"); off when the sandbox is unavailable.
+      mathChecker: createMathChecker(runner),
     });
   }
   return learning;

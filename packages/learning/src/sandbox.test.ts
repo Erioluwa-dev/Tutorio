@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { CODE_MESSAGES, gradeAnswer, type Question } from "@tutorio/core";
 import { createPyodideRunner } from "./sandbox";
 
 // Real Pyodide in a real child process: slow (about 2 s per batch), so programs are batched per test.
@@ -23,7 +24,7 @@ describe("Pyodide sandbox", () => {
       "import js",
       "__import__('pyodide_js')",
       "import importlib\nimportlib.import_module('pyodide.http')",
-      "import sys\nprint(sorted(m for m in sys.modules if m.split('.')[0].startswith(('js', 'pyodide', '_pyodide'))))",
+      "import sys\nprint(sorted(m for m in sys.modules if m.split('.')[0] in ('js', 'pyodide', '_pyodide', 'pyodide_js', 'micropip') or m.startswith('_pyodide')))",
       "import os\nprint(sorted(k for k in os.environ if 'KEY' in k or 'SECRET' in k or 'DATABASE' in k))",
       "print(open('/home/user/Tutorio/.env.local').read())",
     ]);
@@ -38,5 +39,20 @@ describe("Pyodide sandbox", () => {
     expect(results?.[0]).toEqual({ ok: false, error: "timed out or crashed" });
     expect(results?.[1]).toEqual({ ok: true, stdout: "42\n" });
     expect(results?.[2]?.ok).toBe(false);
+  }, SLOW);
+});
+
+describe("grading student code in the real sandbox (T-003)", () => {
+  const question: Question = {
+    id: "q", concept_ids: ["c"], variant_group: "g", difficulty: 1, answer_type: "code",
+    prompt: "Print 1 to 3.", expected_answer: "1\n2\n3", is_transfer: false, source: "authored",
+  };
+  const grade = (code: string) => gradeAnswer(question, code, { codeExecutor: runner });
+
+  test("matching output is correct; wrong output, errors and endless loops are incorrect with a friendly note", async () => {
+    expect(await grade("for i in range(1, 4):\n    print(i)  ")).toEqual({ kind: "graded", outcome: "correct" });
+    expect(await grade("print(1)")).toEqual({ kind: "graded", outcome: "incorrect", note: CODE_MESSAGES.wrongOutput });
+    expect(await grade("print(undefined_name)")).toEqual({ kind: "graded", outcome: "incorrect", note: CODE_MESSAGES.error });
+    expect(await grade("while True:\n    pass")).toEqual({ kind: "graded", outcome: "incorrect", note: CODE_MESSAGES.timeout });
   }, SLOW);
 });

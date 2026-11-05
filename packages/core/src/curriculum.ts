@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { RubricSchema, rubricProblems } from "./rubric";
 
-export const AnswerTypeSchema = z.enum(["multiple_choice", "exact_value", "free_text"]);
+export const AnswerTypeSchema = z.enum(["multiple_choice", "exact_value", "free_text", "code"]);
+/** `code`: the student writes a Python program; its printed output is compared with `expected_answer`. */
 export type AnswerType = z.infer<typeof AnswerTypeSchema>;
 
 export const ConceptSchema = z.object({

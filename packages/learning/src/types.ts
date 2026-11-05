@@ -1,5 +1,5 @@
 import type { Gateway } from "@tutorio/ai";
-import type { AnswerType, LearningGoal, Level, MasteryState, NextActionKind, StudyNoteContent, VisualSpec } from "@tutorio/core";
+import type { AnswerType, LearningGoal, MathChecker, Level, MasteryState, NextActionKind, StudyNoteContent, VisualSpec } from "@tutorio/core";
 import type { Db } from "@tutorio/db";
 import type { RunBuffer } from "./env";
 import type { GenerationLimits, GenerationStats } from "./generation";
@@ -28,6 +28,8 @@ export interface LearningServiceOptions {
   generation?: Partial<GenerationLimits>;
   /** Sandbox for verifying generated code questions by running them; without one they rely on the independent solve. */
   codeRunner?: CodeRunner | null;
+  /** Maths equivalence checker for exact-value answers; build one with `createMathChecker(codeRunner)`. */
+  mathChecker?: MathChecker | null;
   /** Statistics for every topic request; used by the generation benchmark. */
   onGenerationStats?: (stats: GenerationStats) => void;
 }
