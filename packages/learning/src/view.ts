@@ -104,9 +104,10 @@ export async function buildView(env: Env, input: ViewInput): Promise<SessionView
     case "TEACHING":
       return {
         kind: "teaching",
-        ...base(["continue", "pause"]),
+        ...base(ext.teaching?.pending === true ? ["pause"] : ["continue", "pause"]),
         explanation: ext.teaching?.text ?? concept.description,
         fallback: ext.teaching?.fallback ?? true,
+        pending: ext.teaching?.pending === true,
       };
     case "PRACTICE":
     case "TRANSFER": {
@@ -143,7 +144,13 @@ export async function buildView(env: Env, input: ViewInput): Promise<SessionView
       break;
     }
     case "RETEACH":
-      return { kind: "reteach", ...base(["continue", "pause"]), explanation: ext.reteach?.text ?? concept.description, fallback: ext.reteach?.fallback ?? true };
+      return {
+        kind: "reteach",
+        ...base(ext.reteach?.pending === undefined ? ["continue", "pause"] : ["pause"]),
+        explanation: ext.reteach?.text ?? concept.description,
+        fallback: ext.reteach?.fallback ?? true,
+        pending: ext.reteach?.pending !== undefined,
+      };
     case "PREREQUISITE_CHECK": {
       const pre = ext.prerequisite;
       const target = conceptOf(curriculum, pre?.conceptId ?? concept.id) ?? concept;
@@ -202,5 +209,5 @@ export async function buildView(env: Env, input: ViewInput): Promise<SessionView
       break;
   }
   // Persisted content missing (should not happen): degrade to a safe teaching view rather than throwing.
-  return { kind: "teaching", ...base(["pause"]), explanation: concept.description, fallback: true };
+  return { kind: "teaching", ...base(["pause"]), explanation: concept.description, fallback: true, pending: false };
 }

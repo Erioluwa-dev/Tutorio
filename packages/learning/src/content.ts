@@ -10,7 +10,7 @@ import {
   type ErrorType,
 } from "./agents";
 import { genericHint, leaksAnswer, matchMisconception, revealedSolution } from "./checks";
-import { runAgent, type Env, type Scope } from "./env";
+import { runAgent, runAgentStreaming, type Env, type ProseSink, type Scope } from "./env";
 import { masteryMap } from "./progress";
 import {
   errorAnalyzerPrompt,
@@ -49,15 +49,22 @@ export interface Generated {
 }
 
 /** Answer keys are never sent for explanations, so the Teacher cannot leak bank answers. */
-export async function generateTeaching(env: Env, scope: Scope, curriculum: Curriculum, concept: Concept): Promise<Generated> {
+export async function generateTeaching(
+  env: Env,
+  scope: Scope,
+  curriculum: Curriculum,
+  concept: Concept,
+  sink?: ProseSink,
+): Promise<Generated> {
   const ctx = await teachContext(env, scope, curriculum, concept);
-  const out = await runAgent(env, scope, {
+  const call = {
     tier: "standard",
     role: ROLES.teach,
     ...teachPrompt(ctx),
     schema: TeacherExplanationSchema,
     inputReference: `concept:${concept.id}`,
-  });
+  } as const;
+  const out = sink === undefined ? await runAgent(env, scope, call) : await runAgentStreaming(env, scope, call, sink);
   if (out === null) return { text: `${concept.description}\n\n${TRY_A_QUESTION}`, fallback: true };
   return { text: out.result.explanation, fallback: false };
 }
@@ -147,6 +154,7 @@ export async function generateReteach(
   q: Question,
   response: string,
   diagnosis: { errorType: string; explanation: string },
+  sink?: ProseSink,
 ): Promise<Generated> {
   const safeFallback = [
     diagnosis.explanation,
@@ -154,14 +162,18 @@ export async function generateReteach(
     "Let's review the idea, then try another question.",
   ].find((text) => text.trim() !== "" && !leaksAnswer(q, text)) ?? "Let's review the idea, then try another question.";
   const ctx = await teachContext(env, scope, curriculum, concept);
-  const out = await runAgent(env, scope, {
+  const call = {
     tier: "standard",
     role: ROLES.reteach,
     ...reteachPrompt({ ...ctx, question: q, response, diagnosis }),
     schema: TeacherExplanationSchema,
     inputReference: `question:${q.id}`,
-  });
-  if (out === null) {
+  } as const;
+  const out = sink === undefined ? await runAgent(env, scope, call) : await runAgentStreaming(env, scope, call, sink);
+  // A reply that states the missed question's answer is replaced by the safe fallback, and so is anything
+  // already streamed to the screen.
+  if (out === null || leaksAnswer(q, out.result.explanation)) {
+    if (out !== null) sink?.onDiscard();
     const text = `${safeFallback}\n\n${TRY_A_QUESTION}`;
     return { text: leaksAnswer(q, text) ? safeFallback : text, fallback: true };
   }

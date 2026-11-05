@@ -47,7 +47,7 @@ import {
   type Diagnosis,
   type FreeTextGrade,
 } from "./content";
-import { curriculumLoader, fail, ok, type Env, type Scope } from "./env";
+import { curriculumLoader, fail, ok, type Env, type ProseSink, type Scope } from "./env";
 import { cleared, emptyExt, readExt, withExt, type Ext } from "./ext";
 import {
   applyFor,
@@ -63,6 +63,7 @@ import {
   type MasteryMap,
 } from "./progress";
 import type {
+  ContinueOptions,
   Dashboard,
   DashboardCourse,
   HintResult,
@@ -197,16 +198,17 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
 
   // ---------- step builders (may call the LLM; never write) ----------
 
-  async function teachingStep(ctx: Ctx, scope: Scope, state: SessionState, conceptId: string): Promise<Step> {
+  async function teachingStep(ctx: Ctx, scope: Scope, state: SessionState, conceptId: string, defer = false): Promise<Step> {
     const concept = conceptOf(ctx.curriculum, conceptId);
     if (concept === null) throw new Error(`unknown concept ${conceptId}`);
-    const t = await generateTeaching(env, scope, ctx.curriculum, concept);
+    // Deferred: the explanation is generated and streamed once the screen is showing (`streamExplanation`).
+    const t = defer ? { text: "", fallback: false, pending: true } : await generateTeaching(env, scope, ctx.curriculum, concept);
     const next: SessionState = { ...state, concept_id: conceptId };
     return {
       state: next,
       ext: {
         ...cleared(ctx.ext),
-        teaching: { conceptId, text: t.text, fallback: t.fallback },
+        teaching: { conceptId, text: t.text, fallback: t.fallback, ...("pending" in t && { pending: true }) },
         taught: ctx.ext.taught.includes(conceptId) ? ctx.ext.taught : [...ctx.ext.taught, conceptId],
       },
       taught: conceptId,
@@ -609,28 +611,64 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     return committed;
   }
 
-  async function continueSession(userId: string, sessionId: string): Promise<Result<SessionView>> {
+  async function continueSession(userId: string, sessionId: string, opts: ContinueOptions = {}): Promise<Result<SessionView>> {
     const loaded = await loadCtx(userId, sessionId);
     if (!loaded.ok) return loaded;
     const ctx = loaded.value;
     const scope = scopeFor(ctx);
     const state = ctx.stored.state;
 
-    const built = await buildContinue(ctx, scope, state);
+    const built = await buildContinue(ctx, scope, state, opts.deferExplanation === true);
     if (!("state" in built)) return built;
     return commitStep(ctx, scope, built);
+  }
+
+  /** Produces the explanation a deferred step is waiting for, streaming its prose to `sink`. */
+  async function streamExplanation(userId: string, sessionId: string, sink: ProseSink): Promise<Result<SessionView>> {
+    const loaded = await loadCtx(userId, sessionId);
+    if (!loaded.ok) return loaded;
+    const ctx = loaded.value;
+    const scope = scopeFor(ctx);
+    const state = ctx.stored.state;
+    let ext: Ext;
+    if (state.status === "TEACHING" && ctx.ext.teaching?.pending === true) {
+      const concept = conceptOf(ctx.curriculum, ctx.ext.teaching.conceptId);
+      if (concept === null) return fail("not_found", "concept not found");
+      const t = await generateTeaching(env, scope, ctx.curriculum, concept, sink);
+      ext = { ...ctx.ext, teaching: { conceptId: concept.id, text: t.text, fallback: t.fallback } };
+    } else if (state.status === "RETEACH" && ctx.ext.reteach?.pending !== undefined) {
+      const pending = ctx.ext.reteach.pending;
+      const concept = conceptOf(ctx.curriculum, state.concept_id);
+      if (concept === null) return fail("not_found", "concept not found");
+      const q = ctx.curriculum.questions.find((x) => x.id === pending.questionId);
+      const r =
+        q === undefined
+          ? { text: concept.description, fallback: true }
+          : await generateReteach(env, scope, ctx.curriculum, concept, q, pending.response, pending, sink);
+      ext = { ...ctx.ext, reteach: { text: r.text, fallback: r.fallback } };
+    } else {
+      // Nothing pending (another tab finished it, or the step moved on): the client just shows what is saved.
+      return ok(await buildView(env, ctx));
+    }
+    // The student left mid-stream: keep the step pending so the next visit generates it again.
+    if (sink.signal?.aborted === true) return ok(await buildView(env, ctx));
+    return commitStep(ctx, scope, { state, ext });
   }
 
   async function buildContinue(
     ctx: Ctx,
     scope: Scope,
     state: SessionState,
+    defer: boolean,
   ): Promise<Step | { ok: false; error: LearningError }> {
     const invalid = fail("invalid_action", `nothing to continue from ${state.status}`);
     switch (state.status) {
       case "TEACHING":
+        // An explanation still being generated must be finished (or fall back) before the student moves on.
+        if (ctx.ext.teaching?.pending === true) return invalid;
         return questionStep(ctx, scope, step(state, { type: "teaching_done" }), "practice");
       case "RETEACH":
+        if (ctx.ext.reteach?.pending !== undefined) return invalid;
         return questionStep(ctx, scope, step(state, { type: "reteach_done" }), "retry");
       case "PRACTICE":
       case "TRANSFER": {
@@ -639,11 +677,11 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
         return questionStep(ctx, scope, state, eq.purpose);
       }
       case "FEEDBACK":
-        return continueFromFeedback(ctx, scope, state);
+        return continueFromFeedback(ctx, scope, state, defer);
       case "PREREQUISITE_CHECK": {
         const target = ctx.ext.prerequisite?.conceptId ?? state.concept_id;
         const next = step(state, { type: "prerequisite_check_done", concept_id: target });
-        return teachingStep(ctx, scope, next, target);
+        return teachingStep(ctx, scope, next, target, defer);
       }
       case "NEXT_ACTION":
       case "MASTERY_UPDATE": {
@@ -659,7 +697,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
           return { state: step(from, { type: "next_action_chosen", action: "complete" }), ext: cleared(ctx.ext) };
         }
         const chosen = step(from, { type: "next_action_chosen", action: route.kind, concept_id: route.conceptId });
-        return route.kind === "teach" ? teachingStep(ctx, scope, chosen, route.conceptId) : questionStep(ctx, scope, chosen, "practice");
+        return route.kind === "teach" ? teachingStep(ctx, scope, chosen, route.conceptId, defer) : questionStep(ctx, scope, chosen, "practice");
       }
       case "CREATED":
       case "DIAGNOSTIC":
@@ -669,7 +707,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     }
   }
 
-  async function continueFromFeedback(ctx: Ctx, scope: Scope, state: SessionState): Promise<Step> {
+  async function continueFromFeedback(ctx: Ctx, scope: Scope, state: SessionState, defer: boolean): Promise<Step> {
     const fb = ctx.ext.feedback;
     const from = state.feedback?.from ?? "practice";
     if (from === "transfer") {
@@ -698,10 +736,12 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     if (concept === null || fb === null || q === undefined) {
       return { state: next, ext: { ...cleared(ctx.ext), reteach: { text: concept?.description ?? "", fallback: true } } };
     }
-    const text = await generateReteach(env, scope, ctx.curriculum, concept, q, fb.response, {
-      errorType: fb.errorType ?? "unknown",
-      explanation: fb.why ?? "The answer was not correct.",
-    });
+    const diagnosis = { errorType: fb.errorType ?? "unknown", explanation: fb.why ?? "The answer was not correct." };
+    if (defer) {
+      const pending = { questionId: q.id, response: fb.response, ...diagnosis };
+      return { state: next, ext: { ...cleared(ctx.ext), reteach: { text: "", fallback: false, pending } } };
+    }
+    const text = await generateReteach(env, scope, ctx.curriculum, concept, q, fb.response, diagnosis);
     return { state: next, ext: { ...cleared(ctx.ext), reteach: text } };
   }
 
@@ -914,6 +954,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     submitAnswer,
     requestHint,
     continue: continueSession,
+    streamExplanation,
     pause: (userId, sessionId) => pauseResume(userId, sessionId, "pause"),
     resume: (userId, sessionId) => pauseResume(userId, sessionId, "resume"),
     getDashboard,
