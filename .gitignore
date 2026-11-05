@@ -8,3 +8,6 @@ coverage/
 !.env.example
 .neon
 benchmark-results/
+
+# Local dev object storage (T-005)
+.data/
