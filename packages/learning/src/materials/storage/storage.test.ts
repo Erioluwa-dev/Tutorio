@@ -10,6 +10,15 @@ import { createObjectStore } from "./index";
 import { materialKey, ObjectStoreNotConfiguredError, type ObjectStore } from "./types";
 
 const bytes = (s: string): Uint8Array => new TextEncoder().encode(s);
+/** The message a promise rejects with, or null if it resolves. */
+const errorOf = async (p: Promise<unknown>): Promise<string | null> => {
+  try {
+    await p;
+    return null;
+  } catch (error) {
+    return error instanceof Error ? error.message : String(error);
+  }
+};
 const text = (b: Uint8Array | null): string | null => (b === null ? null : new TextDecoder().decode(b));
 
 function contract(name: string, make: () => Promise<ObjectStore>): void {
@@ -44,9 +53,9 @@ function contract(name: string, make: () => Promise<ObjectStore>): void {
     test("path tricks in a key are rejected", async () => {
       const store = await make();
       for (const key of ["../x", "a/../b", "/abs", "a//b", "a/b/", "", "a b", "a\\b", "a/%2e%2e/b"]) {
-        await expect(store.put(key, bytes("x"), { contentType: "text/plain" })).rejects.toThrow("invalid object key");
-        await expect(store.get(key)).rejects.toThrow("invalid object key");
-        await expect(store.delete(key)).rejects.toThrow("invalid object key");
+        expect(await errorOf(store.put(key, bytes("x"), { contentType: "text/plain" }))).toBe("invalid object key");
+        expect(await errorOf(store.get(key))).toBe("invalid object key");
+        expect(await errorOf(store.delete(key))).toBe("invalid object key");
       }
     });
 
@@ -178,8 +187,7 @@ describe("Neon adapter (fake network)", () => {
   test("errors carry the status, not the response body", async () => {
     const fake = (() => Promise.resolve(new Response("secret-ish body", { status: 403 }))) as unknown as typeof fetch;
     const store = createNeonObjectStore(config, { fetch: fake });
-    await expect(store.get(materialKey("alice", "u1"))).rejects.toThrow("HTTP 403");
-    await expect(store.get(materialKey("alice", "u1"))).rejects.not.toThrow("secret-ish");
+    expect(await errorOf(store.get(materialKey("alice", "u1")))).toBe("Neon object storage get failed (HTTP 403)");
   });
 
   test("signed read URLs are short-lived (capped at 15 minutes)", async () => {

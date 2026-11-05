@@ -78,7 +78,7 @@ export function createNeonObjectStore(config: NeonStorageConfig, options: NeonSt
         creds: config,
         date: now(),
       });
-      const res = await doFetch(url.toString(), { method: "PUT", headers, body: bytes as BodyInit });
+      const res = await doFetch(url.toString(), { method: "PUT", headers, body: bytes });
       if (!res.ok) throw failure("put", res.status);
     },
     async get(key) {

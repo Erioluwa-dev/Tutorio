@@ -1,0 +1,444 @@
+import type { Attachment } from "@tutorio/ai";
+import {
+  createMaterialUpload,
+  deleteMaterialUpload,
+  deleteMaterialUploads,
+  getMaterialUpload,
+  insertAgentRun,
+  insertMaterialChunkConcepts,
+  insertMaterialChunks,
+  listChunkConceptIds,
+  listMaterialStorageKeys,
+  listMaterialUploads,
+  listOwnedCourseConcepts,
+  searchMaterialChunks,
+  updateMaterialUpload,
+  usageSince,
+  type Db,
+  type MaterialUploadRow,
+} from "@tutorio/db";
+import type { z } from "zod";
+import type { RunBuffer } from "../env";
+import type { LlmGateway } from "../types";
+import { chunkText, CHUNK_LIMITS } from "./chunk";
+import { cleanText, extractDocx, extractPdf, EXTRACTION_LIMITS, type ExtractFailure } from "./extract";
+import { MAPPING, MATERIAL_LIMITS, STALE_PROCESSING_MS, type MaterialLimits } from "./limits";
+import { validMappings } from "./map";
+import { materialMessage, type MaterialErrorCode, type MaterialNoteCode } from "./messages";
+import { mappingPrompt, MappingSchema, transcribePrompt, TranscriptSchema, type NoteHit, type Prompt, fenceNotes } from "./prompts";
+import { isImageMime, sniffMime, type MaterialMime, DOCX_MIME } from "./sniff";
+import { materialKey, type ObjectStore } from "./storage";
+import { MetadataStripError, stripImageMetadata } from "./strip-metadata";
+
+export type MaterialResult<T> = { ok: true; value: T } | { ok: false; error: { code: MaterialErrorCode; message: string } };
+
+const ok = <T>(value: T): MaterialResult<T> => ({ ok: true, value });
+const fail = (code: MaterialErrorCode): { ok: false; error: { code: MaterialErrorCode; message: string } } => ({
+  ok: false,
+  error: { code, message: materialMessage(code) },
+});
+
+export const TRANSCRIBE_ROLE = "material.transcribe";
+export const MAP_ROLE = "material.map";
+
+export type MaterialStatus = "processing" | "ready" | "failed";
+
+export interface MaterialView {
+  id: string;
+  courseId: string;
+  fileName: string;
+  mimeType: MaterialMime;
+  sizeBytes: number;
+  status: MaterialStatus;
+  /** Why it failed, or a notice on a ready upload. `materialMessage(code)` is the student-facing text. */
+  noteCode: MaterialErrorCode | MaterialNoteCode | null;
+  extraction: "text" | "ai" | null;
+  chunkCount: number;
+  mappedChunkCount: number;
+  createdAt: string;
+}
+
+export interface NoteSearchHit {
+  chunkId: string;
+  uploadId: string;
+  fileName: string;
+  /** Position of the passage within its file, starting at 0. */
+  position: number;
+  text: string;
+  rank: number;
+  conceptIds: string[];
+}
+
+/**
+ * What happened, with no content in it: type, size, outcome and timing only (docs/07 "Logging").
+ * The app decides where these go.
+ */
+export interface MaterialEvent {
+  event: "material.upload" | "material.delete" | "material.search" | "material.read";
+  mimeType?: string;
+  sizeBytes?: number;
+  outcome: "ready" | "failed" | "rejected" | "ok";
+  code?: string;
+  extraction?: "text" | "ai";
+  chunks?: number;
+  mappedChunks?: number;
+  modelCalls?: number;
+  ms: number;
+}
+
+export interface MaterialsServiceOptions {
+  db: Db;
+  gateway: LlmGateway;
+  store: ObjectStore;
+  now: () => Date;
+  newId?: () => string;
+  /** The buffer whose `onRun` is wired into the gateway, so failed provider attempts reach agent_run too. */
+  runs?: RunBuffer;
+  limits?: Partial<MaterialLimits>;
+  onEvent?: (event: MaterialEvent) => void;
+}
+
+export interface UploadFile {
+  /** Name as the client sent it; only ever shown back to the same student. */
+  name: string;
+  bytes: Uint8Array;
+}
+
+function displayName(raw: string): string {
+  const base = raw.split(/[\\/]/).pop() ?? "";
+  const cleaned = base.replace(/[\u0000-\u001f\u007f<>]/g, "").trim().slice(0, 120);
+  return cleaned === "" ? "upload" : cleaned;
+}
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+function toView(row: MaterialUploadRow, now: Date): MaterialView {
+  const stale = row.status === "processing" && now.getTime() - row.createdAt.getTime() > STALE_PROCESSING_MS;
+  return {
+    id: row.id,
+    courseId: row.courseId,
+    fileName: row.fileName,
+    mimeType: row.mimeType as MaterialMime,
+    sizeBytes: row.sizeBytes,
+    status: stale ? "failed" : row.status,
+    noteCode: stale ? "timed_out" : (row.noteCode as MaterialView["noteCode"]),
+    extraction: row.extraction as MaterialView["extraction"],
+    chunkCount: row.chunkCount,
+    mappedChunkCount: row.mappedChunkCount,
+    createdAt: row.createdAt.toISOString(),
+  };
+}
+
+export function createMaterialsService(opts: MaterialsServiceOptions) {
+  const { db, gateway, store } = opts;
+  const limits: MaterialLimits = { ...MATERIAL_LIMITS, ...opts.limits };
+  const newId = opts.newId ?? ((): string => crypto.randomUUID());
+  const emit = (event: Omit<MaterialEvent, "ms">, started: number): void => {
+    try {
+      opts.onEvent?.({ ...event, ms: opts.now().getTime() - started });
+    } catch {
+      /* telemetry must never break a request */
+    }
+  };
+
+  /** One gateway call with agent_run telemetry. Null on any failure. The output is not stored: it is the student's text. */
+  async function callModel<S extends z.ZodType>(
+    userId: string,
+    uploadId: string,
+    call: { role: string; tier: "fast" | "standard"; prompt: Prompt; schema: S; attachments?: Attachment[] },
+  ): Promise<z.output<S> | null> {
+    const traceId = newId();
+    const res = await gateway.call({
+      tier: call.tier,
+      role: call.role,
+      system: call.prompt.system,
+      user: call.prompt.user,
+      schema: call.schema,
+      traceId,
+      ...(call.attachments === undefined ? {} : { attachments: call.attachments }),
+    });
+    const buffered = opts.runs?.take(traceId) ?? [];
+    const records = buffered.length > 0 ? buffered : res.ok ? [res.run] : res.runs;
+    for (const r of records) {
+      await insertAgentRun(db, {
+        sessionId: null,
+        userId,
+        traceId,
+        role: r.role,
+        tier: r.tier,
+        provider: r.provider,
+        model: r.model,
+        status: r.status,
+        inputReference: `material:${uploadId}`,
+        latencyMs: r.latencyMs,
+        tokensIn: r.tokensIn,
+        tokensOut: r.tokensOut,
+        costEstimate: r.costEstimate,
+      });
+    }
+    return res.ok ? res.output : null;
+  }
+
+  async function transcribe(userId: string, uploadId: string, mime: MaterialMime, bytes: Uint8Array, name: string): Promise<{ text: string } | null> {
+    const kind = isImageMime(mime) ? "image" : "document";
+    const out = await callModel(userId, uploadId, {
+      role: TRANSCRIBE_ROLE,
+      // The fast tier has image- and document-capable targets; the gateway skips any target without the capability.
+      tier: "fast",
+      prompt: transcribePrompt(kind),
+      schema: TranscriptSchema,
+      attachments: [{ kind, mimeType: mime, data: Buffer.from(bytes).toString("base64"), name }],
+    });
+    return out === null ? null : { text: cleanText(out.text) };
+  }
+
+  /** Links chunks to concepts, batch by batch. A failed batch only leaves its chunks unlinked. */
+  async function mapChunks(
+    userId: string,
+    uploadId: string,
+    chunks: { id: string; text: string }[],
+    concepts: { id: string; name: string; description: string }[],
+  ): Promise<{ mapped: number; calls: number }> {
+    if (concepts.length === 0 || chunks.length === 0) return { mapped: 0, calls: 0 };
+    const listed = concepts.slice(0, MAPPING.maxConceptsInPrompt);
+    const conceptIds = new Set(listed.map((c) => c.id));
+    const links: { chunkId: string; conceptId: string }[] = [];
+    const mappedChunks = new Set<string>();
+    let calls = 0;
+    for (let i = 0; i < chunks.length && calls < MAPPING.maxCalls; i += MAPPING.chunksPerCall) {
+      const batch = chunks.slice(i, i + MAPPING.chunksPerCall);
+      const labels = new Map(batch.map((c, n) => [`c${String(n + 1)}`, c.id] as const));
+      calls += 1;
+      const out = await callModel(userId, uploadId, {
+        role: MAP_ROLE,
+        tier: "fast",
+        prompt: mappingPrompt(listed, batch.map((c, n) => ({ label: `c${String(n + 1)}`, text: c.text }))),
+        schema: MappingSchema,
+      });
+      if (out === null) continue;
+      for (const [chunkId, ids] of validMappings(out, labels, conceptIds)) {
+        mappedChunks.add(chunkId);
+        for (const conceptId of ids) links.push({ chunkId, conceptId });
+      }
+    }
+    await insertMaterialChunkConcepts(db, userId, links);
+    return { mapped: mappedChunks.size, calls };
+  }
+
+  /** Reads the file and fills the database. Never throws; the outcome is recorded on the upload. */
+  async function process(userId: string, row: MaterialUploadRow, mime: MaterialMime, bytes: Uint8Array, started: number): Promise<MaterialView> {
+    let calls = 0;
+    const finish = async (
+      patch: Parameters<typeof updateMaterialUpload>[3],
+      detail: { code?: string; extraction?: "text" | "ai"; chunks?: number; mapped?: number },
+    ): Promise<MaterialView> => {
+      await updateMaterialUpload(db, userId, row.id, patch, opts.now());
+      emit(
+        {
+          event: "material.upload",
+          mimeType: mime,
+          sizeBytes: row.sizeBytes,
+          outcome: patch.status === "ready" ? "ready" : "failed",
+          ...(detail.code === undefined ? {} : { code: detail.code }),
+          ...(detail.extraction === undefined ? {} : { extraction: detail.extraction }),
+          ...(detail.chunks === undefined ? {} : { chunks: detail.chunks }),
+          ...(detail.mapped === undefined ? {} : { mappedChunks: detail.mapped }),
+          modelCalls: calls,
+        },
+        started,
+      );
+      const fresh = await getMaterialUpload(db, userId, row.id);
+      return toView(fresh ?? row, opts.now());
+    };
+    const failed = (code: MaterialErrorCode): Promise<MaterialView> => finish({ status: "failed", noteCode: code }, { code });
+
+    try {
+      let text: string;
+      let truncated = false;
+      let extraction: "text" | "ai" = "text";
+      const needsAi = async (): Promise<MaterialView | null> => {
+        calls += 1;
+        const t = await transcribe(userId, row.id, mime, bytes, row.fileName);
+        if (t === null) return failed("ai_unavailable");
+        text = t.text;
+        extraction = "ai";
+        return null;
+      };
+
+      text = "";
+      if (isImageMime(mime)) {
+        const early = await needsAi();
+        if (early !== null) return early;
+      } else {
+        const result = mime === DOCX_MIME ? extractDocx(bytes) : await extractPdf(bytes);
+        if (result.ok) {
+          text = result.text;
+          truncated = result.truncated;
+        } else if (result.reason === "no_text" && mime === "application/pdf") {
+          // A scan: no text layer, so a model reads the pages.
+          const early = await needsAi();
+          if (early !== null) return early;
+        } else {
+          return await failed(result.reason satisfies ExtractFailure);
+        }
+      }
+
+      const capped = text.length > EXTRACTION_LIMITS.maxTextChars;
+      if (capped) {
+        text = text.slice(0, EXTRACTION_LIMITS.maxTextChars);
+        truncated = true;
+      }
+      const pieces = chunkText(text);
+      if (pieces.length === 0) return await failed("no_text");
+      if (pieces.length >= CHUNK_LIMITS.maxChunks && text.length > CHUNK_LIMITS.maxChunks * CHUNK_LIMITS.targetChars) truncated = true;
+
+      const chunks = pieces.map((t, position) => ({ id: newId(), position, text: t }));
+      await insertMaterialChunks(db, userId, row.id, row.courseId, chunks);
+
+      const concepts = (await listOwnedCourseConcepts(db, userId, row.courseId)) ?? [];
+      const mapping = await mapChunks(userId, row.id, chunks, concepts);
+      calls += mapping.calls;
+
+      return await finish(
+        {
+          status: "ready",
+          extraction,
+          chunkCount: chunks.length,
+          mappedChunkCount: mapping.mapped,
+          noteCode: truncated ? ("truncated" satisfies MaterialNoteCode) : null,
+        },
+        { extraction, chunks: chunks.length, mapped: mapping.mapped },
+      );
+    } catch (error) {
+      // Only the error's name: messages from parsers can quote the document.
+      return await finish({ status: "failed", noteCode: "processing_failed" }, { code: error instanceof Error ? error.name : "error" });
+    }
+  }
+
+  async function uploadMaterial(userId: string, courseId: string, file: UploadFile): Promise<MaterialResult<MaterialView>> {
+    const started = opts.now().getTime();
+    const reject = (code: MaterialErrorCode, mimeType?: string): MaterialResult<MaterialView> => {
+      emit({ event: "material.upload", ...(mimeType === undefined ? {} : { mimeType }), sizeBytes: file.bytes.length, outcome: "rejected", code }, started);
+      return fail(code);
+    };
+
+    const concepts = await listOwnedCourseConcepts(db, userId, courseId);
+    if (concepts === null) return reject("not_found");
+    if (file.bytes.length === 0) return reject("empty_file");
+    if (file.bytes.length > limits.maxFileBytes) return reject("too_large");
+    const mime = sniffMime(file.bytes);
+    if (mime === null) return reject("unsupported_type");
+
+    const used = await usageSince(db, userId, new Date(opts.now().getTime() - DAY_MS));
+    if (used.files + 1 > limits.maxFilesPerDay || used.bytes + file.bytes.length > limits.maxBytesPerDay) return reject("daily_limit", mime);
+
+    let stored = file.bytes;
+    if (isImageMime(mime)) {
+      try {
+        stored = stripImageMetadata(file.bytes, mime);
+      } catch (error) {
+        if (error instanceof MetadataStripError) return reject("unreadable", mime);
+        throw error;
+      }
+    }
+
+    const id = newId();
+    const key = materialKey(userId, id);
+    try {
+      await store.put(key, stored, { contentType: mime });
+    } catch {
+      return reject("storage_unavailable", mime);
+    }
+    const row = await createMaterialUpload(
+      db,
+      userId,
+      { id, courseId, fileName: displayName(file.name), mimeType: mime, sizeBytes: stored.length, storageKey: key },
+      opts.now(),
+    );
+    if (row === null) {
+      await store.delete(key);
+      return reject("not_found", mime);
+    }
+    return ok(await process(userId, row, mime, stored, started));
+  }
+
+  async function listMaterials(userId: string, courseId: string): Promise<MaterialView[] | null> {
+    if ((await listOwnedCourseConcepts(db, userId, courseId)) === null) return null;
+    const now = opts.now();
+    return (await listMaterialUploads(db, userId, courseId)).map((r) => toView(r, now));
+  }
+
+  /** Deletes the file first, then the row (which takes its chunks and concept links with it). A file that cannot be deleted keeps its row, so it can be retried. */
+  async function deleteMaterial(userId: string, uploadId: string): Promise<MaterialResult<null>> {
+    const started = opts.now().getTime();
+    const row = await getMaterialUpload(db, userId, uploadId);
+    if (row === null) return fail("not_found");
+    try {
+      await store.delete(row.storageKey);
+    } catch {
+      emit({ event: "material.delete", mimeType: row.mimeType, sizeBytes: row.sizeBytes, outcome: "failed", code: "storage_unavailable" }, started);
+      return fail("storage_unavailable");
+    }
+    await deleteMaterialUpload(db, userId, uploadId);
+    emit({ event: "material.delete", mimeType: row.mimeType, sizeBytes: row.sizeBytes, outcome: "ok" }, started);
+    return ok(null);
+  }
+
+  /**
+   * Deletes every file, chunk and link of a student, or of one of their courses. An account or course deletion path
+   * must call this before the database rows go: foreign keys remove the rows on their own, but not the stored files.
+   */
+  async function deleteAllMaterials(userId: string, courseId?: string): Promise<number> {
+    const keys = await listMaterialStorageKeys(db, userId, courseId);
+    for (const key of keys) await store.delete(key);
+    await deleteMaterialUploads(db, userId, courseId);
+    return keys.length;
+  }
+
+  /** The original bytes, for the owner only (the route that serves them streams these; there is no public URL). */
+  async function readMaterialFile(userId: string, uploadId: string): Promise<MaterialResult<{ bytes: Uint8Array; mimeType: MaterialMime; fileName: string }>> {
+    const started = opts.now().getTime();
+    const row = await getMaterialUpload(db, userId, uploadId);
+    if (row === null || row.status === "failed") return fail("not_found");
+    let bytes: Uint8Array | null;
+    try {
+      bytes = await store.get(row.storageKey);
+    } catch {
+      return fail("storage_unavailable");
+    }
+    if (bytes === null) return fail("not_found");
+    emit({ event: "material.read", mimeType: row.mimeType, sizeBytes: row.sizeBytes, outcome: "ok" }, started);
+    return ok({ bytes, mimeType: row.mimeType as MaterialMime, fileName: row.fileName });
+  }
+
+  /**
+   * Full-text search over the student's own uploaded notes in one course. Scoped to `userId` inside the query itself.
+   * Put the results in a prompt only through `fenceNotes`. Vector or hybrid search would slot in here: embed the
+   * chunks when they are inserted, then rank by a blend of this rank and vector similarity inside `searchMaterialChunks`.
+   */
+  async function searchMyNotes(
+    userId: string,
+    courseId: string,
+    query: string,
+    options: { limit?: number; conceptId?: string } = {},
+  ): Promise<MaterialResult<NoteSearchHit[]>> {
+    const started = opts.now().getTime();
+    const q = query.replace(/\s+/g, " ").trim().slice(0, 200);
+    if (q === "") return fail("invalid_query");
+    const hits = await searchMaterialChunks(db, {
+      userId,
+      courseId,
+      query: q,
+      conceptId: options.conceptId,
+      limit: Math.min(Math.max(options.limit ?? 5, 1), 20),
+    });
+    const concepts = await listChunkConceptIds(db, userId, hits.map((h) => h.chunkId));
+    emit({ event: "material.search", outcome: "ok", chunks: hits.length }, started);
+    return ok(hits.map((h) => ({ ...h, conceptIds: concepts.get(h.chunkId) ?? [] })));
+  }
+
+  return { uploadMaterial, listMaterials, deleteMaterial, deleteAllMaterials, readMaterialFile, searchMyNotes, limits };
+}
+
+export type MaterialsService = ReturnType<typeof createMaterialsService>;
+export { fenceNotes, type NoteHit };
