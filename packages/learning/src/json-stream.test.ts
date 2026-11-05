@@ -83,7 +83,7 @@ describe("createStringFieldExtractor", () => {
   test("fuzz: one-character chunks, including through every escape and surrogate pair", () => {
     for (const explanation of NASTY) {
       const json = reply(explanation);
-      expect(run(json, [...json])).toBe(explanation);
+      expect(run(json, json.match(/[\s\S]/gu) ?? [])).toBe(explanation);
       // Splitting by UTF-16 unit separates surrogate pairs.
       const units = json.split("");
       expect(run(json, units)).toBe(explanation);

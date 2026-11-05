@@ -99,7 +99,10 @@ export function createStringFieldExtractor(path: readonly string[]): StringField
   }
 
   function step(c: string, out: string[]): void {
-    if (inString) return stepInString(c, out);
+    if (inString) {
+      stepInString(c, out);
+      return;
+    }
     const t = top();
     switch (c) {
       case '"':
