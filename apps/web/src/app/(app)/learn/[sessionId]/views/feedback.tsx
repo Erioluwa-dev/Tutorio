@@ -1,5 +1,6 @@
 import type { FeedbackNextStep, FeedbackView } from "@tutorio/learning";
 import { continueAction } from "@/app/actions";
+import { ReadAloudButton } from "../../../_components/read-aloud-button";
 import { RichText } from "../../../_components/rich-text";
 import { StepButton } from "../../../_components/step-button";
 import { ViewFrame } from "./view-frame";
@@ -23,6 +24,9 @@ export function Feedback({ view }: { view: FeedbackView }) {
   return (
     <ViewFrame view={view}>
       <h2>{OUTCOME[view.outcome]}</h2>
+      <ReadAloudButton
+        texts={[OUTCOME[view.outcome], ...items.map((i) => i.text), view.misconception?.description]}
+      />
       {items.map(
         (item) =>
           item.text !== null && (
