@@ -36,7 +36,7 @@ function protectedAnswers(q: Question): string[] {
     ];
   }
   if (q.expected_answer === undefined) return [];
-  if (q.answer_type === "exact_value") return [q.expected_answer];
+  if (q.answer_type === "exact_value" || q.answer_type === "code") return [q.expected_answer];
   const text = q.options?.find((o) => o.id === q.expected_answer)?.text;
   return text === undefined ? [] : [text];
 }
@@ -191,5 +191,6 @@ export function revealedSolution(q: Question): string | null {
     return `The correct choice is ${q.expected_answer}${text === undefined ? "" : `: ${text}`}.`;
   }
   if (q.answer_type === "exact_value") return `The expected answer is ${q.expected_answer}.`;
+  if (q.answer_type === "code") return `The program should print:\n${q.expected_answer}`;
   return null;
 }
