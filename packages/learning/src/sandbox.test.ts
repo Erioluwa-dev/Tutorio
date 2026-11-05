@@ -23,7 +23,7 @@ describe("Pyodide sandbox", () => {
       "import js",
       "__import__('pyodide_js')",
       "import importlib\nimportlib.import_module('pyodide.http')",
-      "import sys\nprint(sorted(m for m in sys.modules if m.split('.')[0].startswith(('js', 'pyodide', '_pyodide'))))",
+      "import sys\nprint(sorted(m for m in sys.modules if m.split('.')[0] in ('js', 'pyodide', '_pyodide', 'pyodide_js', 'micropip') or m.startswith('_pyodide')))",
       "import os\nprint(sorted(k for k in os.environ if 'KEY' in k or 'SECRET' in k or 'DATABASE' in k))",
       "print(open('/home/user/Tutorio/.env.local').read())",
     ]);
