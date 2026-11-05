@@ -5,6 +5,7 @@ import type { QuestionView } from "@tutorio/learning";
 import { requestHintAction, submitAnswerAction } from "@/app/actions";
 import { initialFormState } from "@/lib/learning-actions";
 import { RichText } from "../../../_components/rich-text";
+import { VoiceInputButton } from "../../../_components/voice-input-button";
 
 interface Hint {
   level: number;
@@ -114,11 +115,13 @@ export function QuestionForm({
           <div className="field">
             <label htmlFor="response">Your answer</label>
             <input id="response" name="response" type="text" required autoComplete="off" maxLength={500} />
+            <VoiceInputButton targetId="response" />
           </div>
         ) : (
           <div className="field">
             <label htmlFor="response">Your answer</label>
             <textarea id="response" name="response" rows={6} required maxLength={4000} />
+            <VoiceInputButton targetId="response" />
           </div>
         )}
         <fieldset>
