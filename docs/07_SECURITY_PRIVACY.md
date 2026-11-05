@@ -47,7 +47,7 @@ Applies to T-004, T-005 and T-007 (`11_INPUT_OUTPUT_AND_TOOLS.md`).
 - **Faces and personal details.** Tell students before upload not to include faces, names or ID documents. Do not run face recognition or keep image metadata (strip EXIF, including location).
 - **Providers.** Send images and documents only to gateway targets that meet the provider rules above; never include user identifiers with them.
 - **Untrusted content.** Transcribed and extracted text is fenced as data in every prompt and never changes the system's instructions, grading mode or hint level.
-- **Voice (T-007).** Speech recognition runs in the browser; our servers receive only the text the student submits. Never record or upload audio.
+- **Voice (T-007).** Speech recognition uses the browser's Web Speech API; our servers receive only the text the student submits, and we never record or upload audio. Some browsers (Chrome) send the audio to their own vendor's speech service, so the privacy notice must say so.
 - **Logging.** Never log file contents, images, transcripts or extracted text; log only type, size, outcome and timing.
 - **Minors.** Uploads and photos are covered by the review in the Minors section below before launch to minors.
 

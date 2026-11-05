@@ -529,7 +529,7 @@
       "owner": "builder",
       "phase": 3.7,
       "depends_on": [],
-      "status": "todo",
+      "status": "done",
       "title": "Gateway attachments and capability flags"
     },
     {
@@ -583,7 +583,7 @@
       "owner": "builder",
       "phase": 3.7,
       "depends_on": [],
-      "status": "todo",
+      "status": "done",
       "title": "Voice input (Web Speech API)"
     },
     {
@@ -591,7 +591,7 @@
       "owner": "builder",
       "phase": 3.7,
       "depends_on": [],
-      "status": "todo",
+      "status": "done",
       "title": "Read-aloud for teaching text and feedback"
     },
     {
@@ -601,7 +601,7 @@
       "depends_on": [
         "T-001"
       ],
-      "status": "todo",
+      "status": "in_progress",
       "title": "Stream teaching prose"
     },
     {

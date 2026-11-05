@@ -233,7 +233,7 @@ Voice input. A microphone button on text answers uses the browser's Web Speech A
 Read-aloud. A play/stop control on teaching text and feedback uses the browser's speech synthesis; it reads prose and skips code blocks and formulas it cannot pronounce.
 
 ### T-009
-Stream teaching prose. The gateway can stream a completion; only the prose fields of teaching replies stream to the screen; the full reply is still validated against its schema before it is saved or used, and a validation failure replaces the streamed text with the friendly error path.
+Stream teaching prose. Gateway half done with T-001 (`gateway.stream`); the learning service and teaching screen remain. The gateway can stream a completion; only the prose fields of teaching replies stream to the screen; the full reply is still validated against its schema before it is saved or used, and a validation failure replaces the streamed text with the friendly error path.
 
 ---
 
