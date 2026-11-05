@@ -1,0 +1,1 @@
+ALTER TYPE "public"."answer_type" ADD VALUE 'code';

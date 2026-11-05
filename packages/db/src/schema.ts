@@ -18,7 +18,7 @@ const ts = (name: string) => timestamp(name, { withTimezone: true, mode: "date" 
 const createdAt = () => ts("created_at").notNull().defaultNow();
 
 // ---------- enums (values mirror the string unions in @tutorio/core) ----------
-export const answerTypeEnum = pgEnum("answer_type", ["multiple_choice", "exact_value", "free_text"]);
+export const answerTypeEnum = pgEnum("answer_type", ["multiple_choice", "exact_value", "free_text", "code"]);
 export const sessionStatusEnum = pgEnum("session_status", [
   "CREATED", "DIAGNOSTIC", "TEACHING", "PRACTICE", "FEEDBACK", "RETEACH",
   "PREREQUISITE_CHECK", "TRANSFER", "MASTERY_UPDATE", "NEXT_ACTION", "COMPLETED", "PAUSED",
