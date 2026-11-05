@@ -1,9 +1,24 @@
 export type FetchLike = (input: string, init: RequestInit) => Promise<Response>;
 
+/**
+ * Binary input for a request. `data` is base64 (no `data:` prefix). Sent as OpenAI-style content parts:
+ * images as `image_url` with a data URL, documents as `file` with `file_data` (data URL).
+ */
+export interface Attachment {
+  kind: "image" | "document";
+  mimeType: string;
+  /** Base64-encoded bytes. */
+  data: string;
+  /** Documents only: filename hint some APIs require. Defaults to "document". */
+  name?: string | undefined;
+}
+
 export interface ProviderRequest {
   model: string;
   system: string;
   user: string;
+  /** When absent or empty the request body is identical to a text-only request. */
+  attachments?: Attachment[] | undefined;
   schemaName: string;
   jsonSchema: Record<string, unknown>;
   timeoutMs: number;
@@ -18,11 +33,22 @@ export type ProviderResult =
   | { ok: true; content: string; tokensIn: number; tokensOut: number }
   | { ok: false; kind: ProviderErrorKind; status?: number; retryAfterMs?: number };
 
+/**
+ * Events of a streaming completion. The generator never throws: a failure is the final `error` event.
+ * `delta` events carry raw text fragments of the (JSON) reply; `done` carries usage and ends the stream.
+ */
+export type ProviderStreamEvent =
+  | { type: "delta"; text: string }
+  | { type: "done"; tokensIn: number; tokensOut: number }
+  | { type: "error"; kind: ProviderErrorKind; status?: number; retryAfterMs?: number };
+
 export interface Provider {
   name: string;
   /** False when no API key is configured; the gateway skips such providers. */
   available: boolean;
   complete(req: ProviderRequest): Promise<ProviderResult>;
+  /** SSE streaming (`stream: true`). Absent on providers that cannot stream. `timeoutMs` is an idle timeout here. */
+  stream?(req: ProviderRequest): AsyncGenerator<ProviderStreamEvent, void, void>;
 }
 
 export interface OpenAICompatibleOptions {
@@ -57,8 +83,48 @@ function retryAfterMs(headers: Headers): number | undefined {
   return Number.isNaN(at) ? undefined : Math.max(0, at - Date.now());
 }
 
+function userContent(req: ProviderRequest): string | Record<string, unknown>[] {
+  if (!req.attachments || req.attachments.length === 0) return req.user;
+  return [
+    { type: "text", text: req.user },
+    ...req.attachments.map((a) => {
+      const url = `data:${a.mimeType};base64,${a.data}`;
+      return a.kind === "image"
+        ? { type: "image_url", image_url: { url } }
+        : { type: "file", file: { filename: a.name ?? "document", file_data: url } };
+    }),
+  ];
+}
+
 export function openAICompatibleProvider(opts: OpenAICompatibleOptions): Provider {
   const jsonObject = opts.structured === "json_object";
+  const headers = (): Record<string, string> => ({
+    "content-type": "application/json",
+    authorization: `Bearer ${opts.apiKey ?? ""}`,
+    ...opts.extraHeaders,
+  });
+  const body = (req: ProviderRequest, streaming: boolean): string =>
+    JSON.stringify({
+      model: req.model,
+      messages: [
+        { role: "system", content: jsonObject ? `${req.system}
+
+Respond with one JSON object that matches this JSON Schema exactly:
+${JSON.stringify(req.jsonSchema)}` : req.system },
+        { role: "user", content: userContent(req) },
+      ],
+      response_format: jsonObject
+        ? { type: "json_object" }
+        : { type: "json_schema", json_schema: { name: req.schemaName, schema: req.jsonSchema, strict: true } },
+      ...(req.maxOutputTokens !== undefined && { max_tokens: req.maxOutputTokens }),
+      ...(streaming && { stream: true, stream_options: { include_usage: true } }),
+      ...opts.extraBody,
+    });
+  const httpError = (res: Response): { kind: ProviderErrorKind; status: number; retryAfterMs?: number } => {
+    const kind: ProviderErrorKind = res.status === 429 ? "http_429" : res.status >= 500 ? "http_5xx" : "http_4xx";
+    const wait = retryAfterMs(res.headers);
+    return { kind, status: res.status, ...(wait === undefined ? {} : { retryAfterMs: wait }) };
+  };
   return {
     name: opts.name,
     available: Boolean(opts.apiKey),
@@ -72,33 +138,10 @@ export function openAICompatibleProvider(opts: OpenAICompatibleOptions): Provide
         const res = await doFetch(opts.baseUrl, {
           method: "POST",
           signal: controller.signal,
-          headers: {
-            "content-type": "application/json",
-            authorization: `Bearer ${opts.apiKey ?? ""}`,
-            ...opts.extraHeaders,
-          },
-          body: JSON.stringify({
-            model: req.model,
-            messages: [
-              { role: "system", content: jsonObject ? `${req.system}
-
-Respond with one JSON object that matches this JSON Schema exactly:
-${JSON.stringify(req.jsonSchema)}` : req.system },
-              { role: "user", content: req.user },
-            ],
-            response_format: jsonObject
-              ? { type: "json_object" }
-              : { type: "json_schema", json_schema: { name: req.schemaName, schema: req.jsonSchema, strict: true } },
-            ...(req.maxOutputTokens !== undefined && { max_tokens: req.maxOutputTokens }),
-            ...opts.extraBody,
-          }),
+          headers: headers(),
+          body: body(req, false),
         });
-        if (!res.ok) {
-          const kind: ProviderErrorKind =
-            res.status === 429 ? "http_429" : res.status >= 500 ? "http_5xx" : "http_4xx";
-          const wait = retryAfterMs(res.headers);
-          return { ok: false, kind, status: res.status, ...(wait === undefined ? {} : { retryAfterMs: wait }) };
-        }
+        if (!res.ok) return { ok: false, ...httpError(res) };
         const data: unknown = await res.json();
         const d = data as {
           choices?: { message?: { content?: unknown } }[];
@@ -116,6 +159,96 @@ ${JSON.stringify(req.jsonSchema)}` : req.system },
         return { ok: false, kind: controller.signal.aborted ? "timeout" : "network" };
       } finally {
         clearTimeout(timer);
+      }
+    },
+    async *stream(req) {
+      const doFetch: FetchLike = req.fetch ?? opts.fetch ?? ((i, init) => fetch(i, init));
+      const controller = new AbortController();
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      const arm = () => {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          controller.abort();
+        }, req.timeoutMs);
+      };
+      arm();
+      let reader: { read(): Promise<{ done: boolean; value?: Uint8Array | undefined }>; cancel(): Promise<void> } | undefined;
+      try {
+        const res = await doFetch(opts.baseUrl, {
+          method: "POST",
+          signal: controller.signal,
+          headers: headers(),
+          body: body(req, true),
+        });
+        if (!res.ok) {
+          yield { type: "error", ...httpError(res) };
+          return;
+        }
+        if (!res.body) {
+          yield { type: "error", kind: "bad_response" };
+          return;
+        }
+        const rd = res.body.getReader() as NonNullable<typeof reader>;
+        reader = rd;
+        const decoder = new TextDecoder();
+        let buf = "";
+        let tokensIn = 0;
+        let tokensOut = 0;
+        const seen = { content: false };
+        let finished = false;
+        const handle = (line: string): ProviderStreamEvent | "done" | undefined => {
+          if (!line.startsWith("data:")) return undefined;
+          const payload = line.slice(5).trim();
+          if (payload === "[DONE]") return "done";
+          let j: {
+            choices?: { delta?: { content?: unknown } }[];
+            usage?: { prompt_tokens?: unknown; completion_tokens?: unknown };
+          };
+          try {
+            j = JSON.parse(payload) as typeof j;
+          } catch {
+            return { type: "error", kind: "bad_response" };
+          }
+          if (j.usage) {
+            tokensIn = num(j.usage.prompt_tokens);
+            tokensOut = num(j.usage.completion_tokens);
+          }
+          const text = j.choices?.[0]?.delta?.content;
+          if (typeof text === "string" && text !== "") {
+            seen.content = true;
+            return { type: "delta", text };
+          }
+          return undefined;
+        };
+        while (!finished) {
+          const { done, value } = await rd.read();
+          arm();
+          if (value) buf += decoder.decode(value, { stream: !done });
+          if (done) buf += "\n";
+          let nl: number;
+          while ((nl = buf.indexOf("\n")) >= 0) {
+            const line = buf.slice(0, nl).replace(/\r$/, "");
+            buf = buf.slice(nl + 1);
+            const ev = handle(line);
+            if (ev === "done") {
+              finished = true;
+              break;
+            }
+            if (ev) {
+              yield ev;
+              if (ev.type === "error") return;
+            }
+          }
+          if (done) finished = true;
+        }
+        if (!seen.content) yield { type: "error", kind: "bad_response" };
+        else yield { type: "done", tokensIn, tokensOut };
+      } catch {
+        yield { type: "error", kind: controller.signal.aborted ? "timeout" : "network" };
+      } finally {
+        clearTimeout(timer);
+        controller.abort();
+        reader?.cancel().catch(() => undefined);
       }
     },
   };
