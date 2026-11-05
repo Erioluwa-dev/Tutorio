@@ -8,3 +8,4 @@ coverage/
 !.env.example
 .neon
 benchmark-results/
+packages/learning/vendor/pyodide/

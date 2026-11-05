@@ -236,7 +236,7 @@ Read-aloud. A play/stop control on teaching text and feedback uses the browser's
 Working and final answer (see `11_INPUT_OUTPUT_AND_TOOLS.md`). Any valid method and any equivalent final answer is accepted. Questions may list several accepted answers or an answer set, compare equations by meaning, and ask for a form; the right value in the wrong form is `partially_correct`. Students can show working one step per line; SymPy checks each step against the previous one and feedback names the first step that does not follow. The final answer decides the outcome; mastery rules are unchanged.
 
 ### T-011
-Fetch the SymPy and mpmath wheels at install time from the pinned Pyodide release, verify their sha256 against the pinned lock, and keep them out of git. A missing wheel leaves the maths checker off, so grading falls back to exact match.
+Fetch the SymPy and mpmath wheels at install time from the pinned Pyodide release, verify their sha256 against the pinned lock, and keep them out of git. A missing wheel leaves the maths checker off, so grading falls back to exact match. Done: `packages/learning/scripts/fetch-pyodide-wheels.ts` runs on `bun install`; deploy and CI builds run `bun run --filter @tutorio/learning wheels:check`, which fails if the wheels are missing.
 
 ### T-009
 Stream teaching prose. Gateway half done with T-001 (`gateway.stream`); the learning service and teaching screen remain. The gateway can stream a completion; only the prose fields of teaching replies stream to the screen; the full reply is still validated against its schema before it is saved or used, and a validation failure replaces the streamed text with the friendly error path.

@@ -5,15 +5,19 @@
   "type": "module",
   "main": "src/index.ts",
   "types": "src/index.ts",
-  "exports": { ".": "./src/index.ts" },
+  "exports": {
+    ".": "./src/index.ts"
+  },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "lint": "eslint -c ../../eslint.config.mjs src",
+    "lint": "eslint -c ../../eslint.config.mjs src scripts",
     "test": "bun test --timeout 60000",
     "bench:generation": "bun --env-file=../../.env.local src/benchmark-cli.ts run",
     "bench:score": "bun src/benchmark-cli.ts score",
     "bench:models": "bun --env-file=../../.env.local src/model-eval/cli.ts",
-    "bench:tutor": "bun --env-file=../../.env.local src/tutor-eval/cli.ts"
+    "bench:tutor": "bun --env-file=../../.env.local src/tutor-eval/cli.ts",
+    "postinstall": "bun scripts/fetch-pyodide-wheels.ts",
+    "wheels:check": "bun scripts/fetch-pyodide-wheels.ts --strict"
   },
   "dependencies": {
     "@tutorio/ai": "workspace:*",

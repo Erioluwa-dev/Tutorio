@@ -4,6 +4,7 @@ import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { delimiter, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { WHEELS } from "./pyodide-wheels";
 
 /** Outcome of running one generated program. `stdout` is everything it printed. */
 export type RunResult = { ok: true; stdout: string } | { ok: false; error: string };
@@ -14,16 +15,10 @@ export interface CodeRunner {
 }
 
 export interface RunOptions {
-  /** Make `import sympy` work: loads the vendored SymPy wheels (offline, hash-checked) before the programs run. T-002. */
+  /** Make `import sympy` work: loads the SymPy wheels fetched at install (offline, hash-checked) before the programs run. T-002. */
   sympy?: boolean;
 }
 
-// SymPy and mpmath are not part of the npm `pyodide` package (Pyodide fetches them from its CDN), and the sandbox has
-// no network, so the same wheels the pinned Pyodide release lists are vendored. The hashes are those in its pyodide-lock.json.
-const WHEELS = [
-  { file: "mpmath-1.3.0-py3-none-any.whl", sha256: "a6a52e89fcce4f80c3ef7c55dcca5d8c0a5b51a16e4541086b93892877040af6" },
-  { file: "sympy-1.13.3-py3-none-any.whl", sha256: "87a5b10d3ce6001fe5db3634e73ecfdf1475478bc0dbc114ce5b8c6e7959485f" },
-] as const;
 
 // Executed in a child process, never in the app process. Layers, from the inside out:
 // - Pyodide (CPython compiled to WebAssembly) has an in-memory file system and no sockets;
@@ -113,7 +108,7 @@ function findPyodide(): string | null {
   return null;
 }
 
-/** The vendored wheel directory, found from this module or from the app's directory (inside a bundle). */
+/** The wheel directory (filled at install by scripts/fetch-pyodide-wheels.ts), found from this module or from the app's directory (inside a bundle). */
 function findWheelDir(): string | null {
   const candidates: string[] = [];
   try {
