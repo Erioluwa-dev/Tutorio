@@ -554,7 +554,8 @@
       "phase": 3.7,
       "depends_on": [
         "T-001",
-        "T-006"
+        "T-006",
+        "T-010"
       ],
       "status": "todo",
       "title": "Photo of handwritten working"
@@ -603,6 +604,26 @@
       ],
       "status": "in_progress",
       "title": "Stream teaching prose"
+    },
+    {
+      "id": "T-010",
+      "owner": "builder",
+      "phase": 3.7,
+      "depends_on": [
+        "T-002"
+      ],
+      "status": "todo",
+      "title": "Working and final answer (any valid method)"
+    },
+    {
+      "id": "T-011",
+      "owner": "builder",
+      "phase": 3.7,
+      "depends_on": [
+        "T-002"
+      ],
+      "status": "todo",
+      "title": "Fetch SymPy wheels at install, hash-checked"
     },
     {
       "id": "H-006",

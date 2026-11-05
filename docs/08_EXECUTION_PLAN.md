@@ -206,7 +206,7 @@ Admin review queue (post-MVP, internal only). UI for the template and fact-card 
 
 ## Phase 3d — Input, output and tools
 
-Plan and rules in `11_INPUT_OUTPUT_AND_TOOLS.md`. The orchestrator calls tools, not the model; photos, uploads and speech become text before grading. Wave 1: T-001 (with the gateway half of T-009), T-002, T-003, T-007, T-008. Wave 2: T-004, the screen half of T-009, T-005.
+Plan and rules in `11_INPUT_OUTPUT_AND_TOOLS.md`. The orchestrator calls tools, not the model; photos, uploads and speech become text before grading. Wave 1: T-001 (with the gateway half of T-009), T-002, T-003, T-007, T-008. Wave 2: T-010, the screen half of T-009, T-005 (storage stubbed), T-011; then T-004.
 
 ### T-001
 Gateway attachments and capability flags. Provider requests can carry images and documents; each target declares what it supports (image input, document input, streaming); failover skips targets that lack a capability the request needs, and the request fails clearly when none qualifies.
@@ -221,7 +221,7 @@ Run student code. A code-editor answer type for programming questions; student c
 Photo of handwritten working. Practice questions accept a photo; the `fast` tier transcribes it (T-001); the student confirms or edits the text; the rubric Evaluator grades the text. The image is not stored after transcription and never logged.
 
 ### T-005
-Upload notes, syllabus and past papers. PDF, Word and photos go to object storage; text is extracted and mapped to concepts; retrieval over the student's own notes uses Postgres vector or hybrid search; uploaded text is fenced as untrusted data. Moved forward from Phase 6 item 5.
+Upload notes, syllabus and past papers. Storage starts behind an object-store interface with a local implementation; the Neon object storage adapter is added once credentials exist. PDF, Word and photos go to object storage; text is extracted and mapped to concepts; retrieval over the student's own notes uses Postgres vector or hybrid search; uploaded text is fenced as untrusted data. Moved forward from Phase 6 item 5.
 
 ### T-006
 Security and privacy rules for uploads, photos and voice in `07_SECURITY_PRIVACY.md`: retention, faces and personal details in photos, no raw uploads in logs, size and type limits.
@@ -231,6 +231,12 @@ Voice input. A microphone button on text answers uses the browser's Web Speech A
 
 ### T-008
 Read-aloud. A play/stop control on teaching text and feedback uses the browser's speech synthesis; it reads prose and skips code blocks and formulas it cannot pronounce.
+
+### T-010
+Working and final answer (see `11_INPUT_OUTPUT_AND_TOOLS.md`). Any valid method and any equivalent final answer is accepted. Questions may list several accepted answers or an answer set, compare equations by meaning, and ask for a form; the right value in the wrong form is `partially_correct`. Students can show working one step per line; SymPy checks each step against the previous one and feedback names the first step that does not follow. The final answer decides the outcome; mastery rules are unchanged.
+
+### T-011
+Fetch the SymPy and mpmath wheels at install time from the pinned Pyodide release, verify their sha256 against the pinned lock, and keep them out of git. A missing wheel leaves the maths checker off, so grading falls back to exact match.
 
 ### T-009
 Stream teaching prose. Gateway half done with T-001 (`gateway.stream`); the learning service and teaching screen remain. The gateway can stream a completion; only the prose fields of teaching replies stream to the screen; the full reply is still validated against its schema before it is saved or used, and a validation failure replaces the streamed text with the friendly error path.

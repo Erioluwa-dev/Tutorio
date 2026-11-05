@@ -1,6 +1,6 @@
 # 11 — Input, Output and Tools
 
-Planning doc. Tasks are T-001 to T-009 in `08_EXECUTION_PLAN.md` (Phase 3d) and `TASK_BOARD.json`.
+Planning doc. Tasks are T-001 to T-011 in `08_EXECUTION_PLAN.md` (Phase 3d) and `TASK_BOARD.json`.
 
 ## Why
 
@@ -29,11 +29,21 @@ We borrow the input and output channels, not the open chat.
 | T-007 | Voice input: microphone button on text answers using the browser's Web Speech API; transcript lands in the answer box for the student to edit; hidden where unsupported | web |
 | T-008 | Read-aloud: play/stop control on teaching text and feedback using the browser's speech synthesis; reads prose, skips code blocks | web |
 | T-009 | Stream teaching prose: gateway streaming; only prose fields of teaching replies stream to the screen; the full reply is still validated against its schema before it is saved or used | gateway, learning, teaching view |
+| T-010 | Working and final answer: any valid method and any equivalent final answer is accepted; optional form requirements; several accepted answers and answer sets; step-by-step checking of the student's working | core grading, maths checker, question form |
+| T-011 | Fetch the SymPy and mpmath wheels at install time, pinned and hash-checked, instead of committing them to git | `packages/learning` |
+
+## Working and final answer (T-010)
+
+There is no one way to solve a question. Grading looks at two things, separately:
+
+- **Final answer.** Any mathematically equivalent form is correct by default ("2(x+1)" = "2x+2", "0.5" = "1/2"). A question may also accept several answers (`accepted_answers`) or an answer set ("x = 2 or x = -2", "{-2, 2}", order-insensitive), and equations are compared by meaning ("y = 2x + 1" = "2x - y + 1 = 0"). A question may ask for a form (`simplified`, `expanded`, `factored`, `exact` fraction or surd, `decimal` to n places or significant figures). An answer with the right value in the wrong form is `partially_correct` with a note ("right value; the question asks for the expanded form"), never `incorrect`.
+- **Working.** The student can show working, one step per line. Each step is checked against the one before it with SymPy: expressions must stay equal, equations must keep the same solutions. No method is imposed; any valid path passes. The result is a per-step verdict (valid, invalid, could not check). Feedback names the first step that does not follow ("line 3 doesn't follow from line 2"), and the Error Analyzer receives it as evidence.
+- **How they combine.** The final answer decides the outcome. Working never turns a correct final answer into an incorrect one. A wrong final answer with valid working up to one bad step gets targeted feedback on that step. Steps that cannot be checked are neutral. The mastery rules do not change; working validity is recorded on the attempt for later use.
 
 ## Order
 
 - **Wave 1 (parallel, no shared files):** T-001 plus the gateway half of T-009; T-002 and T-003; T-007 and T-008. T-006 is written with the plan.
-- **Wave 2 (after wave 1 merges):** T-004 (needs T-001), the screen half of T-009, then T-005.
+- **Wave 2 (after wave 1 merges):** T-010, the screen half of T-009, and T-005 with storage stubbed (an object-store interface with a local implementation; the Neon adapter waits for credentials) run in parallel; T-011 alongside. T-004 follows T-010, because a photo of working is transcribed into the T-010 working field.
 
 ## Not now
 
