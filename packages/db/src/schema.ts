@@ -12,7 +12,7 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
-import type { AnswerType, CompareRule, GenerationContext, MasteryEvent as CoreMasteryEvent, Rubric, SessionState, StudyNoteContent, VerificationTier, VisualSpec } from "@tutorio/core";
+import type { AnswerType, CompareRule, GenerationContext, MasteryEvent as CoreMasteryEvent, Rubric, SessionState, StudyNoteContent, VerificationTier, VisualSpec, WorkingRecord } from "@tutorio/core";
 
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 const createdAt = () => ts("created_at").notNull().defaultNow();
@@ -232,6 +232,8 @@ export const attempt = pgTable(
     maxHintLevel: integer("max_hint_level").notNull().default(0),
     outcome: outcomeEnum("outcome").notNull(),
     reasoningQuality: text("reasoning_quality"),
+    // The student's shown working and a verdict per line (T-010); null when none was given.
+    working: jsonb("working").$type<WorkingRecord>(),
     gradedBy: gradedByEnum("graded_by").notNull(),
     createdAt: createdAt(),
   },

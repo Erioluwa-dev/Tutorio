@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { CODE_MESSAGES, gradeAnswer, normalizeProgramOutput, type CodeExecutor, type MathChecker, type MathVerdict } from "./answer-grading";
+import { CODE_MESSAGES, gradeAnswer, normalizeProgramOutput, wrongFormNote, type CodeExecutor, type MathChecker, type MathVerdict } from "./answer-grading";
 import type { Question } from "./curriculum";
 
 const exact: Question = {
@@ -77,5 +77,61 @@ describe("gradeAnswer: code", () => {
     expect(await gradeAnswer(code, "p")).toEqual(unavailable as never);
     expect(await gradeAnswer(code, "p", { codeExecutor: { run: () => Promise.reject(new Error("x")) } })).toEqual(unavailable as never);
     expect(await gradeAnswer(code, "p", { codeExecutor: { run: () => Promise.resolve([]) } })).toEqual(unavailable as never);
+  });
+});
+
+describe("gradeAnswer: accepted answers and forms (T-010)", () => {
+  const withRule = (grading: NonNullable<Question["grading"]>): Question => ({ ...exact, grading });
+  const asked: unknown[] = [];
+  const spy = (verdict: MathVerdict): MathChecker => ({
+    check: (input) => {
+      asked.push(input);
+      return Promise.resolve(verdict);
+    },
+  });
+
+  test("an accepted answer is correct on exact match without the checker", async () => {
+    const c = checker("not_equivalent");
+    const q = withRule({ accepted_answers: ["2(x+1)", "4"] });
+    expect(await gradeAnswer(q, "2(x+1)", { mathChecker: c })).toEqual({ kind: "graded", outcome: "correct" });
+    expect(await gradeAnswer(q, "4", { mathChecker: c })).toEqual({ kind: "graded", outcome: "correct" });
+    expect(await gradeAnswer(q, "5", { mathChecker: c })).toEqual({ kind: "graded", outcome: "incorrect" });
+    expect(c.calls).toBe(1);
+  });
+
+  test("the checker receives the whole rule, so it can try the accepted answers too", async () => {
+    asked.length = 0;
+    const q = withRule({ accepted_answers: ["x+x+2"], form: "expanded" });
+    await gradeAnswer(q, "zzz", { mathChecker: spy("not_equivalent") });
+    expect(asked).toEqual([{ expected: "2x+2", response: "zzz", rule: { accepted_answers: ["x+x+2"], form: "expanded" } }]);
+  });
+
+  test("the right value in the wrong form is partially correct with a friendly note, never incorrect", async () => {
+    const forms = ["simplified", "expanded", "factored", "exact"] as const;
+    for (const form of forms) {
+      const got = await gradeAnswer(withRule({ form }), "2(x+1)", { mathChecker: checker("equivalent_wrong_form") });
+      expect(got).toEqual({ kind: "graded", outcome: "partially_correct", right: "Your value is right.", note: wrongFormNote({ form }), wrongForm: true });
+    }
+    expect(wrongFormNote({ form: "expanded" })).toContain("expanded");
+    expect(wrongFormNote({ form: "decimal", dp: 2 })).toContain("2 decimal places");
+    expect(wrongFormNote({ form: "decimal", dp: 1 })).toContain("1 decimal place.");
+    expect(wrongFormNote({ form: "decimal", sigfigs: 3 })).toContain("3 significant figures");
+  });
+
+  test("with a form requirement a numeric match is not trusted on its own", async () => {
+    const q: Question = { ...exact, expected_answer: "0.5", grading: { form: "exact" } };
+    // "0.50" matches 0.5 numerically, but the checker decides whether it is in the asked form.
+    const got = await gradeAnswer(q, "0.50", { mathChecker: checker("equivalent_wrong_form") });
+    expect(got).toMatchObject({ outcome: "partially_correct", wrongForm: true });
+    // The text that equals the key is right without a trip to the checker.
+    const c = checker("equivalent_wrong_form");
+    expect(await gradeAnswer(q, "0.5", { mathChecker: c })).toEqual({ kind: "graded", outcome: "correct" });
+    expect(c.calls).toBe(0);
+    // No checker: the old behaviour.
+    expect(await gradeAnswer(q, "0.50")).toEqual({ kind: "graded", outcome: "correct" });
+  });
+
+  test("a wrong-form verdict is partial even for a question with no form rule, never incorrect", async () => {
+    expect(await gradeAnswer(exact, "2(x+1)", { mathChecker: checker("equivalent_wrong_form") })).toMatchObject({ outcome: "partially_correct" });
   });
 });
