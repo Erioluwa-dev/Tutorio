@@ -1,8 +1,9 @@
-import type { RunRecord } from "@tutorio/ai";
+import { GatewayStreamError, type CallResult, type RunRecord } from "@tutorio/ai";
 import type { Curriculum, MathChecker } from "@tutorio/core";
 import { countSessionAgentCalls, insertAgentRun, loadCurriculum, type Db } from "@tutorio/db";
 import type { z } from "zod";
 import type { GenerationStats } from "./generation";
+import { createStringFieldExtractor } from "./json-stream";
 import type { CodeRunner } from "./sandbox";
 import type { LlmGateway, Result, LearningError, LearningErrorCode } from "./types";
 
@@ -105,31 +106,27 @@ export interface AgentCall<S extends z.ZodType<{ confidence: number }>> {
   inputReference: string;
 }
 
-/**
- * One gateway call with telemetry. Returns null on budget exhaustion or any gateway failure, so callers
- * apply their documented fallback and nothing downstream can mistake a failure for evidence.
- */
-export async function runAgent<S extends z.ZodType<{ confidence: number }>>(
-  env: Env,
-  scope: Scope,
-  call: AgentCall<S>,
-): Promise<z.output<S> | null> {
+/** True while the per-session and per-work budgets allow another model call; counts the call when it does. */
+async function reserve(env: Env, scope: Scope): Promise<boolean> {
   const used = scope.sessionId === null ? 0 : await countSessionAgentCalls(env.db, scope.userId, scope.sessionId);
   const spend = scope.spend;
   if (used >= env.maxLlmCalls || (spend !== undefined && (spend.tokens >= spend.maxTokens || spend.calls >= spend.maxCalls))) {
     scope.budgetExceeded = true;
-    return null;
+    return false;
   }
   if (spend !== undefined) spend.calls += 1;
-  const traceId = env.newId();
-  const res = await env.gateway.call({
-    tier: call.tier,
-    role: call.role,
-    system: call.system,
-    user: call.user,
-    schema: call.schema,
-    traceId,
-  });
+  return true;
+}
+
+/** Writes one agent_run per provider attempt (ids, counts and status; never prompts) and returns the output. */
+async function settle<S extends z.ZodType<{ confidence: number }>>(
+  env: Env,
+  scope: Scope,
+  call: AgentCall<S>,
+  traceId: string,
+  res: CallResult<z.output<S>>,
+): Promise<z.output<S> | null> {
+  const spend = scope.spend;
   const buffered = env.runs?.take(traceId) ?? [];
   const records = buffered.length > 0 ? buffered : res.ok ? [res.run] : res.runs;
   const output: z.output<S> | null = res.ok ? res.output : null;
@@ -154,4 +151,86 @@ export async function runAgent<S extends z.ZodType<{ confidence: number }>>(
     });
   }
   return output;
+}
+
+const gatewayInput = <S extends z.ZodType<{ confidence: number }>>(call: AgentCall<S>, traceId: string) => ({
+  tier: call.tier,
+  role: call.role,
+  system: call.system,
+  user: call.user,
+  schema: call.schema,
+  traceId,
+});
+
+/**
+ * One gateway call with telemetry. Returns null on budget exhaustion or any gateway failure, so callers
+ * apply their documented fallback and nothing downstream can mistake a failure for evidence.
+ */
+export async function runAgent<S extends z.ZodType<{ confidence: number }>>(
+  env: Env,
+  scope: Scope,
+  call: AgentCall<S>,
+): Promise<z.output<S> | null> {
+  if (!(await reserve(env, scope))) return null;
+  const traceId = env.newId();
+  const res = await env.gateway.call(gatewayInput(call, traceId));
+  return settle(env, scope, call, traceId, res);
+}
+
+/** Where the prose of a streamed reply goes. `onText` receives only new text; `onDiscard` retracts all of it. */
+export interface ProseSink {
+  onText(delta: string): void;
+  onDiscard(): void;
+  /** When aborted (the student left), streaming stops and the caller must not persist anything. */
+  signal?: AbortSignal | undefined;
+}
+
+/** Path of the student-facing prose inside every Teacher reply (the 03 contract: `result.explanation`). */
+const PROSE_PATH = ["result", "explanation"] as const;
+
+/**
+ * Like `runAgent`, but streams the prose field to `sink` while the reply is still arriving. The result is still
+ * the complete, schema-validated reply (or null), so the caller validates and persists exactly as before.
+ * Without a streaming gateway, or when no streaming target can serve the call before any text was shown, it
+ * falls back to the ordinary call. Once text has been shown and the reply then fails, `onDiscard` is called
+ * and null is returned.
+ */
+export async function runAgentStreaming<S extends z.ZodType<{ confidence: number }>>(
+  env: Env,
+  scope: Scope,
+  call: AgentCall<S>,
+  sink: ProseSink,
+): Promise<z.output<S> | null> {
+  const gateway = env.gateway;
+  if (gateway.stream === undefined) return runAgent(env, scope, call);
+  if (!(await reserve(env, scope))) return null;
+  const traceId = env.newId();
+  const extractor = createStringFieldExtractor(PROSE_PATH);
+  const s = gateway.stream(gatewayInput(call, traceId));
+  let shown = false;
+  try {
+    for await (const delta of s.deltas) {
+      if (sink.signal?.aborted === true) break; // leaving the loop calls return() on the stream
+      const text = extractor.push(delta);
+      if (text === "") continue;
+      shown = true;
+      sink.onText(text);
+    }
+  } catch (e) {
+    // The gateway also settles `result` as stream_failed; anything else is a bug in the sink, not the model.
+    if (!(e instanceof GatewayStreamError)) throw e;
+  }
+  const res = await s.result;
+  const output = await settle(env, scope, call, traceId, res);
+  if (output !== null) return output;
+  if (sink.signal?.aborted === true) return null;
+  if (shown) {
+    sink.onDiscard();
+    return null;
+  }
+  // Nothing reached the screen: a target that cannot stream (or a failed stream) must not cost the student the
+  // reply, so try the ordinary path, which fails over across every target of the tier.
+  const fallbackTrace = env.newId();
+  const plain = await env.gateway.call(gatewayInput(call, fallbackTrace));
+  return settle(env, scope, call, fallbackTrace, plain);
 }

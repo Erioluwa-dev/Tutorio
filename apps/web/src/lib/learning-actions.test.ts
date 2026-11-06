@@ -39,7 +39,8 @@ function fakeService(calls: Call[], failWith?: "conflict" | "not_found"): Learni
     startTopicCourse: (u, i) => (startTopicCourse(u, i), reply({ courseId: "course-2", targetConceptId: "gen-x--target" })),
     startSession: (u, i) => (startSession(u, i), reply("session-1")),
     submitAnswer: (u, s, i) => (submitAnswer(u, s, i), reply(null as never)),
-    continue: (u, s) => (step(u, s), reply(null as never)),
+    continue: (u, s, o) => (step(u, s, o), reply(null as never)),
+    streamExplanation: () => Promise.reject(new Error("unused")),
     pause: (u, s) => (step(u, s), reply(null as never)),
     resume: (u, s) => (step(u, s), reply(null as never)),
     requestHint: () => reply({ level: 1, text: "t", fallback: false }),
@@ -145,6 +146,14 @@ describe("flows", () => {
     const missing = await submitAnswerFlow(fakeService(calls), "u1", "s1", { questionId: "q", response: "x" });
     expect(missing.ok).toBe(false);
     expect(calls).toHaveLength(0);
+  });
+
+  test("continue leaves the explanation to the streaming endpoint; pause does not", async () => {
+    const calls: Call[] = [];
+    const svc = fakeService(calls);
+    await sessionStepFlow(svc, "u1", "continue", "s1");
+    await sessionStepFlow(svc, "u1", "pause", "s1");
+    expect(calls.map((c) => c.args)).toEqual([["s1", { deferExplanation: true }], ["s1", undefined]]);
   });
 
   test("service errors become friendly messages without internals", async () => {

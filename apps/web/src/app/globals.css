@@ -836,4 +836,5 @@ button.secondary { background: transparent; border: 1px solid currentColor; colo
 ul.plain, ol.plain { list-style: none; padding: 0; }
 pre { overflow-x: auto; padding: 0.75rem; border: 1px solid #8884; }
 .prose { white-space: pre-wrap; margin: 0 0 0.75rem; }
+.streamed .muted { margin: 0 0 0.5rem; }
 @media print { .no-print { display: none; } }

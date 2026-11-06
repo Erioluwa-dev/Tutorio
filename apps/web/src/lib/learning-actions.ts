@@ -235,5 +235,7 @@ export async function sessionStepFlow(
 ): Promise<Outcome<null>> {
   const sid = sessionIdSchema.safeParse(sessionId);
   if (!sid.success) return invalid();
-  return fromResult(await learning[step](userId, sid.data), () => null);
+  // A step that ends in an explanation leaves it to the teach endpoint, which streams it to the screen.
+  const result = step === "continue" ? await learning.continue(userId, sid.data, { deferExplanation: true }) : await learning[step](userId, sid.data);
+  return fromResult(result, () => null);
 }
