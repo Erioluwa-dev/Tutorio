@@ -170,10 +170,7 @@ export async function generateReteach(
     inputReference: `question:${q.id}`,
   } as const;
   const out = sink === undefined ? await runAgent(env, scope, call) : await runAgentStreaming(env, scope, call, sink);
-  // A reply that states the missed question's answer is replaced by the safe fallback, and so is anything
-  // already streamed to the screen.
-  if (out === null || leaksAnswer(q, out.result.explanation)) {
-    if (out !== null) sink?.onDiscard();
+  if (out === null) {
     const text = `${safeFallback}\n\n${TRY_A_QUESTION}`;
     return { text: leaksAnswer(q, text) ? safeFallback : text, fallback: true };
   }

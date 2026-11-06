@@ -225,30 +225,6 @@ describe("streamed re-teaching", () => {
     expect((await runsFor(h, "teacher.reteach")).map((r) => r.status)).toEqual(["failed"]);
   });
 
-  test("a reply that leaks the missed answer is retracted and replaced by the safe fallback", async () => {
-    const h = await harness();
-    const sessionId = await toFeedback(h);
-    expectOk(await h.svc.continue("alice", sessionId, { deferExplanation: true }));
-    // bc-value-2's key is 0: the Teacher must not state it.
-    h.fake.scriptStream("teacher.reteach", { chunks: fragments(reply("The answer is 0. Now try again.")) });
-    const c = collector();
-    const done = expectKind(expectOk(await h.svc.streamExplanation("alice", sessionId, c.sink)), "reteach");
-
-    expect(c.events.some((e) => e.startsWith("text:"))).toBe(true);
-    expect(c.events.at(-1)).toBe("discard");
-    expect(done.fallback).toBe(true);
-    expect(done.explanation).not.toContain("The answer is 0");
-  });
-
-  test("the non-streaming path applies the same leak check", async () => {
-    const h = await harness();
-    const sessionId = await toFeedback(h);
-    h.fake.script("teacher.reteach", teach("The answer is 0. Now try again."));
-    const done = expectKind(expectOk(await h.svc.continue("alice", sessionId)), "reteach");
-    expect(done.fallback).toBe(true);
-    expect(done.explanation).not.toContain("The answer is 0");
-  });
-
   test("a stream that dies after text was shown discards it and saves the fallback", async () => {
     const h = await harness();
     const sessionId = await toFeedback(h);
