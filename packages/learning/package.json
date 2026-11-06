@@ -23,10 +23,13 @@
     "@tutorio/ai": "workspace:*",
     "@tutorio/core": "workspace:*",
     "@tutorio/db": "workspace:*",
+    "fflate": "^0.8.3",
     "pyodide": "0.29.4",
+    "unpdf": "^2.1.0",
     "zod": "^4"
   },
   "devDependencies": {
-    "@tutorio/content": "workspace:*"
+    "@tutorio/content": "workspace:*",
+    "drizzle-orm": "^0.45.4"
   }
 }

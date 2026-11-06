@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  customType,
   index,
   integer,
   jsonb,
@@ -431,4 +432,82 @@ export const studyNote = pgTable(
     uniqueIndex("study_note_user_concept_uq").on(t.userId, t.conceptId),
     index("study_note_user_idx").on(t.userId),
   ],
+);
+
+// ---------- uploaded materials (T-005) ----------
+export const materialStatusEnum = pgEnum("material_status", ["processing", "ready", "failed"]);
+
+/** Postgres full-text vector. Only ever filled by a generated column, so there is no JS-side value. */
+const tsvector = customType<{ data: string }>({ dataType: () => "tsvector" });
+
+/** A file a student uploaded to a course. The bytes live in the object store under `storageKey`, never in the database. */
+export const materialUpload = pgTable(
+  "material_upload",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    courseId: text("course_id").notNull().references(() => course.id, { onDelete: "cascade" }),
+    /** Display name only (control characters stripped, length capped); never used as a path. */
+    fileName: text("file_name").notNull(),
+    /** Sniffed from the bytes, not taken from the client: one of the allowlisted mime types. */
+    mimeType: text("mime_type").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    storageKey: text("storage_key").notNull(),
+    status: materialStatusEnum("status").notNull().default("processing"),
+    /** Why an upload failed (`unreadable`, `no_text`, `ai_unavailable`, ...) or a notice on a ready one (`truncated`); the screen maps codes to messages. */
+    noteCode: text("note_code"),
+    /** `text` (read from the file) or `ai` (transcribed by a model through the gateway). */
+    extraction: text("extraction"),
+    chunkCount: integer("chunk_count").notNull().default(0),
+    /** Chunks linked to at least one concept. */
+    mappedChunkCount: integer("mapped_chunk_count").notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("material_upload_user_course_idx").on(t.userId, t.courseId, t.createdAt)],
+);
+
+/**
+ * One row per accepted upload attempt, kept after the upload is deleted so deleting files cannot reset the daily cap
+ * (each upload can cost a model call). Holds no file name or content; goes with the account.
+ */
+export const materialUploadLog = pgTable(
+  "material_upload_log",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    sizeBytes: integer("size_bytes").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("material_upload_log_user_idx").on(t.userId, t.createdAt)],
+);
+
+/** A passage of extracted text. `userId` and `courseId` are repeated here so every search can be scoped to the owner without a join. */
+export const materialChunk = pgTable(
+  "material_chunk",
+  {
+    id: text("id").primaryKey(),
+    uploadId: text("upload_id").notNull().references(() => materialUpload.id, { onDelete: "cascade" }),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    courseId: text("course_id").notNull().references(() => course.id, { onDelete: "cascade" }),
+    position: integer("position").notNull(),
+    text: text("text").notNull(),
+    search: tsvector("search").generatedAlwaysAs(sql`to_tsvector('english', "text")`),
+  },
+  (t) => [
+    index("material_chunk_upload_idx").on(t.uploadId, t.position),
+    index("material_chunk_owner_idx").on(t.userId, t.courseId),
+    index("material_chunk_search_idx").using("gin", t.search),
+  ],
+);
+
+/** Which curriculum concepts a chunk is about (model-suggested, validated against the course's concept list). */
+export const materialChunkConcept = pgTable(
+  "material_chunk_concept",
+  {
+    chunkId: text("chunk_id").notNull().references(() => materialChunk.id, { onDelete: "cascade" }),
+    conceptId: text("concept_id").notNull().references(() => concept.id, { onDelete: "cascade" }),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.chunkId, t.conceptId] }), index("material_chunk_concept_concept_idx").on(t.userId, t.conceptId)],
 );

@@ -16,7 +16,9 @@ const config: NextConfig = {
   // The workspace db package ships TypeScript sources.
   transpilePackages: ["@tutorio/db", "@tutorio/core", "@tutorio/ai", "@tutorio/learning"],
   // postgres.js and pglite must stay external to the server bundle.
-  serverExternalPackages: ["postgres", "@electric-sql/pglite"],
+  serverExternalPackages: ["postgres", "@electric-sql/pglite", "unpdf"],
+  // Uploads (T-005) arrive through a server action; files are capped at 10 MB, plus form overhead.
+  experimental: { serverActions: { bodySizeLimit: "11mb" } },
 };
 
 export default config;

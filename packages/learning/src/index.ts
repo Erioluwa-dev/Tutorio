@@ -5,3 +5,4 @@ export { DEFAULT_GENERATION_LIMITS, type GenerationLimits, type GenerationStats 
 export { createPyodideRunner, type CodeRunner, type RunOptions, type RunResult } from "./sandbox";
 export { createMathChecker } from "./maths-checker";
 export type * from "./types";
+export * from "./materials";
