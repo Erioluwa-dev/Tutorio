@@ -118,6 +118,8 @@ const answerSchema = z.union([
     questionId: id,
     response: z.string().trim().min(1).max(5000),
     selfReportedConfidence: confidence,
+    // Optional working, one step per line (T-010); the service caps lines and length again.
+    working: z.string().max(5000).optional(),
   }),
 ]);
 

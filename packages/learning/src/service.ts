@@ -1,6 +1,9 @@
 import {
   createSession as newSessionState,
+  firstInvalidStep,
   gradeAnswer,
+  gradeWorking,
+  invalidStepNote,
   selectDiagnostic,
   TopicRequestSchema,
   transition,
@@ -37,6 +40,7 @@ import {
 import {
   conceptOf,
   diagnose,
+  wrongFormDiagnosis,
   DONT_KNOW_RESPONSE,
   dontKnowDiagnosis,
   generateHint,
@@ -63,6 +67,7 @@ import {
   type MasteryMap,
 } from "./progress";
 import type {
+  AttemptOutcome,
   Dashboard,
   DashboardCourse,
   HintResult,
@@ -73,7 +78,7 @@ import type {
   SessionView,
   StudyNoteView,
 } from "./types";
-import { buildView } from "./view";
+import { acceptsWorking, buildView } from "./view";
 import { courseForTopic, DEFAULT_GENERATION_LIMITS, topUpConcept, type GenerationLimits } from "./generation";
 import { buildNote, currentHash } from "./notes/service";
 import { noteMarkdown } from "./notes/markdown";
@@ -421,14 +426,34 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     return viewOf(userId, sessionId);
   }
 
-  async function grade(scope: Scope, q: Question, response: string): Promise<FreeTextGrade & { gradedBy: "deterministic" | "llm" }> {
+  async function grade(
+    scope: Scope,
+    q: Question,
+    response: string,
+  ): Promise<FreeTextGrade & { gradedBy: "deterministic" | "llm"; wrongForm?: true }> {
     // Exact answers (including maths and code) are decided by code and tools, never by an LLM.
     const det = await gradeAnswer(q, response, { mathChecker: env.mathChecker ?? null, codeExecutor: env.codeRunner });
     if (det.kind === "graded") {
-      return { outcome: det.outcome, reasoningQuality: null, right: null, wrong: det.note ?? null, misconceptionId: null, gradedBy: "deterministic" };
+      return {
+        outcome: det.outcome,
+        reasoningQuality: null,
+        right: det.right ?? null,
+        wrong: det.note ?? null,
+        misconceptionId: null,
+        gradedBy: "deterministic",
+        ...(det.wrongForm === true && { wrongForm: true as const }),
+      };
     }
     // Sessions have no exam mode yet (post-MVP); exam preparation will pass "exam" for stricter grading.
     return { ...(await gradeFreeText(env, scope, q, response, "learning")), gradedBy: "llm" };
+  }
+
+  /** What went wrong, with the first working step that does not follow named. A correct answer only gets the step note. */
+  function wrongText(outcome: AttemptOutcome, wrong: string | null, stepNote: string | null): string | null {
+    if (outcome === "correct") {
+      return stepNote === null ? null : `Your answer is right, but check your working: ${stepNote.charAt(0).toLowerCase()}${stepNote.slice(1)}`;
+    }
+    return [wrong ?? "Your answer did not match what the question asks for.", stepNote].filter((x) => x !== null).join(" ");
   }
 
   async function submitAnswer(
@@ -464,14 +489,21 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     if (concept === null) return fail("not_found", "concept not found");
 
     const scope = scopeFor(ctx);
-    const graded = dontKnow ? DONT_KNOW_GRADE : await grade(scope, q, response);
+    // The final answer and the working are checked independently (two sandbox runs side by side); working only adds notes.
+    const wantsWorking = !dontKnow && input.working !== undefined && acceptsWorking(q);
+    const [graded, working] = dontKnow
+      ? [DONT_KNOW_GRADE, null]
+      : await Promise.all([grade(scope, q, response), wantsWorking ? gradeWorking(q, response, input.working ?? "", env.mathChecker) : Promise.resolve(null)]);
     const outcome = graded.outcome;
+    const badStep = firstInvalidStep(working);
     const hintLevel = status === "DIAGNOSTIC" ? 0 : maxHint(ctx.ext);
     const diagnosis: Diagnosis | null = dontKnow
       ? dontKnowDiagnosis(q, concept)
-      : outcome === "incorrect" || outcome === "partially_correct"
-        ? await diagnose(env, scope, ctx.curriculum, concept, q, response, status !== "DIAGNOSTIC", graded.misconceptionId)
-        : null;
+      : "wrongForm" in graded
+        ? wrongFormDiagnosis()
+        : outcome === "incorrect" || outcome === "partially_correct"
+          ? await diagnose(env, scope, ctx.curriculum, concept, q, response, status !== "DIAGNOSTIC", graded.misconceptionId, working)
+          : null;
 
     const isLastDiagnostic = status === "DIAGNOSTIC" && diag !== null && diag.index + 1 >= diag.items.length;
     const next: Step | null = isLastDiagnostic
@@ -500,6 +532,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
         maxHintLevel: hintLevel,
         selfReportedConfidence: input.selfReportedConfidence,
         ...(graded.reasoningQuality !== null && { reasoningQuality: graded.reasoningQuality }),
+        ...(working !== null && { working }),
       });
       if (attempt === null) throw new Error("attempt could not be recorded for an owned session");
       if (hintLevel > 0) await attachHintsToAttempt(tx, userId, { sessionId, questionId: q.id, attemptId: attempt.id });
@@ -548,7 +581,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
 
       const nextState = step(state, { type: "answer_submitted", outcome });
       const right = outcome === "correct" ? (graded.right ?? "Your answer is correct.") : (graded.right ?? (outcome === "partially_correct" ? "Part of your answer is right." : null));
-      const wrong = outcome === "correct" ? null : (graded.wrong ?? "Your answer did not match what the question asks for.");
+      const wrong = wrongText(outcome, graded.wrong, badStep === null ? null : invalidStepNote(badStep));
       return {
         state: nextState,
         ext: {

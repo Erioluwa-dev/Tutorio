@@ -79,6 +79,8 @@ export interface QuestionView {
   /** Hints already shown, so a reload renders the same ladder. */
   hints: { level: number; text: string }[];
   maxHintLevel: 5;
+  /** Show the optional "Show your working" field (exact-value maths questions). */
+  acceptsWorking: boolean;
 }
 
 export interface AttemptEvidence {
@@ -298,6 +300,8 @@ export interface SubmitAnswerInput {
   selfReportedConfidence: Confidence;
   /** The student chose "I don't know" instead of guessing. */
   dontKnow?: boolean;
+  /** Optional working, one step per line (T-010). Checked line by line; it never changes a correct final answer. */
+  working?: string | undefined;
 }
 
 export interface RequestHintInput {

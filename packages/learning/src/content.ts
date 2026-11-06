@@ -1,4 +1,4 @@
-import { gradeFromRubric, type Concept, type Curriculum, type GradingMode, type MisconceptionType, type Question } from "@tutorio/core";
+import { gradeFromRubric, type Concept, type Curriculum, type GradingMode, type MisconceptionType, type Question, type WorkingRecord } from "@tutorio/core";
 import { listMasteryAttempts, listStudentMisconceptions } from "@tutorio/db";
 import {
   ErrorAnalyzerSchema,
@@ -77,6 +77,17 @@ const nextCorrectionFor = (q: Question, concept: Concept): string =>
 export const DONT_KNOW_RESPONSE = "I don't know";
 
 /** An honest "I don't know" is not an error to analyse: no LLM call, and feedback that encourages rather than corrects. */
+/** The value was right and only its form was not: no Error Analyzer call is needed. */
+export function wrongFormDiagnosis(): Diagnosis {
+  return {
+    errorType: "syntax_format",
+    misconceptionId: null,
+    explanation: "The value matches; only the way it is written differs from what the question asks for.",
+    nextCorrection: "Rewrite the same answer in the form the question asks for.",
+    confidence: 1,
+  };
+}
+
 export function dontKnowDiagnosis(q: Question, concept: Concept): Diagnosis {
   return {
     errorType: "unknown",
@@ -100,6 +111,7 @@ export async function diagnose(
   response: string,
   allowLlm: boolean,
   rubricMisconceptionId: string | null = null,
+  working: WorkingRecord | null = null,
 ): Promise<Diagnosis> {
   const catalog: MisconceptionType[] = curriculum.misconceptions.filter((m) => q.concept_ids.includes(m.concept_id));
   // A rubric mistake linked to the catalog is as decisive as an indicator match, so no Error Analyzer call is needed.
@@ -124,7 +136,7 @@ export async function diagnose(
   const out = await runAgent(env, scope, {
     tier: "standard",
     role: ROLES.errorAnalyzer,
-    ...errorAnalyzerPrompt({ concept, question: q, response, catalog }),
+    ...errorAnalyzerPrompt({ concept, question: q, response, catalog, working }),
     schema: ErrorAnalyzerSchema,
     inputReference: `question:${q.id}`,
   });

@@ -1,4 +1,4 @@
-import type { Concept, GradingMode, MisconceptionType, Question, Rubric, RubricProfile } from "@tutorio/core";
+import type { Concept, GradingMode, MisconceptionType, Question, Rubric, RubricProfile, WorkingRecord } from "@tutorio/core";
 import type { NotesBundle } from "./notes/bundle";
 
 export interface Prompt {
@@ -194,6 +194,20 @@ export interface ErrorContext {
   question: Question;
   response: string;
   catalog: MisconceptionType[];
+  /** The student's shown working with a SymPy verdict per line (T-010), when they gave any. */
+  working?: WorkingRecord | null;
+}
+
+/** Fenced evidence for the Error Analyzer: the student's lines with their verdicts, and the first step that failed. */
+function workingEvidence(w: WorkingRecord | null | undefined): string[] {
+  if (w === null || w === undefined || w.steps.length === 0) return [];
+  const first = w.steps.find((s) => s.verdict === "invalid");
+  return [
+    fence("student-working", w.steps.map((s) => `Line ${String(s.line)} [${s.verdict}]: ${s.text}`).join("\n")),
+    first === undefined
+      ? "Working check: no step was found to be invalid (steps marked unchecked could not be judged)."
+      : `Working check: line ${String(first.line)} is the first step that does not follow from ${first.from === undefined || first.from === first.line ? "what it says" : `line ${String(first.from)}`}.`,
+  ];
 }
 
 export function errorAnalyzerPrompt(c: ErrorContext): Prompt {
@@ -205,6 +219,7 @@ export function errorAnalyzerPrompt(c: ErrorContext): Prompt {
       "Pick error_type from: conceptual, procedural, interpretation, careless, syntax_format, unknown.",
       "Set misconception_type_id to one id from the catalog only if the answer clearly shows that misconception; otherwise null. Never invent ids.",
       "explanation says why the answer is wrong (student-facing, 1-2 sentences, no final answer). next_correction is one small step the student can take.",
+      "When student-working is given, each line carries a SymPy verdict: valid, invalid (does not follow from the earlier line) or unchecked (could not be judged, which is no evidence either way). If a step is invalid, explain the error at that step, not just the final answer.",
       DATA_RULE,
       STYLE,
     ].join("\n"),
@@ -214,6 +229,7 @@ export function errorAnalyzerPrompt(c: ErrorContext): Prompt {
       fence("answer-key", key),
       fence("misconception-catalog", catalog),
       fence("student-response", c.response),
+      ...workingEvidence(c.working),
     ].join("\n\n"),
   };
 }
