@@ -40,13 +40,6 @@ export function workingPhotoMessage(code: WorkingPhotoErrorCode): string {
   return MESSAGES[code];
 }
 
-/** Shown before the student chooses a photo (docs/07: faces, names and ID documents). */
-export const WORKING_PHOTO_NOTICE =
-  "Photograph only your written working. Leave out faces, names and ID documents. We read the photo to type it out for you, " +
-  "remove location and camera details, and do not keep the photo.";
-
-export const WORKING_PHOTO_CHECK_NOTE = "Check this matches your working before you submit.";
-
 export type WorkingPhotoResult =
   | { ok: true; value: { lines: string[]; legible: boolean } }
   | { ok: false; error: { code: WorkingPhotoErrorCode; message: string } };

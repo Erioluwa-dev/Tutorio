@@ -21,7 +21,7 @@ interface Recorded {
   attachments: Attachment[] | undefined;
 }
 
-type Reply = unknown | "no_capable_target" | "outage";
+type Reply = object | "no_capable_target" | "outage";
 
 function fakeGateway(reply: () => Reply) {
   const calls: Recorded[] = [];

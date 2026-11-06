@@ -128,7 +128,7 @@ export function QuestionForm({
             <VoiceInputButton targetId="response" />
           </div>
         )}
-        {question.acceptsWorking && <WorkingField />}
+        {question.acceptsWorking && <WorkingField sessionId={sessionId} />}
         <fieldset>
           <legend>How confident are you in this answer?</legend>
           {(["low", "medium", "high"] as const).map((level) => (

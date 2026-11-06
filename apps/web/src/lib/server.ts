@@ -7,9 +7,11 @@ import {
   createObjectStore,
   createPyodideRunner,
   createRunBuffer,
+  createWorkingPhotoService,
   type LearningService,
   type MaterialsService,
   type RunBuffer,
+  type WorkingPhotoService,
 } from "@tutorio/learning";
 import { createAuth, type Auth } from "./auth";
 
@@ -68,6 +70,22 @@ export function getMaterials(): MaterialsService {
     },
   });
   return materials;
+}
+
+let workingPhotos: WorkingPhotoService | undefined;
+
+/** Photos of handwritten working (T-004). Events carry type, size, outcome and timing only. */
+export function getWorkingPhotos(): WorkingPhotoService {
+  workingPhotos ??= createWorkingPhotoService({
+    db: getDb(),
+    gateway: getAi().gateway,
+    runs: getAi().runs,
+    now: () => new Date(),
+    onEvent: (event) => {
+      console.info(JSON.stringify(event));
+    },
+  });
+  return workingPhotos;
 }
 
 export function getLearning(): LearningService {
