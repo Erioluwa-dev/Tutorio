@@ -27,6 +27,7 @@
     "zod": "^4"
   },
   "devDependencies": {
-    "@tutorio/content": "workspace:*"
+    "@tutorio/content": "workspace:*",
+    "drizzle-orm": "^0.45.4"
   }
 }
