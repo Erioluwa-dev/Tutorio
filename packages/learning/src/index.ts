@@ -6,3 +6,4 @@ export { createPyodideRunner, type CodeRunner, type RunOptions, type RunResult }
 export { createMathChecker } from "./maths-checker";
 export type * from "./types";
 export * from "./materials";
+export * from "./working-photo";
