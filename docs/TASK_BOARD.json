@@ -568,7 +568,7 @@
         "T-001",
         "T-006"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Upload notes, syllabus and past papers"
     },
     {
@@ -602,7 +602,7 @@
       "depends_on": [
         "T-001"
       ],
-      "status": "in_progress",
+      "status": "done",
       "title": "Stream teaching prose"
     },
     {
@@ -612,7 +612,7 @@
       "depends_on": [
         "T-002"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Working and final answer (any valid method)"
     },
     {

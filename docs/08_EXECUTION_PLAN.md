@@ -221,7 +221,7 @@ Run student code. A code-editor answer type for programming questions; student c
 Photo of handwritten working. Practice questions accept a photo; the `fast` tier transcribes it (T-001); the student confirms or edits the text; the rubric Evaluator grades the text. The image is not stored after transcription and never logged.
 
 ### T-005
-Upload notes, syllabus and past papers. Storage starts behind an object-store interface with a local implementation; the Neon object storage adapter is added once credentials exist. PDF, Word and photos go to object storage; text is extracted and mapped to concepts; retrieval over the student's own notes uses Postgres vector or hybrid search; uploaded text is fenced as untrusted data. Moved forward from Phase 6 item 5.
+Upload notes, syllabus and past papers. Storage starts behind an object-store interface with a local implementation; the Neon object storage adapter is written but untested until credentials exist. Done with storage stubbed (migration 0009); search is Postgres full-text, vector search waits for gateway embeddings. PDF, Word and photos go to object storage; text is extracted and mapped to concepts; retrieval over the student's own notes uses Postgres vector or hybrid search; uploaded text is fenced as untrusted data. Moved forward from Phase 6 item 5.
 
 ### T-006
 Security and privacy rules for uploads, photos and voice in `07_SECURITY_PRIVACY.md`: retention, faces and personal details in photos, no raw uploads in logs, size and type limits.
@@ -239,7 +239,7 @@ Working and final answer (see `11_INPUT_OUTPUT_AND_TOOLS.md`). Any valid method 
 Fetch the SymPy and mpmath wheels at install time from the pinned Pyodide release, verify their sha256 against the pinned lock, and keep them out of git. A missing wheel leaves the maths checker off, so grading falls back to exact match. Done: `packages/learning/scripts/fetch-pyodide-wheels.ts` runs on `bun install`; deploy and CI builds run `bun run --filter @tutorio/learning wheels:check`, which fails if the wheels are missing.
 
 ### T-009
-Stream teaching prose. Gateway half done with T-001 (`gateway.stream`); the learning service and teaching screen remain. The gateway can stream a completion; only the prose fields of teaching replies stream to the screen; the full reply is still validated against its schema before it is saved or used, and a validation failure replaces the streamed text with the friendly error path.
+Stream teaching prose. Done: gateway half with T-001 (`gateway.stream`), screen half via `streamExplanation` and the `/api/learn/[sessionId]/teach` route. The gateway can stream a completion; only the prose fields of teaching replies stream to the screen; the full reply is still validated against its schema before it is saved or used, and a validation failure replaces the streamed text with the friendly error path.
 
 ---
 
