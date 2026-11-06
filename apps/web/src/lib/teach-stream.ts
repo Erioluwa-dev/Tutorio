@@ -11,6 +11,22 @@ function problem(status: number, message: string): Response {
   return Response.json({ error: message }, { status, headers: { "cache-control": "no-store" } });
 }
 
+/**
+ * Same-origin check for the POST route (defence in depth beyond the SameSite session cookie): a browser always sends
+ * Origin on a cross-site POST, so a present Origin must match the request's own host. A missing Origin (same-origin
+ * fetch in some browsers, server-to-server) is allowed; authentication still applies.
+ */
+export function isSameOrigin(request: Pick<Request, "url" | "headers">): boolean {
+  const origin = request.headers.get("origin");
+  if (origin === null) return true;
+  try {
+    const host = request.headers.get("x-forwarded-host") ?? request.headers.get("host") ?? new URL(request.url).host;
+    return new URL(origin).host === host;
+  } catch {
+    return false;
+  }
+}
+
 export interface TeachDeps {
   learning: LearningService;
   getSession: () => Promise<SessionLike | null>;

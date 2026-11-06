@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { LearningService, ProseSink } from "@tutorio/learning";
 import { createEventParser, type TeachEvent } from "./teach-events";
-import { teachStreamFlow } from "./teach-stream";
+import { isSameOrigin, teachStreamFlow } from "./teach-stream";
 
 interface Seen {
   getView: [string, string][];
@@ -161,6 +161,16 @@ describe("teachStreamFlow", () => {
     );
     await res.text();
     expect(seenSignal?.aborted).toBe(true);
+  });
+});
+
+describe("isSameOrigin", () => {
+  const req = (h: Record<string, string>) => ({ url: "http://app.test/api/learn/s1/teach", headers: new Headers(h) });
+  test("allows a matching or missing Origin and rejects another site", () => {
+    expect(isSameOrigin(req({ origin: "http://app.test", host: "app.test" }))).toBe(true);
+    expect(isSameOrigin(req({ host: "app.test" }))).toBe(true);
+    expect(isSameOrigin(req({ origin: "https://evil.test", host: "app.test" }))).toBe(false);
+    expect(isSameOrigin(req({ origin: "null", host: "app.test" }))).toBe(false);
   });
 });
 
