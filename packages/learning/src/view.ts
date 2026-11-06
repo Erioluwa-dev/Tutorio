@@ -2,6 +2,7 @@ import type { Concept, Curriculum, Question } from "@tutorio/core";
 import { getAttemptsByIds, getMasteryRecord, listMasteryRecords, type StoredSession } from "@tutorio/db";
 import { conceptOf } from "./content";
 import type { Env } from "./env";
+import { looksLikeMaths } from "./maths-checker";
 import type { Ext } from "./ext";
 import type {
   AllowedAction,
@@ -18,6 +19,11 @@ export interface ViewInput {
   curriculum: Curriculum;
 }
 
+/** Exact-value maths questions take optional working (T-010); other answers have no steps to check. */
+export function acceptsWorking(q: Question): boolean {
+  return q.answer_type === "exact_value" && q.expected_answer !== undefined && q.grading?.formula !== true && looksLikeMaths(q.expected_answer, true);
+}
+
 export function toQuestionView(q: Question, hints: { level: number; text: string }[]): QuestionView {
   return {
     id: q.id,
@@ -27,6 +33,7 @@ export function toQuestionView(q: Question, hints: { level: number; text: string
     hintLevelUsed: hints.reduce((m, h) => Math.max(m, h.level), 0),
     hints: hints.map((h) => ({ level: h.level, text: h.text })),
     maxHintLevel: 5,
+    acceptsWorking: acceptsWorking(q),
   };
 }
 

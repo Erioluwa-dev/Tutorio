@@ -7,6 +7,7 @@ import { initialFormState } from "@/lib/learning-actions";
 import { RichText } from "../../../_components/rich-text";
 import { VoiceInputButton } from "../../../_components/voice-input-button";
 import { CodeEditor } from "./code-editor";
+import { WorkingField } from "./working-field";
 
 interface Hint {
   level: number;
@@ -127,6 +128,7 @@ export function QuestionForm({
             <VoiceInputButton targetId="response" />
           </div>
         )}
+        {question.acceptsWorking && <WorkingField />}
         <fieldset>
           <legend>How confident are you in this answer?</legend>
           {(["low", "medium", "high"] as const).map((level) => (
