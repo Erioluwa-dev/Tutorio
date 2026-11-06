@@ -65,8 +65,8 @@ export function wrongFormNote(rule: CompareRule | undefined): string {
     case "exact":
       return "Your value is right. The question asks for an exact answer (a fraction or surd), not a decimal.";
     case "decimal":
-      if (rule.dp !== undefined) return `Your value is right. The question asks for a decimal to ${rule.dp} decimal place${rule.dp === 1 ? "" : "s"}.`;
-      if (rule.sigfigs !== undefined) return `Your value is right. The question asks for a decimal to ${rule.sigfigs} significant figure${rule.sigfigs === 1 ? "" : "s"}.`;
+      if (rule.dp !== undefined) return `Your value is right. The question asks for a decimal to ${String(rule.dp)} decimal place${rule.dp === 1 ? "" : "s"}.`;
+      if (rule.sigfigs !== undefined) return `Your value is right. The question asks for a decimal to ${String(rule.sigfigs)} significant figure${rule.sigfigs === 1 ? "" : "s"}.`;
       return "Your value is right. The question asks for a decimal answer.";
     default:
       return "Your value is right, but it is not written in the form the question asks for.";

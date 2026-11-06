@@ -23,7 +23,7 @@ function checker(results: StepResult[] | Error): MathChecker & { seen: unknown[]
 describe("splitWorking", () => {
   test("one step per line, blanks dropped, caps enforced", () => {
     expect(splitWorking("2x+3=7\r\n\n  2x=4  \n\nx=2\n")).toEqual(["2x+3=7", "2x=4", "x=2"]);
-    expect(splitWorking(Array.from({ length: 80 }, (_, i) => `x=${i}`).join("\n"))).toHaveLength(WORKING_LIMITS.maxLines);
+    expect(splitWorking(Array.from({ length: 80 }, (_, i) => `x=${String(i)}`).join("\n"))).toHaveLength(WORKING_LIMITS.maxLines);
     expect(splitWorking("1\n".repeat(5000)).length).toBeLessThanOrEqual(WORKING_LIMITS.maxLines);
     expect(splitWorking("   \n \n")).toEqual([]);
   });

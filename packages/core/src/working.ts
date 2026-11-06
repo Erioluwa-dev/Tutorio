@@ -79,5 +79,5 @@ export function firstInvalidStep(working: WorkingRecord | null): WorkingStep | n
 
 /** "Line 3 doesn't follow from line 2." */
 export function invalidStepNote(step: WorkingStep): string {
-  return `Line ${step.line} doesn't follow from line ${step.from ?? step.line - 1}.`;
+  return `Line ${String(step.line)} doesn't follow from line ${String(step.from ?? step.line - 1)}.`;
 }
