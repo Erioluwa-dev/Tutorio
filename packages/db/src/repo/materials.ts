@@ -190,7 +190,7 @@ export interface MaterialSearchInput {
  */
 export async function searchMaterialChunks(db: Db, input: MaterialSearchInput): Promise<MaterialSearchHit[]> {
   const tsquery = sql`websearch_to_tsquery('english', ${input.query})`;
-  const rank = sql<number>`ts_rank_cd(${materialChunk.search}, ${tsquery})`;
+  const rank = sql<number>`ts_rank_cd(${materialChunk.search}, ${tsquery})`.mapWith(Number);
   const conceptFilter =
     input.conceptId === undefined
       ? undefined
@@ -218,5 +218,5 @@ export async function searchMaterialChunks(db: Db, input: MaterialSearchInput): 
     )
     .orderBy(desc(rank), asc(materialChunk.uploadId), asc(materialChunk.position))
     .limit(input.limit);
-  return rows.map((r) => ({ ...r, rank: Number(r.rank) }));
+  return rows;
 }

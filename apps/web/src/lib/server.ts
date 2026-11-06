@@ -1,6 +1,16 @@
-import { createDefaultProviders, createGateway, defaultConfig } from "@tutorio/ai";
+import { createDefaultProviders, createGateway, defaultConfig, type Gateway } from "@tutorio/ai";
 import { createDb, type Db } from "@tutorio/db";
-import { createLearningService, createMathChecker, createPyodideRunner, createRunBuffer, type LearningService } from "@tutorio/learning";
+import {
+  createLearningService,
+  createMaterialsService,
+  createMathChecker,
+  createObjectStore,
+  createPyodideRunner,
+  createRunBuffer,
+  type LearningService,
+  type MaterialsService,
+  type RunBuffer,
+} from "@tutorio/learning";
 import { createAuth, type Auth } from "./auth";
 
 const LEARNING_CURRICULUM = "recursion";
@@ -31,15 +41,38 @@ export function getAuth(): Auth {
 }
 
 let learning: LearningService | undefined;
+let aiParts: { runs: RunBuffer; gateway: Gateway } | undefined;
+
+/** One gateway (and its failover state) per process, shared by the learning and materials services. */
+function getAi(): { runs: RunBuffer; gateway: Gateway } {
+  if (aiParts === undefined) {
+    const runs = createRunBuffer();
+    aiParts = { runs, gateway: createGateway({ config: defaultConfig, providers: createDefaultProviders(process.env), onRun: runs.onRun }) };
+  }
+  return aiParts;
+}
+
+let materials: MaterialsService | undefined;
+
+/** Uploaded notes (T-005). Storage is chosen from the environment in one place: `createObjectStore`. */
+export function getMaterials(): MaterialsService {
+  materials ??= createMaterialsService({
+    db: getDb(),
+    gateway: getAi().gateway,
+    runs: getAi().runs,
+    store: createObjectStore(process.env),
+    now: () => new Date(),
+    // Type, size, outcome and timing only; the service never puts content in an event.
+    onEvent: (event) => {
+      console.info(JSON.stringify(event));
+    },
+  });
+  return materials;
+}
 
 export function getLearning(): LearningService {
   if (learning === undefined) {
-    const runs = createRunBuffer();
-    const gateway = createGateway({
-      config: defaultConfig,
-      providers: createDefaultProviders(process.env),
-      onRun: runs.onRun,
-    });
+    const { runs, gateway } = getAi();
     const runner = createPyodideRunner();
     learning = createLearningService({
       db: getDb(),

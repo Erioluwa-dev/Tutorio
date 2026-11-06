@@ -23,6 +23,7 @@ export default async function CoursePage({ params }: { params: Promise<{ courseI
       <p>
         {completed} of {course.mastery.length} concepts are proficient or mastered.
       </p>
+      <p><Link href={`/courses/${course.courseId}/materials`}>Your notes and materials</Link></p>
       <ul className="plain">
         {course.mastery.map((concept) => (
           <li key={concept.conceptId}>
