@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { MathVerdict } from "@tutorio/core";
+import type { CompareRule, MathVerdict } from "@tutorio/core";
 import { buildCheckProgram, createMathChecker, looksLikeMaths } from "./maths-checker";
 import { createPyodideRunner, type CodeRunner } from "./sandbox";
 
@@ -8,7 +8,7 @@ const runner = createPyodideRunner();
 const checker = createMathChecker(runner);
 const SLOW = 120_000;
 
-async function verdicts(cases: { expected: string; response: string; rule?: { allowUnits?: true; relTol?: number } }[]): Promise<MathVerdict[]> {
+async function verdicts(cases: { expected: string; response: string; rule?: CompareRule }[]): Promise<MathVerdict[]> {
   // A few at a time: every check starts its own Pyodide + SymPy process.
   const out: MathVerdict[] = [];
   for (let i = 0; i < cases.length; i += 4) {
@@ -60,13 +60,12 @@ describe("maths checker (SymPy in the sandbox)", () => {
   test("unparseable input is reported, never raised", async () => {
     const got = await verdicts([
       { expected: "2x+2", response: "2x+" },
-      { expected: "2x+2", response: "x = 2" },
       { expected: "2x+2", response: "((x" },
       { expected: "2x+2", response: "1/0" },
       { expected: "2x+2", response: "2x+2".padEnd(500, "+1") },
       { expected: "2x+2", response: "sin x" },
     ]);
-    expect(got).toEqual(Array.from({ length: 6 }, () => "unparseable"));
+    expect(got).toEqual(Array.from({ length: 5 }, () => "unparseable"));
   }, SLOW);
 
   test("malicious input is rejected as unparseable and nothing runs", async () => {
@@ -91,7 +90,10 @@ describe("maths checker (SymPy in the sandbox)", () => {
       "x.__class__",
       "open('/etc/passwd').read()",
       "lambda: 1",
-      "x = 2",
+      "x = y = 2",
+      "x = __import__('os')",
+      "{__import__('os')}, 2",
+      "1,2,3,4,5,6,7,8,9,10,11,12",
       "9^9^9^9",
       "10^100000",
       "[i for i in range(9)]",
