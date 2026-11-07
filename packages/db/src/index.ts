@@ -12,3 +12,4 @@ export * from "./repo/materials";
 export * from "./repo/working-photos";
 export * from "./repo/telemetry";
 export * from "./repo/learning";
+export * from "./repo/admin";
