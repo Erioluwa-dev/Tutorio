@@ -19,15 +19,25 @@ export function attemptsOf(runs: RunBuffer | undefined, traceId: string, res: Ca
   return buffered.length > 0 ? buffered : res.ok ? [res.run] : res.runs;
 }
 
+/** What is reported when an agent_run row could not be written: ids and the error's name only, never content. */
+export interface TelemetryFailure {
+  role: string;
+  traceId: string;
+  error: string;
+}
+
+export type TelemetryErrorHandler = (failure: TelemetryFailure) => void;
+
 /**
- * Writes one agent_run per attempt (ids, counts and status; never prompts). A failed insert is skipped:
- * telemetry must never break a request. `output` is stored only on the attempt that succeeded.
+ * Writes one agent_run per attempt (ids, counts and status; never prompts). A failed insert is skipped and
+ * reported to `onError`: telemetry must never break a request. `output` is stored only on the attempt that succeeded.
  */
 export async function recordRuns(
   db: Db,
   owner: RunOwner,
   records: readonly RunRecord[],
   output: { confidence: number } | null = null,
+  onError?: TelemetryErrorHandler,
 ): Promise<void> {
   for (const r of records) {
     const succeeded = r.status === "succeeded" && output !== null;
@@ -48,8 +58,14 @@ export async function recordRuns(
         costEstimate: r.costEstimate,
         ...(succeeded && { output, confidence: output.confidence }),
       });
-    } catch {
-      /* telemetry must never break a request */
+    } catch (e) {
+      // Telemetry must never break a request, but a lost row undercounts the call budget and the admin
+      // totals, so it is reported. Only the error's name: messages can carry query parameters.
+      try {
+        onError?.({ role: r.role, traceId: owner.traceId, error: e instanceof Error ? e.name : "unknown" });
+      } catch {
+        /* a failing reporter must not break the request either */
+      }
     }
   }
 }

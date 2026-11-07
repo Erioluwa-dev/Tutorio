@@ -1,5 +1,6 @@
 export { createLearningService } from "./service";
 export { createRunBuffer, type ProseSink, type RunBuffer } from "./env";
+export type { TelemetryErrorHandler, TelemetryFailure } from "./run-telemetry";
 export { createStringFieldExtractor, type StringFieldExtractor } from "./json-stream";
 export { DEFAULT_GENERATION_LIMITS, type GenerationLimits, type GenerationStats } from "./generation";
 export { createPyodideRunner, type CodeRunner, type RunOptions, type RunResult } from "./sandbox";

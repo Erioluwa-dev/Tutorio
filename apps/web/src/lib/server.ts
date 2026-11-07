@@ -6,6 +6,7 @@ import {
   createMathChecker,
   createObjectStore,
   type ObjectStore,
+  type TelemetryErrorHandler,
   createPyodideRunner,
   createRunBuffer,
   createWorkingPhotoService,
@@ -57,6 +58,11 @@ function getAi(): { runs: RunBuffer; gateway: Gateway } {
 
 let materials: MaterialsService | undefined;
 
+/** A lost agent_run row undercounts the call budget and the admin totals, so it is logged (ids only). */
+const onTelemetryError: TelemetryErrorHandler = (failure) => {
+  console.error(JSON.stringify({ event: "agent_run.insert_failed", ...failure }));
+};
+
 /**
  * Picks the object store on first use, so a missing storage configuration (production without Neon variables)
  * fails only the operations that touch storage, not listing or the rest of the materials service.
@@ -82,6 +88,7 @@ export function getMaterials(): MaterialsService {
     runs: getAi().runs,
     store: lazyObjectStore(),
     now: () => new Date(),
+    onTelemetryError,
     // Type, size, outcome and timing only; the service never puts content in an event.
     onEvent: (event) => {
       console.info(JSON.stringify(event));
@@ -99,6 +106,7 @@ export function getWorkingPhotos(): WorkingPhotoService {
     gateway: getAi().gateway,
     runs: getAi().runs,
     now: () => new Date(),
+    onTelemetryError,
     onEvent: (event) => {
       console.info(JSON.stringify(event));
     },
@@ -115,6 +123,7 @@ export function getLearning(): LearningService {
       gateway,
       now: () => new Date(),
       runs,
+      onTelemetryError,
       curriculumSlug: LEARNING_CURRICULUM,
       // Verifies generated code questions and runs student code; null (solver-only) where Node or Pyodide is missing.
       codeRunner: runner,

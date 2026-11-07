@@ -1,6 +1,6 @@
 import { getSession, reserveWorkingPhoto, type Db } from "@tutorio/db";
 import type { RunBuffer } from "../env";
-import { attemptsOf, recordRuns } from "../run-telemetry";
+import { attemptsOf, recordRuns, type TelemetryErrorHandler } from "../run-telemetry";
 import type { LlmGateway } from "../types";
 import { MATERIAL_LIMITS } from "../materials/limits";
 import { MetadataStripError, stripImageMetadata } from "../materials/strip-metadata";
@@ -56,6 +56,8 @@ export interface WorkingPhotoEvent {
 }
 
 export interface WorkingPhotoServiceOptions {
+  /** Told when an agent_run row could not be written (ids only); the transcription still succeeds. */
+  onTelemetryError?: TelemetryErrorHandler;
   db: Db;
   gateway: LlmGateway;
   now: () => Date;
@@ -121,7 +123,7 @@ export function createWorkingPhotoService(opts: WorkingPhotoServiceOptions) {
     });
 
     // No `output` and no input reference: only who, which provider and how it went.
-    await recordRuns(db, { sessionId: null, userId, traceId }, attemptsOf(opts.runs, traceId, res));
+    await recordRuns(db, { sessionId: null, userId, traceId }, attemptsOf(opts.runs, traceId, res), null, opts.onTelemetryError);
 
     if (!res.ok) {
       emit({ event: "working_photo.transcribe", mimeType: mime, sizeBytes: bytes.length, outcome: "unavailable", code: "unavailable" }, started);

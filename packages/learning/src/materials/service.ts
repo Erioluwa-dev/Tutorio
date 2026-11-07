@@ -18,7 +18,7 @@ import {
 } from "@tutorio/db";
 import type { z } from "zod";
 import type { RunBuffer } from "../env";
-import { attemptsOf, recordRuns } from "../run-telemetry";
+import { attemptsOf, recordRuns, type TelemetryErrorHandler } from "../run-telemetry";
 import type { LlmGateway } from "../types";
 import { chunkText, CHUNK_LIMITS } from "./chunk";
 import { cleanText, extractDocx, extractPdf, EXTRACTION_LIMITS, type ExtractFailure } from "./extract";
@@ -87,6 +87,8 @@ export interface MaterialEvent {
 }
 
 export interface MaterialsServiceOptions {
+  /** Told when an agent_run row could not be written (ids only); the upload still succeeds. */
+  onTelemetryError?: TelemetryErrorHandler;
   db: Db;
   gateway: LlmGateway;
   store: ObjectStore;
@@ -155,7 +157,7 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
       traceId,
       ...(call.attachments === undefined ? {} : { attachments: call.attachments }),
     });
-    await recordRuns(db, { sessionId: null, userId, traceId, inputReference: `material:${uploadId}` }, attemptsOf(opts.runs, traceId, res));
+    await recordRuns(db, { sessionId: null, userId, traceId, inputReference: `material:${uploadId}` }, attemptsOf(opts.runs, traceId, res), null, opts.onTelemetryError);
     return res.ok ? res.output : null;
   }
 

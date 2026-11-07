@@ -1,3 +1,4 @@
+import type { TelemetryErrorHandler } from "./run-telemetry";
 import type { Gateway } from "@tutorio/ai";
 import type { AnswerType, LearningGoal, MathChecker, Level, MasteryState, NextActionKind, StudyNoteContent, VisualSpec } from "@tutorio/core";
 import type { Db } from "@tutorio/db";
@@ -32,6 +33,8 @@ export interface LearningServiceOptions {
   mathChecker?: MathChecker | null;
   /** Statistics for every topic request; used by the generation benchmark. */
   onGenerationStats?: (stats: GenerationStats) => void;
+  /** Told when an agent_run row could not be written (ids only); the request itself still succeeds. */
+  onTelemetryError?: TelemetryErrorHandler;
 }
 
 export type LearningErrorCode =

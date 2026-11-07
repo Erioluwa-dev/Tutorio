@@ -4,7 +4,7 @@ import { countSessionAgentCalls, loadCurriculum, type Db } from "@tutorio/db";
 import type { z } from "zod";
 import type { GenerationStats } from "./generation";
 import { createStringFieldExtractor } from "./json-stream";
-import { attemptsOf, recordRuns } from "./run-telemetry";
+import { attemptsOf, recordRuns, type TelemetryErrorHandler } from "./run-telemetry";
 import type { CodeRunner } from "./sandbox";
 import type { LlmGateway, Result, LearningError, LearningErrorCode } from "./types";
 
@@ -48,6 +48,8 @@ export interface Env {
   mathChecker?: MathChecker | null | undefined;
   /** Receives statistics for every topic request (G-009 benchmark). */
   onGenerationStats: ((stats: GenerationStats) => void) | undefined;
+  /** Told when an agent_run row could not be written; see `recordRuns`. */
+  onTelemetryError?: TelemetryErrorHandler | undefined;
   /** Drops a cached course so the next read sees questions added since (generated top-ups). */
   forgetCurriculum(slug: string): void;
 }
@@ -136,6 +138,7 @@ async function settle<S extends z.ZodType<{ confidence: number }>>(
     { sessionId: scope.sessionId, userId: scope.userId, traceId, inputReference: call.inputReference },
     records,
     output,
+    env.onTelemetryError,
   );
   return output;
 }
