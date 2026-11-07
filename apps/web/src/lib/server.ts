@@ -5,6 +5,7 @@ import {
   createMaterialsService,
   createMathChecker,
   createObjectStore,
+  type ObjectStore,
   createPyodideRunner,
   createRunBuffer,
   createWorkingPhotoService,
@@ -56,13 +57,30 @@ function getAi(): { runs: RunBuffer; gateway: Gateway } {
 
 let materials: MaterialsService | undefined;
 
+/**
+ * Picks the object store on first use, so a missing storage configuration (production without Neon variables)
+ * fails only the operations that touch storage, not listing or the rest of the materials service.
+ */
+function lazyObjectStore(): ObjectStore {
+  let store: ObjectStore | undefined;
+  const get = (): ObjectStore => (store ??= createObjectStore(process.env));
+  return {
+    get name() {
+      return store?.name ?? "lazy";
+    },
+    put: (key, bytes, meta) => Promise.resolve().then(() => get().put(key, bytes, meta)),
+    get: (key) => Promise.resolve().then(() => get().get(key)),
+    delete: (key) => Promise.resolve().then(() => get().delete(key)),
+  };
+}
+
 /** Uploaded notes (T-005). Storage is chosen from the environment in one place: `createObjectStore`. */
 export function getMaterials(): MaterialsService {
   materials ??= createMaterialsService({
     db: getDb(),
     gateway: getAi().gateway,
     runs: getAi().runs,
-    store: createObjectStore(process.env),
+    store: lazyObjectStore(),
     now: () => new Date(),
     // Type, size, outcome and timing only; the service never puts content in an event.
     onEvent: (event) => {

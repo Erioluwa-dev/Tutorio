@@ -82,8 +82,11 @@ export const CODE_MESSAGES = {
   unavailable: "We can't run code right now, so this answer won't count toward your progress. Try another question.",
 } as const;
 
-/** The sandbox reports a killed run (timeout, crash, output cap) with this exact message. */
+/** The sandbox reports a started program that was killed (timeout, crash, output cap) with this exact message. */
 export const SANDBOX_TIMEOUT_ERROR = "timed out or crashed";
+
+/** The sandbox reports its own failure to start (Pyodide load timeout, child crash before running) with this exact message. */
+export const SANDBOX_UNAVAILABLE_ERROR = "sandbox unavailable";
 
 /** Trailing spaces and trailing blank lines never matter; everything else must match. */
 export function normalizeProgramOutput(s: string): string {
@@ -98,6 +101,8 @@ export function normalizeProgramOutput(s: string): string {
 export function gradeCodeResult(expected: string, result: ExecutionResult | undefined): AnswerGrade {
   if (result === undefined) return { kind: "graded", outcome: "insufficient_evidence", note: CODE_MESSAGES.unavailable };
   if (!result.ok) {
+    // The sandbox failing to start is not evidence about the student's program.
+    if (result.error === SANDBOX_UNAVAILABLE_ERROR) return gradeCodeResult("", undefined);
     const note = result.error === SANDBOX_TIMEOUT_ERROR ? CODE_MESSAGES.timeout : CODE_MESSAGES.error;
     return { kind: "graded", outcome: "incorrect", note };
   }

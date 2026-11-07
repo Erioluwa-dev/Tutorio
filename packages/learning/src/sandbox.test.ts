@@ -34,6 +34,12 @@ describe("Pyodide sandbox", () => {
     expect(results?.[5]?.ok).toBe(false);
   }, SLOW);
 
+  test("calls made in the same tick share a batch and each gets its own results", async () => {
+    const [a, b] = await Promise.all([runner?.run(["print('a')", "print('b')"]), runner?.run(["print('c')"])]);
+    expect(a).toEqual([{ ok: true, stdout: "a\n" }, { ok: true, stdout: "b\n" }]);
+    expect(b).toEqual([{ ok: true, stdout: "c\n" }]);
+  }, SLOW);
+
   test("a runaway program fails alone; the rest of the batch still runs", async () => {
     const results = await runner?.run(["while True:\n    pass", "print(6 * 7)", "1 / 0"]);
     expect(results?.[0]).toEqual({ ok: false, error: "timed out or crashed" });

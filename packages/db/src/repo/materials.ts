@@ -1,7 +1,8 @@
 import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import type { Db } from "../client";
-import { concept, course, materialChunk, materialChunkConcept, materialUpload, materialUploadLog, user } from "../schema";
+import { concept, course, materialChunk, materialChunkConcept, materialUpload, materialUploadLog } from "../schema";
 import { newId } from "./ids";
+import { reserveRollingQuota } from "./quota";
 
 export type MaterialUploadRow = typeof materialUpload.$inferSelect;
 type MaterialStatus = MaterialUploadRow["status"];
@@ -27,13 +28,15 @@ export async function reserveMaterialUpload(
   limits: { maxFilesPerDay: number; maxBytesPerDay: number },
   now: Date,
 ): Promise<boolean> {
-  return db.transaction(async (tx) => {
-    const [owned] = await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for("update");
-    if (owned === undefined) return false;
-    const used = await usageSince(tx, userId, new Date(now.getTime() - 24 * 60 * 60 * 1000));
-    if (used.files + 1 > limits.maxFilesPerDay || used.bytes + sizeBytes > limits.maxBytesPerDay) return false;
-    await tx.insert(materialUploadLog).values({ id: newId(), userId, sizeBytes, createdAt: now });
-    return true;
+  const since = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+  return reserveRollingQuota(db, userId, {
+    hasRoom: async (tx) => {
+      const used = await usageSince(tx, userId, since);
+      return used.files + 1 <= limits.maxFilesPerDay && used.bytes + sizeBytes <= limits.maxBytesPerDay;
+    },
+    record: async (tx) => {
+      await tx.insert(materialUploadLog).values({ id: newId(), userId, sizeBytes, createdAt: now });
+    },
   });
 }
 

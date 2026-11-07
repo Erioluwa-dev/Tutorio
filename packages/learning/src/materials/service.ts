@@ -4,7 +4,6 @@ import {
   deleteMaterialUpload,
   deleteMaterialUploads,
   getMaterialUpload,
-  insertAgentRun,
   insertMaterialChunkConcepts,
   insertMaterialChunks,
   listChunkConceptIds,
@@ -19,6 +18,7 @@ import {
 } from "@tutorio/db";
 import type { z } from "zod";
 import type { RunBuffer } from "../env";
+import { attemptsOf, recordRuns } from "../run-telemetry";
 import type { LlmGateway } from "../types";
 import { chunkText, CHUNK_LIMITS } from "./chunk";
 import { cleanText, extractDocx, extractPdf, EXTRACTION_LIMITS, type ExtractFailure } from "./extract";
@@ -155,25 +155,7 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
       traceId,
       ...(call.attachments === undefined ? {} : { attachments: call.attachments }),
     });
-    const buffered = opts.runs?.take(traceId) ?? [];
-    const records = buffered.length > 0 ? buffered : res.ok ? [res.run] : res.runs;
-    for (const r of records) {
-      await insertAgentRun(db, {
-        sessionId: null,
-        userId,
-        traceId,
-        role: r.role,
-        tier: r.tier,
-        provider: r.provider,
-        model: r.model,
-        status: r.status,
-        inputReference: `material:${uploadId}`,
-        latencyMs: r.latencyMs,
-        tokensIn: r.tokensIn,
-        tokensOut: r.tokensOut,
-        costEstimate: r.costEstimate,
-      });
-    }
+    await recordRuns(db, { sessionId: null, userId, traceId, inputReference: `material:${uploadId}` }, attemptsOf(opts.runs, traceId, res));
     return res.ok ? res.output : null;
   }
 

@@ -1,5 +1,6 @@
-import { getSession, insertAgentRun, reserveWorkingPhoto, type Db } from "@tutorio/db";
+import { getSession, reserveWorkingPhoto, type Db } from "@tutorio/db";
 import type { RunBuffer } from "../env";
+import { attemptsOf, recordRuns } from "../run-telemetry";
 import type { LlmGateway } from "../types";
 import { MATERIAL_LIMITS } from "../materials/limits";
 import { MetadataStripError, stripImageMetadata } from "../materials/strip-metadata";
@@ -119,29 +120,8 @@ export function createWorkingPhotoService(opts: WorkingPhotoServiceOptions) {
       attachments: [{ kind: "image", mimeType: mime, data: Buffer.from(stripped).toString("base64"), name: "working" }],
     });
 
-    const buffered = opts.runs?.take(traceId) ?? [];
-    const records = buffered.length > 0 ? buffered : res.ok ? [res.run] : res.runs;
-    for (const r of records) {
-      try {
-        // No `output` and no input reference: only who, which provider and how it went.
-        await insertAgentRun(db, {
-          sessionId: null,
-          userId,
-          traceId,
-          role: r.role,
-          tier: r.tier,
-          provider: r.provider,
-          model: r.model,
-          status: r.status,
-          latencyMs: r.latencyMs,
-          tokensIn: r.tokensIn,
-          tokensOut: r.tokensOut,
-          costEstimate: r.costEstimate,
-        });
-      } catch {
-        /* telemetry must never break a request */
-      }
-    }
+    // No `output` and no input reference: only who, which provider and how it went.
+    await recordRuns(db, { sessionId: null, userId, traceId }, attemptsOf(opts.runs, traceId, res));
 
     if (!res.ok) {
       emit({ event: "working_photo.transcribe", mimeType: mime, sizeBytes: bytes.length, outcome: "unavailable", code: "unavailable" }, started);

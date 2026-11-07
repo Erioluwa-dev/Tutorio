@@ -1,9 +1,10 @@
 import { GatewayStreamError, type CallResult, type RunRecord } from "@tutorio/ai";
 import type { Curriculum, MathChecker } from "@tutorio/core";
-import { countSessionAgentCalls, insertAgentRun, loadCurriculum, type Db } from "@tutorio/db";
+import { countSessionAgentCalls, loadCurriculum, type Db } from "@tutorio/db";
 import type { z } from "zod";
 import type { GenerationStats } from "./generation";
 import { createStringFieldExtractor } from "./json-stream";
+import { attemptsOf, recordRuns } from "./run-telemetry";
 import type { CodeRunner } from "./sandbox";
 import type { LlmGateway, Result, LearningError, LearningErrorCode } from "./types";
 
@@ -127,29 +128,15 @@ async function settle<S extends z.ZodType<{ confidence: number }>>(
   res: CallResult<z.output<S>>,
 ): Promise<z.output<S> | null> {
   const spend = scope.spend;
-  const buffered = env.runs?.take(traceId) ?? [];
-  const records = buffered.length > 0 ? buffered : res.ok ? [res.run] : res.runs;
+  const records = attemptsOf(env.runs, traceId, res);
   const output: z.output<S> | null = res.ok ? res.output : null;
-  for (const r of records) {
-    if (spend !== undefined) spend.tokens += r.tokensIn + r.tokensOut;
-    const succeeded = r.status === "succeeded" && output !== null;
-    await insertAgentRun(env.db, {
-      sessionId: scope.sessionId,
-      userId: scope.userId,
-      traceId,
-      role: r.role,
-      tier: r.tier,
-      provider: r.provider,
-      model: r.model,
-      status: r.status,
-      inputReference: call.inputReference,
-      latencyMs: r.latencyMs,
-      tokensIn: r.tokensIn,
-      tokensOut: r.tokensOut,
-      costEstimate: r.costEstimate,
-      ...(succeeded && { output, confidence: output.confidence }),
-    });
-  }
+  if (spend !== undefined) for (const r of records) spend.tokens += r.tokensIn + r.tokensOut;
+  await recordRuns(
+    env.db,
+    { sessionId: scope.sessionId, userId: scope.userId, traceId, inputReference: call.inputReference },
+    records,
+    output,
+  );
   return output;
 }
 
@@ -230,6 +217,8 @@ export async function runAgentStreaming<S extends z.ZodType<{ confidence: number
   }
   // Nothing reached the screen: a target that cannot stream (or a failed stream) must not cost the student the
   // reply, so try the ordinary path, which fails over across every target of the tier.
+  // The fallback is a second model call, so it is budgeted like one.
+  if (!(await reserve(env, scope))) return null;
   const fallbackTrace = env.newId();
   const plain = await env.gateway.call(gatewayInput(call, fallbackTrace));
   return settle(env, scope, call, fallbackTrace, plain);

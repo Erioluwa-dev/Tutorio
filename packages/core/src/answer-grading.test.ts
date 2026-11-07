@@ -73,6 +73,10 @@ describe("gradeAnswer: code", () => {
     expect(slow).toEqual({ kind: "graded", outcome: "incorrect", note: CODE_MESSAGES.timeout });
   });
 
+  test("a sandbox that could not start leaves the answer ungraded rather than wrong", async () => {
+    expect(await gradeAnswer(code, "p", { codeExecutor: runs({ ok: false, error: "sandbox unavailable" }) })).toEqual(unavailable as never);
+  });
+
   test("no executor, or one that throws, leaves the answer ungraded rather than wrong", async () => {
     expect(await gradeAnswer(code, "p")).toEqual(unavailable as never);
     expect(await gradeAnswer(code, "p", { codeExecutor: { run: () => Promise.reject(new Error("x")) } })).toEqual(unavailable as never);

@@ -364,6 +364,7 @@ export function createGateway(opts: GatewayOptions) {
             let detail = "";
             let wait: number | undefined;
             let completed = false;
+            let drained = false;
             const gen = (provider.stream as NonNullable<Provider["stream"]>)(providerRequest(input, target, schema));
             try {
               for await (const ev of gen) {
@@ -381,10 +382,28 @@ export function createGateway(opts: GatewayOptions) {
                   wait = ev.retryAfterMs;
                 }
               }
+              drained = true;
             } finally {
-              if (!st.settled && !completed && failKind === undefined) {
+              if (!drained && !st.settled && !completed && failKind === undefined) {
                 // consumer stopped early: release any half-open trial slot without counting a failure
                 h(target).trial = false;
+                // the provider call was made and billed, so it still gets a record (persisted and counted by callers)
+                const aborted: RunRecord = {
+                  traceId: input.traceId,
+                  role: input.role,
+                  tier: input.tier,
+                  provider: target.provider,
+                  model: target.model,
+                  latencyMs: Math.max(0, now() - started),
+                  ...meta,
+                  status: "failed",
+                  tokensIn,
+                  tokensOut,
+                  costEstimate: cost(target, tokensIn, tokensOut),
+                  error: "aborted",
+                };
+                runs.push(aborted);
+                emit(aborted);
               }
               await gen.return();
             }

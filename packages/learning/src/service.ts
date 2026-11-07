@@ -656,8 +656,32 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     return commitStep(ctx, scope, built);
   }
 
+  // Explanations being generated in this process, by session. A duplicate request (double click, second tab,
+  // retry) waits for the first instead of paying for a second Teacher call. Across processes the commit's
+  // version check still keeps one result; only the cost of a duplicate call is not prevented there.
+  const generating = new Map<string, Promise<Result<SessionView>>>();
+
   /** Produces the explanation a deferred step is waiting for, streaming its prose to `sink`. */
   async function streamExplanation(userId: string, sessionId: string, sink: ProseSink): Promise<Result<SessionView>> {
+    const key = `${userId}:${sessionId}`;
+    const inFlight = generating.get(key);
+    if (inFlight !== undefined) {
+      // Wait for the first, then look again: if it committed, nothing is pending and the saved view comes back
+      // without a model call; if it was abandoned (the student reloaded), this request generates it instead.
+      await inFlight.catch(() => undefined);
+      if (sink.signal?.aborted === true) return viewOf(userId, sessionId);
+      return streamExplanation(userId, sessionId, sink);
+    }
+    const run = streamExplanationOnce(userId, sessionId, sink);
+    generating.set(key, run);
+    try {
+      return await run;
+    } finally {
+      generating.delete(key);
+    }
+  }
+
+  async function streamExplanationOnce(userId: string, sessionId: string, sink: ProseSink): Promise<Result<SessionView>> {
     const loaded = await loadCtx(userId, sessionId);
     if (!loaded.ok) return loaded;
     const ctx = loaded.value;

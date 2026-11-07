@@ -352,6 +352,47 @@ describe("streamed teaching", () => {
     expect(done.explanation).toBe("Ordinary lesson. Try a question.");
   });
 
+  test("a concurrent duplicate request waits for the first instead of calling the Teacher again", async () => {
+    const h = await harness();
+    const sessionId = await toPrerequisiteCheck(h);
+    expectOk(await h.svc.continue("alice", sessionId, { deferExplanation: true }));
+    const text = "One lesson only. Try a question.";
+    const before = (await runsFor(h, "teacher.explain")).length;
+    h.fake.scriptStream("teacher.explain", { chunks: fragments(reply(text)) });
+    const first = collector();
+    const second = collector();
+    const [a, b] = await Promise.all([
+      h.svc.streamExplanation("alice", sessionId, first.sink),
+      h.svc.streamExplanation("alice", sessionId, second.sink),
+    ]);
+    expect(expectKind(expectOk(a), "teaching").explanation).toBe(text);
+    expect(expectKind(expectOk(b), "teaching").explanation).toBe(text);
+    expect(second.events).toEqual([]);
+    expect(h.fake.streamCalls).toEqual(["teacher.explain"]);
+    expect(await runsFor(h, "teacher.explain")).toHaveLength(before + 1);
+  });
+
+  test("a duplicate waiting on an abandoned request (a reload) generates the explanation itself", async () => {
+    const h = await harness();
+    const sessionId = await toPrerequisiteCheck(h);
+    expectOk(await h.svc.continue("alice", sessionId, { deferExplanation: true }));
+    const text = "Second visit lesson. Try a question.";
+    h.fake.scriptStream("teacher.explain", { chunks: fragments(reply("Never saved. Try a question.")) });
+    h.fake.scriptStream("teacher.explain", { chunks: fragments(reply(text)) });
+    const controller = new AbortController();
+    const left = collector(controller.signal, () => {
+      controller.abort();
+    });
+    const reloaded = collector();
+    const [a, b] = await Promise.all([
+      h.svc.streamExplanation("alice", sessionId, left.sink),
+      h.svc.streamExplanation("alice", sessionId, reloaded.sink),
+    ]);
+    expect(expectKind(expectOk(a), "teaching").pending).toBe(true);
+    expect(expectKind(expectOk(b), "teaching").explanation).toBe(text);
+    expect(reloaded.shown()).toBe(text);
+  });
+
   test("when every route fails the concept description is saved", async () => {
     const h = await harness();
     const sessionId = await toPrerequisiteCheck(h);

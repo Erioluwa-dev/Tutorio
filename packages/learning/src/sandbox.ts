@@ -3,6 +3,7 @@ import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { delimiter, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { SANDBOX_TIMEOUT_ERROR, SANDBOX_UNAVAILABLE_ERROR } from "@tutorio/core";
 import { WHEELS } from "./pyodide-wheels";
 
 /** Outcome of running one generated program. `stdout` is everything it printed. */
@@ -62,6 +63,7 @@ for (const w of wheels) {
   if (createHash("sha256").update(bytes).digest("hex") !== w.sha256) throw new Error("wheel hash mismatch: " + w.path);
   py.unpackArchive(new Uint8Array(bytes), "wheel");
 }
+process.stdout.write("READY\n");
 const fresh = py.globals.get("dict");
 const results = [];
 for (const code of programs) {
@@ -82,6 +84,11 @@ const PER_PROGRAM_MS = 3_000;
 // Importing SymPy costs a few seconds more, and simplifying a hostile expression can run long.
 const SYMPY_EXTRA_MS = 30_000;
 const MAX_OUTPUT_CHARS = 200_000;
+// The worker prints this once Pyodide (and any wheels) are loaded, so the parent can tell a failure to start from a program that ran.
+const READY_MARK = "READY\n";
+
+/** A batch either finished, failed to start (infrastructure), or started and then did not finish (the program's doing). */
+type BatchOutcome = { kind: "done"; results: RunResult[] } | { kind: "infra" } | { kind: "program" };
 
 function findNode(): string | null {
   if (/(^|[\\/])node(\.exe)?$/.test(process.execPath)) return process.execPath;
@@ -121,10 +128,10 @@ interface Host {
   wheelDir: string | null;
 }
 
-function runBatch(host: Host, programs: readonly string[], sympy: boolean): Promise<RunResult[] | null> {
+function runBatch(host: Host, programs: readonly string[], sympy: boolean): Promise<BatchOutcome> {
   const { node, pyodideDir } = host;
   const wheels = sympy && host.wheelDir !== null ? WHEELS.map((w) => ({ path: join(host.wheelDir ?? "", w.file), sha256: w.sha256 })) : [];
-  if (sympy && wheels.length === 0) return Promise.resolve(null);
+  if (sympy && wheels.length === 0) return Promise.resolve({ kind: "infra" });
   return new Promise((resolve) => {
     const child = spawn(
       node,
@@ -141,34 +148,46 @@ function runBatch(host: Host, programs: readonly string[], sympy: boolean): Prom
       { env: { NODE_ENV: "production" }, stdio: ["pipe", "pipe", "ignore"] },
     );
     let out = "";
+    let ready = false;
     let settled = false;
-    const finish = (value: RunResult[] | null): void => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (value: BatchOutcome): void => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       resolve(value);
     };
-    const timer = setTimeout(() => {
+    const kill = (): void => {
       child.kill("SIGKILL");
-      finish(null);
-    }, LOAD_MS + (sympy ? SYMPY_EXTRA_MS : 0) + PER_PROGRAM_MS * programs.length);
+      // Before the READY mark nothing of the programs ran, so a timeout there is the sandbox's own failure.
+      finish({ kind: ready ? "program" : "infra" });
+    };
+    const extra = sympy ? SYMPY_EXTRA_MS : 0;
+    timer = setTimeout(kill, LOAD_MS + extra);
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (d: string) => {
       out += d;
-      if (out.length > MAX_OUTPUT_CHARS) {
-        child.kill("SIGKILL");
-        finish(null);
+      if (!ready && out.startsWith(READY_MARK)) {
+        ready = true;
+        out = out.slice(READY_MARK.length);
+        clearTimeout(timer);
+        timer = setTimeout(kill, extra + PER_PROGRAM_MS * programs.length);
       }
+      if (out.length > MAX_OUTPUT_CHARS) kill();
     });
     child.on("error", () => {
-      finish(null);
+      finish({ kind: "infra" });
     });
     child.on("close", () => {
+      if (!ready) {
+        finish({ kind: "infra" });
+        return;
+      }
       try {
         const parsed: unknown = JSON.parse(out);
-        finish(Array.isArray(parsed) && parsed.length === programs.length ? (parsed as RunResult[]) : null);
+        finish(Array.isArray(parsed) && parsed.length === programs.length ? { kind: "done", results: parsed as RunResult[] } : { kind: "program" });
       } catch {
-        finish(null);
+        finish({ kind: "program" });
       }
     });
     child.stdin.end(JSON.stringify({ programs, wheels, pyodideUrl: pathToFileURL(join(pyodideDir, "pyodide.mjs")).href }));
@@ -185,17 +204,51 @@ export function createPyodideRunner(): CodeRunner | null {
   const pyodideDir = packageDir("pyodide/package.json");
   if (node === null || pyodideDir === null) return null;
   const host: Host = { node, pyodideDir, wheelDir: findWheelDir() };
-  const failed: RunResult = { ok: false, error: "timed out or crashed" };
+  const killed: RunResult = { ok: false, error: SANDBOX_TIMEOUT_ERROR };
+  const unavailable: RunResult = { ok: false, error: SANDBOX_UNAVAILABLE_ERROR };
+  // A sandbox that failed to start is retried once; if it still fails, that says nothing about the program.
+  const attempt = async (batch: readonly string[], sympy: boolean): Promise<BatchOutcome> => {
+    const first = await runBatch(host, batch, sympy);
+    return first.kind === "infra" ? runBatch(host, batch, sympy) : first;
+  };
+  const runNow = async (programs: readonly string[], sympy: boolean): Promise<RunResult[]> => {
+    const batch = await attempt(programs, sympy);
+    if (batch.kind === "done") return batch.results;
+    if (batch.kind === "infra") return programs.map(() => unavailable);
+    // A single program already ran alone: retrying would only wait out the timeout twice.
+    if (programs.length === 1) return [killed];
+    const one = async (p: string): Promise<RunResult> => {
+      const r = await attempt([p], sympy);
+      return r.kind === "done" ? (r.results[0] ?? killed) : r.kind === "infra" ? unavailable : killed;
+    };
+    return Promise.all(programs.map(one));
+  };
+
+  // Calls made in the same tick (grading an answer and checking its working) share one child process, because
+  // loading Pyodide and SymPy is the cost that matters. Each program still gets a fresh namespace.
+  let pending: { programs: readonly string[]; sympy: boolean; resolve: (r: RunResult[]) => void }[] = [];
+  const flush = (): void => {
+    const calls = pending;
+    pending = [];
+    for (const sympy of [false, true]) {
+      const group = calls.filter((c) => c.sympy === sympy);
+      if (group.length === 0) continue;
+      void runNow(group.flatMap((c) => c.programs), sympy).then((all) => {
+        let at = 0;
+        for (const c of group) {
+          c.resolve(all.slice(at, at + c.programs.length));
+          at += c.programs.length;
+        }
+      });
+    }
+  };
   return {
-    async run(programs, options) {
-      if (programs.length === 0) return [];
-      const sympy = options?.sympy === true;
-      const batch = await runBatch(host, programs, sympy);
-      if (batch !== null) return batch;
-      // A single program already ran alone: retrying would only wait out the timeout twice.
-      if (programs.length === 1) return [failed];
-      const one = async (p: string): Promise<RunResult> => (await runBatch(host, [p], sympy))?.[0] ?? failed;
-      return Promise.all(programs.map(one));
+    run(programs, options) {
+      if (programs.length === 0) return Promise.resolve([]);
+      return new Promise((resolve) => {
+        if (pending.length === 0) queueMicrotask(flush);
+        pending.push({ programs, sympy: options?.sympy === true, resolve });
+      });
     },
   };
 }

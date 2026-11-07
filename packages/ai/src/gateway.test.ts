@@ -423,10 +423,14 @@ describe("streaming", () => {
   });
 
   test("early consumer exit settles result", async () => {
-    const { gw } = setup({ [OPENROUTER_URL]: sse([delta('{"a'), delta("b"), usage]) }, capCfg(CAPS));
+    const { gw, runs } = setup({ [OPENROUTER_URL]: sse([delta('{"a'), delta("b"), usage]) }, capCfg(CAPS));
     const s = gw.stream(sInput);
     for await (const _d of s.deltas) break;
     const r = await s.result;
     expect(!r.ok && r.error.code).toBe("stream_failed");
+    // the in-flight provider call is still recorded so it is persisted and counted against the session budget
+    expect(runs).toHaveLength(1);
+    expect(runs[0]).toMatchObject({ status: "failed", error: "aborted", provider: "openrouter" });
+    expect(!r.ok && r.runs).toHaveLength(1);
   });
 });
