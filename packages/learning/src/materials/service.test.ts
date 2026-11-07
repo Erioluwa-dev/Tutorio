@@ -279,18 +279,32 @@ describe("limits and rejections", () => {
     expect(h.store.size()).toBe(0);
   });
 
-  test("a storage outage rejects the upload before any row or cap usage is recorded", async () => {
+  test("a storage outage retains its quota reservation and stops further storage work", async () => {
     const broken: ObjectStore = {
       name: "broken",
       put: () => Promise.reject(new Error("disk full: /secret/path")),
       get: () => Promise.resolve(null),
       delete: () => Promise.resolve(),
     };
-    const h = await harness({ store: broken });
+    const h = await harness({ store: broken, limits: { maxFilesPerDay: 1 } });
     const r = await h.svc.uploadMaterial("alice", h.courses["alice"] ?? "", { name: "n.docx", bytes: makeDocx(["hello there world"]) });
     expect(expectCode(r)).toBe("storage_unavailable");
     expect(JSON.stringify(r)).not.toContain("/secret/path");
-    expect(await h.db.select().from(materialUploadLog)).toHaveLength(0);
+    expect(await h.db.select().from(materialUploadLog)).toHaveLength(1);
+    expect(await h.db.select().from(materialUpload)).toHaveLength(0);
+    const retry = await h.svc.uploadMaterial("alice", h.courses["alice"] ?? "", { name: "retry.docx", bytes: makeDocx(["hello there world"]) });
+    expect(expectCode(retry)).toBe("daily_limit");
+  });
+
+  test("concurrent uploads through separate services cannot exceed the remaining file allowance", async () => {
+    const h = await harness({ limits: { maxFilesPerDay: 1 } });
+    const other = createMaterialsService({ db: h.db, gateway: h.fake.gateway, store: h.store, now: () => h.clock.now, limits: { maxFilesPerDay: 1 } });
+    const bytes = makeDocx(["Notes about recursion and its base case."]);
+    const results = await Promise.all([h.svc, other].map((svc) => svc.uploadMaterial("alice", h.courses["alice"] ?? "", { name: "notes.docx", bytes })));
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    expect(results.filter((r) => !r.ok && r.error.code === "daily_limit")).toHaveLength(1);
+    expect(h.store.size()).toBe(1);
+    expect(await h.db.select().from(materialUploadLog)).toHaveLength(1);
   });
 
   test("file names are display-only: paths and control characters are stripped", async () => {

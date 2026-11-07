@@ -13,7 +13,7 @@ import {
   listOwnedCourseConcepts,
   searchMaterialChunks,
   updateMaterialUpload,
-  usageSince,
+  reserveMaterialUpload,
   type Db,
   type MaterialUploadRow,
 } from "@tutorio/db";
@@ -109,8 +109,6 @@ function displayName(raw: string): string {
   const cleaned = base.replace(/[\u0000-\u001f\u007f<>]/g, "").trim().slice(0, 120);
   return cleaned === "" ? "upload" : cleaned;
 }
-
-const DAY_MS = 24 * 60 * 60 * 1000;
 
 function toView(row: MaterialUploadRow, now: Date): MaterialView {
   const stale = row.status === "processing" && now.getTime() - row.createdAt.getTime() > STALE_PROCESSING_MS;
@@ -329,9 +327,6 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
     const mime = sniffMime(file.bytes);
     if (mime === null) return reject("unsupported_type");
 
-    const used = await usageSince(db, userId, new Date(opts.now().getTime() - DAY_MS));
-    if (used.files + 1 > limits.maxFilesPerDay || used.bytes + file.bytes.length > limits.maxBytesPerDay) return reject("daily_limit", mime);
-
     let stored = file.bytes;
     if (isImageMime(mime)) {
       try {
@@ -341,6 +336,9 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
         throw error;
       }
     }
+
+    // Keep the reservation on storage, extraction or provider failure, and after deletion.
+    if (!(await reserveMaterialUpload(db, userId, file.bytes.length, limits, opts.now()))) return reject("daily_limit", mime);
 
     const id = newId();
     const key = materialKey(userId, id);

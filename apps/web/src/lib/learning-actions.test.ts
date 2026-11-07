@@ -78,6 +78,16 @@ describe("withUser", () => {
 });
 
 describe("flows", () => {
+  test("accepts 4000 answer characters and rejects 4001 before calling the service", async () => {
+    const calls: Call[] = [];
+    const learning = fakeService(calls);
+    const answer = { questionId: "q1", response: "x".repeat(4000), selfReportedConfidence: "low" };
+    expect((await submitAnswerFlow(learning, "u1", "s1", answer)).ok).toBe(true);
+    expect(calls).toHaveLength(1);
+    expect((await submitAnswerFlow(learning, "u1", "s1", { ...answer, response: "x".repeat(4001) })).ok).toBe(false);
+    expect(calls).toHaveLength(1);
+  });
+
   test("\"I don't know\" needs no answer or confidence and reaches the service as dontKnow", async () => {
     const calls: Call[] = [];
     const form = new FormData();
@@ -135,7 +145,7 @@ describe("flows", () => {
 
   test("generation errors get friendly messages", () => {
     expect(friendlyMessage("topic_not_supported")).toContain("physics and chemistry");
-    expect(friendlyMessage("generation_limit")).toContain("today's limit");
+    expect(friendlyMessage("generation_limit")).toContain("attempts in the last 24 hours");
     expect(friendlyMessage("generation_failed")).toContain("couldn't build");
   });
 

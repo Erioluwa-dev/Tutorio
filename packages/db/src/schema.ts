@@ -101,13 +101,24 @@ export const curriculum = pgTable(
     title: text("title").notNull(),
     version: text("version").notNull(),
     status: text("status").notNull(),
-    /** Who triggered generation (null for authored seeds); counts toward their daily generation limit. */
+    /** Who triggered generation (null for authored seeds). Attempts are metered separately. */
     createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
     /** Request context of a generated course; null for authored seeds. */
     generation: jsonb("generation").$type<GenerationContext>(),
     createdAt: createdAt(),
   },
   (t) => [index("curriculum_created_by_idx").on(t.createdBy, t.createdAt)],
+);
+
+/** Reserved before model work, including builds that later fail or are refused. */
+export const courseGenerationAttempt = pgTable(
+  "course_generation_attempt",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("course_generation_attempt_user_created_idx").on(t.userId, t.createdAt)],
 );
 
 /** Request keys (as typed, and as canonicalized by the planner) that resolve to a generated course. */
@@ -437,6 +448,17 @@ export const studyNote = pgTable(
 );
 
 // ---------- uploaded materials (T-005) ----------
+/** Photo quota reservations survive provider failures and never contain image or transcript data. */
+export const workingPhotoAttempt = pgTable(
+  "working_photo_attempt",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("working_photo_attempt_user_created_idx").on(t.userId, t.createdAt)],
+);
+
 export const materialStatusEnum = pgEnum("material_status", ["processing", "ready", "failed"]);
 
 /** Postgres full-text vector. Only ever filled by a generated column, so there is no JS-side value. */

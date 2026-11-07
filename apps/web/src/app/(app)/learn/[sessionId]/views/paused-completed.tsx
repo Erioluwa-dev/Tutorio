@@ -18,9 +18,15 @@ export function Paused({ view }: { view: PausedView }) {
 }
 
 export function Completed({ view }: { view: CompletedView }) {
+  const proficient = view.mastery.length > 0 && view.mastery.every((m) => m.state === "PROFICIENT" || m.state === "MASTERED");
   return (
     <ViewFrame view={view}>
-      <h2>Course complete</h2>
+      <h2>{proficient ? "Course complete" : "Session complete"}</h2>
+      <p>
+        {proficient
+          ? "You have demonstrated proficiency in every concept. Scheduled reviews will check what you retain."
+          : "This session has ended. Some concepts still need practice; ending a session does not mean they are proficient."}
+      </p>
       <ul className="plain">
         {view.mastery.map((m) => (
           <li key={m.conceptId}>

@@ -135,9 +135,26 @@ describe("photo of working", () => {
     expect(h.fake.calls).toHaveLength(2);
     // Another student has their own allowance.
     expect((await h.svc.transcribeWorkingPhoto("bob", h.sessions["bob"] ?? "", makePng())).ok).toBe(true);
-    // agent_run rows are stamped by the database clock (real time), so move the service clock well past it.
-    h.clock.now = new Date(Date.now() + 25 * 60 * 60 * 1000);
+    h.clock.now = new Date(h.clock.now.getTime() + 24 * 60 * 60 * 1000);
     expect((await h.svc.transcribeWorkingPhoto("alice", sid, makePng())).ok).toBe(true);
+  });
+
+  test("concurrent photo requests through separate services reserve before calling a provider", async () => {
+    const h = await harness(() => good, { maxPerDay: 1 });
+    const other = createWorkingPhotoService({ db: h.db, gateway: h.fake.gateway, now: () => h.clock.now, limits: { maxPerDay: 1 } });
+    const results = await Promise.all([h.svc, other].map((svc) => svc.transcribeWorkingPhoto("alice", h.sessions["alice"] ?? "", makePng())));
+    expect(results.filter((r) => r.ok)).toHaveLength(1);
+    expect(results.filter((r) => !r.ok && r.error.code === "daily_limit")).toHaveLength(1);
+    expect(h.fake.calls).toHaveLength(1);
+  });
+
+  test("a provider failure without telemetry still consumes the photo allowance", async () => {
+    const h = await harness(() => "no_capable_target", { maxPerDay: 1 });
+    const sid = h.sessions["alice"] ?? "";
+    expect(expectCode(await h.svc.transcribeWorkingPhoto("alice", sid, makePng()))).toBe("unavailable");
+    expect(await h.db.select().from(agentRun)).toHaveLength(0);
+    expect(expectCode(await h.svc.transcribeWorkingPhoto("alice", sid, makePng()))).toBe("daily_limit");
+    expect(h.fake.calls).toHaveLength(1);
   });
 
   test("metadata is stripped before the image reaches the gateway", async () => {

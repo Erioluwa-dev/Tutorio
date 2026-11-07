@@ -19,15 +19,24 @@ export const TEST_DATABASE_PREFIX = "tutorio_test_";
  * A fresh, migrated database. In-process PGlite by default; set TEST_DATABASE_URL to run against a
  * real Postgres server instead, where concurrent requests really interleave across connections.
  */
-export async function createTestDb(): Promise<Db> {
+export async function createTestDb(migrationsFolder = MIGRATIONS_FOLDER): Promise<Db> {
   const serverUrl = process.env["TEST_DATABASE_URL"];
-  if (serverUrl !== undefined && serverUrl !== "") return createServerTestDb(serverUrl);
+  if (serverUrl !== undefined && serverUrl !== "") return createServerTestDb(serverUrl, migrationsFolder);
   const db = drizzle(new PGlite(), { schema });
-  await migrate(db, { migrationsFolder: MIGRATIONS_FOLDER });
+  await migrate(db, { migrationsFolder });
   return db;
 }
 
-async function createServerTestDb(serverUrl: string): Promise<Db> {
+/** Apply later migrations to a database created at an earlier schema version. */
+export async function migrateTestDb(db: Db, migrationsFolder = MIGRATIONS_FOLDER): Promise<void> {
+  if (process.env["TEST_DATABASE_URL"]) {
+    await migratePostgres(db as Parameters<typeof migratePostgres>[0], { migrationsFolder });
+  } else {
+    await migrate(db as Parameters<typeof migrate>[0], { migrationsFolder });
+  }
+}
+
+async function createServerTestDb(serverUrl: string, migrationsFolder: string): Promise<Db> {
   // One database per call keeps tests as isolated as a fresh PGlite instance; the migration
   // pins every object to the public schema, so per-test schemas would not isolate them.
   const name = TEST_DATABASE_PREFIX + randomUUID().replaceAll("-", "");
@@ -41,6 +50,6 @@ async function createServerTestDb(serverUrl: string): Promise<Db> {
   url.pathname = `/${name}`;
   const client = postgres(url.toString(), { max: 4, idle_timeout: 2, onnotice: () => undefined });
   const db = drizzlePostgres(client, { schema });
-  await migratePostgres(db, { migrationsFolder: MIGRATIONS_FOLDER });
+  await migratePostgres(db, { migrationsFolder });
   return db;
 }

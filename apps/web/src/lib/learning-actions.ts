@@ -40,7 +40,7 @@ const FRIENDLY: Record<LearningErrorCode, string> = {
   conflict: "This screen was out of date, so we refreshed it. Please try again.",
   topic_not_supported: "For now Tutorio can build courses on programming, maths, physics and chemistry topics. Try a topic in one of those.",
   generation_failed: "We couldn't build a reliable course for that topic. Try rephrasing it, or try again later.",
-  generation_limit: "You've reached today's limit for new courses. Topics other students have already started still work.",
+  generation_limit: "You've reached the limit for course creation attempts in the last 24 hours. Previously created topics still work.",
   notes_locked: "Study notes unlock once you've started developing this concept. Keep practicing.",
   notes_limit: "You've reached today's limit for study notes. Try again tomorrow.",
 };
@@ -116,7 +116,7 @@ const answerSchema = z.union([
     .transform((v) => ({ questionId: v.questionId, response: "", selfReportedConfidence: "low" as const, dontKnow: true })),
   z.object({
     questionId: id,
-    response: z.string().trim().min(1).max(5000),
+    response: z.string().trim().min(1).max(4000),
     selfReportedConfidence: confidence,
     // Optional working, one step per line (T-010); the service caps lines and length again.
     working: z.string().max(5000).optional(),

@@ -12,7 +12,7 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "lint": "eslint -c ../../eslint.config.mjs src",
-    "test": "bun test",
+    "test": "bun test --timeout 60000",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "bun --env-file=../../.env.local src/migrate.ts",
     "db:seed": "bun --env-file=../../.env.local src/seed.ts",

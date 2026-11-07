@@ -51,4 +51,12 @@ Live camera, open "ask anything" chat (waits for Socratic mode), a model-driven 
 
 ## Done means
 
+### Consolidated migrations and deployment
+
+Retain `0008_tricky_pete_wisdom` from the generation-quota fix. Input/output migrations follow as `0009_code_answer_type`, `0010_materials`, `0011_attempt_working`, and `0012_working_photo_reservations`. Apply migrations before deploying the app. Migration 0012 backfills photo reservations once per existing transcription trace, including failed traces.
+
+Uploads reserve a file slot and the original byte count atomically under a user-row lock before storage or model work. Photos reserve a separate daily allowance before the gateway call. Reservations survive failures, file deletion and missing telemetry, and expire exactly 24 hours later. No database lock spans an external request.
+
+`bun run --cwd apps/web build` checks the pinned wheels before building. Next explicitly traces the Pyodide runtime and wheel files. After building, run `bun run --cwd apps/web check:sandbox-package`: it copies the learning route's traced files into a clean temporary package and checks Python execution, host-bridge blocking and SymPy equivalence. Configure production object storage separately; a build does not verify a live bucket or AI provider.
+
 Each task meets the Definition of Done in `08_EXECUTION_PLAN.md`: tests at the right level, failure paths handled (unsupported browser, provider without the capability, sandbox timeout, oversized upload), and `bun run typecheck`, `bun run lint` and `bun run test` green.

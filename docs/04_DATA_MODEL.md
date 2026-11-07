@@ -10,7 +10,7 @@ Entities marked *(post-MVP)* can be deferred; the schema should not block adding
 - title
 - version
 - status (`draft`, `reviewed`, or `generated` for courses built from a topic request, D-8)
-- created_by (the student who triggered generation; null for authored seeds; counts toward the daily generation limit)
+- created_by (the student who triggered generation; null for authored seeds)
 - created_at
 
 Generated courses namespace every concept, question and misconception id with their slug, and each generated question is its own variant group.
@@ -36,9 +36,9 @@ Concepts belong to a curriculum, not to a student's course. A course references 
 - concept_ids (one or more)
 - variant_group (questions in the same group test the same thing; retry/transfer pick a different group)
 - difficulty
-- answer_type (`multiple_choice`, `exact_value`, `free_text`)
+- answer_type (`multiple_choice`, `exact_value`, `free_text`, `code`)
 - prompt
-- expected_answer (for `multiple_choice` / `exact_value`)
+- expected_answer (for `multiple_choice` / `exact_value`, or expected stdout for `code`)
 - rubric (for `free_text`; structured, see below)
 - authored_hints (levels 1–3, optional)
 - is_transfer (eligible as a novel transfer item)
@@ -70,11 +70,24 @@ The catalog of known misconceptions per concept. The Error Analyzer may only ref
 
 ## Student data
 
+### CourseGenerationAttempt
+- id
+- user_id (deleted with the user)
+- created_at
+
+Before model work starts, a transaction locks the student's user row, counts attempts in the last 24 hours, and reserves a slot if fewer than five exist. Failed, refused, and planner-canonicalized requests consume attempts; known request aliases reuse courses without a reservation or model call. The lock is released before provider work. Migration 0008 backfills existing generated curricula so upgrading preserves their quota usage.
+
 ### User
 - id
 - profile
 - created_at
 - preferences
+
+### Upload and photo quota reservations
+
+`material_upload_log` holds `id`, `user_id`, original `size_bytes`, and `created_at` for each reserved upload. `working_photo_attempt` holds only `id`, `user_id`, and `created_at`. Both are deleted with the user and contain no file name, image, transcript or extracted text.
+
+Reservations are written under a user-row lock before external work and survive failures and file deletion. Uploads enforce file and byte limits together; photos use a separate count limit. Entries stop counting exactly 24 hours after reservation. Migration 0012 backfills photo usage once per legacy transcription trace rather than per provider failover.
 
 ### Course
 A student's learning goal (PRD FR-002).
@@ -106,6 +119,7 @@ A student's learning goal (PRD FR-002).
 - max_hint_level (highest hint level used on this question, 0–5)
 - outcome (`correct`, `partially_correct`, `incorrect`, `insufficient_evidence`)
 - reasoning_quality (free-text answers only)
+- working (optional JSON record of submitted maths steps and checker verdicts)
 - graded_by (`deterministic` / `llm`)
 - created_at
 

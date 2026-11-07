@@ -1,4 +1,4 @@
-import { countUserAgentTraces, getSession, insertAgentRun, type Db } from "@tutorio/db";
+import { getSession, insertAgentRun, reserveWorkingPhoto, type Db } from "@tutorio/db";
 import type { RunBuffer } from "../env";
 import type { LlmGateway } from "../types";
 import { MATERIAL_LIMITS } from "../materials/limits";
@@ -64,8 +64,6 @@ export interface WorkingPhotoServiceOptions {
   onEvent?: (event: WorkingPhotoEvent) => void;
 }
 
-const DAY_MS = 24 * 60 * 60 * 1000;
-
 export type WorkingPhotoService = ReturnType<typeof createWorkingPhotoService>;
 
 export function createWorkingPhotoService(opts: WorkingPhotoServiceOptions) {
@@ -98,9 +96,6 @@ export function createWorkingPhotoService(opts: WorkingPhotoServiceOptions) {
     const mime = sniffMime(bytes);
     if (mime === null || !IMAGE_MIME_TYPES.includes(mime)) return reject("unsupported_type");
 
-    const since = new Date(opts.now().getTime() - DAY_MS);
-    if ((await countUserAgentTraces(db, userId, WORKING_PHOTO_ROLE, since)) >= limits.maxPerDay) return reject("daily_limit", mime);
-
     let stripped: Uint8Array;
     try {
       stripped = stripImageMetadata(bytes, mime);
@@ -108,6 +103,8 @@ export function createWorkingPhotoService(opts: WorkingPhotoServiceOptions) {
       if (error instanceof MetadataStripError) return reject("unreadable", mime);
       throw error;
     }
+
+    if (!(await reserveWorkingPhoto(db, userId, limits.maxPerDay, opts.now()))) return reject("daily_limit", mime);
 
     const prompt = workingPhotoPrompt();
     const traceId = newId();

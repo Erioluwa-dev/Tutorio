@@ -1,5 +1,5 @@
 {
-  "id": "701ae2ed-00f5-43aa-a589-f61c74c1c69d",
+  "id": "facf4d5a-5d3d-4f93-ac2c-42828e163d49",
   "prevId": "65034445-237f-4ccb-ac69-bdf34dd1cace",
   "version": "7",
   "dialect": "postgresql",
@@ -715,6 +715,74 @@
             "id"
           ],
           "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.course_generation_attempt": {
+      "name": "course_generation_attempt",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "course_generation_attempt_user_created_idx": {
+          "name": "course_generation_attempt_user_created_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "course_generation_attempt_user_id_user_id_fk": {
+          "name": "course_generation_attempt_user_id_user_id_fk",
+          "tableFrom": "course_generation_attempt",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
           "onUpdate": "no action"
         }
       },
@@ -2732,8 +2800,7 @@
       "values": [
         "multiple_choice",
         "exact_value",
-        "free_text",
-        "code"
+        "free_text"
       ]
     },
     "public.confidence_level": {

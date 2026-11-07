@@ -1,6 +1,6 @@
-import { and, asc, desc, eq, gte, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import type { Db } from "../client";
-import { concept, course, materialChunk, materialChunkConcept, materialUpload, materialUploadLog } from "../schema";
+import { concept, course, materialChunk, materialChunkConcept, materialUpload, materialUploadLog, user } from "../schema";
 import { newId } from "./ids";
 
 export type MaterialUploadRow = typeof materialUpload.$inferSelect;
@@ -15,8 +15,26 @@ export async function usageSince(db: Db, userId: string, since: Date): Promise<{
       bytes: sql<number>`coalesce(sum(${materialUploadLog.sizeBytes}), 0)::bigint`.mapWith(Number),
     })
     .from(materialUploadLog)
-    .where(and(eq(materialUploadLog.userId, userId), gte(materialUploadLog.createdAt, since)));
+    .where(and(eq(materialUploadLog.userId, userId), gt(materialUploadLog.createdAt, since)));
   return { files: row?.files ?? 0, bytes: row?.bytes ?? 0 };
+}
+
+/** Reserve before storage/model work. The user lock serializes requests across app processes. */
+export async function reserveMaterialUpload(
+  db: Db,
+  userId: string,
+  sizeBytes: number,
+  limits: { maxFilesPerDay: number; maxBytesPerDay: number },
+  now: Date,
+): Promise<boolean> {
+  return db.transaction(async (tx) => {
+    const [owned] = await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for("update");
+    if (owned === undefined) return false;
+    const used = await usageSince(tx, userId, new Date(now.getTime() - 24 * 60 * 60 * 1000));
+    if (used.files + 1 > limits.maxFilesPerDay || used.bytes + sizeBytes > limits.maxBytesPerDay) return false;
+    await tx.insert(materialUploadLog).values({ id: newId(), userId, sizeBytes, createdAt: now });
+    return true;
+  });
 }
 
 export interface NewMaterialUpload {
@@ -28,7 +46,7 @@ export interface NewMaterialUpload {
   storageKey: string;
 }
 
-/** Records the upload and its entry in the daily-usage log together. The course must belong to the user. */
+/** Records a previously reserved upload. The course must belong to the user. */
 export async function createMaterialUpload(db: Db, userId: string, input: NewMaterialUpload, now: Date): Promise<MaterialUploadRow | null> {
   const [owned] = await db.select({ id: course.id }).from(course).where(and(eq(course.id, input.courseId), eq(course.userId, userId)));
   if (owned === undefined) return null;
@@ -37,7 +55,6 @@ export async function createMaterialUpload(db: Db, userId: string, input: NewMat
     .values({ ...input, userId, status: "processing", createdAt: now, updatedAt: now })
     .returning();
   if (row === undefined) throw new Error("material upload insert returned no row");
-  await db.insert(materialUploadLog).values({ id: newId(), userId, sizeBytes: input.sizeBytes, createdAt: now });
   return row;
 }
 

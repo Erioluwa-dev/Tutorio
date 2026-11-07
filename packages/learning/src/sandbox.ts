@@ -1,6 +1,5 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import { createRequire } from "node:module";
 import { delimiter, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -96,11 +95,11 @@ function findNode(): string | null {
   return null;
 }
 
-/** Resolved at runtime from this module, then from the app's directory, so it also works inside a bundle. */
-function findPyodide(): string | null {
-  for (const base of [import.meta.url, pathToFileURL(join(process.cwd(), "package.json")).href]) {
+/** Resolve installed package locations at runtime; Next explicitly traces these assets in next.config.ts. */
+function packageDir(name: string): string | null {
+  for (const base of [import.meta.url, pathToFileURL(join(/* turbopackIgnore: true */ process.cwd(), "package.json")).href]) {
     try {
-      return dirname(createRequire(base).resolve("pyodide/package.json"));
+      return dirname(createRequire(base).resolve(name));
     } catch {
       // Not resolvable from this base; try the next one.
     }
@@ -108,18 +107,12 @@ function findPyodide(): string | null {
   return null;
 }
 
-/** The wheel directory (filled at install by scripts/fetch-pyodide-wheels.ts), found from this module or from the app's directory (inside a bundle). */
+/** Resolve wheels from their owning package, without probing or tracing the application root. */
 function findWheelDir(): string | null {
-  const candidates: string[] = [];
-  try {
-    candidates.push(fileURLToPath(new URL("../vendor/pyodide/", import.meta.url)));
-  } catch {
-    // import.meta.url is not a file URL inside some bundles.
-  }
-  for (const rel of ["packages/learning/vendor/pyodide", "../../packages/learning/vendor/pyodide", "vendor/pyodide"]) {
-    candidates.push(join(process.cwd(), rel));
-  }
-  return candidates.find((dir) => WHEELS.every((w) => existsSync(/* turbopackIgnore: true */ join(dir, w.file)))) ?? null;
+  const learningDir = packageDir("@tutorio/learning/package.json");
+  if (learningDir === null) return null;
+  const dir = join(/* turbopackIgnore: true */ learningDir, "vendor", "pyodide");
+  return WHEELS.every((w) => existsSync(/* turbopackIgnore: true */ join(dir, w.file))) ? dir : null;
 }
 
 interface Host {
@@ -189,7 +182,7 @@ function runBatch(host: Host, programs: readonly string[], sympy: boolean): Prom
  */
 export function createPyodideRunner(): CodeRunner | null {
   const node = findNode();
-  const pyodideDir = findPyodide();
+  const pyodideDir = packageDir("pyodide/package.json");
   if (node === null || pyodideDir === null) return null;
   const host: Host = { node, pyodideDir, wheelDir: findWheelDir() };
   const failed: RunResult = { ok: false, error: "timed out or crashed" };
