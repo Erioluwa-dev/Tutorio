@@ -242,7 +242,7 @@ Fetch the SymPy and mpmath wheels at install time from the pinned Pyodide releas
 Ask the tutor (Socratic Tutor, `03_AI_ORCHESTRATION.md`). Done: an "Ask the tutor" panel on teaching, practice, feedback, re-teach and prerequisite screens. Each message is one `fast`-tier call under the session's call budget; the reply prefers guiding questions, stays on the current concept, and is replaced if it contains the current question's answer, so it is no way around the hint ladder. The conversation is kept in the browser only and is not stored; it never affects grading or mastery.
 
 ### T-009
-Stream teaching prose. Done: gateway half with T-001 (`gateway.stream`), screen half via `streamExplanation` and the `/api/learn/[sessionId]/teach` route. The gateway can stream a completion; only the prose fields of teaching replies stream to the screen; the full reply is still validated against its schema before it is saved or used, and a validation failure replaces the streamed text with the friendly error path.
+Stream teaching prose. Done: gateway half with T-001 (`gateway.stream`), screen half via `streamExplanation` and the `/api/learn/[sessionId]/teach` route. The gateway can stream a completion; only the prose fields of teaching replies stream to the screen; the full reply is still validated against its schema before it is saved or used, and a validation failure replaces the streamed text with the friendly error path. Only one request generates a pending explanation: it takes a 60-second claim in `session_data` (version-checked, so this holds across app instances and processes); duplicates wait for its result, and a request abandoned mid-stream releases the claim so the next visit generates at once.
 
 ---
 

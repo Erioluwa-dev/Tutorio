@@ -53,7 +53,7 @@ import {
   type FreeTextGrade,
 } from "./content";
 import { curriculumLoader, fail, ok, type Env, type ProseSink, type Scope } from "./env";
-import { cleared, emptyExt, readExt, withExt, type Ext } from "./ext";
+import { cleared, emptyExt, readExt, withExt, withoutClaim, type Ext } from "./ext";
 import {
   applyFor,
   computeFor,
@@ -133,6 +133,11 @@ const DONT_KNOW_GRADE: FreeTextGrade & { gradedBy: "deterministic" } = {
   gradedBy: "deterministic",
 };
 
+/** How long one request may hold the right to generate an explanation before another may take over. */
+const EXPLAIN_CLAIM_MS = 60_000;
+const EXPLAIN_POLL_MS = 250;
+const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
 export function createLearningService(opts: LearningServiceOptions): LearningService {
   const { db } = opts;
   const courses = curriculumLoader(db, opts.now);
@@ -149,6 +154,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     codeRunner: opts.codeRunner ?? null,
     mathChecker: opts.mathChecker ?? null,
     onGenerationStats: opts.onGenerationStats,
+    onTelemetryError: opts.onTelemetryError,
   };
 
   async function loadCtx(userId: string, sessionId: string): Promise<Result<Ctx>> {
@@ -688,9 +694,8 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     return commitStep(ctx, scope, built);
   }
 
-  // Explanations being generated in this process, by session. A duplicate request (double click, second tab,
-  // retry) waits for the first instead of paying for a second Teacher call. Across processes the commit's
-  // version check still keeps one result; only the cost of a duplicate call is not prevented there.
+  // Explanations being generated in this process, by session: a same-process duplicate waits here without
+  // touching the database. Duplicates in other processes are stopped by the claim in session_data instead.
   const generating = new Map<string, Promise<Result<SessionView>>>();
 
   /** Produces the explanation a deferred step is waiting for, streaming its prose to `sink`. */
@@ -713,20 +718,82 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     }
   }
 
+  const hasPendingExplanation = (ctx: Ctx): boolean => {
+    const status = ctx.stored.state.status;
+    return (status === "TEACHING" && ctx.ext.teaching?.pending === true) || (status === "RETEACH" && ctx.ext.reteach?.pending !== undefined);
+  };
+  const claimIsLive = (ext: Ext): boolean => ext.explaining !== undefined && Date.parse(ext.explaining) > env.now().getTime();
+
+  /**
+   * Claims the pending explanation (version-checked, so one request wins across every process), then generates it.
+   * A request that finds a live claim waits for that result instead of making a second Teacher call.
+   */
   async function streamExplanationOnce(userId: string, sessionId: string, sink: ProseSink): Promise<Result<SessionView>> {
-    const loaded = await loadCtx(userId, sessionId);
-    if (!loaded.ok) return loaded;
-    const ctx = loaded.value;
+    // Bounded: a claim lives EXPLAIN_CLAIM_MS, so waiting longer than that means it was abandoned and can be taken.
+    const deadline = Date.now() + EXPLAIN_CLAIM_MS + 5_000;
+    for (;;) {
+      const loaded = await loadCtx(userId, sessionId);
+      if (!loaded.ok) return loaded;
+      const ctx = loaded.value;
+      if (!hasPendingExplanation(ctx)) return ok(await buildView(env, ctx));
+      if (claimIsLive(ctx.ext)) {
+        if (sink.signal?.aborted === true || Date.now() > deadline) return ok(await buildView(env, ctx));
+        await sleep(EXPLAIN_POLL_MS);
+        continue;
+      }
+      const until = new Date(env.now().getTime() + EXPLAIN_CLAIM_MS).toISOString();
+      const claimed = await commit(ctx, scopeFor(ctx), () =>
+        Promise.resolve({ state: ctx.stored.state, ext: { ...ctx.ext, explaining: until }, value: undefined }),
+      );
+      // Another request changed the session first (often: took the claim); look again.
+      if (!claimed.ok && claimed.error.code === "conflict") continue;
+      if (!claimed.ok) return claimed;
+      const fresh = await loadCtx(userId, sessionId);
+      if (!fresh.ok) return fresh;
+      return generateClaimed(fresh.value, sink);
+    }
+  }
+
+  /** Gives the claim back, so the next visit generates at once instead of waiting for the claim to expire. */
+  async function releaseClaim(ctx: Ctx): Promise<void> {
+    await commit(ctx, scopeFor(ctx), () => Promise.resolve({ state: ctx.stored.state, ext: withoutClaim(ctx.ext), value: undefined }));
+  }
+
+  async function generateClaimed(ctx: Ctx, sink: ProseSink): Promise<Result<SessionView>> {
+    // Every way out that does not save the explanation gives the claim back (see the finally block).
+    let saved = false;
+    try {
+      // Nothing left to generate (finished elsewhere between the claim and now): show what is saved.
+      if (!hasPendingExplanation(ctx)) return ok(await buildView(env, ctx));
+      const generated = await generatePending(ctx, sink);
+      if (!generated.ok) return generated;
+      // The student left mid-stream: keep the step pending so the next visit generates it again.
+      if (sink.signal?.aborted === true) {
+        await releaseClaim(ctx);
+        saved = true; // released already
+        return await viewOf(ctx.userId, ctx.stored.id);
+      }
+      const committed = await commitStep(ctx, scopeFor(ctx), { state: ctx.stored.state, ext: generated.value });
+      saved = committed.ok;
+      return committed;
+    } finally {
+      if (!saved) await releaseClaim(ctx).catch(() => undefined);
+    }
+  }
+
+  /** The step content with its explanation filled in, or why it could not be produced. */
+  async function generatePending(ctx: Ctx, sink: ProseSink): Promise<Result<Ext>> {
     const scope = scopeFor(ctx);
     const state = ctx.stored.state;
-    let ext: Ext;
-    if (state.status === "TEACHING" && ctx.ext.teaching?.pending === true) {
-      const concept = conceptOf(ctx.curriculum, ctx.ext.teaching.conceptId);
+    const base = withoutClaim(ctx.ext);
+    if (state.status === "TEACHING" && base.teaching?.pending === true) {
+      const concept = conceptOf(ctx.curriculum, base.teaching.conceptId);
       if (concept === null) return fail("not_found", "concept not found");
       const t = await generateTeaching(env, scope, ctx.curriculum, concept, sink);
-      ext = { ...ctx.ext, teaching: { conceptId: concept.id, text: t.text, fallback: t.fallback } };
-    } else if (state.status === "RETEACH" && ctx.ext.reteach?.pending !== undefined) {
-      const pending = ctx.ext.reteach.pending;
+      return ok({ ...base, teaching: { conceptId: concept.id, text: t.text, fallback: t.fallback } });
+    }
+    if (state.status === "RETEACH" && base.reteach?.pending !== undefined) {
+      const pending = base.reteach.pending;
       const concept = conceptOf(ctx.curriculum, state.concept_id);
       if (concept === null) return fail("not_found", "concept not found");
       const q = ctx.curriculum.questions.find((x) => x.id === pending.questionId);
@@ -734,14 +801,9 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
         q === undefined
           ? { text: concept.description, fallback: true }
           : await generateReteach(env, scope, ctx.curriculum, concept, q, pending.response, pending, sink);
-      ext = { ...ctx.ext, reteach: { text: r.text, fallback: r.fallback } };
-    } else {
-      // Nothing pending (another tab finished it, or the step moved on): the client just shows what is saved.
-      return ok(await buildView(env, ctx));
+      return ok({ ...base, reteach: { text: r.text, fallback: r.fallback } });
     }
-    // The student left mid-stream: keep the step pending so the next visit generates it again.
-    if (sink.signal?.aborted === true) return ok(await buildView(env, ctx));
-    return commitStep(ctx, scope, { state, ext });
+    return fail("invalid_action", "nothing is pending");
   }
 
   async function buildContinue(

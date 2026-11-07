@@ -97,23 +97,27 @@ interface Harness {
   db: Db;
   svc: LearningService;
   fake: ReturnType<typeof createStreamingFake>;
+  /** Another service over the same database and gateway: a second app process, with its own memory. */
+  otherProcess: () => LearningService;
 }
 
-async function harness(opts: { withStream?: boolean } = {}): Promise<Harness> {
+async function harness(opts: { withStream?: boolean; maxCalls?: number } = {}): Promise<Harness> {
   const db = await createTestDb();
   await seedCurriculum(db, recursionCurriculum);
   await db.insert(user).values({ id: "alice", name: "alice", email: "alice@example.com" });
   let tick = Date.parse("2026-01-01T00:00:00Z");
   const buffer = createRunBuffer();
   const fake = createStreamingFake(buffer.onRun, { withStream: opts.withStream ?? true });
-  const svc = createLearningService({
-    db,
-    gateway: fake.gateway,
-    curriculumSlug: SLUG,
-    now: () => new Date((tick += 1000)),
-    runs: buffer,
-  });
-  return { db, svc, fake };
+  const make = () =>
+    createLearningService({
+      db,
+      gateway: fake.gateway,
+      curriculumSlug: SLUG,
+      now: () => new Date((tick += 1000)),
+      runs: buffer,
+      ...(opts.maxCalls !== undefined && { limits: { maxLlmCallsPerSession: opts.maxCalls } }),
+    });
+  return { db, svc: make(), fake, otherProcess: make };
 }
 
 function expectOk<T>(r: Result<T>): T {
@@ -391,6 +395,63 @@ describe("streamed teaching", () => {
     expect(expectKind(expectOk(a), "teaching").pending).toBe(true);
     expect(expectKind(expectOk(b), "teaching").explanation).toBe(text);
     expect(reloaded.shown()).toBe(text);
+  });
+
+  test("a duplicate request in another process waits for the claim holder instead of calling the Teacher", async () => {
+    const h = await harness();
+    const sessionId = await toPrerequisiteCheck(h);
+    expectOk(await h.svc.continue("alice", sessionId, { deferExplanation: true }));
+    const text = "One lesson across processes. Try a question.";
+    h.fake.scriptStream("teacher.explain", { chunks: fragments(reply(text)) });
+    const other = h.otherProcess();
+    const first = collector();
+    const second = collector();
+    const [a, b] = await Promise.all([
+      h.svc.streamExplanation("alice", sessionId, first.sink),
+      other.streamExplanation("alice", sessionId, second.sink),
+    ]);
+    expect(expectKind(expectOk(a), "teaching").explanation).toBe(text);
+    expect(expectKind(expectOk(b), "teaching").explanation).toBe(text);
+    expect(h.fake.streamCalls).toEqual(["teacher.explain"]);
+  });
+
+  test("a request abandoned mid-stream releases its claim, so the next visit generates at once", async () => {
+    const h = await harness();
+    const sessionId = await toPrerequisiteCheck(h);
+    expectOk(await h.svc.continue("alice", sessionId, { deferExplanation: true }));
+    h.fake.scriptStream("teacher.explain", { chunks: fragments(reply("Never saved. Try a question.")) });
+    const controller = new AbortController();
+    const left = collector(controller.signal, () => {
+      controller.abort();
+    });
+    expect(expectKind(expectOk(await h.svc.streamExplanation("alice", sessionId, left.sink)), "teaching").pending).toBe(true);
+    const text = "Generated on the next visit. Try a question.";
+    h.fake.scriptStream("teacher.explain", { chunks: fragments(reply(text)) });
+    const started = Date.now();
+    const next = await h.otherProcess().streamExplanation("alice", sessionId, collector().sink);
+    expect(expectKind(expectOk(next), "teaching").explanation).toBe(text);
+    expect(Date.now() - started).toBeLessThan(5_000);
+  });
+
+  test("the fallback after a failed stream is a model call too, so it is refused once the session budget is spent", async () => {
+    // How many calls the session has made by the time the explanation streams.
+    const probe = await harness();
+    const probeSession = await toPrerequisiteCheck(probe);
+    expectOk(await probe.svc.continue("alice", probeSession, { deferExplanation: true }));
+    // The budget counts calls (distinct traces), not rows: one call that fails over writes a row per attempt.
+    const before = new Set((await probe.db.select().from(agentRun)).filter((r) => r.sessionId === probeSession).map((r) => r.traceId)).size;
+
+    // Room for exactly one more call: the stream. Its invalid reply shows nothing, which would normally fall back.
+    const h = await harness({ maxCalls: before + 1 });
+    const sessionId = await toPrerequisiteCheck(h);
+    expectOk(await h.svc.continue("alice", sessionId, { deferExplanation: true }));
+    h.fake.scriptStream("teacher.explain", { chunks: ['{"not":"a reply"}'] });
+    h.fake.script("teacher.explain", teach("Should never be generated."));
+    const plainBefore = h.fake.callsFor("teacher.explain").length; // setup made plain Teacher calls of its own
+    const view = expectKind(expectOk(await h.svc.streamExplanation("alice", sessionId, collector().sink)), "teaching");
+    expect(h.fake.streamCalls).toEqual(["teacher.explain"]);
+    expect(h.fake.callsFor("teacher.explain")).toHaveLength(plainBefore);
+    expect(view.explanation).not.toContain("Should never be generated.");
   });
 
   test("when every route fails the concept description is saved", async () => {

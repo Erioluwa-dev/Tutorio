@@ -73,6 +73,11 @@ export const ExtSchema = z.object({
     })
     .nullable(),
   budgetExceeded: z.boolean(),
+  /**
+   * ISO time until which one request, in any process, holds the right to generate the pending explanation.
+   * Others wait for its result instead of paying for a second model call; an expired claim can be taken over.
+   */
+  explaining: z.string().optional(),
 });
 export type Ext = z.infer<typeof ExtSchema>;
 
@@ -91,7 +96,7 @@ export const emptyExt = (): Ext => ({
 
 /** Drops step content that belongs to the phase being left; keeps session-wide fields. */
 export const cleared = (ext: Ext): Ext => ({
-  ...ext,
+  ...withoutClaim(ext),
   diagnostic: null,
   teaching: null,
   question: null,
@@ -100,6 +105,12 @@ export const cleared = (ext: Ext): Ext => ({
   prerequisite: null,
   summary: null,
 });
+
+/** The same step content without an explanation claim. */
+export function withoutClaim(ext: Ext): Ext {
+  const { explaining: _claim, ...rest } = ext;
+  return rest;
+}
 
 export type StateWithExt = SessionState & { ext: Ext };
 
