@@ -60,6 +60,12 @@ Provide configurable modes (MVP ships Learning and Practice; Exam and Assignment
 - Exam mode: restricted assistance
 - Assignment mode: guided reasoning rather than direct submission-ready answers
 
+## Ask the tutor and admin access (T-012, U-006)
+
+- Tutor messages are sent to the model provider fenced as untrusted data and are not stored by Tutorio; `agent_run` keeps only ids, counts, status and cost, as for every call. Each message counts toward the session's call budget.
+- A tutor reply that contains the current question's answer is replaced, so the tutor cannot be used to skip the hint ladder.
+- `/admin` is open only to emails listed in `ADMIN_EMAILS` and returns 404 to everyone else. It shows totals and the review queue, never student answers or personal details. Sign-up does not verify email yet, so list an address only after its account exists.
+
 ## Minors
 If the product is used by minors, additional legal/product requirements must be reviewed before launch, including consent, data retention, parental controls where applicable, and jurisdiction-specific education/privacy obligations.
 

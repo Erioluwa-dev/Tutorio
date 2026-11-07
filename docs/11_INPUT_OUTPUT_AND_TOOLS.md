@@ -47,7 +47,7 @@ There is no one way to solve a question. Grading looks at two things, separately
 
 ## Not now
 
-Live camera, open "ask anything" chat (waits for Socratic mode), a model-driven tool-calling loop, web search or a research agent (Phase 3), image generation.
+Live camera, open "ask anything" chat (the Socratic "Ask the tutor" panel, T-012, is scoped to the current concept instead), a model-driven tool-calling loop, web search or a research agent (Phase 3), image generation.
 
 ## Done means
 

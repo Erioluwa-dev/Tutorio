@@ -511,7 +511,7 @@
       "depends_on": [
         "U-004"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Settings screen (post-MVP)"
     },
     {
@@ -521,7 +521,7 @@
       "depends_on": [
         "U-004"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Admin review queue UI (post-MVP, internal)"
     },
     {
@@ -624,6 +624,16 @@
       ],
       "status": "done",
       "title": "Fetch SymPy wheels at install, hash-checked"
+    },
+    {
+      "id": "T-012",
+      "owner": "builder",
+      "phase": 3.7,
+      "depends_on": [
+        "T-009"
+      ],
+      "status": "done",
+      "title": "Ask the tutor (Socratic chat, hints not answers)"
     },
     {
       "id": "H-006",

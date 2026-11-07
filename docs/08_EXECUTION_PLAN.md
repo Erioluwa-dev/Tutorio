@@ -199,14 +199,14 @@ Course detail (`/courses/[id]`), Concept mastery page and Session summary. Progr
 Dashboard rework. Next-best action card, resume strip, per-course mastery badges, weak areas in plain language, recent activity, first-run empty state and load error, and a hidden "reviews due" slot.
 
 ### U-005
-Settings (post-MVP). Profile, password, sign out; account deletion only if `07_SECURITY_PRIVACY.md` requires it.
+Settings (post-MVP). Profile, password, sign out; account deletion only if `07_SECURITY_PRIVACY.md` requires it. Done: `/settings` changes the name and password (other devices are signed out) through Better Auth and signs out; account deletion is not built.
 
 ### U-006
-Admin review queue (post-MVP, internal only). UI for the template and fact-card review queue that already exists in the backend.
+Admin review queue (post-MVP, internal only). UI for the template and fact-card review queue that already exists in the backend. Done: `/admin`, open only to accounts listed in `ADMIN_EMAILS` (others get a 404), shows totals, the last 24 hours of AI calls and cost, and the entailment review queue with accept and reject.
 
 ## Phase 3d — Input, output and tools
 
-Plan and rules in `11_INPUT_OUTPUT_AND_TOOLS.md`. The orchestrator calls tools, not the model; photos, uploads and speech become text before grading. Wave 1: T-001 (with the gateway half of T-009), T-002, T-003, T-007, T-008. Wave 2: T-010, the screen half of T-009, T-005 (storage stubbed), T-011; then T-004.
+Plan and rules in `11_INPUT_OUTPUT_AND_TOOLS.md`. The orchestrator calls tools, not the model; photos, uploads and speech become text before grading. Wave 1: T-001 (with the gateway half of T-009), T-002, T-003, T-007, T-008. Wave 2: T-010, the screen half of T-009, T-005 (storage stubbed), T-011; then T-004. T-012 (ask the tutor) follows.
 
 ### T-001
 Gateway attachments and capability flags. Provider requests can carry images and documents; each target declares what it supports (image input, document input, streaming); failover skips targets that lack a capability the request needs, and the request fails clearly when none qualifies.
@@ -237,6 +237,9 @@ Working and final answer (see `11_INPUT_OUTPUT_AND_TOOLS.md`). Any valid method 
 
 ### T-011
 Fetch the SymPy and mpmath wheels at install time from the pinned Pyodide release, verify their sha256 against the pinned lock, and keep them out of git. A missing wheel leaves the maths checker off, so grading falls back to exact match. Done: `packages/learning/scripts/fetch-pyodide-wheels.ts` runs on `bun install`; deploy and CI builds run `bun run --filter @tutorio/learning wheels:check`, which fails if the wheels are missing.
+
+### T-012
+Ask the tutor (Socratic Tutor, `03_AI_ORCHESTRATION.md`). Done: an "Ask the tutor" panel on teaching, practice, feedback, re-teach and prerequisite screens. Each message is one `fast`-tier call under the session's call budget; the reply prefers guiding questions, stays on the current concept, and is replaced if it contains the current question's answer, so it is no way around the hint ladder. The conversation is kept in the browser only and is not stored; it never affects grading or mastery.
 
 ### T-009
 Stream teaching prose. Done: gateway half with T-001 (`gateway.stream`), screen half via `streamExplanation` and the `/api/learn/[sessionId]/teach` route. The gateway can stream a completion; only the prose fields of teaching replies stream to the screen; the full reply is still validated against its schema before it is saved or used, and a validation failure replaces the streamed text with the friendly error path.
