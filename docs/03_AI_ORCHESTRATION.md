@@ -17,7 +17,7 @@ This document covers **runtime** AI: what the product calls while a student lear
 | Planner | yes | LLM (`reasoning`): domain check and concept map for a topic request (D-8) |
 | Examiner | yes | selects bank items; for generated courses, LLM (`standard`) writes questions per concept (D-8) |
 | Solver | yes | LLM (`standard`): answers generated questions without seeing their keys; disagreeing keys are discarded |
-| Socratic Tutor | no | post-MVP |
+| Socratic Tutor | yes | T-012, `fast` tier (role `tutor.socratic`) |
 | Red Team | no | post-MVP |
 
 ### Diagnostician
@@ -70,11 +70,13 @@ Purpose: classify why an answer failed.
 
 When the error matches a known misconception in the concept's catalog, return its id. Otherwise return `null` with a description; never invent catalog ids.
 
-### Socratic Tutor (post-MVP)
+### Socratic Tutor (T-012)
 Purpose: make the student reason rather than consume answers.
 
 Rule:
 Prefer questions and hints over direct solutions.
+
+The student opens "Ask the tutor" on a teaching, practice, feedback, re-teach or prerequisite screen. Each message is one budgeted `fast` call carrying the concept, the current question and its key (so guidance is correct), the conversation so far and the message, all fenced as data. A reply that contains the current answer is replaced with a pointer to the hint ladder. The tutor never grades, never changes state or mastery, and nothing it says is stored.
 
 ### Red Team (post-MVP)
 Purpose: search for failure boundaries in the student's understanding.

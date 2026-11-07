@@ -4,6 +4,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import {
+  askTutorFlow,
   formToObject,
   regenerateNotesFlow,
   requestHintFlow,
@@ -57,6 +58,16 @@ export async function requestHintAction(
   const outcome = await authed((userId) =>
     requestHintFlow(getLearning(), userId, sessionId, { questionId, confirmFullSolution }),
   );
+  if (!outcome.ok && outcome.refresh === true) revalidatePath(`/learn/${sessionId}`);
+  return outcome.ok ? { ok: true, value: outcome.value } : { ok: false, message: outcome.message };
+}
+
+export async function askTutorAction(
+  sessionId: string,
+  message: string,
+  history: { from: "student" | "tutor"; text: string }[],
+): Promise<ActionResult<{ reply: string }>> {
+  const outcome = await authed((userId) => askTutorFlow(getLearning(), userId, sessionId, { message, history }));
   if (!outcome.ok && outcome.refresh === true) revalidatePath(`/learn/${sessionId}`);
   return outcome.ok ? { ok: true, value: outcome.value } : { ok: false, message: outcome.message };
 }

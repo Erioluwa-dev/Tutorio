@@ -14,7 +14,7 @@ const PURPOSE: Record<SessionView["kind"], string> = {
   prerequisite_check: "Something earlier may be getting in the way.",
   mastery_summary: "Here is what your answers show so far.",
   paused: "Your place is saved.",
-  completed: "You have worked through every concept.",
+  completed: "This session has ended. Your progress is saved.",
 };
 
 /** Header, notices and the pause control shared by every view. */

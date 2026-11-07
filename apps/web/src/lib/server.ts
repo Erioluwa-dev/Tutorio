@@ -1,6 +1,19 @@
-import { createDefaultProviders, createGateway, defaultConfig } from "@tutorio/ai";
+import { createDefaultProviders, createGateway, defaultConfig, type Gateway } from "@tutorio/ai";
 import { createDb, type Db } from "@tutorio/db";
-import { createLearningService, createPyodideRunner, createRunBuffer, type LearningService } from "@tutorio/learning";
+import {
+  createLearningService,
+  createMaterialsService,
+  createMathChecker,
+  createObjectStore,
+  type ObjectStore,
+  createPyodideRunner,
+  createRunBuffer,
+  createWorkingPhotoService,
+  type LearningService,
+  type MaterialsService,
+  type RunBuffer,
+  type WorkingPhotoService,
+} from "@tutorio/learning";
 import { createAuth, type Auth } from "./auth";
 
 const LEARNING_CURRICULUM = "recursion";
@@ -31,23 +44,82 @@ export function getAuth(): Auth {
 }
 
 let learning: LearningService | undefined;
+let aiParts: { runs: RunBuffer; gateway: Gateway } | undefined;
+
+/** One gateway (and its failover state) per process, shared by the learning and materials services. */
+function getAi(): { runs: RunBuffer; gateway: Gateway } {
+  if (aiParts === undefined) {
+    const runs = createRunBuffer();
+    aiParts = { runs, gateway: createGateway({ config: defaultConfig, providers: createDefaultProviders(process.env), onRun: runs.onRun }) };
+  }
+  return aiParts;
+}
+
+let materials: MaterialsService | undefined;
+
+/**
+ * Picks the object store on first use, so a missing storage configuration (production without Neon variables)
+ * fails only the operations that touch storage, not listing or the rest of the materials service.
+ */
+function lazyObjectStore(): ObjectStore {
+  let store: ObjectStore | undefined;
+  const get = (): ObjectStore => (store ??= createObjectStore(process.env));
+  return {
+    get name() {
+      return store?.name ?? "lazy";
+    },
+    put: (key, bytes, meta) => Promise.resolve().then(() => get().put(key, bytes, meta)),
+    get: (key) => Promise.resolve().then(() => get().get(key)),
+    delete: (key) => Promise.resolve().then(() => get().delete(key)),
+  };
+}
+
+/** Uploaded notes (T-005). Storage is chosen from the environment in one place: `createObjectStore`. */
+export function getMaterials(): MaterialsService {
+  materials ??= createMaterialsService({
+    db: getDb(),
+    gateway: getAi().gateway,
+    runs: getAi().runs,
+    store: lazyObjectStore(),
+    now: () => new Date(),
+    // Type, size, outcome and timing only; the service never puts content in an event.
+    onEvent: (event) => {
+      console.info(JSON.stringify(event));
+    },
+  });
+  return materials;
+}
+
+let workingPhotos: WorkingPhotoService | undefined;
+
+/** Photos of handwritten working (T-004). Events carry type, size, outcome and timing only. */
+export function getWorkingPhotos(): WorkingPhotoService {
+  workingPhotos ??= createWorkingPhotoService({
+    db: getDb(),
+    gateway: getAi().gateway,
+    runs: getAi().runs,
+    now: () => new Date(),
+    onEvent: (event) => {
+      console.info(JSON.stringify(event));
+    },
+  });
+  return workingPhotos;
+}
 
 export function getLearning(): LearningService {
   if (learning === undefined) {
-    const runs = createRunBuffer();
-    const gateway = createGateway({
-      config: defaultConfig,
-      providers: createDefaultProviders(process.env),
-      onRun: runs.onRun,
-    });
+    const { runs, gateway } = getAi();
+    const runner = createPyodideRunner();
     learning = createLearningService({
       db: getDb(),
       gateway,
       now: () => new Date(),
       runs,
       curriculumSlug: LEARNING_CURRICULUM,
-      // Verifies generated code questions by running them; null (solver-only) where Node or Pyodide is missing.
-      codeRunner: createPyodideRunner(),
+      // Verifies generated code questions and runs student code; null (solver-only) where Node or Pyodide is missing.
+      codeRunner: runner,
+      // Equivalent maths answers ("2(x+1)" for "2x+2"); off when the sandbox is unavailable.
+      mathChecker: createMathChecker(runner),
     });
   }
   return learning;

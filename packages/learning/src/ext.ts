@@ -17,7 +17,8 @@ export const ExtSchema = z.object({
     .nullable(),
   /** Concepts shown to the student in this session; feeds the INTRODUCED rule. */
   taught: z.array(z.string()),
-  teaching: z.object({ conceptId: z.string(), text: z.string(), fallback: z.boolean() }).nullable(),
+  /** `pending`: the explanation is generated (and streamed) after the step is shown; `text` is empty until then. */
+  teaching: z.object({ conceptId: z.string(), text: z.string(), fallback: z.boolean(), pending: z.boolean().optional() }).nullable(),
   question: z
     .object({
       id: z.string(),
@@ -40,7 +41,16 @@ export const ExtSchema = z.object({
       misconceptionId: z.string().nullable(),
     })
     .nullable(),
-  reteach: z.object({ text: z.string(), fallback: z.boolean() }).nullable(),
+  reteach: z
+    .object({
+      text: z.string(),
+      fallback: z.boolean(),
+      /** What the deferred reteach needs: the missed question, the student's answer and the diagnosis. */
+      pending: z
+        .object({ questionId: z.string(), response: z.string(), errorType: z.string(), explanation: z.string() })
+        .optional(),
+    })
+    .nullable(),
   prerequisite: z.object({ conceptId: z.string(), reason: z.string() }).nullable(),
   summary: z
     .object({

@@ -1,4 +1,4 @@
-import { and, asc, count, eq, gte, inArray, max } from "drizzle-orm";
+import { asc, eq, inArray, max } from "drizzle-orm";
 import type { Concept, Curriculum, MisconceptionType, Question } from "@tutorio/core";
 import type { Db } from "../client";
 import { concept, conceptPrerequisite, curriculum, curriculumAlias, misconceptionType, question } from "../schema";
@@ -48,14 +48,6 @@ export async function addCurriculumAliases(db: Db, curriculumId: string, keys: r
     .insert(curriculumAlias)
     .values(unique.map((key) => ({ key, curriculumId })))
     .onConflictDoNothing();
-}
-
-export async function countCurriculaCreatedBy(db: Db, userId: string, since: Date): Promise<number> {
-  const [row] = await db
-    .select({ n: count() })
-    .from(curriculum)
-    .where(and(eq(curriculum.createdBy, userId), gte(curriculum.createdAt, since)));
-  return row?.n ?? 0;
 }
 
 function questionRow(curriculumId: string, q: Question, position: number) {

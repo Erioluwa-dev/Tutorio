@@ -8,3 +8,7 @@ coverage/
 !.env.example
 .neon
 benchmark-results/
+packages/learning/vendor/pyodide/
+
+# Local dev object storage (T-005)
+.data/

@@ -1,6 +1,6 @@
 import { z } from "zod";
-import type { GatewayConfig, Target, Tier } from "./config";
-import type { FetchLike, Provider, ProviderErrorKind } from "./provider";
+import type { Capability, GatewayConfig, Target, Tier } from "./config";
+import type { Attachment, FetchLike, Provider, ProviderErrorKind, ProviderRequest } from "./provider";
 
 export type RunStatus = "succeeded" | "failed" | "invalid_output" | "timed_out";
 
@@ -19,6 +19,8 @@ export interface RunRecord {
   error?: string;
   /** From the provider's `Retry-After` header on a 429, when one was sent. */
   retryAfterMs?: number;
+  /** Present when the call carried attachments: counts and sizes only, never content. */
+  attachments?: { count: number; bytes: number; mimeTypes: string[] };
 }
 
 export interface CallInput<T extends z.ZodType> {
@@ -28,11 +30,54 @@ export interface CallInput<T extends z.ZodType> {
   user: string;
   schema: T;
   traceId: string;
+  /**
+   * Images/documents sent with the request. They imply the matching capability (`imageInput` / `documentInput`),
+   * so only targets that have it are tried. Never logged; only counts, sizes and mime types reach telemetry.
+   */
+  attachments?: Attachment[];
+  /** Extra capabilities this call needs on top of those implied by the attachments. */
+  needs?: Capability[];
+}
+
+export type GatewayErrorCode = "no_targets" | "all_failed" | "no_capable_target" | "stream_failed";
+
+export interface GatewayError {
+  code: GatewayErrorCode;
+  message: string;
+  /** For `no_capable_target`: the capabilities no target in the tier has. */
+  missing?: Capability[];
 }
 
 export type CallResult<O> =
   | { ok: true; output: O; run: RunRecord }
-  | { ok: false; error: { code: "no_targets" | "all_failed"; message: string }; runs: RunRecord[] };
+  | { ok: false; error: GatewayError; runs: RunRecord[] };
+
+/** Thrown from the `deltas` iterator of `gateway.stream` when the stream fails after the first delta. */
+export class GatewayStreamError extends Error {
+  constructor(
+    message: string,
+    readonly runs: RunRecord[],
+  ) {
+    super(message);
+    this.name = "GatewayStreamError";
+  }
+}
+
+/**
+ * Streaming API: `const s = gateway.stream(input)`.
+ * - `for await (const delta of s.deltas)` yields raw text fragments of the JSON reply as they arrive.
+ *   The caller MUST iterate (or `return()`) `deltas`; nothing runs until it is pulled.
+ * - `await s.result` resolves once the stream ends with the same `CallResult` shape as `call()`. The full
+ *   text is JSON-parsed and validated against `schema` exactly as in `call()`; only then is `ok: true`.
+ * - Only targets with the `streaming` capability (and a provider that can stream) are used.
+ * - Failover/retry happens only before the first delta. After it, a failure makes `deltas` throw
+ *   `GatewayStreamError` and `result` resolve `{ ok: false, error: { code: "stream_failed" } }`.
+ *   A reply that completes but fails validation is also `stream_failed` (and `deltas` throws); discard what was shown.
+ */
+export interface GatewayStream<O> {
+  deltas: AsyncGenerator<string, void, void>;
+  result: Promise<CallResult<O>>;
+}
 
 export interface GatewayOptions {
   config: GatewayConfig;
@@ -102,40 +147,130 @@ export function createGateway(opts: GatewayOptions) {
     return (tin * (t.inputCostPerMTok ?? 0) + tout * (t.outputCostPerMTok ?? 0)) / 1_000_000;
   }
 
-  async function call<T extends z.ZodType>(input: CallInput<T>): Promise<CallResult<z.output<T>>> {
-    const tierCfg = config.tiers[input.tier];
-    let candidates = tierCfg.targets.flatMap((target) => {
+  /** Capabilities a call needs: explicit ones plus those implied by attachments (and streaming). */
+  function needed(input: { attachments?: Attachment[] | undefined; needs?: Capability[] | undefined }, streaming: boolean) {
+    const caps = new Set<Capability>(input.needs ?? []);
+    for (const a of input.attachments ?? []) caps.add(a.kind === "image" ? "imageInput" : "documentInput");
+    if (streaming) caps.add("streaming");
+    return [...caps];
+  }
+
+  function attachmentMeta(attachments: Attachment[] | undefined): Pick<RunRecord, "attachments"> {
+    if (!attachments || attachments.length === 0) return {};
+    return {
+      attachments: {
+        count: attachments.length,
+        bytes: attachments.reduce((n, a) => n + Math.floor((a.data.length * 3) / 4) - (a.data.match(/=*$/)?.[0].length ?? 0), 0),
+        mimeTypes: [...new Set(attachments.map((a) => a.mimeType))],
+      },
+    };
+  }
+
+  type Candidate = { target: Target; provider: Provider };
+
+  /** Capability filtering happens first and never touches circuit-breaker state. */
+  function select(
+    tier: Tier,
+    caps: Capability[],
+    streaming: boolean,
+  ): { ok: true; candidates: Candidate[] } | { ok: false; error: GatewayError } {
+    const tierCfg = config.tiers[tier];
+    const capable = tierCfg.targets.filter(
+      (t) =>
+        caps.every((c) => t.capabilities?.[c] === true) && (!streaming || providers.get(t.provider)?.stream !== undefined),
+    );
+    if (tierCfg.targets.length > 0 && capable.length === 0) {
+      const missing = caps.filter((c) => !tierCfg.targets.some((t) => t.capabilities?.[c] === true));
+      const lacking = missing.length > 0 ? missing : caps;
+      return {
+        ok: false,
+        error: {
+          code: "no_capable_target",
+          message: `no target in tier ${tier} supports: ${lacking.join(", ")}`,
+          missing: lacking,
+        },
+      };
+    }
+    let candidates = capable.flatMap((target) => {
       const provider = providers.get(target.provider);
       return provider?.available && isHealthy(target) ? [{ target, provider }] : [];
     });
+    if (candidates.length === 0) {
+      return { ok: false, error: { code: "no_targets", message: `no available targets for tier ${tier}` } };
+    }
     if (tierCfg.strategy === "rotate" && candidates.length > 1) {
-      const n = rotation.get(input.tier) ?? 0;
-      rotation.set(input.tier, n + 1);
+      const n = rotation.get(tier) ?? 0;
+      rotation.set(tier, n + 1);
       const start = n % candidates.length;
       candidates = [...candidates.slice(start), ...candidates.slice(0, start)];
     }
-    const runs: RunRecord[] = [];
-    if (candidates.length === 0) {
-      return { ok: false, error: { code: "no_targets", message: `no available targets for tier ${input.tier}` }, runs };
-    }
+    return { ok: true, candidates };
+  }
 
+  function jsonSchemaOf(input: CallInput<z.ZodType>) {
     const { $schema: _ignored, ...jsonSchema } = z.toJSONSchema(input.schema) as Record<string, unknown>;
     const schemaName = input.role.replace(/[^a-zA-Z0-9_-]/g, "_").slice(0, 64) || "output";
+    return { jsonSchema, schemaName };
+  }
 
-    for (const { target, provider } of candidates) {
+  function providerRequest(
+    input: CallInput<z.ZodType>,
+    target: Target,
+    schema: ReturnType<typeof jsonSchemaOf>,
+  ): ProviderRequest {
+    return {
+      model: target.model,
+      system: input.system,
+      user: input.user,
+      ...(input.attachments && input.attachments.length > 0 && { attachments: input.attachments }),
+      schemaName: schema.schemaName,
+      jsonSchema: schema.jsonSchema,
+      timeoutMs: target.timeoutMs ?? defaultTimeout,
+      maxOutputTokens: target.maxOutputTokens,
+      fetch: opts.fetch,
+    };
+  }
+
+  type Failure = ProviderErrorKind | "invalid_json" | "schema_mismatch";
+
+  /** Parses and validates model text against the schema. Detail has paths and codes only (messages can echo content). */
+  function evaluate<T extends z.ZodType>(
+    schema: T,
+    content: string,
+  ): { output: z.output<T> } | { failKind: Failure; detail: string } {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(content);
+    } catch {
+      return { failKind: "invalid_json", detail: "" };
+    }
+    const v = schema.safeParse(parsed);
+    if (v.success) return { output: v.data };
+    return {
+      failKind: "schema_mismatch",
+      detail: ":" + v.error.issues.map((i) => `${i.path.join(".")}/${i.code}`).slice(0, 5).join(","),
+    };
+  }
+
+  const statusOf = (failKind: Failure): RunStatus =>
+    failKind === "timeout"
+      ? "timed_out"
+      : failKind === "invalid_json" || failKind === "schema_mismatch"
+        ? "invalid_output"
+        : "failed";
+
+  async function call<T extends z.ZodType>(input: CallInput<T>): Promise<CallResult<z.output<T>>> {
+    const sel = select(input.tier, needed(input, false), false);
+    const runs: RunRecord[] = [];
+    if (!sel.ok) return { ok: false, error: sel.error, runs };
+    const schema = jsonSchemaOf(input);
+    const meta = attachmentMeta(input.attachments);
+
+    for (const { target, provider } of sel.candidates) {
       for (let attempt = 0; attempt <= retries; attempt++) {
         if (!tryAcquire(target)) break;
         const started = now();
-        const res = await provider.complete({
-          model: target.model,
-          system: input.system,
-          user: input.user,
-          schemaName,
-          jsonSchema,
-          timeoutMs: target.timeoutMs ?? defaultTimeout,
-          maxOutputTokens: target.maxOutputTokens,
-          fetch: opts.fetch,
-        });
+        const res = await provider.complete(providerRequest(input, target, schema));
         const latencyMs = Math.max(0, now() - started);
         const base = {
           traceId: input.traceId,
@@ -144,9 +279,10 @@ export function createGateway(opts: GatewayOptions) {
           provider: target.provider,
           model: target.model,
           latencyMs,
+          ...meta,
         };
 
-        let failKind: ProviderErrorKind | "invalid_json" | "schema_mismatch" | undefined;
+        let failKind: Failure | undefined;
         let tokensIn = 0;
         let tokensOut = 0;
         let output: z.output<T> | undefined;
@@ -154,23 +290,9 @@ export function createGateway(opts: GatewayOptions) {
         if (res.ok) {
           tokensIn = res.tokensIn;
           tokensOut = res.tokensOut;
-          let parsed: unknown;
-          let jsonOk = true;
-          try {
-            parsed = JSON.parse(res.content);
-          } catch {
-            jsonOk = false;
-          }
-          if (!jsonOk) failKind = "invalid_json";
-          else {
-            const v = input.schema.safeParse(parsed);
-            if (v.success) output = v.data;
-            else {
-              failKind = "schema_mismatch";
-              // paths and codes only: issue messages can echo model/student content
-              detail = ":" + v.error.issues.map((i) => `${i.path.join(".")}/${i.code}`).slice(0, 5).join(",");
-            }
-          }
+          const ev = evaluate(input.schema, res.content);
+          if ("output" in ev) output = ev.output;
+          else ({ failKind, detail } = ev);
         } else {
           failKind = res.kind;
           detail = res.status ? `:${String(res.status)}` : "";
@@ -190,16 +312,10 @@ export function createGateway(opts: GatewayOptions) {
         }
 
         record(target, false);
-        const status: RunStatus =
-          failKind === "timeout"
-            ? "timed_out"
-            : failKind === "invalid_json" || failKind === "schema_mismatch"
-              ? "invalid_output"
-              : "failed";
         const wait = res.ok ? undefined : res.retryAfterMs;
         const run: RunRecord = {
           ...base,
-          status,
+          status: statusOf(failKind),
           tokensIn,
           tokensOut,
           costEstimate: cost(target, tokensIn, tokensOut),
@@ -214,7 +330,148 @@ export function createGateway(opts: GatewayOptions) {
     return { ok: false, error: { code: "all_failed", message: `all targets failed for tier ${input.tier}` }, runs };
   }
 
-  return { call };
+  function stream<T extends z.ZodType>(input: CallInput<T>): GatewayStream<z.output<T>> {
+    let settle!: (r: CallResult<z.output<T>>) => void;
+    const result = new Promise<CallResult<z.output<T>>>((res) => {
+      settle = res;
+    });
+    const runs: RunRecord[] = [];
+
+    async function* deltas(): AsyncGenerator<string, void, void> {
+      const st = { settled: false };
+      const finish = (r: CallResult<z.output<T>>) => {
+        st.settled = true;
+        settle(r);
+      };
+      try {
+        const sel = select(input.tier, needed(input, true), true);
+        if (!sel.ok) {
+          finish({ ok: false, error: sel.error, runs });
+          return;
+        }
+        const schema = jsonSchemaOf(input);
+        const meta = attachmentMeta(input.attachments);
+
+        for (const { target, provider } of sel.candidates) {
+          for (let attempt = 0; attempt <= retries; attempt++) {
+            if (!tryAcquire(target)) break;
+            const started = now();
+            let emitted = false;
+            let text = "";
+            let tokensIn = 0;
+            let tokensOut = 0;
+            let failKind: Failure | undefined;
+            let detail = "";
+            let wait: number | undefined;
+            let completed = false;
+            let drained = false;
+            const gen = (provider.stream as NonNullable<Provider["stream"]>)(providerRequest(input, target, schema));
+            try {
+              for await (const ev of gen) {
+                if (ev.type === "delta") {
+                  emitted = true;
+                  text += ev.text;
+                  yield ev.text;
+                } else if (ev.type === "done") {
+                  tokensIn = ev.tokensIn;
+                  tokensOut = ev.tokensOut;
+                  completed = true;
+                } else {
+                  failKind = ev.kind;
+                  detail = ev.status ? `:${String(ev.status)}` : "";
+                  wait = ev.retryAfterMs;
+                }
+              }
+              drained = true;
+            } finally {
+              if (!drained && !st.settled && !completed && failKind === undefined) {
+                // consumer stopped early: release any half-open trial slot without counting a failure
+                h(target).trial = false;
+                // the provider call was made and billed, so it still gets a record (persisted and counted by callers)
+                const aborted: RunRecord = {
+                  traceId: input.traceId,
+                  role: input.role,
+                  tier: input.tier,
+                  provider: target.provider,
+                  model: target.model,
+                  latencyMs: Math.max(0, now() - started),
+                  ...meta,
+                  status: "failed",
+                  tokensIn,
+                  tokensOut,
+                  costEstimate: cost(target, tokensIn, tokensOut),
+                  error: "aborted",
+                };
+                runs.push(aborted);
+                emit(aborted);
+              }
+              await gen.return();
+            }
+            if (!completed && failKind === undefined) failKind = "network";
+            const base = {
+              traceId: input.traceId,
+              role: input.role,
+              tier: input.tier,
+              provider: target.provider,
+              model: target.model,
+              latencyMs: Math.max(0, now() - started),
+              ...meta,
+            };
+            if (completed) {
+              const ev = evaluate(input.schema, text);
+              if ("output" in ev) {
+                record(target, true);
+                const run: RunRecord = {
+                  ...base,
+                  status: "succeeded",
+                  tokensIn,
+                  tokensOut,
+                  costEstimate: cost(target, tokensIn, tokensOut),
+                };
+                emit(run);
+                finish({ ok: true, output: ev.output, run });
+                return;
+              }
+              failKind = ev.failKind;
+              detail = ev.detail;
+            }
+            record(target, false);
+            const run: RunRecord = {
+              ...base,
+              status: statusOf(failKind as Failure),
+              tokensIn,
+              tokensOut,
+              costEstimate: cost(target, tokensIn, tokensOut),
+              error: (emitted && !completed ? "stream_interrupted:" : "") + String(failKind) + detail,
+              ...(wait === undefined ? {} : { retryAfterMs: wait }),
+            };
+            runs.push(run);
+            emit(run);
+            if (emitted) {
+              // Deltas are already with the caller: no failover, surface the error.
+              const message = `stream failed after first delta in tier ${input.tier}`;
+              finish({ ok: false, error: { code: "stream_failed", message }, runs });
+              throw new GatewayStreamError(message, runs);
+            }
+            if (failKind !== "timeout" && failKind !== "http_5xx") break;
+          }
+        }
+        finish({
+          ok: false,
+          error: { code: "all_failed", message: `all targets failed for tier ${input.tier}` },
+          runs,
+        });
+      } finally {
+        if (!st.settled) {
+          finish({ ok: false, error: { code: "stream_failed", message: "stream closed by consumer" }, runs });
+        }
+      }
+    }
+
+    return { deltas: deltas(), result };
+  }
+
+  return { call, stream };
 }
 
 export type Gateway = ReturnType<typeof createGateway>;

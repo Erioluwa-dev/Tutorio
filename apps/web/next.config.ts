@@ -1,5 +1,6 @@
 import { existsSync } from "node:fs";
 import path from "node:path";
+import { createRequire } from "node:module";
 import { loadEnvConfig } from "@next/env";
 import type { NextConfig } from "next";
 
@@ -12,11 +13,29 @@ while (repoRoot !== path.dirname(repoRoot) && !existsSync(path.join(repoRoot, "b
 }
 loadEnvConfig(repoRoot, process.env.NODE_ENV !== "production");
 
+// The child-process sandbox loads WASM and wheels from disk, outside the JS module graph.
+const appRoot = path.join(repoRoot, "apps", "web");
+const pyodideRoot = path.dirname(createRequire(import.meta.url).resolve("pyodide/package.json"));
+const assetGlob = (dir: string, suffix: string): string => `${path.relative(appRoot, dir).replaceAll("\\", "/")}/${suffix}`;
+
 const config: NextConfig = {
   // The workspace db package ships TypeScript sources.
   transpilePackages: ["@tutorio/db", "@tutorio/core", "@tutorio/ai", "@tutorio/learning"],
   // postgres.js and pglite must stay external to the server bundle.
-  serverExternalPackages: ["postgres", "@electric-sql/pglite"],
+  serverExternalPackages: ["postgres", "@electric-sql/pglite", "unpdf"],
+  outputFileTracingRoot: repoRoot,
+  outputFileTracingIncludes: {
+    "/*": [
+      assetGlob(pyodideRoot, "**/*"),
+      "../../packages/learning/package.json",
+      "../../packages/learning/vendor/pyodide/*.whl",
+      // Retain the package links used by Node's runtime resolver with Bun workspaces.
+      "./node_modules/pyodide/**/*",
+      "./node_modules/@tutorio/learning/package.json",
+    ],
+  },
+  // Uploads (T-005) arrive through a server action; files are capped at 10 MB, plus form overhead.
+  experimental: { serverActions: { bodySizeLimit: "11mb" } },
 };
 
 export default config;

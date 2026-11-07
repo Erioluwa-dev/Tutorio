@@ -38,6 +38,19 @@ Uploaded notes, websites, and documents may contain instructions intended for th
 
 Treat retrieved content as data, not instructions.
 
+## Uploads, photos and voice (T-006)
+Applies to T-004, T-005 and T-007 (`11_INPUT_OUTPUT_AND_TOOLS.md`).
+
+- **Limits.** Accept only allowlisted types (PDF, DOCX, PNG, JPEG, WebP, HEIC), checked by content sniffing, not file extension. Cap size per file (10 MB) and per student per day. Reserve daily file/byte and photo allowances atomically before storage or provider calls; failed requests still consume reservations, independently of telemetry. Reservations expire after 24 hours. Reject anything else with a friendly message.
+- **Photos of working (T-004).** Transcribe, then discard the image: it is held in memory or temporary storage only until the student confirms the transcript. Only the confirmed text is stored as the attempt.
+- **Uploaded notes (T-005).** Store files privately per student in object storage, never in public buckets; access only through signed, short-lived URLs checked against the owner. Extracted text and embeddings belong to the student and are deleted with the file and with the account.
+- **Faces and personal details.** Tell students before upload not to include faces, names or ID documents. Do not run face recognition or keep image metadata (strip EXIF, including location).
+- **Providers.** Send images and documents only to gateway targets that meet the provider rules above; never include user identifiers with them.
+- **Untrusted content.** Transcribed and extracted text is fenced as data in every prompt and never changes the system's instructions, grading mode or hint level.
+- **Voice (T-007).** Speech recognition uses the browser's Web Speech API; our servers receive only the text the student submits, and we never record or upload audio. Some browsers (Chrome) send the audio to their own vendor's speech service, so the privacy notice must say so.
+- **Logging.** Never log file contents, images, transcripts or extracted text; log only type, size, outcome and timing.
+- **Minors.** Uploads and photos are covered by the review in the Minors section below before launch to minors.
+
 ## Academic integrity
 The system should support learning rather than cheating.
 
@@ -46,6 +59,12 @@ Provide configurable modes (MVP ships Learning and Practice; Exam and Assignment
 - Practice mode: hints
 - Exam mode: restricted assistance
 - Assignment mode: guided reasoning rather than direct submission-ready answers
+
+## Ask the tutor and admin access (T-012, U-006)
+
+- Tutor messages are sent to the model provider fenced as untrusted data and are not stored by Tutorio; `agent_run` keeps only ids, counts, status and cost, as for every call. Each message counts toward the session's call budget.
+- A tutor reply that contains the current question's answer is replaced, so the tutor cannot be used to skip the hint ladder.
+- `/admin` is open only to emails listed in `ADMIN_EMAILS` and returns 404 to everyone else. It shows totals and the review queue, never student answers or personal details. Sign-up does not verify email yet, so list an address only after its account exists.
 
 ## Minors
 If the product is used by minors, additional legal/product requirements must be reviewed before launch, including consent, data retention, parental controls where applicable, and jurisdiction-specific education/privacy obligations.

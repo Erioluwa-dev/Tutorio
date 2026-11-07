@@ -4,7 +4,8 @@
   "private": true,
   "scripts": {
     "dev": "next dev",
-    "build": "next build",
+    "build": "bun run --filter @tutorio/learning wheels:check && next build",
+    "check:sandbox-package": "bun scripts/check-sandbox-package.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint -c ../../eslint.config.mjs --ignore-pattern .next/ --ignore-pattern next-env.d.ts .",
     "test": "bun test"

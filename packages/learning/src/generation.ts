@@ -18,7 +18,7 @@ import {
 import {
   addCurriculumAliases,
   appendQuestions,
-  countCurriculaCreatedBy,
+  reserveCourseGeneration,
   createCurriculumIfAbsent,
   findCurriculumSlugByAlias,
   isUsableTemplateStatus,
@@ -33,7 +33,7 @@ import { templatedDrafts } from "./templates";
 import type { Result } from "./types";
 
 export interface GenerationLimits {
-  /** New courses one student may trigger per rolling 24 hours; reusing an existing course is free. */
+  /** Generation attempts per rolling 24 hours, including failures/refusals; known aliases are free. */
   perUserPerDay: number;
   /** Domains whose generated courses have been approved for students (D-8). */
   enabledDomains: readonly Domain[];
@@ -133,9 +133,10 @@ async function buildCourse(env: Env, userId: string, request: TopicRequest, limi
   const known = await findCurriculumSlugByAlias(env.db, requestKey);
   if (known !== null) return ok(known);
 
-  const since = new Date(env.now().getTime() - DAY_MS);
-  if ((await countCurriculaCreatedBy(env.db, userId, since)) >= limits.perUserPerDay) {
-    return fail("generation_limit", "daily limit for new courses reached");
+  const now = env.now();
+  const since = new Date(now.getTime() - DAY_MS);
+  if (!(await reserveCourseGeneration(env.db, userId, since, limits.perUserPerDay, now))) {
+    return fail("generation_limit", "course generation attempt limit reached for the last 24 hours");
   }
 
   const spend = { tokens: 0, calls: 0, maxTokens: limits.budget.maxTokensPerCourse, maxCalls: limits.budget.maxCallsPerCourse };

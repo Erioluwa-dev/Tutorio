@@ -18,6 +18,10 @@ export type TeacherExplanation = z.infer<typeof TeacherExplanationSchema>;
 export const TeacherHintSchema = contract(z.object({ hint: z.string().min(1) }));
 export type TeacherHint = z.infer<typeof TeacherHintSchema>;
 
+/** One Socratic Tutor turn: a guiding reply, never the answer (see 03_AI_ORCHESTRATION.md). */
+export const TutorReplySchema = contract(z.object({ reply: z.string().min(1) }));
+export type TutorReply = z.infer<typeof TutorReplySchema>;
+
 /** Per-criterion verdicts only: the grade itself is computed in code by `gradeFromRubric`. */
 export const EvaluatorSchema = contract(
   z.object({
@@ -182,6 +186,7 @@ export const ROLES = {
   factExaminer: "fact_examiner",
   entailment: "entailment_judge",
   solver: "solver",
+  tutor: "tutor.socratic",
 } as const;
 
 /** Evaluator confidence below this escalates once, then yields insufficient_evidence. */

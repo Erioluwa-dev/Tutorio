@@ -1,7 +1,7 @@
 import type { Gateway } from "@tutorio/ai";
-import type { AnswerType, LearningGoal, Level, MasteryState, NextActionKind, StudyNoteContent, VisualSpec } from "@tutorio/core";
+import type { AnswerType, LearningGoal, MathChecker, Level, MasteryState, NextActionKind, StudyNoteContent, VisualSpec } from "@tutorio/core";
 import type { Db } from "@tutorio/db";
-import type { RunBuffer } from "./env";
+import type { ProseSink, RunBuffer } from "./env";
 import type { GenerationLimits, GenerationStats } from "./generation";
 import type { CodeRunner } from "./sandbox";
 
@@ -9,7 +9,7 @@ export type Confidence = "low" | "medium" | "high";
 export type AttemptOutcome = "correct" | "partially_correct" | "incorrect" | "insufficient_evidence";
 
 /** Only the call surface is needed, so tests can pass a scripted fake. */
-export type LlmGateway = Pick<Gateway, "call">;
+export type LlmGateway = Pick<Gateway, "call"> & Partial<Pick<Gateway, "stream">>;
 
 export interface LearningLimits {
   /** Gateway calls (a call with provider failover counts once). Default 60. */
@@ -28,6 +28,8 @@ export interface LearningServiceOptions {
   generation?: Partial<GenerationLimits>;
   /** Sandbox for verifying generated code questions by running them; without one they rely on the independent solve. */
   codeRunner?: CodeRunner | null;
+  /** Maths equivalence checker for exact-value answers; build one with `createMathChecker(codeRunner)`. */
+  mathChecker?: MathChecker | null;
   /** Statistics for every topic request; used by the generation benchmark. */
   onGenerationStats?: (stats: GenerationStats) => void;
 }
@@ -47,7 +49,8 @@ export type LearningErrorCode =
   | "generation_failed"
   | "generation_limit"
   | "notes_locked"
-  | "notes_limit";
+  | "notes_limit"
+  | "tutor_unavailable";
 
 export interface LearningError {
   code: LearningErrorCode;
@@ -77,6 +80,8 @@ export interface QuestionView {
   /** Hints already shown, so a reload renders the same ladder. */
   hints: { level: number; text: string }[];
   maxHintLevel: 5;
+  /** Show the optional "Show your working" field (exact-value maths questions). */
+  acceptsWorking: boolean;
 }
 
 export interface AttemptEvidence {
@@ -119,6 +124,8 @@ export interface TeachingView extends ViewBase {
   explanation: string;
   /** True when the explanation is the stored concept description rather than generated text. */
   fallback: boolean;
+  /** True while the explanation has not been generated yet; the client streams it from the teach endpoint. */
+  pending: boolean;
 }
 
 export interface PracticeQuestionView extends ViewBase {
@@ -145,6 +152,8 @@ export interface ReteachView extends ViewBase {
   kind: "reteach";
   explanation: string;
   fallback: boolean;
+  /** As for `TeachingView`. */
+  pending: boolean;
 }
 
 export interface PrerequisiteCheckView extends ViewBase {
@@ -296,12 +305,24 @@ export interface SubmitAnswerInput {
   selfReportedConfidence: Confidence;
   /** The student chose "I don't know" instead of guessing. */
   dontKnow?: boolean;
+  /** Optional working, one step per line (T-010). Checked line by line; it never changes a correct final answer. */
+  working?: string | undefined;
 }
 
 export interface RequestHintInput {
   questionId: string;
   /** Required for level 5, which shows the full solution. */
   confirmFullSolution?: boolean;
+}
+
+/** One message to the Socratic Tutor, with the conversation so far (kept by the client; nothing is stored). */
+export interface AskTutorInput {
+  message: string;
+  history: { from: "student" | "tutor"; text: string }[];
+}
+
+export interface TutorReplyResult {
+  reply: string;
 }
 
 export interface StudyNoteView {
@@ -312,6 +333,10 @@ export interface StudyNoteView {
   updatedAt: string;
 }
 
+export interface ContinueOptions {
+  deferExplanation?: boolean;
+}
+
 export interface LearningService {
   startCourse(userId: string, input: StartCourseInput): Promise<Result<string>>;
   /** Finds or generates a course for any topic (D-8); the target is the topic's own concept. */
@@ -320,7 +345,20 @@ export interface LearningService {
   getView(userId: string, sessionId: string): Promise<Result<SessionView>>;
   submitAnswer(userId: string, sessionId: string, input: SubmitAnswerInput): Promise<Result<SessionView>>;
   requestHint(userId: string, sessionId: string, input: RequestHintInput): Promise<Result<HintResult>>;
-  continue(userId: string, sessionId: string): Promise<Result<SessionView>>;
+  /** The Socratic Tutor: guiding questions about the current concept and question, never the answer. */
+  askTutor(userId: string, sessionId: string, input: AskTutorInput): Promise<Result<TutorReplyResult>>;
+  /**
+   * With `deferExplanation`, a step that ends in a teaching or re-teaching screen is saved with the explanation
+   * still pending (no model call yet); `streamExplanation` then produces it while the student watches.
+   */
+  continue(userId: string, sessionId: string, opts?: ContinueOptions): Promise<Result<SessionView>>;
+  /**
+   * Generates the pending explanation of a teaching or re-teaching step, passing its prose to `sink` as it
+   * arrives, then validates and saves it exactly as a non-streamed explanation. A reply that fails validation
+   * (or the answer-leak check) is retracted through `sink.onDiscard` and replaced by the usual fallback text.
+   * Does nothing when the step has no pending explanation, and saves nothing if `sink.signal` aborts.
+   */
+  streamExplanation(userId: string, sessionId: string, sink: ProseSink): Promise<Result<SessionView>>;
   pause(userId: string, sessionId: string): Promise<Result<SessionView>>;
   resume(userId: string, sessionId: string): Promise<Result<SessionView>>;
   getDashboard(userId: string): Promise<Dashboard>;

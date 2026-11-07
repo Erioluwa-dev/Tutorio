@@ -1,6 +1,9 @@
 import {
   createSession as newSessionState,
-  gradeDeterministic,
+  firstInvalidStep,
+  gradeAnswer,
+  gradeWorking,
+  invalidStepNote,
   selectDiagnostic,
   TopicRequestSchema,
   transition,
@@ -37,9 +40,11 @@ import {
 import {
   conceptOf,
   diagnose,
+  wrongFormDiagnosis,
   DONT_KNOW_RESPONSE,
   dontKnowDiagnosis,
   generateHint,
+  generateTutorReply,
   generateReteach,
   generateTeaching,
   gradeFreeText,
@@ -47,7 +52,7 @@ import {
   type Diagnosis,
   type FreeTextGrade,
 } from "./content";
-import { curriculumLoader, fail, ok, type Env, type Scope } from "./env";
+import { curriculumLoader, fail, ok, type Env, type ProseSink, type Scope } from "./env";
 import { cleared, emptyExt, readExt, withExt, type Ext } from "./ext";
 import {
   applyFor,
@@ -63,9 +68,12 @@ import {
   type MasteryMap,
 } from "./progress";
 import type {
+  AttemptOutcome,
+  ContinueOptions,
   Dashboard,
   DashboardCourse,
   HintResult,
+  TutorReplyResult,
   LearningError,
   LearningService,
   LearningServiceOptions,
@@ -73,9 +81,9 @@ import type {
   SessionView,
   StudyNoteView,
 } from "./types";
-import { buildView } from "./view";
+import { acceptsWorking, buildView } from "./view";
 import { courseForTopic, DEFAULT_GENERATION_LIMITS, topUpConcept, type GenerationLimits } from "./generation";
-import { buildNote, currentHash } from "./notes/service";
+import { buildNote, currentHash, refreshNoteEvidence } from "./notes/service";
 import { noteMarkdown } from "./notes/markdown";
 
 const DEFAULT_MAX_LLM_CALLS = 60;
@@ -139,6 +147,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     curriculum: courses.load,
     forgetCurriculum: courses.forget,
     codeRunner: opts.codeRunner ?? null,
+    mathChecker: opts.mathChecker ?? null,
     onGenerationStats: opts.onGenerationStats,
   };
 
@@ -196,16 +205,17 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
 
   // ---------- step builders (may call the LLM; never write) ----------
 
-  async function teachingStep(ctx: Ctx, scope: Scope, state: SessionState, conceptId: string): Promise<Step> {
+  async function teachingStep(ctx: Ctx, scope: Scope, state: SessionState, conceptId: string, defer = false): Promise<Step> {
     const concept = conceptOf(ctx.curriculum, conceptId);
     if (concept === null) throw new Error(`unknown concept ${conceptId}`);
-    const t = await generateTeaching(env, scope, ctx.curriculum, concept);
+    // Deferred: the explanation is generated and streamed once the screen is showing (`streamExplanation`).
+    const t = defer ? { text: "", fallback: false, pending: true } : await generateTeaching(env, scope, ctx.curriculum, concept);
     const next: SessionState = { ...state, concept_id: conceptId };
     return {
       state: next,
       ext: {
         ...cleared(ctx.ext),
-        teaching: { conceptId, text: t.text, fallback: t.fallback },
+        teaching: { conceptId, text: t.text, fallback: t.fallback, ...("pending" in t && { pending: true }) },
         taught: ctx.ext.taught.includes(conceptId) ? ctx.ext.taught : [...ctx.ext.taught, conceptId],
       },
       taught: conceptId,
@@ -420,13 +430,34 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     return viewOf(userId, sessionId);
   }
 
-  async function grade(scope: Scope, q: Question, response: string): Promise<FreeTextGrade & { gradedBy: "deterministic" | "llm" }> {
-    const det = gradeDeterministic(q, response);
+  async function grade(
+    scope: Scope,
+    q: Question,
+    response: string,
+  ): Promise<FreeTextGrade & { gradedBy: "deterministic" | "llm"; wrongForm?: true }> {
+    // Exact answers (including maths and code) are decided by code and tools, never by an LLM.
+    const det = await gradeAnswer(q, response, { mathChecker: env.mathChecker ?? null, codeExecutor: env.codeRunner });
     if (det.kind === "graded") {
-      return { outcome: det.outcome, reasoningQuality: null, right: null, wrong: null, misconceptionId: null, gradedBy: "deterministic" };
+      return {
+        outcome: det.outcome,
+        reasoningQuality: null,
+        right: det.right ?? null,
+        wrong: det.note ?? null,
+        misconceptionId: null,
+        gradedBy: "deterministic",
+        ...(det.wrongForm === true && { wrongForm: true as const }),
+      };
     }
     // Sessions have no exam mode yet (post-MVP); exam preparation will pass "exam" for stricter grading.
     return { ...(await gradeFreeText(env, scope, q, response, "learning")), gradedBy: "llm" };
+  }
+
+  /** What went wrong, with the first working step that does not follow named. A correct answer only gets the step note. */
+  function wrongText(outcome: AttemptOutcome, wrong: string | null, stepNote: string | null): string | null {
+    if (outcome === "correct") {
+      return stepNote === null ? null : `Your answer is right, but check your working: ${stepNote.charAt(0).toLowerCase()}${stepNote.slice(1)}`;
+    }
+    return [wrong ?? "Your answer did not match what the question asks for.", stepNote].filter((x) => x !== null).join(" ");
   }
 
   async function submitAnswer(
@@ -462,14 +493,21 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     if (concept === null) return fail("not_found", "concept not found");
 
     const scope = scopeFor(ctx);
-    const graded = dontKnow ? DONT_KNOW_GRADE : await grade(scope, q, response);
+    // The final answer and the working are checked independently (two sandbox runs side by side); working only adds notes.
+    const wantsWorking = !dontKnow && input.working !== undefined && acceptsWorking(q);
+    const [graded, working] = dontKnow
+      ? [DONT_KNOW_GRADE, null]
+      : await Promise.all([grade(scope, q, response), wantsWorking ? gradeWorking(q, response, input.working ?? "", env.mathChecker) : Promise.resolve(null)]);
     const outcome = graded.outcome;
+    const badStep = firstInvalidStep(working);
     const hintLevel = status === "DIAGNOSTIC" ? 0 : maxHint(ctx.ext);
     const diagnosis: Diagnosis | null = dontKnow
       ? dontKnowDiagnosis(q, concept)
-      : outcome === "incorrect" || outcome === "partially_correct"
-        ? await diagnose(env, scope, ctx.curriculum, concept, q, response, status !== "DIAGNOSTIC", graded.misconceptionId)
-        : null;
+      : "wrongForm" in graded
+        ? wrongFormDiagnosis()
+        : outcome === "incorrect" || outcome === "partially_correct"
+          ? await diagnose(env, scope, ctx.curriculum, concept, q, response, status !== "DIAGNOSTIC", graded.misconceptionId, working)
+          : null;
 
     const isLastDiagnostic = status === "DIAGNOSTIC" && diag !== null && diag.index + 1 >= diag.items.length;
     const next: Step | null = isLastDiagnostic
@@ -498,6 +536,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
         maxHintLevel: hintLevel,
         selfReportedConfidence: input.selfReportedConfidence,
         ...(graded.reasoningQuality !== null && { reasoningQuality: graded.reasoningQuality }),
+        ...(working !== null && { working }),
       });
       if (attempt === null) throw new Error("attempt could not be recorded for an owned session");
       if (hintLevel > 0) await attachHintsToAttempt(tx, userId, { sessionId, questionId: q.id, attemptId: attempt.id });
@@ -546,7 +585,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
 
       const nextState = step(state, { type: "answer_submitted", outcome });
       const right = outcome === "correct" ? (graded.right ?? "Your answer is correct.") : (graded.right ?? (outcome === "partially_correct" ? "Part of your answer is right." : null));
-      const wrong = outcome === "correct" ? null : (graded.wrong ?? "Your answer did not match what the question asks for.");
+      const wrong = wrongText(outcome, graded.wrong, badStep === null ? null : invalidStepNote(badStep));
       return {
         state: nextState,
         ext: {
@@ -607,28 +646,118 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     return committed;
   }
 
-  async function continueSession(userId: string, sessionId: string): Promise<Result<SessionView>> {
+  // States with a concept on screen and no answer being graded; paused and finished sessions have nothing to discuss.
+  const TUTOR_STATES = new Set(["TEACHING", "PRACTICE", "TRANSFER", "FEEDBACK", "RETEACH", "PREREQUISITE_CHECK"]);
+  const MAX_TUTOR_MESSAGE_CHARS = 1000;
+  const MAX_TUTOR_HISTORY = 10;
+
+  async function askTutor(
+    userId: string,
+    sessionId: string,
+    input: Parameters<LearningService["askTutor"]>[2],
+  ): Promise<Result<TutorReplyResult>> {
+    const message = input.message.trim();
+    if (message === "" || message.length > MAX_TUTOR_MESSAGE_CHARS) return fail("invalid_input", "the message is empty or too long");
+    const loaded = await loadCtx(userId, sessionId);
+    if (!loaded.ok) return loaded;
+    const ctx = loaded.value;
+    const state = ctx.stored.state;
+    if (!TUTOR_STATES.has(state.status)) return fail("invalid_action", `the tutor is not available while ${state.status}`);
+    const concept = conceptOf(ctx.curriculum, state.concept_id);
+    if (concept === null) return fail("not_found", "concept not found");
+    const eq = ctx.ext.question;
+    const question = eq === null ? null : (ctx.curriculum.questions.find((x) => x.id === eq.id) ?? null);
+    // Client-held history is only conversational context: it is capped and fenced, and never trusted for state.
+    const history = input.history
+      .slice(-MAX_TUTOR_HISTORY)
+      .map((t) => ({ from: t.from, text: t.text.slice(0, MAX_TUTOR_MESSAGE_CHARS) }));
+    const reply = await generateTutorReply(env, scopeFor(ctx), concept, question, history, message);
+    if (reply === null) return fail("tutor_unavailable", "the tutor is not available right now");
+    return ok({ reply });
+  }
+
+  async function continueSession(userId: string, sessionId: string, opts: ContinueOptions = {}): Promise<Result<SessionView>> {
     const loaded = await loadCtx(userId, sessionId);
     if (!loaded.ok) return loaded;
     const ctx = loaded.value;
     const scope = scopeFor(ctx);
     const state = ctx.stored.state;
 
-    const built = await buildContinue(ctx, scope, state);
+    const built = await buildContinue(ctx, scope, state, opts.deferExplanation === true);
     if (!("state" in built)) return built;
     return commitStep(ctx, scope, built);
+  }
+
+  // Explanations being generated in this process, by session. A duplicate request (double click, second tab,
+  // retry) waits for the first instead of paying for a second Teacher call. Across processes the commit's
+  // version check still keeps one result; only the cost of a duplicate call is not prevented there.
+  const generating = new Map<string, Promise<Result<SessionView>>>();
+
+  /** Produces the explanation a deferred step is waiting for, streaming its prose to `sink`. */
+  async function streamExplanation(userId: string, sessionId: string, sink: ProseSink): Promise<Result<SessionView>> {
+    const key = `${userId}:${sessionId}`;
+    const inFlight = generating.get(key);
+    if (inFlight !== undefined) {
+      // Wait for the first, then look again: if it committed, nothing is pending and the saved view comes back
+      // without a model call; if it was abandoned (the student reloaded), this request generates it instead.
+      await inFlight.catch(() => undefined);
+      if (sink.signal?.aborted === true) return viewOf(userId, sessionId);
+      return streamExplanation(userId, sessionId, sink);
+    }
+    const run = streamExplanationOnce(userId, sessionId, sink);
+    generating.set(key, run);
+    try {
+      return await run;
+    } finally {
+      generating.delete(key);
+    }
+  }
+
+  async function streamExplanationOnce(userId: string, sessionId: string, sink: ProseSink): Promise<Result<SessionView>> {
+    const loaded = await loadCtx(userId, sessionId);
+    if (!loaded.ok) return loaded;
+    const ctx = loaded.value;
+    const scope = scopeFor(ctx);
+    const state = ctx.stored.state;
+    let ext: Ext;
+    if (state.status === "TEACHING" && ctx.ext.teaching?.pending === true) {
+      const concept = conceptOf(ctx.curriculum, ctx.ext.teaching.conceptId);
+      if (concept === null) return fail("not_found", "concept not found");
+      const t = await generateTeaching(env, scope, ctx.curriculum, concept, sink);
+      ext = { ...ctx.ext, teaching: { conceptId: concept.id, text: t.text, fallback: t.fallback } };
+    } else if (state.status === "RETEACH" && ctx.ext.reteach?.pending !== undefined) {
+      const pending = ctx.ext.reteach.pending;
+      const concept = conceptOf(ctx.curriculum, state.concept_id);
+      if (concept === null) return fail("not_found", "concept not found");
+      const q = ctx.curriculum.questions.find((x) => x.id === pending.questionId);
+      const r =
+        q === undefined
+          ? { text: concept.description, fallback: true }
+          : await generateReteach(env, scope, ctx.curriculum, concept, q, pending.response, pending, sink);
+      ext = { ...ctx.ext, reteach: { text: r.text, fallback: r.fallback } };
+    } else {
+      // Nothing pending (another tab finished it, or the step moved on): the client just shows what is saved.
+      return ok(await buildView(env, ctx));
+    }
+    // The student left mid-stream: keep the step pending so the next visit generates it again.
+    if (sink.signal?.aborted === true) return ok(await buildView(env, ctx));
+    return commitStep(ctx, scope, { state, ext });
   }
 
   async function buildContinue(
     ctx: Ctx,
     scope: Scope,
     state: SessionState,
+    defer: boolean,
   ): Promise<Step | { ok: false; error: LearningError }> {
     const invalid = fail("invalid_action", `nothing to continue from ${state.status}`);
     switch (state.status) {
       case "TEACHING":
+        // An explanation still being generated must be finished (or fall back) before the student moves on.
+        if (ctx.ext.teaching?.pending === true) return invalid;
         return questionStep(ctx, scope, step(state, { type: "teaching_done" }), "practice");
       case "RETEACH":
+        if (ctx.ext.reteach?.pending !== undefined) return invalid;
         return questionStep(ctx, scope, step(state, { type: "reteach_done" }), "retry");
       case "PRACTICE":
       case "TRANSFER": {
@@ -637,11 +766,11 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
         return questionStep(ctx, scope, state, eq.purpose);
       }
       case "FEEDBACK":
-        return continueFromFeedback(ctx, scope, state);
+        return continueFromFeedback(ctx, scope, state, defer);
       case "PREREQUISITE_CHECK": {
         const target = ctx.ext.prerequisite?.conceptId ?? state.concept_id;
         const next = step(state, { type: "prerequisite_check_done", concept_id: target });
-        return teachingStep(ctx, scope, next, target);
+        return teachingStep(ctx, scope, next, target, defer);
       }
       case "NEXT_ACTION":
       case "MASTERY_UPDATE": {
@@ -657,7 +786,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
           return { state: step(from, { type: "next_action_chosen", action: "complete" }), ext: cleared(ctx.ext) };
         }
         const chosen = step(from, { type: "next_action_chosen", action: route.kind, concept_id: route.conceptId });
-        return route.kind === "teach" ? teachingStep(ctx, scope, chosen, route.conceptId) : questionStep(ctx, scope, chosen, "practice");
+        return route.kind === "teach" ? teachingStep(ctx, scope, chosen, route.conceptId, defer) : questionStep(ctx, scope, chosen, "practice");
       }
       case "CREATED":
       case "DIAGNOSTIC":
@@ -667,7 +796,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     }
   }
 
-  async function continueFromFeedback(ctx: Ctx, scope: Scope, state: SessionState): Promise<Step> {
+  async function continueFromFeedback(ctx: Ctx, scope: Scope, state: SessionState, defer: boolean): Promise<Step> {
     const fb = ctx.ext.feedback;
     const from = state.feedback?.from ?? "practice";
     if (from === "transfer") {
@@ -696,10 +825,12 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     if (concept === null || fb === null || q === undefined) {
       return { state: next, ext: { ...cleared(ctx.ext), reteach: { text: concept?.description ?? "", fallback: true } } };
     }
-    const text = await generateReteach(env, scope, ctx.curriculum, concept, q, fb.response, {
-      errorType: fb.errorType ?? "unknown",
-      explanation: fb.why ?? "The answer was not correct.",
-    });
+    const diagnosis = { errorType: fb.errorType ?? "unknown", explanation: fb.why ?? "The answer was not correct." };
+    if (defer) {
+      const pending = { questionId: q.id, response: fb.response, ...diagnosis };
+      return { state: next, ext: { ...cleared(ctx.ext), reteach: { text: "", fallback: false, pending } } };
+    }
+    const text = await generateReteach(env, scope, ctx.curriculum, concept, q, fb.response, diagnosis);
     return { state: next, ext: { ...cleared(ctx.ext), reteach: text } };
   }
 
@@ -733,7 +864,8 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     const concept = conceptOf(ctx.value.curriculum, conceptId);
     if (concept === null) return fail("not_found", "concept not found");
     const hash = await currentHash(env, userId, ctx.value.curriculum, concept);
-    return ok({ conceptName: concept.name, content: stored.content, visual: stored.visual, outOfDate: stored.groundedHash !== hash, updatedAt: stored.updatedAt.toISOString() });
+    const content = await refreshNoteEvidence(env, userId, ctx.value.curriculum, concept, stored.content);
+    return ok({ conceptName: concept.name, content, visual: stored.visual, outOfDate: stored.groundedHash !== hash, updatedAt: stored.updatedAt.toISOString() });
   }
 
   async function buildNoteView(userId: string, courseId: string, conceptId: string, force: boolean): Promise<Result<StudyNoteView>> {
@@ -748,11 +880,13 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
         : fail("notes_limit", "daily notes limit reached; try again tomorrow");
     }
     const stored = await loadStudyNote(db, userId, conceptId);
-    if (stored === null) {
-      return ok({ conceptName: concept.name, content: built.note.content, visual: built.note.visual, outOfDate: false, updatedAt: env.now().toISOString() });
-    }
-    const hash = await currentHash(env, userId, ctx.value.curriculum, concept);
-    return ok({ conceptName: concept.name, content: stored.content, visual: stored.visual, outOfDate: stored.groundedHash !== hash, updatedAt: stored.updatedAt.toISOString() });
+    return ok({
+      conceptName: concept.name,
+      content: built.note.content,
+      visual: built.note.visual,
+      outOfDate: built.note.outOfDate,
+      updatedAt: (stored?.updatedAt ?? env.now()).toISOString(),
+    });
   }
 
   async function exportStudyNote(
@@ -760,13 +894,11 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     courseId: string,
     conceptId: string,
   ): Promise<Result<{ title: string; markdown: string }>> {
-    const ctx = await notesContext(userId, courseId, conceptId);
-    if (!ctx.ok) return ctx;
-    const concept = conceptOf(ctx.value.curriculum, conceptId);
-    if (concept === null) return fail("not_found", "concept not found");
-    const stored = await loadStudyNote(db, userId, conceptId);
-    if (stored === null) return fail("not_found", "no study notes for this concept yet");
-    return ok({ title: `${concept.name} study notes`, markdown: noteMarkdown(concept.name, stored.content, stored.visual) });
+    const result = await getStudyNoteView(userId, courseId, conceptId);
+    if (!result.ok) return result;
+    const note = result.value;
+    if (note === null) return fail("not_found", "no study notes for this concept yet");
+    return ok({ title: `${note.conceptName} study notes`, markdown: noteMarkdown(note.conceptName, note.content, note.visual) });
   }
 
   async function dashboardCourse(
@@ -911,7 +1043,9 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     getView,
     submitAnswer,
     requestHint,
+    askTutor,
     continue: continueSession,
+    streamExplanation,
     pause: (userId, sessionId) => pauseResume(userId, sessionId, "pause"),
     resume: (userId, sessionId) => pauseResume(userId, sessionId, "resume"),
     getDashboard,

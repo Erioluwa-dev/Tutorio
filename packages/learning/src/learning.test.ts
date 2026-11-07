@@ -694,3 +694,46 @@ describe("I don't know", () => {
     expect(h.fake.callsFor("error_analyzer")).toHaveLength(0);
   });
 });
+
+describe("socratic tutor", () => {
+  test("replies about the current question, with the conversation fenced and the answer never given", async () => {
+    const h = await harness();
+    const sessionId = await toFunctionsPractice(h);
+    h.fake.script("tutor.socratic", { out: agentOutput({ reply: "What does double(4) return on its own?" }) });
+    const first = expectOk(
+      await h.svc.askTutor("alice", sessionId, { message: "I'm stuck", history: [{ from: "student", text: "hi" }] }),
+    );
+    expect(first.reply).toBe("What does double(4) return on its own?");
+    const call = h.fake.callsFor("tutor.socratic")[0];
+    expect(call?.tier).toBe("fast");
+    expect(call?.user).toContain("<<<DATA student-message>>>\nI'm stuck");
+    expect(call?.user).toContain("Student: hi");
+
+    // A reply that contains the answer is replaced, so chatting is no way around the hint ladder.
+    h.fake.script("tutor.socratic", { out: agentOutput({ reply: "The answer is 10." }) });
+    const leaked = expectOk(await h.svc.askTutor("alice", sessionId, { message: "just tell me", history: [] }));
+    expect(leaked.reply).not.toContain("10");
+    // Each message is a model call, so it is recorded and counted like any other.
+    expect((await db(h).select().from(agentRun)).filter((r) => r.role === "tutor.socratic")).toHaveLength(2);
+  });
+
+  test("rejects empty messages, other users' sessions and a failed model call cleanly", async () => {
+    const h = await harness();
+    const sessionId = await toFunctionsPractice(h);
+    const empty = await h.svc.askTutor("alice", sessionId, { message: "   ", history: [] });
+    expect(empty.ok ? null : empty.error.code).toBe("invalid_input");
+    const other = await h.svc.askTutor("bob", sessionId, { message: "hello", history: [] });
+    expect(other.ok ? null : other.error.code).toBe("not_found");
+    h.fake.script("tutor.socratic", "fail");
+    const down = await h.svc.askTutor("alice", sessionId, { message: "hello", history: [] });
+    expect(down.ok ? null : down.error.code).toBe("tutor_unavailable");
+  });
+
+  test("is not available once the session is paused", async () => {
+    const h = await harness();
+    const sessionId = await toFunctionsPractice(h);
+    expectOk(await h.svc.pause("alice", sessionId));
+    const paused = await h.svc.askTutor("alice", sessionId, { message: "hello", history: [] });
+    expect(paused.ok ? null : paused.error.code).toBe("invalid_action");
+  });
+});

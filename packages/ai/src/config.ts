@@ -1,6 +1,14 @@
 export type Tier = "fast" | "standard" | "reasoning" | "verifier";
 export type ProviderName = "openrouter" | "gemini" | "cleanapis";
 
+/** What a target's model can do beyond plain text in / JSON out. Absent means unsupported. */
+export interface TargetCapabilities {
+  imageInput?: boolean;
+  documentInput?: boolean;
+  streaming?: boolean;
+}
+export type Capability = keyof TargetCapabilities;
+
 export interface Target {
   provider: ProviderName;
   model: string;
@@ -9,6 +17,7 @@ export interface Target {
   maxOutputTokens?: number;
   inputCostPerMTok?: number;
   outputCostPerMTok?: number;
+  capabilities?: TargetCapabilities;
 }
 
 export interface TierConfig {

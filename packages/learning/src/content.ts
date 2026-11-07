@@ -1,4 +1,4 @@
-import { gradeFromRubric, type Concept, type Curriculum, type GradingMode, type MisconceptionType, type Question } from "@tutorio/core";
+import { gradeFromRubric, type Concept, type Curriculum, type GradingMode, type MisconceptionType, type Question, type WorkingRecord } from "@tutorio/core";
 import { listMasteryAttempts, listStudentMisconceptions } from "@tutorio/db";
 import {
   ErrorAnalyzerSchema,
@@ -7,10 +7,11 @@ import {
   ROLES,
   TeacherExplanationSchema,
   TeacherHintSchema,
+  TutorReplySchema,
   type ErrorType,
 } from "./agents";
 import { genericHint, leaksAnswer, matchMisconception, revealedSolution } from "./checks";
-import { runAgent, type Env, type Scope } from "./env";
+import { runAgent, runAgentStreaming, type Env, type ProseSink, type Scope } from "./env";
 import { masteryMap } from "./progress";
 import {
   errorAnalyzerPrompt,
@@ -18,7 +19,9 @@ import {
   hintPrompt,
   reteachPrompt,
   teachPrompt,
+  tutorPrompt,
   type TeachContext,
+  type TutorTurn,
 } from "./prompts";
 import type { AttemptOutcome } from "./types";
 
@@ -49,15 +52,22 @@ export interface Generated {
 }
 
 /** Answer keys are never sent for explanations, so the Teacher cannot leak bank answers. */
-export async function generateTeaching(env: Env, scope: Scope, curriculum: Curriculum, concept: Concept): Promise<Generated> {
+export async function generateTeaching(
+  env: Env,
+  scope: Scope,
+  curriculum: Curriculum,
+  concept: Concept,
+  sink?: ProseSink,
+): Promise<Generated> {
   const ctx = await teachContext(env, scope, curriculum, concept);
-  const out = await runAgent(env, scope, {
+  const call = {
     tier: "standard",
     role: ROLES.teach,
     ...teachPrompt(ctx),
     schema: TeacherExplanationSchema,
     inputReference: `concept:${concept.id}`,
-  });
+  } as const;
+  const out = sink === undefined ? await runAgent(env, scope, call) : await runAgentStreaming(env, scope, call, sink);
   if (out === null) return { text: `${concept.description}\n\n${TRY_A_QUESTION}`, fallback: true };
   return { text: out.result.explanation, fallback: false };
 }
@@ -77,6 +87,17 @@ const nextCorrectionFor = (q: Question, concept: Concept): string =>
 export const DONT_KNOW_RESPONSE = "I don't know";
 
 /** An honest "I don't know" is not an error to analyse: no LLM call, and feedback that encourages rather than corrects. */
+/** The value was right and only its form was not: no Error Analyzer call is needed. */
+export function wrongFormDiagnosis(): Diagnosis {
+  return {
+    errorType: "syntax_format",
+    misconceptionId: null,
+    explanation: "The value matches; only the way it is written differs from what the question asks for.",
+    nextCorrection: "Rewrite the same answer in the form the question asks for.",
+    confidence: 1,
+  };
+}
+
 export function dontKnowDiagnosis(q: Question, concept: Concept): Diagnosis {
   return {
     errorType: "unknown",
@@ -100,6 +121,7 @@ export async function diagnose(
   response: string,
   allowLlm: boolean,
   rubricMisconceptionId: string | null = null,
+  working: WorkingRecord | null = null,
 ): Promise<Diagnosis> {
   const catalog: MisconceptionType[] = curriculum.misconceptions.filter((m) => q.concept_ids.includes(m.concept_id));
   // A rubric mistake linked to the catalog is as decisive as an indicator match, so no Error Analyzer call is needed.
@@ -124,7 +146,7 @@ export async function diagnose(
   const out = await runAgent(env, scope, {
     tier: "standard",
     role: ROLES.errorAnalyzer,
-    ...errorAnalyzerPrompt({ concept, question: q, response, catalog }),
+    ...errorAnalyzerPrompt({ concept, question: q, response, catalog, working }),
     schema: ErrorAnalyzerSchema,
     inputReference: `question:${q.id}`,
   });
@@ -147,6 +169,7 @@ export async function generateReteach(
   q: Question,
   response: string,
   diagnosis: { errorType: string; explanation: string },
+  sink?: ProseSink,
 ): Promise<Generated> {
   const safeFallback = [
     diagnosis.explanation,
@@ -154,13 +177,14 @@ export async function generateReteach(
     "Let's review the idea, then try another question.",
   ].find((text) => text.trim() !== "" && !leaksAnswer(q, text)) ?? "Let's review the idea, then try another question.";
   const ctx = await teachContext(env, scope, curriculum, concept);
-  const out = await runAgent(env, scope, {
+  const call = {
     tier: "standard",
     role: ROLES.reteach,
     ...reteachPrompt({ ...ctx, question: q, response, diagnosis }),
     schema: TeacherExplanationSchema,
     inputReference: `question:${q.id}`,
-  });
+  } as const;
+  const out = sink === undefined ? await runAgent(env, scope, call) : await runAgentStreaming(env, scope, call, sink);
   if (out === null) {
     const text = `${safeFallback}\n\n${TRY_A_QUESTION}`;
     return { text: leaksAnswer(q, text) ? safeFallback : text, fallback: true };
@@ -240,4 +264,31 @@ export async function generateHint(
   if (out === null) return fallback();
   if (level < 5 && leaksAnswer(q, out.result.hint)) return fallback();
   return { text: out.result.hint, fallback: false };
+}
+
+/** Said instead of a tutor reply that would give the answer away. */
+export const TUTOR_LEAK_REPLY = "I can't give you the answer, but try the next hint, or tell me which step you're stuck on.";
+
+/**
+ * One Socratic Tutor reply (03_AI_ORCHESTRATION.md). It is budgeted like every other model call, and a reply that
+ * contains the current question's answer is replaced, so chatting can never be a way around the hint ladder.
+ */
+export async function generateTutorReply(
+  env: Env,
+  scope: Scope,
+  concept: Concept,
+  question: Question | null,
+  history: readonly TutorTurn[],
+  message: string,
+): Promise<string | null> {
+  const out = await runAgent(env, scope, {
+    tier: "fast",
+    role: ROLES.tutor,
+    ...tutorPrompt({ concept, question, history, message }),
+    schema: TutorReplySchema,
+    inputReference: question === null ? `concept:${concept.id}` : `question:${question.id}`,
+  });
+  if (out === null) return null;
+  if (question !== null && leaksAnswer(question, out.result.reply)) return TUTOR_LEAK_REPLY;
+  return out.result.reply;
 }

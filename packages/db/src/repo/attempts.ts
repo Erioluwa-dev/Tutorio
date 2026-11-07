@@ -1,5 +1,5 @@
 import { and, asc, eq, isNull } from "drizzle-orm";
-import type { AttemptOutcome, MasteryAttempt } from "@tutorio/core";
+import type { AttemptOutcome, MasteryAttempt, WorkingRecord } from "@tutorio/core";
 import type { Db } from "../client";
 import { attempt, hintEvent, learningSession, question } from "../schema";
 import { newId } from "./ids";
@@ -14,6 +14,8 @@ export interface AttemptInput {
   maxHintLevel?: number;
   selfReportedConfidence?: "low" | "medium" | "high";
   reasoningQuality?: string;
+  /** The student's shown working and its step verdicts (T-010). */
+  working?: WorkingRecord;
   createdAt?: Date;
 }
 
@@ -38,6 +40,7 @@ export async function recordAttempt(db: Db, userId: string, input: AttemptInput)
       maxHintLevel: input.maxHintLevel ?? 0,
       selfReportedConfidence: input.selfReportedConfidence ?? null,
       reasoningQuality: input.reasoningQuality ?? null,
+      working: input.working ?? null,
       ...(input.createdAt !== undefined && { createdAt: input.createdAt }),
     })
     .returning();

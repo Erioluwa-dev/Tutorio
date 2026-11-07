@@ -2,6 +2,7 @@ import type { Concept, Curriculum, Question } from "@tutorio/core";
 import { getAttemptsByIds, getMasteryRecord, listMasteryRecords, type StoredSession } from "@tutorio/db";
 import { conceptOf } from "./content";
 import type { Env } from "./env";
+import { looksLikeMaths } from "./maths-checker";
 import type { Ext } from "./ext";
 import type {
   AllowedAction,
@@ -18,6 +19,11 @@ export interface ViewInput {
   curriculum: Curriculum;
 }
 
+/** Exact-value maths questions take optional working (T-010); other answers have no steps to check. */
+export function acceptsWorking(q: Question): boolean {
+  return q.answer_type === "exact_value" && q.expected_answer !== undefined && q.grading?.formula !== true && looksLikeMaths(q.expected_answer, true);
+}
+
 export function toQuestionView(q: Question, hints: { level: number; text: string }[]): QuestionView {
   return {
     id: q.id,
@@ -27,6 +33,7 @@ export function toQuestionView(q: Question, hints: { level: number; text: string
     hintLevelUsed: hints.reduce((m, h) => Math.max(m, h.level), 0),
     hints: hints.map((h) => ({ level: h.level, text: h.text })),
     maxHintLevel: 5,
+    acceptsWorking: acceptsWorking(q),
   };
 }
 
@@ -104,9 +111,10 @@ export async function buildView(env: Env, input: ViewInput): Promise<SessionView
     case "TEACHING":
       return {
         kind: "teaching",
-        ...base(["continue", "pause"]),
+        ...base(ext.teaching?.pending === true ? ["pause"] : ["continue", "pause"]),
         explanation: ext.teaching?.text ?? concept.description,
         fallback: ext.teaching?.fallback ?? true,
+        pending: ext.teaching?.pending === true,
       };
     case "PRACTICE":
     case "TRANSFER": {
@@ -143,7 +151,13 @@ export async function buildView(env: Env, input: ViewInput): Promise<SessionView
       break;
     }
     case "RETEACH":
-      return { kind: "reteach", ...base(["continue", "pause"]), explanation: ext.reteach?.text ?? concept.description, fallback: ext.reteach?.fallback ?? true };
+      return {
+        kind: "reteach",
+        ...base(ext.reteach?.pending === undefined ? ["continue", "pause"] : ["pause"]),
+        explanation: ext.reteach?.text ?? concept.description,
+        fallback: ext.reteach?.fallback ?? true,
+        pending: ext.reteach?.pending !== undefined,
+      };
     case "PREREQUISITE_CHECK": {
       const pre = ext.prerequisite;
       const target = conceptOf(curriculum, pre?.conceptId ?? concept.id) ?? concept;
@@ -202,5 +216,5 @@ export async function buildView(env: Env, input: ViewInput): Promise<SessionView
       break;
   }
   // Persisted content missing (should not happen): degrade to a safe teaching view rather than throwing.
-  return { kind: "teaching", ...base(["pause"]), explanation: concept.description, fallback: true };
+  return { kind: "teaching", ...base(["pause"]), explanation: concept.description, fallback: true, pending: false };
 }

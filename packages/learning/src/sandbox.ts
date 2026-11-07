@@ -3,14 +3,22 @@ import { existsSync } from "node:fs";
 import { createRequire } from "node:module";
 import { delimiter, dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { SANDBOX_TIMEOUT_ERROR, SANDBOX_UNAVAILABLE_ERROR } from "@tutorio/core";
+import { WHEELS } from "./pyodide-wheels";
 
 /** Outcome of running one generated program. `stdout` is everything it printed. */
 export type RunResult = { ok: true; stdout: string } | { ok: false; error: string };
 
 /** Runs generated Python programs in isolation (G-010). Injected so tests and hosts without Node can do without it. */
 export interface CodeRunner {
-  run(programs: readonly string[]): Promise<RunResult[]>;
+  run(programs: readonly string[], options?: RunOptions): Promise<RunResult[]>;
 }
+
+export interface RunOptions {
+  /** Make `import sympy` work: loads the SymPy wheels fetched at install (offline, hash-checked) before the programs run. T-002. */
+  sympy?: boolean;
+}
+
 
 // Executed in a child process, never in the app process. Layers, from the inside out:
 // - Pyodide (CPython compiled to WebAssembly) has an in-memory file system and no sockets;
@@ -19,7 +27,8 @@ export interface CodeRunner {
 //   child processes) with an empty environment, so even an escape to JavaScript finds no secrets or files;
 // - the parent kills it on a timeout and caps its output.
 const WORKER = String.raw`
-import { constants } from "node:fs";
+import { constants, readFileSync } from "node:fs";
+import { createHash } from "node:crypto";
 // Emscripten reads fs flag constants through process.binding, which the permission model denies.
 process.binding = (name) => {
   if (name === "constants") return { fs: constants };
@@ -27,7 +36,7 @@ process.binding = (name) => {
 };
 const chunks = [];
 for await (const c of process.stdin) chunks.push(c);
-const { programs, pyodideUrl } = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+const { programs, pyodideUrl, wheels } = JSON.parse(Buffer.concat(chunks).toString("utf8"));
 const { loadPyodide } = await import(pyodideUrl);
 const py = await loadPyodide({ jsglobals: {}, stdin: () => null });
 let out = "";
@@ -35,19 +44,26 @@ const decoder = new TextDecoder();
 py.setStdout({ write: (buf) => { out += decoder.decode(buf); return buf.length; } });
 py.setStderr({ write: (buf) => buf.length });
 py.runPython(${"`"}
-import sys
+import sys, re
 class _Block:
-    PREFIXES = ("js", "pyodide", "_pyodide", "micropip")
+    # "js", "micropip" and anything named pyodide or _pyodide*; not "json" and friends.
+    PATTERN = re.compile(r"^(js|micropip|_?pyodide\\w*)$")
     def find_spec(self, name, path=None, target=None):
-        if name.split(".")[0].startswith(self.PREFIXES):
+        if self.PATTERN.match(name.split(".")[0]):
             raise ImportError("module " + name + " is not available in the sandbox")
         return None
 for _m in list(sys.modules):
-    if _m.split(".")[0].startswith(_Block.PREFIXES):
+    if _Block.PATTERN.match(_m.split(".")[0]):
         del sys.modules[_m]
 sys.meta_path.insert(0, _Block())
 del _Block, _m
 ${"`"});
+for (const w of wheels) {
+  const bytes = readFileSync(w.path);
+  if (createHash("sha256").update(bytes).digest("hex") !== w.sha256) throw new Error("wheel hash mismatch: " + w.path);
+  py.unpackArchive(new Uint8Array(bytes), "wheel");
+}
+process.stdout.write("READY\n");
 const fresh = py.globals.get("dict");
 const results = [];
 for (const code of programs) {
@@ -65,7 +81,14 @@ process.stdout.write(JSON.stringify(results));
 // Pyodide takes ~2 s to load on a fast machine but over 8 s on a slow one, and the one-by-one retry loads it in parallel.
 const LOAD_MS = 20_000;
 const PER_PROGRAM_MS = 3_000;
+// Importing SymPy costs a few seconds more, and simplifying a hostile expression can run long.
+const SYMPY_EXTRA_MS = 30_000;
 const MAX_OUTPUT_CHARS = 200_000;
+// The worker prints this once Pyodide (and any wheels) are loaded, so the parent can tell a failure to start from a program that ran.
+const READY_MARK = "READY\n";
+
+/** A batch either finished, failed to start (infrastructure), or started and then did not finish (the program's doing). */
+type BatchOutcome = { kind: "done"; results: RunResult[] } | { kind: "infra" } | { kind: "program" };
 
 function findNode(): string | null {
   if (/(^|[\\/])node(\.exe)?$/.test(process.execPath)) return process.execPath;
@@ -79,11 +102,11 @@ function findNode(): string | null {
   return null;
 }
 
-/** Resolved at runtime from this module, then from the app's directory, so it also works inside a bundle. */
-function findPyodide(): string | null {
-  for (const base of [import.meta.url, pathToFileURL(join(process.cwd(), "package.json")).href]) {
+/** Resolve installed package locations at runtime; Next explicitly traces these assets in next.config.ts. */
+function packageDir(name: string): string | null {
+  for (const base of [import.meta.url, pathToFileURL(join(/* turbopackIgnore: true */ process.cwd(), "package.json")).href]) {
     try {
-      return dirname(createRequire(base).resolve("pyodide/package.json"));
+      return dirname(createRequire(base).resolve(name));
     } catch {
       // Not resolvable from this base; try the next one.
     }
@@ -91,46 +114,83 @@ function findPyodide(): string | null {
   return null;
 }
 
-function runBatch(node: string, pyodideDir: string, programs: readonly string[]): Promise<RunResult[] | null> {
+/** Resolve wheels from their owning package, without probing or tracing the application root. */
+function findWheelDir(): string | null {
+  const learningDir = packageDir("@tutorio/learning/package.json");
+  if (learningDir === null) return null;
+  const dir = join(/* turbopackIgnore: true */ learningDir, "vendor", "pyodide");
+  return WHEELS.every((w) => existsSync(/* turbopackIgnore: true */ join(dir, w.file))) ? dir : null;
+}
+
+interface Host {
+  node: string;
+  pyodideDir: string;
+  wheelDir: string | null;
+}
+
+function runBatch(host: Host, programs: readonly string[], sympy: boolean): Promise<BatchOutcome> {
+  const { node, pyodideDir } = host;
+  const wheels = sympy && host.wheelDir !== null ? WHEELS.map((w) => ({ path: join(host.wheelDir ?? "", w.file), sha256: w.sha256 })) : [];
+  if (sympy && wheels.length === 0) return Promise.resolve({ kind: "infra" });
   return new Promise((resolve) => {
     const child = spawn(
       node,
-      ["--permission", `--allow-fs-read=${join(pyodideDir, "*")}`, "--max-old-space-size=256", "--input-type=module", "-e", WORKER],
+      [
+        "--permission",
+        `--allow-fs-read=${join(pyodideDir, "*")}`,
+        ...(sympy && host.wheelDir !== null ? [`--allow-fs-read=${join(host.wheelDir, "*")}`] : []),
+        "--max-old-space-size=256",
+        "--input-type=module",
+        "-e",
+        WORKER,
+      ],
       // Nothing from the parent's environment: no keys or database URLs. NODE_ENV only because Next's types require it.
       { env: { NODE_ENV: "production" }, stdio: ["pipe", "pipe", "ignore"] },
     );
     let out = "";
+    let ready = false;
     let settled = false;
-    const finish = (value: RunResult[] | null): void => {
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const finish = (value: BatchOutcome): void => {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
       resolve(value);
     };
-    const timer = setTimeout(() => {
+    const kill = (): void => {
       child.kill("SIGKILL");
-      finish(null);
-    }, LOAD_MS + PER_PROGRAM_MS * programs.length);
+      // Before the READY mark nothing of the programs ran, so a timeout there is the sandbox's own failure.
+      finish({ kind: ready ? "program" : "infra" });
+    };
+    const extra = sympy ? SYMPY_EXTRA_MS : 0;
+    timer = setTimeout(kill, LOAD_MS + extra);
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (d: string) => {
       out += d;
-      if (out.length > MAX_OUTPUT_CHARS) {
-        child.kill("SIGKILL");
-        finish(null);
+      if (!ready && out.startsWith(READY_MARK)) {
+        ready = true;
+        out = out.slice(READY_MARK.length);
+        clearTimeout(timer);
+        timer = setTimeout(kill, extra + PER_PROGRAM_MS * programs.length);
       }
+      if (out.length > MAX_OUTPUT_CHARS) kill();
     });
     child.on("error", () => {
-      finish(null);
+      finish({ kind: "infra" });
     });
     child.on("close", () => {
+      if (!ready) {
+        finish({ kind: "infra" });
+        return;
+      }
       try {
         const parsed: unknown = JSON.parse(out);
-        finish(Array.isArray(parsed) && parsed.length === programs.length ? (parsed as RunResult[]) : null);
+        finish(Array.isArray(parsed) && parsed.length === programs.length ? { kind: "done", results: parsed as RunResult[] } : { kind: "program" });
       } catch {
-        finish(null);
+        finish({ kind: "program" });
       }
     });
-    child.stdin.end(JSON.stringify({ programs, pyodideUrl: pathToFileURL(join(pyodideDir, "pyodide.mjs")).href }));
+    child.stdin.end(JSON.stringify({ programs, wheels, pyodideUrl: pathToFileURL(join(pyodideDir, "pyodide.mjs")).href }));
   });
 }
 
@@ -141,16 +201,54 @@ function runBatch(node: string, pyodideDir: string, programs: readonly string[])
  */
 export function createPyodideRunner(): CodeRunner | null {
   const node = findNode();
-  const pyodideDir = findPyodide();
+  const pyodideDir = packageDir("pyodide/package.json");
   if (node === null || pyodideDir === null) return null;
+  const host: Host = { node, pyodideDir, wheelDir: findWheelDir() };
+  const killed: RunResult = { ok: false, error: SANDBOX_TIMEOUT_ERROR };
+  const unavailable: RunResult = { ok: false, error: SANDBOX_UNAVAILABLE_ERROR };
+  // A sandbox that failed to start is retried once; if it still fails, that says nothing about the program.
+  const attempt = async (batch: readonly string[], sympy: boolean): Promise<BatchOutcome> => {
+    const first = await runBatch(host, batch, sympy);
+    return first.kind === "infra" ? runBatch(host, batch, sympy) : first;
+  };
+  const runNow = async (programs: readonly string[], sympy: boolean): Promise<RunResult[]> => {
+    const batch = await attempt(programs, sympy);
+    if (batch.kind === "done") return batch.results;
+    if (batch.kind === "infra") return programs.map(() => unavailable);
+    // A single program already ran alone: retrying would only wait out the timeout twice.
+    if (programs.length === 1) return [killed];
+    const one = async (p: string): Promise<RunResult> => {
+      const r = await attempt([p], sympy);
+      return r.kind === "done" ? (r.results[0] ?? killed) : r.kind === "infra" ? unavailable : killed;
+    };
+    return Promise.all(programs.map(one));
+  };
+
+  // Calls made in the same tick (grading an answer and checking its working) share one child process, because
+  // loading Pyodide and SymPy is the cost that matters. Each program still gets a fresh namespace.
+  let pending: { programs: readonly string[]; sympy: boolean; resolve: (r: RunResult[]) => void }[] = [];
+  const flush = (): void => {
+    const calls = pending;
+    pending = [];
+    for (const sympy of [false, true]) {
+      const group = calls.filter((c) => c.sympy === sympy);
+      if (group.length === 0) continue;
+      void runNow(group.flatMap((c) => c.programs), sympy).then((all) => {
+        let at = 0;
+        for (const c of group) {
+          c.resolve(all.slice(at, at + c.programs.length));
+          at += c.programs.length;
+        }
+      });
+    }
+  };
   return {
-    async run(programs) {
-      if (programs.length === 0) return [];
-      const batch = await runBatch(node, pyodideDir, programs);
-      if (batch !== null) return batch;
-      const one = async (p: string): Promise<RunResult> =>
-        (await runBatch(node, pyodideDir, [p]))?.[0] ?? { ok: false, error: "timed out or crashed" };
-      return Promise.all(programs.map(one));
+    run(programs, options) {
+      if (programs.length === 0) return Promise.resolve([]);
+      return new Promise((resolve) => {
+        if (pending.length === 0) queueMicrotask(flush);
+        pending.push({ programs, sympy: options?.sympy === true, resolve });
+      });
     },
   };
 }

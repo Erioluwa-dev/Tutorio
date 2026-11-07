@@ -1,0 +1,66 @@
+{
+  "date": "2026-10-20",
+  "branch": "fix/review-follow-up",
+  "baseCommit": "c47040b947612615e50fc0db19c6a4d6ecc5bd5a",
+  "runtime": { "bun": "1.3.14", "postgres": "18.4" },
+  "steps": [
+    { "command": "bun run typecheck", "exitCode": 0 },
+    { "command": "bun run lint", "exitCode": 0 },
+    { "command": "bun run --filter @tutorio/db --filter @tutorio/learning typecheck", "exitCode": 0 },
+    { "command": "bun run --filter @tutorio/db --filter @tutorio/learning lint", "exitCode": 0 },
+    { "command": "bun run --filter @tutorio/web build", "exitCode": 0 },
+    {
+      "command": "bun test packages/db/src/generation.test.ts packages/learning/src/notes/notes.test.ts packages/learning/src/generation.test.ts --timeout 60000",
+      "database": "isolated PGlite",
+      "exitCode": 0,
+      "passed": 37,
+      "failed": 0,
+      "note": "This selected run started before the legacy-backfill test was added to the database file. That test is covered by the subsequent Postgres runs."
+    },
+    {
+      "command": "bun test packages/db/src/generation.test.ts --timeout 60000",
+      "database": "isolated local Postgres",
+      "exitCode": 0,
+      "passed": 4,
+      "failed": 0
+    },
+    {
+      "command": "bun packages/db/src/run-pg-tests.ts",
+      "environment": "TEST_DATABASE_URL points exclusively to an isolated temporary local Postgres cluster",
+      "exitCode": 1,
+      "passed": 496,
+      "failed": 1,
+      "note": "The existing template-generation solver fixture assumed a fixed ordering of parallel concept calls. The corrected fixture and successful complete-file rerun below supersede that failure. An earlier attempt was stopped because the database package still used Bun's five-second default timeout; the package now allows 60 seconds."
+    },
+    {
+      "command": "bun test packages/learning/src/generation.test.ts --timeout 60000",
+      "database": "isolated local Postgres",
+      "exitCode": 0,
+      "passed": 18,
+      "failed": 0,
+      "note": "Complete generation-file rerun after making scripted solver replies independent of parallel call ordering. Production generation policy was unchanged by this fixture correction."
+    },
+    { "command": "git diff --check", "exitCode": 0 }
+  ],
+  "finalCoverage": {
+    "method": "Workspace run plus complete rerun of the corrected generation test file; duplicate passing cases counted once",
+    "uniqueTestsPassed": 497,
+    "unresolvedFailures": 0,
+    "testFiles": 41,
+    "packages": { "core": 169, "ai": 13, "content": 92, "db": 34, "learning": 161, "web": 28 }
+  },
+  "migration": {
+    "file": "packages/db/drizzle/0008_tricky_pete_wisdom.sql",
+    "freshSchemaTested": true,
+    "legacyUsageBackfillTested": true,
+    "concurrentQuotaReservationsTested": true,
+    "productionApplied": false,
+    "deploymentOrder": "Apply migration 0008 before deploying the new application code"
+  },
+  "scope": {
+    "database": "Disposable loopback-only Postgres cluster with fsync and synchronous_commit disabled for test speed; durability was not assessed",
+    "liveProvidersUsed": false,
+    "liveBrowserTraversalPerformed": false,
+    "humanContentReviewPerformed": false
+  }
+}

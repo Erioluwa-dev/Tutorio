@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  customType,
   index,
   integer,
   jsonb,
@@ -12,13 +13,13 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
-import type { AnswerType, CompareRule, GenerationContext, MasteryEvent as CoreMasteryEvent, Rubric, SessionState, StudyNoteContent, VerificationTier, VisualSpec } from "@tutorio/core";
+import type { AnswerType, CompareRule, GenerationContext, MasteryEvent as CoreMasteryEvent, Rubric, SessionState, StudyNoteContent, VerificationTier, VisualSpec, WorkingRecord } from "@tutorio/core";
 
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 const createdAt = () => ts("created_at").notNull().defaultNow();
 
 // ---------- enums (values mirror the string unions in @tutorio/core) ----------
-export const answerTypeEnum = pgEnum("answer_type", ["multiple_choice", "exact_value", "free_text"]);
+export const answerTypeEnum = pgEnum("answer_type", ["multiple_choice", "exact_value", "free_text", "code"]);
 export const sessionStatusEnum = pgEnum("session_status", [
   "CREATED", "DIAGNOSTIC", "TEACHING", "PRACTICE", "FEEDBACK", "RETEACH",
   "PREREQUISITE_CHECK", "TRANSFER", "MASTERY_UPDATE", "NEXT_ACTION", "COMPLETED", "PAUSED",
@@ -100,13 +101,24 @@ export const curriculum = pgTable(
     title: text("title").notNull(),
     version: text("version").notNull(),
     status: text("status").notNull(),
-    /** Who triggered generation (null for authored seeds); counts toward their daily generation limit. */
+    /** Who triggered generation (null for authored seeds). Attempts are metered separately. */
     createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
     /** Request context of a generated course; null for authored seeds. */
     generation: jsonb("generation").$type<GenerationContext>(),
     createdAt: createdAt(),
   },
   (t) => [index("curriculum_created_by_idx").on(t.createdBy, t.createdAt)],
+);
+
+/** Reserved before model work, including builds that later fail or are refused. */
+export const courseGenerationAttempt = pgTable(
+  "course_generation_attempt",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("course_generation_attempt_user_created_idx").on(t.userId, t.createdAt)],
 );
 
 /** Request keys (as typed, and as canonicalized by the planner) that resolve to a generated course. */
@@ -232,6 +244,8 @@ export const attempt = pgTable(
     maxHintLevel: integer("max_hint_level").notNull().default(0),
     outcome: outcomeEnum("outcome").notNull(),
     reasoningQuality: text("reasoning_quality"),
+    // The student's shown working and a verdict per line (T-010); null when none was given.
+    working: jsonb("working").$type<WorkingRecord>(),
     gradedBy: gradedByEnum("graded_by").notNull(),
     createdAt: createdAt(),
   },
@@ -431,4 +445,93 @@ export const studyNote = pgTable(
     uniqueIndex("study_note_user_concept_uq").on(t.userId, t.conceptId),
     index("study_note_user_idx").on(t.userId),
   ],
+);
+
+// ---------- uploaded materials (T-005) ----------
+/** Photo quota reservations survive provider failures and never contain image or transcript data. */
+export const workingPhotoAttempt = pgTable(
+  "working_photo_attempt",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("working_photo_attempt_user_created_idx").on(t.userId, t.createdAt)],
+);
+
+export const materialStatusEnum = pgEnum("material_status", ["processing", "ready", "failed"]);
+
+/** Postgres full-text vector. Only ever filled by a generated column, so there is no JS-side value. */
+const tsvector = customType<{ data: string }>({ dataType: () => "tsvector" });
+
+/** A file a student uploaded to a course. The bytes live in the object store under `storageKey`, never in the database. */
+export const materialUpload = pgTable(
+  "material_upload",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    courseId: text("course_id").notNull().references(() => course.id, { onDelete: "cascade" }),
+    /** Display name only (control characters stripped, length capped); never used as a path. */
+    fileName: text("file_name").notNull(),
+    /** Sniffed from the bytes, not taken from the client: one of the allowlisted mime types. */
+    mimeType: text("mime_type").notNull(),
+    sizeBytes: integer("size_bytes").notNull(),
+    storageKey: text("storage_key").notNull(),
+    status: materialStatusEnum("status").notNull().default("processing"),
+    /** Why an upload failed (`unreadable`, `no_text`, `ai_unavailable`, ...) or a notice on a ready one (`truncated`); the screen maps codes to messages. */
+    noteCode: text("note_code"),
+    /** `text` (read from the file) or `ai` (transcribed by a model through the gateway). */
+    extraction: text("extraction"),
+    chunkCount: integer("chunk_count").notNull().default(0),
+    /** Chunks linked to at least one concept. */
+    mappedChunkCount: integer("mapped_chunk_count").notNull().default(0),
+    createdAt: createdAt(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("material_upload_user_course_idx").on(t.userId, t.courseId, t.createdAt)],
+);
+
+/**
+ * One row per accepted upload attempt, kept after the upload is deleted so deleting files cannot reset the daily cap
+ * (each upload can cost a model call). Holds no file name or content; goes with the account.
+ */
+export const materialUploadLog = pgTable(
+  "material_upload_log",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    sizeBytes: integer("size_bytes").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("material_upload_log_user_idx").on(t.userId, t.createdAt)],
+);
+
+/** A passage of extracted text. `userId` and `courseId` are repeated here so every search can be scoped to the owner without a join. */
+export const materialChunk = pgTable(
+  "material_chunk",
+  {
+    id: text("id").primaryKey(),
+    uploadId: text("upload_id").notNull().references(() => materialUpload.id, { onDelete: "cascade" }),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    courseId: text("course_id").notNull().references(() => course.id, { onDelete: "cascade" }),
+    position: integer("position").notNull(),
+    text: text("text").notNull(),
+    search: tsvector("search").generatedAlwaysAs(sql`to_tsvector('english', "text")`),
+  },
+  (t) => [
+    index("material_chunk_upload_idx").on(t.uploadId, t.position),
+    index("material_chunk_owner_idx").on(t.userId, t.courseId),
+    index("material_chunk_search_idx").using("gin", t.search),
+  ],
+);
+
+/** Which curriculum concepts a chunk is about (model-suggested, validated against the course's concept list). */
+export const materialChunkConcept = pgTable(
+  "material_chunk_concept",
+  {
+    chunkId: text("chunk_id").notNull().references(() => materialChunk.id, { onDelete: "cascade" }),
+    conceptId: text("concept_id").notNull().references(() => concept.id, { onDelete: "cascade" }),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.chunkId, t.conceptId] }), index("material_chunk_concept_concept_idx").on(t.userId, t.conceptId)],
 );

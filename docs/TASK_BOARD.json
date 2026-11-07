@@ -511,7 +511,7 @@
       "depends_on": [
         "U-004"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Settings screen (post-MVP)"
     },
     {
@@ -521,8 +521,119 @@
       "depends_on": [
         "U-004"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Admin review queue UI (post-MVP, internal)"
+    },
+    {
+      "id": "T-001",
+      "owner": "builder",
+      "phase": 3.7,
+      "depends_on": [],
+      "status": "done",
+      "title": "Gateway attachments and capability flags"
+    },
+    {
+      "id": "T-002",
+      "owner": "builder",
+      "phase": 3.7,
+      "depends_on": [],
+      "status": "done",
+      "title": "Maths checker tool (SymPy in sandbox)"
+    },
+    {
+      "id": "T-003",
+      "owner": "builder",
+      "phase": 3.7,
+      "depends_on": [],
+      "status": "done",
+      "title": "Run student code (code answer type)"
+    },
+    {
+      "id": "T-004",
+      "owner": "builder",
+      "phase": 3.7,
+      "depends_on": [
+        "T-001",
+        "T-006",
+        "T-010"
+      ],
+      "status": "done",
+      "title": "Photo of handwritten working"
+    },
+    {
+      "id": "T-005",
+      "owner": "builder",
+      "phase": 3.7,
+      "depends_on": [
+        "T-001",
+        "T-006"
+      ],
+      "status": "done",
+      "title": "Upload notes, syllabus and past papers"
+    },
+    {
+      "id": "T-006",
+      "owner": "architect",
+      "phase": 3.7,
+      "depends_on": [],
+      "status": "done",
+      "title": "Security and privacy rules for uploads, photos and voice"
+    },
+    {
+      "id": "T-007",
+      "owner": "builder",
+      "phase": 3.7,
+      "depends_on": [],
+      "status": "done",
+      "title": "Voice input (Web Speech API)"
+    },
+    {
+      "id": "T-008",
+      "owner": "builder",
+      "phase": 3.7,
+      "depends_on": [],
+      "status": "done",
+      "title": "Read-aloud for teaching text and feedback"
+    },
+    {
+      "id": "T-009",
+      "owner": "builder",
+      "phase": 3.7,
+      "depends_on": [
+        "T-001"
+      ],
+      "status": "done",
+      "title": "Stream teaching prose"
+    },
+    {
+      "id": "T-010",
+      "owner": "builder",
+      "phase": 3.7,
+      "depends_on": [
+        "T-002"
+      ],
+      "status": "done",
+      "title": "Working and final answer (any valid method)"
+    },
+    {
+      "id": "T-011",
+      "owner": "builder",
+      "phase": 3.7,
+      "depends_on": [
+        "T-002"
+      ],
+      "status": "done",
+      "title": "Fetch SymPy wheels at install, hash-checked"
+    },
+    {
+      "id": "T-012",
+      "owner": "builder",
+      "phase": 3.7,
+      "depends_on": [
+        "T-009"
+      ],
+      "status": "done",
+      "title": "Ask the tutor (Socratic chat, hints not answers)"
     },
     {
       "id": "H-006",

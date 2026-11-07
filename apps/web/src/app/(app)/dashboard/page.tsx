@@ -2,6 +2,7 @@ import Link from "next/link";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import type { AttemptOutcome, Dashboard } from "@tutorio/learning";
+import { isAdmin } from "@/lib/admin";
 import { getAuth, getLearning } from "@/lib/server";
 import { MasteryBadge } from "../_components/mastery-badge";
 import { StartCourseForm } from "../_components/start-course-form";
@@ -63,6 +64,10 @@ export default async function DashboardPage() {
 
   return (
     <>
+      <nav aria-label="Account" className="links">
+        <Link href="/settings">Settings</Link>
+        {isAdmin(session.user.email, process.env) && <Link href="/admin">Admin</Link>}
+      </nav>
       <h1>Welcome, {session.user.name}</h1>
       <p>
         <Link className="button" href="/courses/new">Start a new course</Link>
@@ -99,7 +104,7 @@ export default async function DashboardPage() {
                 {dashboard.resumableSessions.map((s) => (
                   <li key={s.sessionId}>
                     <Link href={`/learn/${s.sessionId}`}>{s.conceptName}</Link>{" "}
-                    {s.status === "paused" ? "(paused)" : "(in progress)"}, started {day(s.startedAt)}
+                    {s.status === "PAUSED" ? "(paused)" : "(in progress)"}, started {day(s.startedAt)}
                   </li>
                 ))}
               </ul>

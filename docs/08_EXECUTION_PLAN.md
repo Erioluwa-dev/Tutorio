@@ -199,10 +199,50 @@ Course detail (`/courses/[id]`), Concept mastery page and Session summary. Progr
 Dashboard rework. Next-best action card, resume strip, per-course mastery badges, weak areas in plain language, recent activity, first-run empty state and load error, and a hidden "reviews due" slot.
 
 ### U-005
-Settings (post-MVP). Profile, password, sign out; account deletion only if `07_SECURITY_PRIVACY.md` requires it.
+Settings (post-MVP). Profile, password, sign out; account deletion only if `07_SECURITY_PRIVACY.md` requires it. Done: `/settings` changes the name and password (other devices are signed out) through Better Auth and signs out; account deletion is not built.
 
 ### U-006
-Admin review queue (post-MVP, internal only). UI for the template and fact-card review queue that already exists in the backend.
+Admin review queue (post-MVP, internal only). UI for the template and fact-card review queue that already exists in the backend. Done: `/admin`, open only to accounts listed in `ADMIN_EMAILS` (others get a 404), shows totals, the last 24 hours of AI calls and cost, and the entailment review queue with accept and reject.
+
+## Phase 3d — Input, output and tools
+
+Plan and rules in `11_INPUT_OUTPUT_AND_TOOLS.md`. The orchestrator calls tools, not the model; photos, uploads and speech become text before grading. Wave 1: T-001 (with the gateway half of T-009), T-002, T-003, T-007, T-008. Wave 2: T-010, the screen half of T-009, T-005 (storage stubbed), T-011; then T-004. T-012 (ask the tutor) follows.
+
+### T-001
+Gateway attachments and capability flags. Provider requests can carry images and documents; each target declares what it supports (image input, document input, streaming); failover skips targets that lack a capability the request needs, and the request fails clearly when none qualifies.
+
+### T-002
+Maths checker tool. SymPy in the Pyodide sandbox decides expression equivalence and unit conversion for exact-value maths answers, so equivalent forms are marked correct without an LLM.
+
+### T-003
+Run student code. A code-editor answer type for programming questions; student code runs in the sandbox with a timeout and output cap, and its output is compared with the key. Moved forward from Phase 6 item 2.
+
+### T-004
+Photo of handwritten working. Practice questions accept a photo; the `fast` tier transcribes it (T-001); the student confirms or edits the text; the rubric Evaluator grades the text. The image is not stored after transcription and never logged.
+
+### T-005
+Upload notes, syllabus and past papers. Storage starts behind an object-store interface with a local implementation; the Neon object storage adapter is written but untested until credentials exist. Done with storage stubbed (migration 0009); search is Postgres full-text, vector search waits for gateway embeddings. PDF, Word and photos go to object storage; text is extracted and mapped to concepts; retrieval over the student's own notes uses Postgres vector or hybrid search; uploaded text is fenced as untrusted data. Moved forward from Phase 6 item 5.
+
+### T-006
+Security and privacy rules for uploads, photos and voice in `07_SECURITY_PRIVACY.md`: retention, faces and personal details in photos, no raw uploads in logs, size and type limits.
+
+### T-007
+Voice input. A microphone button on text answers uses the browser's Web Speech API; the transcript fills the answer box for the student to edit before submitting; the button is hidden where the API is unsupported. No audio leaves the browser through our servers.
+
+### T-008
+Read-aloud. A play/stop control on teaching text and feedback uses the browser's speech synthesis; it reads prose and skips code blocks and formulas it cannot pronounce.
+
+### T-010
+Working and final answer (see `11_INPUT_OUTPUT_AND_TOOLS.md`). Any valid method and any equivalent final answer is accepted. Questions may list several accepted answers or an answer set, compare equations by meaning, and ask for a form; the right value in the wrong form is `partially_correct`. Students can show working one step per line; SymPy checks each step against the previous one and feedback names the first step that does not follow. The final answer decides the outcome; mastery rules are unchanged.
+
+### T-011
+Fetch the SymPy and mpmath wheels at install time from the pinned Pyodide release, verify their sha256 against the pinned lock, and keep them out of git. A missing wheel leaves the maths checker off, so grading falls back to exact match. Done: `packages/learning/scripts/fetch-pyodide-wheels.ts` runs on `bun install`; deploy and CI builds run `bun run --filter @tutorio/learning wheels:check`, which fails if the wheels are missing.
+
+### T-012
+Ask the tutor (Socratic Tutor, `03_AI_ORCHESTRATION.md`). Done: an "Ask the tutor" panel on teaching, practice, feedback, re-teach and prerequisite screens. Each message is one `fast`-tier call under the session's call budget; the reply prefers guiding questions, stays on the current concept, and is replaced if it contains the current question's answer, so it is no way around the hint ladder. The conversation is kept in the browser only and is not stored; it never affects grading or mastery.
+
+### T-009
+Stream teaching prose. Done: gateway half with T-001 (`gateway.stream`), screen half via `streamExplanation` and the `/api/learn/[sessionId]/teach` route. The gateway can stream a completion; only the prose fields of teaching replies stream to the screen; the full reply is still validated against its schema before it is saved or used, and a validation failure replaces the streamed text with the friendly error path.
 
 ---
 
@@ -262,10 +302,10 @@ Approve or reject MVP readiness.
 Only after MVP passes:
 
 1. additional seeded topics
-2. sandboxed code execution for student-submitted code (generated-question verification moved to G-010)
+2. sandboxed code execution for student-submitted code (generated-question verification moved to G-010; student code moved to T-003)
 3. generated questions for domains beyond the first enabled ones (see G-009)
 4. spaced repetition screens (the scheduling itself is G-012)
-5. document ingestion and syllabus mapping
+5. document ingestion and syllabus mapping (upload and retrieval moved to T-005)
 6. knowledge graph
 7. exam mode
 8. project mode

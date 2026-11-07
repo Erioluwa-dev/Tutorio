@@ -57,6 +57,41 @@
       "when": 1791972047384,
       "tag": "0007_dizzy_newton_destine",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "7",
+      "when": 1792511167333,
+      "tag": "0008_tricky_pete_wisdom",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "7",
+      "when": 1793867948786,
+      "tag": "0009_code_answer_type",
+      "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "7",
+      "when": 1793875409658,
+      "tag": "0010_materials",
+      "breakpoints": true
+    },
+    {
+      "idx": 11,
+      "version": "7",
+      "when": 1793974978816,
+      "tag": "0011_attempt_working",
+      "breakpoints": true
+    },
+    {
+      "idx": 12,
+      "version": "7",
+      "when": 1794051409859,
+      "tag": "0012_working_photo_reservations",
+      "breakpoints": true
     }
   ]
 }

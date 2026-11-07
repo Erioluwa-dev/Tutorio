@@ -210,7 +210,7 @@ describe("open-topic courses", () => {
     expect(q?.authored_hints).toEqual(["Add them.", "Count up from 2."]);
   });
 
-  test("new courses are limited per student per day; reuse is not limited", async () => {
+  test("generation attempts are limited per student per day; known-course reuse is not limited", async () => {
     const h = await harness({ perUserPerDay: 1 });
     scriptHappyPath(h.fake);
     expectOk(await h.svc.startTopicCourse("alice", request));
@@ -218,6 +218,29 @@ describe("open-topic courses", () => {
     expect(second.ok ? null : second.error.code).toBe("generation_limit");
     expect(h.fake.callsFor("planner")).toHaveLength(1);
     expectOk(await h.svc.startTopicCourse("alice", request));
+  });
+
+  test("failed planning and refused requests consume quota before another provider call", async () => {
+    const h = await harness({ perUserPerDay: 2 });
+    h.fake.script("planner", "fail", plan({ refusal: "Unsupported topic." }));
+    const failed = await h.svc.startTopicCourse("alice", request);
+    expect(failed.ok ? null : failed.error.code).toBe("generation_failed");
+    const refused = await h.svc.startTopicCourse("alice", request);
+    expect(refused.ok ? null : refused.error.code).toBe("topic_not_supported");
+    const limited = await h.svc.startTopicCourse("alice", request);
+    expect(limited.ok ? null : limited.error.code).toBe("generation_limit");
+    expect(h.fake.callsFor("planner")).toHaveLength(2);
+  });
+
+  test("concurrent requests reserve quota before planning across service instances", async () => {
+    const h = await harness({ perUserPerDay: 1 });
+    const other = createLearningService({ db: h.db, gateway: h.fake.gateway, now: () => new Date("2026-01-01T00:01:00Z"), generation: { perUserPerDay: 1 } });
+    const results = await Promise.all([
+      h.svc.startTopicCourse("alice", request),
+      other.startTopicCourse("alice", { ...request, topic: "fractions" }),
+    ]);
+    expect(results.map((r) => r.ok ? "ok" : r.error.code).sort()).toEqual(["generation_failed", "generation_limit"]);
+    expect(h.fake.callsFor("planner")).toHaveLength(1);
   });
 
   test("a planning outage fails clearly, and the topic text is fenced as untrusted data", async () => {
@@ -397,7 +420,9 @@ describe("templated maths courses", () => {
     const h = await harness();
     h.fake.script("planner", mathPlan());
     h.fake.script("template_author", author(), author());
-    h.fake.script("solver", solve(["0", "0"]), solve(["0", "0"]), solve(["0"]), solve(["0"]));
+    // Parallel concepts may interleave template samples and single transfer solves on Postgres.
+    // Every scripted reply covers the larger sample so scheduling cannot exhaust a concept's keys.
+    h.fake.script("solver", solve(["0", "0"]), solve(["0", "0"]), solve(["0", "0"]), solve(["0", "0"]));
     h.fake.script(
       "examiner",
       examine([keyed("What is ten minus ten, as a digit?", "0", { is_transfer: true })]),

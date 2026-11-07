@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { z } from "zod";
 import type { GatewayConfig } from "./config";
-import { createGateway, type RunRecord } from "./gateway";
+import { createGateway, GatewayStreamError, type RunRecord } from "./gateway";
 import { createDefaultProviders, GEMINI_URL, OPENROUTER_URL, type FetchLike } from "./provider";
 
 const schema = z.object({ answer: z.string() });
@@ -226,5 +226,211 @@ describe("gateway", () => {
     const { gw, runs } = setup({ [OPENROUTER_URL]: () => okBody({ answer: 5 }), [GEMINI_URL]: status(400) });
     const r = await gw.call({ ...input, user: "SECRET-STUDENT-TEXT" });
     expect(JSON.stringify([r, runs])).not.toContain("SECRET-STUDENT-TEXT");
+  });
+});
+
+const CAPS = { imageInput: true, documentInput: true, streaming: true };
+const capCfg = (orCaps?: object, gemCaps?: object): GatewayConfig => {
+  const base = cfg();
+  return {
+    ...base,
+    tiers: {
+      ...base.tiers,
+      fast: {
+        targets: [
+          { provider: "openrouter", model: "m-or", timeoutMs: 50, ...(orCaps && { capabilities: orCaps }) },
+          { provider: "gemini", model: "m-gem", timeoutMs: 50, ...(gemCaps && { capabilities: gemCaps }) },
+        ],
+      },
+    },
+  };
+};
+const IMG = { kind: "image", mimeType: "image/png", data: "QUJD" } as const;
+const DOC = { kind: "document", mimeType: "application/pdf", data: "QUJDRA==", name: "n.pdf" } as const;
+const rawBody = (c: { init: RequestInit }) =>
+  JSON.parse(c.init.body as string) as { messages: { role: string; content: unknown }[]; stream?: boolean };
+
+function sse(chunks: string[], opts: { failAfter?: boolean } = {}): Handler {
+  return () => {
+    const enc = new TextEncoder();
+    let i = 0;
+    return new Response(
+      new ReadableStream<Uint8Array>({
+        pull(ctl) {
+          if (i < chunks.length) ctl.enqueue(enc.encode(must(chunks[i++])));
+          else if (opts.failAfter) ctl.error(new Error("boom"));
+          else ctl.close();
+        },
+      }),
+    );
+  };
+}
+const delta = (text: string) => `data: ${JSON.stringify({ choices: [{ delta: { content: text } }] })}\n\n`;
+const usage = `data: ${JSON.stringify({ choices: [], usage: { prompt_tokens: 7, completion_tokens: 3 } })}\n\ndata: [DONE]\n\n`;
+
+describe("attachments and capabilities", () => {
+  test("text-only body is a plain string and unchanged", async () => {
+    const { gw, calls } = setup({ [OPENROUTER_URL]: GOOD });
+    await gw.call(input);
+    const b = rawBody(must(calls[0]));
+    expect(b.messages[1]).toEqual({ role: "user", content: "u" });
+    expect(b.stream).toBeUndefined();
+  });
+
+  test("attachments serialize as content parts", async () => {
+    const { gw, calls, runs } = setup({ [OPENROUTER_URL]: GOOD }, capCfg(CAPS));
+    const r = await gw.call({ ...input, attachments: [IMG, DOC] });
+    expect(r.ok).toBe(true);
+    expect(rawBody(must(calls[0])).messages[1]?.content).toEqual([
+      { type: "text", text: "u" },
+      { type: "image_url", image_url: { url: "data:image/png;base64,QUJD" } },
+      { type: "file", file: { filename: "n.pdf", file_data: "data:application/pdf;base64,QUJDRA==" } },
+    ]);
+    expect(must(runs[0]).attachments).toEqual({ count: 2, bytes: 7, mimeTypes: ["image/png", "application/pdf"] });
+    expect(JSON.stringify(runs)).not.toContain("QUJD");
+  });
+
+  test("targets lacking a capability are skipped without breaker effects", async () => {
+    const { gw, calls } = setup(
+      { [OPENROUTER_URL]: GOOD, [GEMINI_URL]: GOOD },
+      { ...capCfg(undefined, CAPS), failureThreshold: 1 },
+    );
+    for (let i = 0; i < 3; i++) {
+      const r = await gw.call({ ...input, attachments: [IMG] });
+      expect(r.ok && r.run.provider).toBe("gemini");
+    }
+    expect(calls.every((c) => c.url === GEMINI_URL)).toBe(true);
+    const text = await gw.call(input); // openrouter still healthy for text-only
+    expect(text.ok && text.run.provider).toBe("openrouter");
+  });
+
+  test("explicit needs are honoured", async () => {
+    const { gw } = setup({ [OPENROUTER_URL]: GOOD, [GEMINI_URL]: GOOD }, capCfg({ imageInput: true }, CAPS));
+    const r = await gw.call({ ...input, needs: ["documentInput"] });
+    expect(r.ok && r.run.provider).toBe("gemini");
+  });
+
+  test("no qualifying target gives typed error and makes no request", async () => {
+    const { gw, calls, runs } = setup(
+      { [OPENROUTER_URL]: GOOD, [GEMINI_URL]: GOOD },
+      capCfg({ streaming: true }, { imageInput: true }),
+    );
+    const r = await gw.call({ ...input, attachments: [DOC] });
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.error.code).toBe("no_capable_target");
+      expect(r.error.missing).toEqual(["documentInput"]);
+    }
+    expect(calls).toHaveLength(0);
+    expect(runs).toHaveLength(0);
+  });
+
+  test("default config flags gemini targets, not placeholders", async () => {
+    const { defaultConfig } = await import("./default-config");
+    for (const tier of Object.values(defaultConfig.tiers))
+      for (const t of tier.targets) {
+        if (t.provider === "gemini") expect(t.capabilities).toEqual(CAPS);
+        else expect(t.capabilities).toBeUndefined();
+      }
+  });
+});
+
+describe("streaming", () => {
+  const drain = async (s: AsyncGenerator<string, void, void>) => {
+    const out: string[] = [];
+    for await (const d of s) out.push(d);
+    return out;
+  };
+  const sInput = { ...input, tier: "fast" } as const;
+
+  test("yields deltas then validated result", async () => {
+    const { gw, calls, runs } = setup(
+      { [OPENROUTER_URL]: sse([delta('{"ans'), delta('wer":"hi"}'), usage]) },
+      capCfg(CAPS),
+    );
+    const s = gw.stream(sInput);
+    expect(await drain(s.deltas)).toEqual(['{"ans', 'wer":"hi"}']);
+    const r = await s.result;
+    expect(r.ok && r.output).toEqual({ answer: "hi" });
+    if (r.ok) expect(r.run).toMatchObject({ status: "succeeded", tokensIn: 7, tokensOut: 3, provider: "openrouter" });
+    expect(rawBody(must(calls[0])).stream).toBe(true);
+    expect(runs).toHaveLength(1);
+  });
+
+  test("only streaming-capable targets are used; none gives typed error", async () => {
+    const { gw, calls } = setup(
+      { [OPENROUTER_URL]: GOOD, [GEMINI_URL]: sse([delta('{"answer":"g"}'), usage]) },
+      capCfg(undefined, CAPS),
+    );
+    const s = gw.stream(sInput);
+    await drain(s.deltas);
+    const r = await s.result;
+    expect(r.ok && r.run.provider).toBe("gemini");
+    expect(calls.map((c) => c.url)).toEqual([GEMINI_URL]);
+    const none = setup({}, capCfg());
+    const s2 = none.gw.stream(sInput);
+    await drain(s2.deltas);
+    const r2 = await s2.result;
+    expect(!r2.ok && r2.error.code).toBe("no_capable_target");
+  });
+
+  test("invalid final output throws and fails validation", async () => {
+    const { gw, runs } = setup({ [OPENROUTER_URL]: sse([delta('{"wrong":1}'), usage]) }, capCfg(CAPS));
+    const s = gw.stream(sInput);
+    let threw = false;
+    try {
+      await drain(s.deltas);
+    } catch {
+      threw = true;
+    }
+    expect(threw).toBe(true);
+    const r = await s.result;
+    expect(r.ok).toBe(false);
+    expect(must(runs[0]).status).toBe("invalid_output");
+  });
+
+  test("fails over before the first delta", async () => {
+    const { gw, runs } = setup(
+      { [OPENROUTER_URL]: status(400), [GEMINI_URL]: sse([delta('{"answer":"g"}'), usage]) },
+      capCfg(CAPS, CAPS),
+    );
+    const s = gw.stream(sInput);
+    expect(await drain(s.deltas)).toEqual(['{"answer":"g"}']);
+    const r = await s.result;
+    expect(r.ok && r.run.provider).toBe("gemini");
+    expect(runs.map((x) => x.status)).toEqual(["failed", "succeeded"]);
+  });
+
+  test("error after first delta surfaces without failover", async () => {
+    const { gw, calls, runs } = setup(
+      { [OPENROUTER_URL]: sse([delta('{"ans')], { failAfter: true }), [GEMINI_URL]: GOOD },
+      capCfg(CAPS, CAPS),
+    );
+    const s = gw.stream(sInput);
+    const got: string[] = [];
+    let err: unknown;
+    try {
+      for await (const d of s.deltas) got.push(d);
+    } catch (e) {
+      err = e;
+    }
+    expect(got).toEqual(['{"ans']);
+    expect(err).toBeInstanceOf(GatewayStreamError);
+    const r = await s.result;
+    expect(!r.ok && r.error.code).toBe("stream_failed");
+    expect(calls).toHaveLength(1);
+    expect(must(runs[0]).error).toStartWith("stream_interrupted:");
+  });
+
+  test("early consumer exit settles result", async () => {
+    const { gw, runs } = setup({ [OPENROUTER_URL]: sse([delta('{"a'), delta("b"), usage]) }, capCfg(CAPS));
+    const s = gw.stream(sInput);
+    for await (const _d of s.deltas) break;
+    const r = await s.result;
+    expect(!r.ok && r.error.code).toBe("stream_failed");
+    // the in-flight provider call is still recorded so it is persisted and counted against the session budget
+    expect(runs).toHaveLength(1);
+    expect(runs[0]).toMatchObject({ status: "failed", error: "aborted", provider: "openrouter" });
+    expect(!r.ok && r.runs).toHaveLength(1);
   });
 });

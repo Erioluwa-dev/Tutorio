@@ -5,7 +5,6 @@ import {
   addCurriculumAliases,
   appendQuestions,
   applyMasteryResult,
-  countCurriculaCreatedBy,
   createCurriculumIfAbsent,
   decideReview,
   findCurriculumSlugByAlias,
@@ -291,14 +290,6 @@ describe("generated courses", () => {
     expect(await findCurriculumSlugByAlias(db, "loops|exam|beginner")).toBe("gen-x");
     expect(await findCurriculumSlugByAlias(db, "python loops|exam|beginner")).toBe("gen-x");
     expect(await findCurriculumSlugByAlias(db, "unknown")).toBeNull();
-  });
-
-  test("generations are counted per user since a time; authored seeds count for nobody", async () => {
-    const { db } = await setup();
-    await createCurriculumIfAbsent(db, generated("First"), "alice");
-    expect(await countCurriculaCreatedBy(db, "alice", new Date(Date.now() - 60_000))).toBe(1);
-    expect(await countCurriculaCreatedBy(db, "alice", new Date(Date.now() + 60_000))).toBe(0);
-    expect(await countCurriculaCreatedBy(db, "bob", new Date(0))).toBe(0);
   });
 });
 

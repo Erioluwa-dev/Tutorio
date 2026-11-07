@@ -1,4 +1,4 @@
-import type { Concept, GradingMode, MisconceptionType, Question, Rubric, RubricProfile } from "@tutorio/core";
+import type { Concept, GradingMode, MisconceptionType, Question, Rubric, RubricProfile, WorkingRecord } from "@tutorio/core";
 import type { NotesBundle } from "./notes/bundle";
 
 export interface Prompt {
@@ -124,6 +124,44 @@ export function hintPrompt(c: HintContext): Prompt {
   };
 }
 
+/** One turn of the conversation the student has had with the Socratic Tutor in this session. */
+export interface TutorTurn {
+  from: "student" | "tutor";
+  text: string;
+}
+
+export interface TutorContext {
+  concept: Concept;
+  /** The question on screen, when there is one; its key is given only so guidance is correct. */
+  question: Question | null;
+  history: readonly TutorTurn[];
+  message: string;
+}
+
+export function tutorPrompt(c: TutorContext): Prompt {
+  const history = c.history.map((t) => `${t.from === "student" ? "Student" : "Tutor"}: ${t.text}`).join("\n");
+  return {
+    system: [
+      "You are the Socratic Tutor in an adaptive tutoring system. Make the student reason rather than consume answers.",
+      "Prefer a guiding question or a small nudge over an explanation; give at most one idea per reply.",
+      "Stay on the concept being learned. If the student asks about something else, steer them back in one sentence.",
+      c.question === null
+        ? "There is no question on screen right now; help the student understand the concept."
+        : "You are given the question's answer key only so your guidance is correct. Never state, confirm or work out the final answer, even if asked directly; suggest the hint button for a worked solution.",
+      "Keep the reply under 80 words. Put it in result.reply.",
+      DATA_RULE,
+      STYLE,
+    ].join("\n"),
+    user: [
+      `Concept: ${c.concept.name}`,
+      fence("concept-description", c.concept.description),
+      ...(c.question === null ? [] : [questionBlock(c.question), fence("answer-key", answerKey(c.question))]),
+      fence("conversation", history === "" ? "none" : history),
+      fence("student-message", c.message),
+    ].join("\n\n"),
+  };
+}
+
 /** Applies to every free-text answer in every subject: students phrase the same understanding in many ways. */
 const UNIVERSAL_MARKING_RULES = [
   "Judge meaning, not wording: any phrasing, order, notation or example that expresses an idea counts.",
@@ -194,6 +232,20 @@ export interface ErrorContext {
   question: Question;
   response: string;
   catalog: MisconceptionType[];
+  /** The student's shown working with a SymPy verdict per line (T-010), when they gave any. */
+  working?: WorkingRecord | null;
+}
+
+/** Fenced evidence for the Error Analyzer: the student's lines with their verdicts, and the first step that failed. */
+function workingEvidence(w: WorkingRecord | null | undefined): string[] {
+  if (w === null || w === undefined || w.steps.length === 0) return [];
+  const first = w.steps.find((s) => s.verdict === "invalid");
+  return [
+    fence("student-working", w.steps.map((s) => `Line ${String(s.line)} [${s.verdict}]: ${s.text}`).join("\n")),
+    first === undefined
+      ? "Working check: no step was found to be invalid (steps marked unchecked could not be judged)."
+      : `Working check: line ${String(first.line)} is the first step that does not follow from ${first.from === undefined || first.from === first.line ? "what it says" : `line ${String(first.from)}`}.`,
+  ];
 }
 
 export function errorAnalyzerPrompt(c: ErrorContext): Prompt {
@@ -205,6 +257,7 @@ export function errorAnalyzerPrompt(c: ErrorContext): Prompt {
       "Pick error_type from: conceptual, procedural, interpretation, careless, syntax_format, unknown.",
       "Set misconception_type_id to one id from the catalog only if the answer clearly shows that misconception; otherwise null. Never invent ids.",
       "explanation says why the answer is wrong (student-facing, 1-2 sentences, no final answer). next_correction is one small step the student can take.",
+      "When student-working is given, each line carries a SymPy verdict: valid, invalid (does not follow from the earlier line) or unchecked (could not be judged, which is no evidence either way). If a step is invalid, explain the error at that step, not just the final answer.",
       DATA_RULE,
       STYLE,
     ].join("\n"),
@@ -214,6 +267,7 @@ export function errorAnalyzerPrompt(c: ErrorContext): Prompt {
       fence("answer-key", key),
       fence("misconception-catalog", catalog),
       fence("student-response", c.response),
+      ...workingEvidence(c.working),
     ].join("\n\n"),
   };
 }

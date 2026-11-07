@@ -1,7 +1,8 @@
 import { z } from "zod";
 import { RubricSchema, rubricProblems } from "./rubric";
 
-export const AnswerTypeSchema = z.enum(["multiple_choice", "exact_value", "free_text"]);
+export const AnswerTypeSchema = z.enum(["multiple_choice", "exact_value", "free_text", "code"]);
+/** `code`: the student writes a Python program; its printed output is compared with `expected_answer`. */
 export type AnswerType = z.infer<typeof AnswerTypeSchema>;
 
 export const ConceptSchema = z.object({
@@ -20,6 +21,9 @@ export const QuestionOptionSchema = z.object({ id: z.string().min(1), text: z.st
 export const VerificationTierSchema = z.enum(["computed", "grounded", "model_agreed", "unverified"]);
 export type VerificationTier = z.infer<typeof VerificationTierSchema>;
 
+export const AnswerFormSchema = z.enum(["any", "simplified", "expanded", "factored", "exact", "decimal"]);
+export type AnswerForm = z.infer<typeof AnswerFormSchema>;
+
 /** Per-question grading options for code-compared answers (units, tolerance, formulae). */
 export const CompareRuleSchema = z.object({
   /** Relative tolerance for numeric comparison. Default 1e-9; physics templates use ~0.01. */
@@ -30,8 +34,14 @@ export const CompareRuleSchema = z.object({
   allowUnits: z.boolean().optional(),
   /** When true, chemical-formula normalization applies (subscripts, spacing; case-insensitive). */
   formula: z.boolean().optional(),
-  /** Significant figures the template asked for. Recorded for future strictness; grading stays tolerance-based. */
+  /** Significant figures the template asked for. Only enforced with `form: "decimal"`; otherwise grading stays tolerance-based. */
   sigfigs: z.number().int().min(1).optional(),
+  /** Other valid answer keys (T-010). Each is compared like `expected_answer`. */
+  accepted_answers: z.array(z.string().min(1).max(200)).max(10).optional(),
+  /** The form the answer must be written in (T-010). Default `any`. A right value in another form is partially correct. */
+  form: AnswerFormSchema.optional(),
+  /** Decimal places for `form: "decimal"`. */
+  dp: z.number().int().min(0).max(15).optional(),
 });
 export type CompareRule = z.infer<typeof CompareRuleSchema>;
 
