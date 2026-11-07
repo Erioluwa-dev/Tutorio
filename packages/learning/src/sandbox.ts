@@ -125,6 +125,8 @@ function findWheelDir(): string | null {
 interface Host {
   node: string;
   pyodideDir: string;
+  /** How long Pyodide (and any wheels) may take to load before the start counts as failed. */
+  loadMs: number;
   wheelDir: string | null;
 }
 
@@ -163,7 +165,7 @@ function runBatch(host: Host, programs: readonly string[], sympy: boolean): Prom
       finish({ kind: ready ? "program" : "infra" });
     };
     const extra = sympy ? SYMPY_EXTRA_MS : 0;
-    timer = setTimeout(kill, LOAD_MS + extra);
+    timer = setTimeout(kill, host.loadMs + extra);
     child.stdout.setEncoding("utf8");
     child.stdout.on("data", (d: string) => {
       out += d;
@@ -199,11 +201,17 @@ function runBatch(host: Host, programs: readonly string[], sympy: boolean): Prom
  * solve alone. A batch that times out (one program looping forever) is retried one program at a time, so a
  * single bad program only fails itself.
  */
-export function createPyodideRunner(): CodeRunner | null {
+/** Test seams only: production always uses the installed Pyodide and the default load timeout. */
+export interface PyodideRunnerOptions {
+  pyodideDir?: string;
+  loadMs?: number;
+}
+
+export function createPyodideRunner(opts: PyodideRunnerOptions = {}): CodeRunner | null {
   const node = findNode();
-  const pyodideDir = packageDir("pyodide/package.json");
+  const pyodideDir = opts.pyodideDir ?? packageDir("pyodide/package.json");
   if (node === null || pyodideDir === null) return null;
-  const host: Host = { node, pyodideDir, wheelDir: findWheelDir() };
+  const host: Host = { node, pyodideDir, wheelDir: findWheelDir(), loadMs: opts.loadMs ?? LOAD_MS };
   const killed: RunResult = { ok: false, error: SANDBOX_TIMEOUT_ERROR };
   const unavailable: RunResult = { ok: false, error: SANDBOX_UNAVAILABLE_ERROR };
   // A sandbox that failed to start is retried once; if it still fails, that says nothing about the program.

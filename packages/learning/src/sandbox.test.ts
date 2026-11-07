@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { CODE_MESSAGES, gradeAnswer, type Question } from "@tutorio/core";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { CODE_MESSAGES, gradeAnswer, SANDBOX_UNAVAILABLE_ERROR, type Question } from "@tutorio/core";
 import { createPyodideRunner } from "./sandbox";
 
 // Real Pyodide in a real child process: slow (about 2 s per batch), so programs are batched per test.
@@ -60,5 +63,29 @@ describe("grading student code in the real sandbox (T-003)", () => {
     expect(await grade("print(1)")).toEqual({ kind: "graded", outcome: "incorrect", note: CODE_MESSAGES.wrongOutput });
     expect(await grade("print(undefined_name)")).toEqual({ kind: "graded", outcome: "incorrect", note: CODE_MESSAGES.error });
     expect(await grade("while True:\n    pass")).toEqual({ kind: "graded", outcome: "incorrect", note: CODE_MESSAGES.timeout });
+  }, SLOW);
+});
+
+describe("a sandbox that cannot start (infrastructure, not the student's code)", () => {
+  const question: Question = {
+    id: "q", concept_ids: ["c"], variant_group: "g", difficulty: 1, answer_type: "code",
+    prompt: "Print 1 to 3.", expected_answer: "1\n2\n3", is_transfer: false, source: "authored",
+  };
+  const correct = "for i in range(1, 4):\n    print(i)";
+
+  test("a missing Pyodide install is retried, then reported as unavailable and graded as no evidence", async () => {
+    const broken = createPyodideRunner({ pyodideDir: mkdtempSync(join(tmpdir(), "no-pyodide-")) });
+    expect(broken).not.toBeNull();
+    expect(await broken?.run([correct])).toEqual([{ ok: false, error: SANDBOX_UNAVAILABLE_ERROR }]);
+    expect(await gradeAnswer(question, correct, { codeExecutor: broken })).toEqual({
+      kind: "graded",
+      outcome: "insufficient_evidence",
+      note: CODE_MESSAGES.unavailable,
+    });
+  }, SLOW);
+
+  test("Pyodide loading past its time limit counts as unavailable, not as the program timing out", async () => {
+    const slow = createPyodideRunner({ loadMs: 1 });
+    expect(await slow?.run([correct])).toEqual([{ ok: false, error: SANDBOX_UNAVAILABLE_ERROR }]);
   }, SLOW);
 });
