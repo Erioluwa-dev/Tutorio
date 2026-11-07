@@ -44,6 +44,7 @@ import {
   DONT_KNOW_RESPONSE,
   dontKnowDiagnosis,
   generateHint,
+  generateTutorReply,
   generateReteach,
   generateTeaching,
   gradeFreeText,
@@ -72,6 +73,7 @@ import type {
   Dashboard,
   DashboardCourse,
   HintResult,
+  TutorReplyResult,
   LearningError,
   LearningService,
   LearningServiceOptions,
@@ -644,6 +646,36 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     return committed;
   }
 
+  // States with a concept on screen and no answer being graded; paused and finished sessions have nothing to discuss.
+  const TUTOR_STATES = new Set(["TEACHING", "PRACTICE", "TRANSFER", "FEEDBACK", "RETEACH", "PREREQUISITE_CHECK"]);
+  const MAX_TUTOR_MESSAGE_CHARS = 1000;
+  const MAX_TUTOR_HISTORY = 10;
+
+  async function askTutor(
+    userId: string,
+    sessionId: string,
+    input: Parameters<LearningService["askTutor"]>[2],
+  ): Promise<Result<TutorReplyResult>> {
+    const message = input.message.trim();
+    if (message === "" || message.length > MAX_TUTOR_MESSAGE_CHARS) return fail("invalid_input", "the message is empty or too long");
+    const loaded = await loadCtx(userId, sessionId);
+    if (!loaded.ok) return loaded;
+    const ctx = loaded.value;
+    const state = ctx.stored.state;
+    if (!TUTOR_STATES.has(state.status)) return fail("invalid_action", `the tutor is not available while ${state.status}`);
+    const concept = conceptOf(ctx.curriculum, state.concept_id);
+    if (concept === null) return fail("not_found", "concept not found");
+    const eq = ctx.ext.question;
+    const question = eq === null ? null : (ctx.curriculum.questions.find((x) => x.id === eq.id) ?? null);
+    // Client-held history is only conversational context: it is capped and fenced, and never trusted for state.
+    const history = input.history
+      .slice(-MAX_TUTOR_HISTORY)
+      .map((t) => ({ from: t.from, text: t.text.slice(0, MAX_TUTOR_MESSAGE_CHARS) }));
+    const reply = await generateTutorReply(env, scopeFor(ctx), concept, question, history, message);
+    if (reply === null) return fail("tutor_unavailable", "the tutor is not available right now");
+    return ok({ reply });
+  }
+
   async function continueSession(userId: string, sessionId: string, opts: ContinueOptions = {}): Promise<Result<SessionView>> {
     const loaded = await loadCtx(userId, sessionId);
     if (!loaded.ok) return loaded;
@@ -1011,6 +1043,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     getView,
     submitAnswer,
     requestHint,
+    askTutor,
     continue: continueSession,
     streamExplanation,
     pause: (userId, sessionId) => pauseResume(userId, sessionId, "pause"),

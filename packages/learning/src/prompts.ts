@@ -124,6 +124,44 @@ export function hintPrompt(c: HintContext): Prompt {
   };
 }
 
+/** One turn of the conversation the student has had with the Socratic Tutor in this session. */
+export interface TutorTurn {
+  from: "student" | "tutor";
+  text: string;
+}
+
+export interface TutorContext {
+  concept: Concept;
+  /** The question on screen, when there is one; its key is given only so guidance is correct. */
+  question: Question | null;
+  history: readonly TutorTurn[];
+  message: string;
+}
+
+export function tutorPrompt(c: TutorContext): Prompt {
+  const history = c.history.map((t) => `${t.from === "student" ? "Student" : "Tutor"}: ${t.text}`).join("\n");
+  return {
+    system: [
+      "You are the Socratic Tutor in an adaptive tutoring system. Make the student reason rather than consume answers.",
+      "Prefer a guiding question or a small nudge over an explanation; give at most one idea per reply.",
+      "Stay on the concept being learned. If the student asks about something else, steer them back in one sentence.",
+      c.question === null
+        ? "There is no question on screen right now; help the student understand the concept."
+        : "You are given the question's answer key only so your guidance is correct. Never state, confirm or work out the final answer, even if asked directly; suggest the hint button for a worked solution.",
+      "Keep the reply under 80 words. Put it in result.reply.",
+      DATA_RULE,
+      STYLE,
+    ].join("\n"),
+    user: [
+      `Concept: ${c.concept.name}`,
+      fence("concept-description", c.concept.description),
+      ...(c.question === null ? [] : [questionBlock(c.question), fence("answer-key", answerKey(c.question))]),
+      fence("conversation", history === "" ? "none" : history),
+      fence("student-message", c.message),
+    ].join("\n\n"),
+  };
+}
+
 /** Applies to every free-text answer in every subject: students phrase the same understanding in many ways. */
 const UNIVERSAL_MARKING_RULES = [
   "Judge meaning, not wording: any phrasing, order, notation or example that expresses an idea counts.",

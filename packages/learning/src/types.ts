@@ -49,7 +49,8 @@ export type LearningErrorCode =
   | "generation_failed"
   | "generation_limit"
   | "notes_locked"
-  | "notes_limit";
+  | "notes_limit"
+  | "tutor_unavailable";
 
 export interface LearningError {
   code: LearningErrorCode;
@@ -314,6 +315,16 @@ export interface RequestHintInput {
   confirmFullSolution?: boolean;
 }
 
+/** One message to the Socratic Tutor, with the conversation so far (kept by the client; nothing is stored). */
+export interface AskTutorInput {
+  message: string;
+  history: { from: "student" | "tutor"; text: string }[];
+}
+
+export interface TutorReplyResult {
+  reply: string;
+}
+
 export interface StudyNoteView {
   conceptName: string;
   content: StudyNoteContent;
@@ -334,6 +345,8 @@ export interface LearningService {
   getView(userId: string, sessionId: string): Promise<Result<SessionView>>;
   submitAnswer(userId: string, sessionId: string, input: SubmitAnswerInput): Promise<Result<SessionView>>;
   requestHint(userId: string, sessionId: string, input: RequestHintInput): Promise<Result<HintResult>>;
+  /** The Socratic Tutor: guiding questions about the current concept and question, never the answer. */
+  askTutor(userId: string, sessionId: string, input: AskTutorInput): Promise<Result<TutorReplyResult>>;
   /**
    * With `deferExplanation`, a step that ends in a teaching or re-teaching screen is saved with the explanation
    * still pending (no model call yet); `streamExplanation` then produces it while the student watches.

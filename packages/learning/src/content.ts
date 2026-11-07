@@ -7,6 +7,7 @@ import {
   ROLES,
   TeacherExplanationSchema,
   TeacherHintSchema,
+  TutorReplySchema,
   type ErrorType,
 } from "./agents";
 import { genericHint, leaksAnswer, matchMisconception, revealedSolution } from "./checks";
@@ -18,7 +19,9 @@ import {
   hintPrompt,
   reteachPrompt,
   teachPrompt,
+  tutorPrompt,
   type TeachContext,
+  type TutorTurn,
 } from "./prompts";
 import type { AttemptOutcome } from "./types";
 
@@ -261,4 +264,31 @@ export async function generateHint(
   if (out === null) return fallback();
   if (level < 5 && leaksAnswer(q, out.result.hint)) return fallback();
   return { text: out.result.hint, fallback: false };
+}
+
+/** Said instead of a tutor reply that would give the answer away. */
+export const TUTOR_LEAK_REPLY = "I can't give you the answer, but try the next hint, or tell me which step you're stuck on.";
+
+/**
+ * One Socratic Tutor reply (03_AI_ORCHESTRATION.md). It is budgeted like every other model call, and a reply that
+ * contains the current question's answer is replaced, so chatting can never be a way around the hint ladder.
+ */
+export async function generateTutorReply(
+  env: Env,
+  scope: Scope,
+  concept: Concept,
+  question: Question | null,
+  history: readonly TutorTurn[],
+  message: string,
+): Promise<string | null> {
+  const out = await runAgent(env, scope, {
+    tier: "fast",
+    role: ROLES.tutor,
+    ...tutorPrompt({ concept, question, history, message }),
+    schema: TutorReplySchema,
+    inputReference: question === null ? `concept:${concept.id}` : `question:${question.id}`,
+  });
+  if (out === null) return null;
+  if (question !== null && leaksAnswer(question, out.result.reply)) return TUTOR_LEAK_REPLY;
+  return out.result.reply;
 }

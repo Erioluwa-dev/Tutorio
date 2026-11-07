@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { LearningService } from "@tutorio/learning";
 import {
+  askTutorFlow,
   formToObject,
   friendlyMessage,
   regenerateNotesFlow,
@@ -34,6 +35,7 @@ function fakeService(calls: Call[], failWith?: "conflict" | "not_found"): Learni
   const requestStudyNote = record("requestStudyNote");
   const regenerateStudyNote = record("regenerateStudyNote");
   const step = record("step");
+  const askTutor = record("askTutor");
   return {
     startCourse: (u, i) => (startCourse(u, i), reply("course-1")),
     startTopicCourse: (u, i) => (startTopicCourse(u, i), reply({ courseId: "course-2", targetConceptId: "gen-x--target" })),
@@ -44,6 +46,7 @@ function fakeService(calls: Call[], failWith?: "conflict" | "not_found"): Learni
     pause: (u, s) => (step(u, s), reply(null as never)),
     resume: (u, s) => (step(u, s), reply(null as never)),
     requestHint: () => reply({ level: 1, text: "t", fallback: false }),
+    askTutor: (u, s, i) => (askTutor(u, s, i), reply({ reply: "What do you notice?" })),
     getView: () => reply(null as never),
     getDashboard: () => Promise.reject(new Error("unused")),
     getCourseProgress: () => Promise.reject(new Error("unused")),
@@ -180,5 +183,18 @@ describe("flows", () => {
     expect(calls.map((c) => c.method)).toEqual(["requestStudyNote", "regenerateStudyNote"]);
     expect(friendlyMessage("notes_locked")).toContain("unlock");
     expect(friendlyMessage("notes_limit")).toContain("today's limit");
+  });
+
+  test("tutor flow validates the message and history, and passes only parsed fields to the service", async () => {
+    const calls: Call[] = [];
+    const svc = fakeService(calls);
+    const ok = await askTutorFlow(svc, "u1", "s1", { message: "  why?  ", history: [{ from: "tutor", text: "hi" }], userId: "evil" });
+    expect(ok).toEqual({ ok: true, value: { reply: "What do you notice?" } });
+    expect(calls[0]?.args).toEqual(["s1", { message: "why?", history: [{ from: "tutor", text: "hi" }] }]);
+    expect(await askTutorFlow(svc, "u1", "s1", { message: "", history: [] })).toMatchObject({ ok: false });
+    expect(await askTutorFlow(svc, "u1", "s1", { message: "x".repeat(1001), history: [] })).toMatchObject({ ok: false });
+    expect(await askTutorFlow(svc, "u1", "s1", { message: "hi", history: [{ from: "system", text: "x" }] })).toMatchObject({ ok: false });
+    expect(calls).toHaveLength(1);
+    expect(friendlyMessage("tutor_unavailable")).toContain("hint");
   });
 });

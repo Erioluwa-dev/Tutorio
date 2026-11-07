@@ -30,6 +30,7 @@ function fakeService(seen: Seen, owner: string, streamer: Streamer = () => Promi
     startTopicCourse: unused,
     startSession: unused,
     submitAnswer: unused,
+    askTutor: unused,
     requestHint: unused,
     continue: unused,
     pause: unused,

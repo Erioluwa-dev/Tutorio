@@ -43,6 +43,7 @@ const FRIENDLY: Record<LearningErrorCode, string> = {
   generation_limit: "You've reached the limit for course creation attempts in the last 24 hours. Previously created topics still work.",
   notes_locked: "Study notes unlock once you've started developing this concept. Keep practicing.",
   notes_limit: "You've reached today's limit for study notes. Try again tomorrow.",
+  tutor_unavailable: "The tutor can't reply right now. Try again in a moment, or use a hint.",
 };
 
 const GENERIC = "Something went wrong. Please try again.";
@@ -123,6 +124,14 @@ const answerSchema = z.union([
   }),
 ]);
 
+// The service caps the message and history again; these limits only reject obviously bad input early.
+const tutorSchema = z.object({
+  message: z.string().trim().min(1).max(1000),
+  history: z
+    .array(z.object({ from: z.enum(["student", "tutor"]), text: z.string().max(2000) }))
+    .max(40),
+});
+
 const hintSchema = z.object({ questionId: id, confirmFullSolution: z.boolean().optional() });
 const startSessionSchema = z.object({ courseId: id, targetConceptId: id.optional() });
 const sessionIdSchema = id;
@@ -186,6 +195,18 @@ export async function submitAnswerFlow(
   const parsed = answerSchema.safeParse(raw);
   if (!sid.success || !parsed.success) return invalid();
   return fromResult(await learning.submitAnswer(userId, sid.data, parsed.data), () => null);
+}
+
+export async function askTutorFlow(
+  learning: LearningService,
+  userId: string,
+  sessionId: unknown,
+  raw: unknown,
+): Promise<Outcome<{ reply: string }>> {
+  const sid = sessionIdSchema.safeParse(sessionId);
+  const parsed = tutorSchema.safeParse(raw);
+  if (!sid.success || !parsed.success) return invalid();
+  return fromResult(await learning.askTutor(userId, sid.data, parsed.data), (v) => ({ reply: v.reply }));
 }
 
 export async function requestHintFlow(
