@@ -19,14 +19,14 @@ export interface FlagRefresh {
  * Run it on a schedule or from the admin screen; it is idempotent.
  */
 export async function refreshQuestionFlags(db: Db, now: Date): Promise<FlagRefresh> {
-  const rows = await listAttemptsForFlagging(db, new Date(now.getTime() - FLAG_WINDOW_DAYS * DAY_MS));
+  const rows = await listAttemptsForFlagging(db, new Date(now.getTime() - FLAG_WINDOW_DAYS * DAY_MS), DONT_KNOW_RESPONSE);
   const attempts: FlagAttempt[] = rows.map((r) => ({
     userId: r.userId,
     questionId: r.questionId,
     conceptId: r.conceptId,
     outcome: r.outcome,
     maxHintLevel: r.maxHintLevel,
-    dontKnow: r.response === DONT_KNOW_RESPONSE,
+    dontKnow: r.dontKnow,
   }));
   const flagged = flagQuestions(attempts);
   return { flagged, open: await upsertQuestionFlags(db, flagged, now) };
