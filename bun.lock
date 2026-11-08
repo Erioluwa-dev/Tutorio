@@ -21,6 +21,7 @@
       "dependencies": {
         "@next/env": "16.4.5",
         "@tutorio/ai": "workspace:*",
+        "@tutorio/content": "workspace:*",
         "@tutorio/core": "workspace:*",
         "@tutorio/db": "workspace:*",
         "@tutorio/learning": "workspace:*",

@@ -8,11 +8,13 @@
     "check:sandbox-package": "bun scripts/check-sandbox-package.ts",
     "typecheck": "tsc --noEmit",
     "lint": "eslint -c ../../eslint.config.mjs --ignore-pattern .next/ --ignore-pattern next-env.d.ts .",
-    "test": "bun test"
+    "test": "bun test",
+    "e2e": "bun e2e/run.ts"
   },
   "dependencies": {
     "@next/env": "16.4.5",
     "@tutorio/ai": "workspace:*",
+    "@tutorio/content": "workspace:*",
     "@tutorio/core": "workspace:*",
     "@tutorio/db": "workspace:*",
     "@tutorio/learning": "workspace:*",

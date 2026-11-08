@@ -1,0 +1,364 @@
+import { recursionCurriculum } from "@tutorio/content";
+import type { Question } from "@tutorio/core";
+import { mkdirSync, rmSync } from "node:fs";
+import { join } from "node:path";
+import { auditPage, type PageAudit } from "./audit";
+import type { Browser } from "./playwright-types";
+
+export interface StepRecord {
+  n: number;
+  name: string;
+  url: string;
+  screenshot: string | null;
+  viewport: string;
+  ok: boolean;
+  error?: string;
+  audit?: PageAudit;
+  notes?: Record<string, unknown>;
+}
+
+export interface WalkthroughResult {
+  steps: StepRecord[];
+  consoleErrors: string[];
+  email: string;
+  /** Why the walk stopped early, if it did. */
+  failure: string | null;
+}
+
+const DESKTOP = { width: 1100, height: 900 };
+const MOBILE = { width: 390, height: 844 };
+/** Screens that are long by nature are captured whole; the rest are the first screenful, which keeps the files small. */
+const FULL_PAGE = new Set(["dashboard", "course-detail", "concept-mastery", "notes", "admin-queue", "session-summary", "mastery-update", "mobile-dashboard", "mobile-course", "mobile-concept"]);
+const norm = (s: string): string => s.replace(/```[a-z]*/g, "").toLowerCase().replace(/[^a-z0-9]/g, "");
+
+function findQuestion(uiText: string): Question {
+  const ui = norm(uiText);
+  const hit =
+    recursionCurriculum.questions.find((q) => norm(q.prompt) === ui) ??
+    recursionCurriculum.questions.find((q) => ui.startsWith(norm(q.prompt).slice(0, 50)) || norm(q.prompt).startsWith(ui.slice(0, 50)));
+  if (hit === undefined) throw new Error(`could not match the question on screen: ${uiText.slice(0, 80)}`);
+  return hit;
+}
+
+export async function walkthrough(browser: Browser, base: string, outDir: string, email: string): Promise<WalkthroughResult> {
+  rmSync(outDir, { recursive: true, force: true });
+  mkdirSync(outDir, { recursive: true });
+  const page = await browser.newPage({ viewport: DESKTOP, deviceScaleFactor: 1 });
+  const steps: StepRecord[] = [];
+  const consoleErrors: string[] = [];
+  page.on("console", (m) => {
+    // Resource 404s for favicons and the like are not application errors.
+    if (m.type() === "error" && !/favicon|Failed to load resource/.test(m.text())) consoleErrors.push(m.text());
+  });
+  page.on("pageerror", (e) => consoleErrors.push(e.message));
+
+  let failure: string | null = null;
+  let viewport = "desktop";
+  let n = 0;
+
+  /** Runs one named step; a failure is recorded with a screenshot of where it stopped, then the walk ends. */
+  async function step(name: string, shot: string | null, fn: () => Promise<unknown>, opts: { fullPage?: boolean } = {}): Promise<void> {
+    n += 1;
+    const rec: StepRecord = { n, name, url: "", screenshot: null, viewport, ok: false };
+    steps.push(rec);
+    try {
+      const notes = await fn();
+      if (typeof notes === "object" && notes !== null) rec.notes = notes as Record<string, unknown>;
+      rec.url = new URL(page.url()).pathname;
+      if (shot !== null) {
+        await page.screenshot({ path: join(outDir, `${String(n).padStart(2, "0")}-${shot}.png`), fullPage: opts.fullPage ?? FULL_PAGE.has(shot) });
+        rec.screenshot = `${String(n).padStart(2, "0")}-${shot}.png`;
+      }
+      rec.audit = await auditPage(page);
+      rec.ok = true;
+    } catch (e) {
+      rec.error = e instanceof Error ? e.message : String(e);
+      rec.url = new URL(page.url()).pathname;
+      await page.screenshot({ path: join(outDir, `${String(n).padStart(2, "0")}-FAILED.png`), fullPage: false }).catch(() => undefined);
+      throw e;
+    }
+  }
+
+  const stage = async (text: string): Promise<void> => {
+    try {
+      await page.waitForSelector(`.context-bar .stage:has-text("${text}")`, { timeout: 30_000 });
+    } catch {
+      const seen = await page.locator(".context-bar .stage").first().innerText().catch(() => "(no context bar)");
+      throw new Error(`expected the "${text}" screen but saw "${seen}" at ${new URL(page.url()).pathname}`);
+    }
+  };
+  const click = async (name: string | RegExp, exact = false): Promise<void> => {
+    await page.getByRole("button", { name, exact }).first().click();
+  };
+  const questionText = async (): Promise<string> => page.locator(".question-box").first().innerText();
+
+  /** Answers the question on screen. `how` picks a right answer, a wrong one, or "I don't know". */
+  async function answer(how: "right" | "wrong" | "dontknow", confidence: "Low" | "Medium" | "High" = "High"): Promise<Question> {
+    const q = findQuestion(await questionText());
+    if (how === "dontknow") {
+      await page.getByRole("button", { name: /I don.t know/ }).click();
+      return q;
+    }
+    if (q.answer_type === "multiple_choice") {
+      const options = q.options ?? [];
+      const pick = how === "right" ? options.find((o) => o.id === q.expected_answer) : options.find((o) => o.id !== q.expected_answer);
+      if (pick === undefined) throw new Error(`no ${how} option for ${q.id}`);
+      await page.getByLabel(pick.text, { exact: true }).first().check();
+    } else {
+      await page.locator("#response").fill(how === "right" ? (q.expected_answer ?? "") : "999");
+    }
+    await page.getByLabel(confidence, { exact: true }).first().check();
+    await click("Submit answer", true);
+    return q;
+  }
+
+  const age = async (days: number): Promise<number> => (await page.request.post(`${base}/api/e2e/age`, { data: { days } })).status();
+
+  try {
+    // ---- 1. sign up, first-run dashboard
+    await step("Sign up", "sign-up", async () => {
+      await page.goto(`${base}/sign-up`, { waitUntil: "networkidle" });
+      await page.getByLabel("Name").fill("Ada Student");
+      await page.getByLabel("Email").fill(email);
+      await page.getByLabel(/Password/).fill("walkthrough-pass-1");
+      await click(/Create account|Sign up/);
+      await page.waitForURL(/\/dashboard/, { timeout: 30_000 });
+    });
+    await step("Dashboard, first run (empty state with the start-course form)", "dashboard-first-run", async () => {
+      await page.waitForSelector("text=Start learning something new");
+    });
+
+    // ---- 2. start-course states: generating, refused, failed, limited
+    await step("Start course: generating screen while a new topic is built", "start-generating", async () => {
+      await page.getByLabel("What do you want to learn?").fill("medieval castles");
+      await page.getByLabel(/What kind of subject/).selectOption("physics");
+      await page.getByLabel("Low", { exact: false }).first().check();
+      await click("Start learning", true);
+      await page.waitForSelector("text=Building your course", { timeout: 10_000 });
+      return { stepsShown: await page.locator(".steps-list li").count() };
+    });
+    await step("Start course: refused topic suggests the closest supported ones", "start-refused", async () => {
+      await page.waitForSelector("text=We can't build that one yet", { timeout: 30_000 });
+      return { suggestions: await page.locator(".chips li").count() };
+    });
+    await step("Start course: failed build offers a retry", "start-failed", async () => {
+      await page.getByLabel("What do you want to learn?").fill("Python for loops");
+      await click("Start learning", true);
+      await page.waitForSelector("text=We couldn't finish your course", { timeout: 30_000 });
+    });
+    await step("Start course: daily limit says when to come back", "start-limited", async () => {
+      // Attempts 3 to 5 use up the allowance (castles and loops were 1 and 2); the next one is refused up front.
+      for (const topic of ["algebra word problems", "chemical bonds", "light and mirrors", "sorting lists"]) {
+        await page.getByLabel("What do you want to learn?").fill(topic);
+        await click(/Start learning|Try again/);
+        await page.waitForSelector("[role=alert] h2", { timeout: 30_000 });
+        await page.waitForLoadState("networkidle");
+      }
+      await page.waitForSelector("text=You've reached today's limit", { timeout: 10_000 });
+    });
+
+    // ---- 3. recursion course: diagnostic
+    await step("Start the hand-written recursion course with a target date", null, async () => {
+      await page.getByRole("button", { name: "Use the recursion course", exact: true }).click();
+      await page.getByLabel("Medium", { exact: false }).first().check();
+      const target = new Date(Date.now() + 21 * 86_400_000).toISOString().slice(0, 10);
+      await page.getByLabel("Target date (optional)").fill(target);
+      await click("Start learning", true);
+      await stage("Checking where to start");
+      return { targetDate: target };
+    });
+    await step("Diagnostic: a check, not a test (question 1)", "diagnostic-question", async () => {
+      await page.waitForSelector(".question-box");
+    });
+    await step("Diagnostic: answering \"I don't know\"", null, async () => {
+      await answer("dontknow");
+      await page.waitForSelector("text=Question 2 of");
+    });
+    await step("Diagnostic: wrong answers until the check ends", null, async () => {
+      const checking = async (): Promise<boolean> => (await page.locator(".context-bar .stage").first().innerText()).toLowerCase().includes("checking");
+      for (let i = 0; i < 10 && (await checking()); i++) {
+        const before = await questionText();
+        await answer("wrong", "Low");
+        // The screen is replaced after the server action: wait for a different question or for the lesson.
+        for (let t = 0; t < 60; t++) {
+          await page.waitForTimeout(250);
+          const now = await page.locator(".context-bar .stage").first().innerText().catch(() => "");
+          if (!now.toLowerCase().includes("checking")) break;
+          if ((await questionText().catch(() => before)) !== before) break;
+        }
+      }
+      await stage("Lesson");
+    });
+
+    // ---- 4. teaching, practice, hints, report
+    await step("Teaching: one small lesson, streamed", "teaching", async () => {
+      await page.getByRole("button", { name: "Try a question" }).waitFor({ state: "visible", timeout: 30_000 });
+    });
+    await click("Try a question", true);
+    await stage("Practice");
+    await step("Practice: question with answer help and confidence", "practice-question", async () => {
+      await page.waitForSelector(".question-box");
+    });
+    await step("Hints: progressive reveal, and the full solution is gated behind a warning", "hints-ladder", async () => {
+      for (let level = 1; level <= 4; level++) {
+        await page.getByRole("button", { name: new RegExp(`Show hint ${String(level)}:`) }).click();
+        await page.waitForSelector(`text=Hint ${String(level)} of 5`, { timeout: 30_000 });
+      }
+      await page.getByRole("button", { name: /Show hint 5:/ }).click();
+      await page.waitForSelector("text=This shows the whole solution");
+      return { fullSolutionRequiresConfirmation: true };
+    });
+    await page.getByRole("button", { name: "Not yet" }).click();
+    await step("Report a question: reason, note, and the promise that grades are unaffected", "report-question", async () => {
+      await page.getByText("Report a problem with this question").click();
+      await page.getByLabel("The answer key looks wrong").check();
+      await page.getByLabel("Tell us more (optional)").fill("I think the key is off by one.");
+      await click("Send report", true);
+      await page.waitForSelector("text=Thanks. We will check this question");
+    });
+
+    // ---- 5. feedback, reteach, retry, prerequisite check
+    await step("Feedback: wrong answer, inline", "feedback-incorrect", async () => {
+      await answer("wrong", "High");
+      await stage("Feedback");
+    });
+    await step("Reteach: another way to see it", "reteach", async () => {
+      await click("See another explanation", true);
+      await stage("Another way to see it");
+      await page.getByRole("button", { name: "Try a fresh question" }).waitFor({ state: "visible", timeout: 30_000 });
+    });
+    await click("Try a fresh question", true);
+    await stage("Try again");
+    await answer("wrong", "Medium");
+    await stage("Feedback");
+    await step("Prerequisite check: two misses in a row", "prerequisite-check", async () => {
+      await click("Check an earlier idea", true);
+      await stage("Quick check on foundations");
+    });
+    await click(/^Review /);
+    await stage("Lesson");
+    await page.getByRole("button", { name: "Try a question" }).waitFor({ state: "visible", timeout: 30_000 });
+    await click("Try a question", true);
+    await stage("Practice");
+
+    // ---- 6. correct answer, transfer, mastery
+    await step("Feedback: correct answer", "feedback-correct", async () => {
+      await answer("right", "High");
+      await stage("Feedback");
+    });
+    await step("Transfer: a question in a new situation", "transfer-question", async () => {
+      await click("Try a new situation", true);
+      await stage("A new situation");
+    });
+    await step("Mastery update: state, evidence, what is missing, what it unlocks", "mastery-update", async () => {
+      await answer("right", "High");
+      await stage("Feedback");
+      await click("See my progress", true);
+      await stage("Mastery update");
+      await page.waitForSelector("text=What this is based on");
+      return { proficient: (await page.getByText("Proficient").count()) > 0 };
+    });
+    await step("Pause and resume keep the place", "paused", async () => {
+      await page.getByRole("button", { name: "Pause and come back later" }).click();
+      await stage("Paused");
+    });
+    await click("Resume where I stopped", true);
+    await stage("Mastery update");
+
+    // ---- 7. session summary, dashboard, course, concept
+    await step("Session summary: what moved, what is weak, next step", "session-summary", async () => {
+      await page.getByRole("link", { name: "Session summary" }).first().click();
+      await page.waitForURL(/\/summary/);
+      await page.waitForSelector("text=What moved");
+    });
+    await step("Dashboard: next-best action, courses, weak areas, activity", "dashboard", async () => {
+      await page.goto(`${base}/dashboard`, { waitUntil: "networkidle" });
+      await page.waitForSelector("text=Best next step");
+    });
+    let courseHref = "";
+    await step("Course detail: progress, queue, concepts", "course-detail", async () => {
+      await page.getByRole("link", { name: "Recursion", exact: true }).first().click();
+      await page.waitForURL(/\/courses\/[^/]+$/);
+      await page.waitForSelector("text=Study queue");
+      courseHref = new URL(page.url()).pathname;
+    });
+    await step("Concept mastery: evidence, remaining weakness, recent answers", "concept-mastery", async () => {
+      await page.goto(`${base}${courseHref}/concepts/functions`, { waitUntil: "networkidle" });
+      await page.waitForSelector("text=What is still missing");
+    });
+
+    // ---- 8. notes and print view
+    await step("Study notes written for the concept", "notes", async () => {
+      await click("Write my study notes", true);
+      await page.waitForSelector("text=Key ideas", { timeout: 30_000 });
+    });
+    await step("Study notes print view (print media)", "notes-print", async () => {
+      await page.emulateMedia({ media: "print" });
+      return { printHidesChrome: !(await page.getByRole("button", { name: "Print" }).isVisible()) };
+    });
+    await page.emulateMedia({ media: "screen" });
+
+    // ---- 9. review session after a week
+    await step("A week passes (history aged by 8 days) and a review is due", "dashboard-review-due", async () => {
+      const status = await age(8);
+      if (status !== 200) throw new Error(`could not age the history: HTTP ${String(status)}`);
+      await page.goto(`${base}/dashboard`, { waitUntil: "networkidle" });
+      await page.waitForSelector("text=Reviews due");
+      await page.getByRole("button", { name: /Start review/ }).first().waitFor({ state: "visible" });
+    });
+    await step("Review hub", "review-hub", async () => {
+      await page.getByRole("link", { name: "All reviews" }).click();
+      await page.waitForURL(/\/review$/);
+      await page.waitForSelector("text=Due now");
+    });
+    await step("Review session: fresh question, one nudge at most", "review-question", async () => {
+      await page.getByRole("button", { name: /Start review/ }).first().click();
+      await page.waitForSelector(".context-bar .stage:has-text(\"Review 1 of\")", { timeout: 30_000 });
+      return { hintsOffered: await page.getByRole("button", { name: /Show hint 2/ }).count() };
+    });
+    await step("Review feedback", "review-feedback", async () => {
+      await answer("right", "High");
+      await stage("Review feedback");
+    });
+    await step("Review results: MASTERED through the same mastery rules", "review-results", async () => {
+      await click(/See my review results/);
+      await stage("Review results");
+      await page.waitForSelector("text=Mastered");
+    });
+    await click("Finish review", true);
+    await page.waitForSelector("text=Review finished");
+
+    // ---- 10. admin queue with the report
+    await step("Admin: reported question and behaviour flags feed the review queue", "admin-queue", async () => {
+      await page.goto(`${base}/admin`, { waitUntil: "networkidle" });
+      await page.getByRole("button", { name: /Check recent answers/ }).click();
+      await page.waitForSelector("text=questions meet a flag rule");
+      await page.waitForSelector("text=Reported by students");
+      return { reportListed: (await page.getByText("1 report").count()) > 0 };
+    });
+
+    // ---- 11. mobile width
+    viewport = "mobile";
+    await page.setViewportSize(MOBILE);
+    await step("Mobile: dashboard", "mobile-dashboard", async () => {
+      await page.goto(`${base}/dashboard`, { waitUntil: "networkidle" });
+    });
+    await step("Mobile: course detail", "mobile-course", async () => {
+      await page.goto(`${base}${courseHref}`, { waitUntil: "networkidle" });
+    });
+    await step("Mobile: concept mastery and notes", "mobile-concept", async () => {
+      await page.goto(`${base}${courseHref}/concepts/functions`, { waitUntil: "networkidle" });
+    });
+    await step("Mobile: start a new course", "mobile-new-course", async () => {
+      await page.goto(`${base}/courses/new`, { waitUntil: "networkidle" });
+    });
+    await step("Mobile: a learning question with hints", "mobile-session", async () => {
+      await page.goto(`${base}${courseHref}`, { waitUntil: "networkidle" });
+      await page.getByRole("button", { name: /^Start( anyway)?$/ }).first().click();
+      await stage("Checking where to start");
+    });
+  } catch (e) {
+    failure = e instanceof Error ? e.message : String(e);
+  }
+  return { steps, consoleErrors, email, failure };
+}
