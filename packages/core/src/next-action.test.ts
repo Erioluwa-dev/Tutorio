@@ -52,3 +52,22 @@ describe("recommendNextAction", () => {
     expect(recommendNextAction({ curriculum, targetConceptId: "base-case", mastery, dueForReview: [] }).action).toBe("advance");
   });
 });
+
+import { explainNextAction } from "./next-action";
+import { recursionCurriculum as rc } from "./fixtures/recursion";
+
+describe("explainNextAction", () => {
+  const first = rc.concepts[0]?.id ?? "";
+  const second = rc.concepts[1]?.id ?? "";
+  test("turns policy reasons into prose without ids or state names", () => {
+    const text = explainNextAction(rc, { action: "advance", concept_id: second, reason: `${first} is PROFICIENT; ${second} is ready` }, { [first]: "PROFICIENT" });
+    expect(text).toContain("is proficient, so");
+    expect(text).not.toMatch(/PROFICIENT|[a-z]+-[a-z]+ is/);
+    expect(explainNextAction(rc, { action: "teach", concept_id: first, reason: `${first} is UNKNOWN` }, {})).toContain("is new to you");
+    expect(explainNextAction(rc, { action: "practice", concept_id: first, reason: `${first} is REGRESSED` }, { [first]: "REGRESSED" })).toContain("slipped");
+    expect(explainNextAction(rc, { action: "review", concept_id: first, reason: `${first} is due for review` }, {})).toContain("a short check");
+  });
+  test("prose reasons pass through", () => {
+    expect(explainNextAction(rc, { action: "complete", concept_id: first, reason: "No unseen practice questions are left in this course." }, {})).toBe("No unseen practice questions are left in this course.");
+  });
+});

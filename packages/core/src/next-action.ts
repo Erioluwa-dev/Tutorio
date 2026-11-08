@@ -62,3 +62,39 @@ export function recommendNextAction(input: NextActionInput): NextAction {
   }
   return { action: "complete", concept_id: targetConceptId, reason: `${targetConceptId} is ${state}; no further concepts ready` };
 }
+
+/** The policy's own reasons look like "call-stack is UNKNOWN" (ids and states). Prose reasons never start that way. */
+const POLICY_REASON = /^(prerequisite )?[a-z0-9_-]+ is /;
+
+const nameIn = (curriculum: Curriculum, id: string): string => curriculum.concepts.find((c) => c.id === id)?.name ?? id;
+
+/**
+ * The recommendation's reason in plain words for a screen. Reasons that are already prose (the bank-exhausted
+ * messages) pass through unchanged. Display only: the action itself is still decided by `recommendNextAction`.
+ */
+export function explainNextAction(
+  curriculum: Curriculum,
+  rec: NextAction,
+  mastery: Readonly<Record<string, MasteryState | undefined>>,
+): string {
+  if (!POLICY_REASON.test(rec.reason)) return rec.reason;
+  const name = nameIn(curriculum, rec.concept_id);
+  const state = mastery[rec.concept_id] ?? "UNKNOWN";
+  switch (rec.action) {
+    case "teach":
+      return state === "INTRODUCED" ? `You have met ${name} but not shown it yet, so a short lesson comes first.` : `${name} is new to you, so a short lesson comes first.`;
+    case "practice":
+      return state === "REGRESSED" ? `${name} has slipped since you last practiced it, so more practice will rebuild it.` : `${name} is still developing; more practice will firm it up.`;
+    case "prerequisite_check":
+      return `${name} comes before what you are working on and is still shaky, so we check it first.`;
+    case "review":
+      return `${name} was proficient a while ago; a short check shows it has stuck.`;
+    case "advance": {
+      const index = curriculum.concepts.findIndex((c) => c.id === rec.concept_id);
+      const before = curriculum.concepts.slice(0, Math.max(index, 0)).reverse().find((c) => ["PROFICIENT", "MASTERED"].includes(mastery[c.id] ?? "UNKNOWN"));
+      return before === undefined ? `You are ready for ${name}.` : `${before.name} is proficient, so ${name} is ready.`;
+    }
+    case "complete":
+      return "Every concept in this course is proficient or mastered for now.";
+  }
+}

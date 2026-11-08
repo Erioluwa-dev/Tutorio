@@ -28,7 +28,7 @@ export function GeneratingScreen({ topic, authored }: { topic: string; authored:
     return (
       <section className="generating" aria-labelledby="generating-heading">
         <div className="spinner" aria-hidden="true" />
-        <h1 id="generating-heading">Opening the recursion course</h1>
+        <h2 id="generating-heading">Opening the recursion course</h2>
         <p role="status">Getting your short starting check ready. This takes a few seconds.</p>
       </section>
     );
@@ -39,7 +39,7 @@ export function GeneratingScreen({ topic, authored }: { topic: string; authored:
   return (
     <section className="generating" aria-labelledby="generating-heading">
       <div className="spinner" aria-hidden="true" />
-      <h1 id="generating-heading">Building your course</h1>
+      <h2 id="generating-heading">Building your course</h2>
       <p>
         <strong>{topic.trim()}</strong>
       </p>

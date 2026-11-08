@@ -16,6 +16,7 @@ import {
   type WorkingPhotoService,
 } from "@tutorio/learning";
 import { createAuth, type Auth } from "./auth";
+import { e2eState, isE2E } from "./e2e-mode";
 
 const LEARNING_CURRICULUM = "recursion";
 
@@ -32,6 +33,8 @@ let db: Db | undefined;
 let auth: Auth | undefined;
 
 export function getDb(): Db {
+  // The browser run-through (Q-005) uses an in-process database set up by instrumentation; see lib/e2e-mode.ts.
+  if (isE2E()) return e2eState().db;
   db ??= createDb(requireEnv("DATABASE_URL"));
   return db;
 }
@@ -51,7 +54,8 @@ let aiParts: { runs: RunBuffer; gateway: Gateway } | undefined;
 function getAi(): { runs: RunBuffer; gateway: Gateway } {
   if (aiParts === undefined) {
     const runs = createRunBuffer();
-    aiParts = { runs, gateway: createGateway({ config: defaultConfig, providers: createDefaultProviders(process.env), onRun: runs.onRun }) };
+    const providers = isE2E() ? e2eState().providers : createDefaultProviders(process.env);
+    aiParts = { runs, gateway: createGateway({ config: defaultConfig, providers, onRun: runs.onRun }) };
   }
   return aiParts;
 }

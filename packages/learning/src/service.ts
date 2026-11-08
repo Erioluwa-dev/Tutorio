@@ -5,12 +5,14 @@ import {
   gradeWorking,
   invalidStepNote,
   planReview,
+  explainNextAction,
   REVIEW_HINT_CAP,
   selectDiagnostic,
   TopicRequestSchema,
   transition,
   type Curriculum,
   type MasteryAttempt,
+  type NextActionKind,
   type Question,
   type SessionEvent,
   type SessionState,
@@ -1194,6 +1196,8 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     const latest = (await listRecommendations(db, userId))[0];
     const recommendedCourseId = sessions.find((s) => s.id === latest?.sessionId)?.courseId;
     const recommendedCourse = courses.find((c) => c.course.id === recommendedCourseId);
+    const recommendedCurriculum = [...curricula.values()].find((cur) => cur.concepts.some((k) => k.id === latest?.conceptId));
+    const mastery: MasteryMap = Object.fromEntries(records.map((r) => [r.conceptId, r.state]));
     return {
       courses: dashCourses,
       dueReviews,
@@ -1208,7 +1212,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
               conceptName: nameOf(latest.conceptId),
               courseId: recommendedCourse?.course.id ?? null,
               courseTitle: recommendedCourse?.curriculumTitle ?? null,
-              reason: latest.reason,
+              reason: recommendedCurriculum === undefined ? latest.reason : explainNextAction(recommendedCurriculum, { action: latest.action as NextActionKind, concept_id: latest.conceptId, reason: latest.reason }, mastery),
               sessionId: latest.sessionId,
               createdAt: latest.createdAt.toISOString(),
             },

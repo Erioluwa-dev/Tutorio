@@ -1,6 +1,7 @@
 import {
   daysUntil,
   evidenceSentence,
+  explainNextAction,
   remainingGaps,
   summarizeEvidence,
   type Curriculum,
@@ -114,7 +115,7 @@ export async function courseDetailView(env: Env, userId: string, courseId: strin
     proficientCount: concepts.filter((c) => DONE.includes(c.state)).length,
     totalCount: concepts.length,
     concepts,
-    recommended: { action: rec.action, conceptId: rec.concept_id, conceptName: nameOf(rec.concept_id), reason: rec.reason },
+    recommended: { action: rec.action, conceptId: rec.concept_id, conceptName: nameOf(rec.concept_id), reason: explainNextAction(curriculum, rec, mastery) },
     dueReviews: due.map((id) => ({ conceptId: id, name: nameOf(id) })),
     queue,
     resumable:
@@ -222,7 +223,7 @@ export async function sessionSummaryView(env: Env, userId: string, sessionId: st
     helped: answers.filter((a) => a.maxHintLevel > 1).length,
     moved,
     stillWeak,
-    next: { action: rec.action, conceptId: rec.concept_id, conceptName: nameOf(rec.concept_id), reason: rec.reason },
+    next: { action: rec.action, conceptId: rec.concept_id, conceptName: nameOf(rec.concept_id), reason: explainNextAction(curriculum, rec, mastery) },
     resumable: isOpenSession(stored.state.status),
   });
 }

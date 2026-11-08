@@ -1,6 +1,7 @@
 import {
   describeReviewResult,
   evidenceSentence,
+  explainNextAction,
   remainingGaps,
   REVIEW_HINT_CAP,
   summarizeEvidence,
@@ -19,6 +20,7 @@ import {
 } from "@tutorio/db";
 import { buildSessionContext } from "./context";
 import { conceptOf } from "./content";
+import { masteryMap } from "./progress";
 import type { Env } from "./env";
 import { looksLikeMaths } from "./maths-checker";
 import type { Ext } from "./ext";
@@ -259,7 +261,7 @@ export async function buildView(env: Env, input: ViewInput): Promise<SessionView
             action: s.nextAction.action,
             conceptId: s.nextAction.conceptId,
             conceptName: next?.name ?? s.nextAction.conceptId,
-            reason: s.nextAction.reason,
+            reason: explainNextAction(curriculum, { action: s.nextAction.action, concept_id: s.nextAction.conceptId, reason: s.nextAction.reason }, await masteryMap(env.db, stored.userId)),
           },
           bankExhausted: s.bankExhausted,
           evidenceSummary: summary,

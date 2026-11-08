@@ -10,7 +10,9 @@ import type { Db } from "./client";
 import * as schema from "./schema";
 
 // Separate entry point so production bundles never pull in PGlite or the migrations folder.
-const MIGRATIONS_FOLDER = join(import.meta.dirname, "../drizzle");
+// Resolved when needed, not at import: inside a bundler `import.meta.dirname` can be undefined, and callers there
+// (the browser run-through) pass the folder explicitly.
+const defaultMigrations = (): string => join(import.meta.dirname, "../drizzle");
 
 /** Prefix of the throwaway databases `createTestDb` makes on a real server; `test:pg` drops them afterwards. */
 export const TEST_DATABASE_PREFIX = "tutorio_test_";
@@ -19,7 +21,7 @@ export const TEST_DATABASE_PREFIX = "tutorio_test_";
  * A fresh, migrated database. In-process PGlite by default; set TEST_DATABASE_URL to run against a
  * real Postgres server instead, where concurrent requests really interleave across connections.
  */
-export async function createTestDb(migrationsFolder = MIGRATIONS_FOLDER): Promise<Db> {
+export async function createTestDb(migrationsFolder = defaultMigrations()): Promise<Db> {
   const serverUrl = process.env["TEST_DATABASE_URL"];
   if (serverUrl !== undefined && serverUrl !== "") return createServerTestDb(serverUrl, migrationsFolder);
   const db = drizzle(new PGlite(), { schema });
@@ -28,7 +30,7 @@ export async function createTestDb(migrationsFolder = MIGRATIONS_FOLDER): Promis
 }
 
 /** Apply later migrations to a database created at an earlier schema version. */
-export async function migrateTestDb(db: Db, migrationsFolder = MIGRATIONS_FOLDER): Promise<void> {
+export async function migrateTestDb(db: Db, migrationsFolder = defaultMigrations()): Promise<void> {
   if (process.env["TEST_DATABASE_URL"]) {
     await migratePostgres(db as Parameters<typeof migratePostgres>[0], { migrationsFolder });
   } else {

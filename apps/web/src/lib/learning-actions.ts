@@ -1,5 +1,6 @@
-import { DOMAIN_HINTS, LEARNING_GOALS, LEVELS, normalizeTopic, suggestSupportedTopics, type DomainHint } from "@tutorio/core";
-import { type LearningError, type LearningErrorCode, type LearningService, type Result } from "@tutorio/learning";
+import { DOMAIN_HINTS, LEARNING_GOALS, LEVELS, normalizeTopic, suggestSupportedTopics } from "@tutorio/core";
+import type { DomainHint } from "@tutorio/core";
+import type { LearningError, LearningErrorCode, LearningService, Result } from "@tutorio/learning";
 import { z } from "zod";
 
 /** What the UI sees from a mutation; never carries raw service messages. */

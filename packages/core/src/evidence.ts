@@ -40,7 +40,7 @@ export function evidenceSentence(s: EvidenceSummary): string {
   const parts: string[] = [];
   if (s.independentCorrect > 0) parts.push(`${plural(s.independentCorrect, "correct answer", "correct answers")} without hints`);
   if (s.helpedCorrect > 0) parts.push(`${plural(s.helpedCorrect, "correct answer", "correct answers")} with hints`);
-  if (s.partial > 0) parts.push(`${plural(s.partial, "partly correct answer", "partly correct answers")}`);
+  if (s.partial > 0) parts.push(plural(s.partial, "partly correct answer", "partly correct answers"));
   if (s.incorrect > 0) parts.push(`${plural(s.incorrect, "answer", "answers")} not yet correct`);
   return `${parts.join(", ")}.`;
 }
