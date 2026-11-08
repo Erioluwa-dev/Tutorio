@@ -126,10 +126,10 @@ export default async function CoursePage({ params }: { params: Promise<{ courseI
       <section className="panel feature" aria-labelledby="next-heading">
         <p className="eyebrow">Recommended next</p>
         <h2 id="next-heading">
-          {ACTION_LABEL[rec.action] ?? "Continue with"}
+          {rec.action === "complete" && course.proficientCount < course.totalCount ? "Nothing new is ready yet" : (ACTION_LABEL[rec.action] ?? "Continue with")}
           {rec.action === "complete" ? "" : ` ${rec.conceptName}`}
         </h2>
-        <p>{rec.action === "review" ? `${rec.conceptName} was proficient a while ago. A short question shows it has stuck.` : rec.reason}</p>
+        <p>{rec.action === "review" ? `${rec.conceptName} is due for a short check. A short question shows it has stuck.` : rec.reason}</p>
         <div className="actions">
           {rec.action === "review" ? (
             <StartReviewForm courseId={course.courseId} label="Start a review" />

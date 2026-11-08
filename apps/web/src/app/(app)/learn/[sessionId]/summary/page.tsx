@@ -108,7 +108,7 @@ export default async function SessionSummaryPage({ params }: { params: Promise<{
         <h2 id="next-heading">Suggested next step</h2>
         <p>
           <strong>
-            {ACTION_LABEL[sum.next.action] ?? "Continue with"}
+            {sum.next.action === "complete" && !sum.courseComplete ? "Nothing new is ready yet" : (ACTION_LABEL[sum.next.action] ?? "Continue with")}
             {sum.next.action === "complete" ? "" : ` ${sum.next.conceptName}`}
           </strong>
         </p>

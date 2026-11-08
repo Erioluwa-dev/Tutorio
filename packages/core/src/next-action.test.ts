@@ -67,6 +67,35 @@ describe("explainNextAction", () => {
     expect(explainNextAction(rc, { action: "practice", concept_id: first, reason: `${first} is REGRESSED` }, { [first]: "REGRESSED" })).toContain("slipped");
     expect(explainNextAction(rc, { action: "review", concept_id: first, reason: `${first} is due for review` }, {})).toContain("a short check");
   });
+  test("complete only claims the whole course when every concept is proficient or mastered", () => {
+    const all = { functions: "PROFICIENT", "call-stack": "MASTERED", "base-case": "PROFICIENT", "recursive-case": "PROFICIENT" } as const;
+    const rec = { action: "complete" as const, concept_id: "recursive-case", reason: "recursive-case is PROFICIENT; no further concepts ready" };
+    expect(explainNextAction(rc, rec, all)).toBe("Every concept in this course is proficient or mastered for now.");
+    // An earlier concept that is still weak.
+    const weak = explainNextAction(rc, rec, { ...all, functions: "DEVELOPING" });
+    expect(weak).not.toContain("Every concept");
+    expect(weak).toContain("Functions");
+  });
+  test("complete names the blocked later concept and what it needs", () => {
+    const cur = {
+      ...rc,
+      concepts: [
+        { ...rc.concepts[0], id: "a", name: "Alpha", prerequisite_concept_ids: [] },
+        { ...rc.concepts[0], id: "x", name: "Target", prerequisite_concept_ids: [] },
+        { ...rc.concepts[0], id: "y", name: "Later", prerequisite_concept_ids: ["a"] },
+      ],
+    } as typeof rc;
+    const mastery = { a: "REGRESSED", x: "PROFICIENT" } as const;
+    const rec = recommendNextAction({ curriculum: cur, targetConceptId: "x", mastery });
+    expect(rec.action).toBe("complete");
+    const text = explainNextAction(cur, rec, mastery);
+    expect(text).toBe("Nothing new is ready yet: Later needs Alpha first.");
+  });
+  test("review prose follows the concept state", () => {
+    const rec = { action: "review" as const, concept_id: first, reason: `${first} is due for review` };
+    expect(explainNextAction(rc, rec, { [first]: "MASTERED" })).toContain("was mastered");
+    expect(explainNextAction(rc, rec, { [first]: "PROFICIENT" })).toContain("was proficient");
+  });
   test("prose reasons pass through", () => {
     expect(explainNextAction(rc, { action: "complete", concept_id: first, reason: "No unseen practice questions are left in this course." }, {})).toBe("No unseen practice questions are left in this course.");
   });

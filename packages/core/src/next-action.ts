@@ -88,13 +88,27 @@ export function explainNextAction(
     case "prerequisite_check":
       return `${name} comes before what you are working on and is still shaky, so we check it first.`;
     case "review":
-      return `${name} was proficient a while ago; a short check shows it has stuck.`;
+      return state === "MASTERED"
+        ? `${name} was mastered a while ago; a short check shows it has stuck.`
+        : state === "PROFICIENT"
+          ? `${name} was proficient a while ago; a short check shows it has stuck.`
+          : `${name} is due for a short check to see that it has stuck.`;
     case "advance": {
       const index = curriculum.concepts.findIndex((c) => c.id === rec.concept_id);
       const before = curriculum.concepts.slice(0, Math.max(index, 0)).reverse().find((c) => ["PROFICIENT", "MASTERED"].includes(mastery[c.id] ?? "UNKNOWN"));
       return before === undefined ? `You are ready for ${name}.` : `${before.name} is proficient, so ${name} is ready.`;
     }
-    case "complete":
-      return "Every concept in this course is proficient or mastered for now.";
+    case "complete": {
+      // `complete` only means the target is done and nothing later is ready; judge the whole course from real mastery.
+      const done = (id: string): boolean => ["PROFICIENT", "MASTERED"].includes(mastery[id] ?? "UNKNOWN");
+      const open = curriculum.concepts.filter((c) => !done(c.id));
+      if (open.length === 0) return "Every concept in this course is proficient or mastered for now.";
+      const unmet = (c: Curriculum["concepts"][number]): string | undefined =>
+        c.prerequisite_concept_ids.find((p) => !AT_LEAST_DEVELOPING.includes(mastery[p] ?? "UNKNOWN"));
+      const blocked = open.find((c) => unmet(c) !== undefined);
+      if (blocked !== undefined) return `Nothing new is ready yet: ${blocked.name} needs ${nameIn(curriculum, unmet(blocked) ?? "")} first.`;
+      const left = open[0];
+      return `Nothing new is ready yet: ${left?.name ?? "part of the course"} is the weakest part of the course and is worth strengthening.`;
+    }
   }
 }

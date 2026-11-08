@@ -561,4 +561,6 @@ export interface SessionSummary {
   stillWeak: { conceptId: string; name: string; state: MasteryState; why: string }[];
   next: { action: NextActionKind; conceptId: string; conceptName: string; reason: string };
   resumable: boolean;
+  /** True only when every concept in the course is proficient or mastered. */
+  courseComplete: boolean;
 }
