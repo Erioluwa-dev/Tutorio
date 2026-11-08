@@ -1,15 +1,35 @@
-import type { Concept, Curriculum, Question } from "@tutorio/core";
-import { getAttemptsByIds, getMasteryRecord, listMasteryRecords, type StoredSession } from "@tutorio/db";
+import {
+  describeReviewResult,
+  evidenceSentence,
+  remainingGaps,
+  REVIEW_HINT_CAP,
+  summarizeEvidence,
+  type Concept,
+  type Curriculum,
+  type MasteryState,
+  type Question,
+} from "@tutorio/core";
+import {
+  getAttemptsByIds,
+  getMasteryRecord,
+  listMasteryAttempts,
+  listMasteryRecords,
+  listStudentMisconceptions,
+  type StoredSession,
+} from "@tutorio/db";
+import { buildSessionContext } from "./context";
 import { conceptOf } from "./content";
 import type { Env } from "./env";
 import { looksLikeMaths } from "./maths-checker";
 import type { Ext } from "./ext";
+import type { ContextInput } from "./context";
 import type {
   AllowedAction,
   AttemptEvidence,
   FeedbackNextStep,
   Progress,
   QuestionView,
+  ReviewSummaryView,
   SessionView,
 } from "./types";
 
@@ -24,7 +44,7 @@ export function acceptsWorking(q: Question): boolean {
   return q.answer_type === "exact_value" && q.expected_answer !== undefined && q.grading?.formula !== true && looksLikeMaths(q.expected_answer, true);
 }
 
-export function toQuestionView(q: Question, hints: { level: number; text: string }[]): QuestionView {
+export function toQuestionView(q: Question, hints: { level: number; text: string }[], maxHintLevel = 5): QuestionView {
   return {
     id: q.id,
     prompt: q.prompt,
@@ -32,13 +52,17 @@ export function toQuestionView(q: Question, hints: { level: number; text: string
     options: q.options === undefined ? null : q.options.map((o) => ({ id: o.id, text: o.text })),
     hintLevelUsed: hints.reduce((m, h) => Math.max(m, h.level), 0),
     hints: hints.map((h) => ({ level: h.level, text: h.text })),
-    maxHintLevel: 5,
+    maxHintLevel,
     acceptsWorking: acceptsWorking(q),
   };
 }
 
 function nextStepAfterFeedback(input: ViewInput): FeedbackNextStep {
   const fb = input.stored.state.feedback;
+  if (input.stored.state.mode === "review") {
+    const r = input.ext.review;
+    return r !== null && r.index + 1 < r.queue.length ? "review_next" : "review_summary";
+  }
   if (fb === null) return "mastery_summary";
   if (fb.from === "transfer") return "mastery_summary";
   if (fb.outcome === "correct") return "transfer";
@@ -67,10 +91,19 @@ async function evidence(env: Env, userId: string, ids: string[]): Promise<Attemp
   });
 }
 
+/** What reaching the next level would open: the concepts that list this one as a prerequisite. */
+function unlocksFor(curriculum: Curriculum, conceptId: string, state: MasteryState): string | null {
+  const dependents = curriculum.concepts.filter((c) => c.prerequisite_concept_ids.includes(conceptId)).map((c) => c.name);
+  if (dependents.length === 0 || state === "MASTERED") return null;
+  const names = dependents.length > 2 ? `${dependents.slice(0, 2).join(", ")} and more` : dependents.join(" and ");
+  return state === "PROFICIENT" ? `${names} builds on this and is ready to start.` : `Reaching proficient here opens up ${names}.`;
+}
+
 /** Pure read: every piece of step content comes from the persisted session, so no LLM is ever called here. */
 export async function buildView(env: Env, input: ViewInput): Promise<SessionView> {
   const { stored, ext, curriculum } = input;
   const state = stored.state;
+  const review = state.mode === "review";
   const concept: Concept = conceptOf(curriculum, state.concept_id) ?? {
     id: state.concept_id,
     curriculum_id: curriculum.id,
@@ -82,19 +115,34 @@ export async function buildView(env: Env, input: ViewInput): Promise<SessionView
   const record = await getMasteryRecord(env.db, stored.userId, concept.id);
   const masteryState = record?.state ?? "UNKNOWN";
   const diag = ext.diagnostic;
+  const reviewPlan = ext.review;
   const progress: Progress = {
     diagnostic: state.status === "DIAGNOSTIC" && diag !== null ? { current: Math.min(diag.index + 1, diag.items.length), total: diag.items.length } : null,
+    review: review && reviewPlan !== null ? { current: Math.min(reviewPlan.index + 1, reviewPlan.queue.length), total: reviewPlan.queue.length } : null,
     masteryState,
     concept: {
       position: Math.max(0, curriculum.concepts.findIndex((c) => c.id === concept.id)) + 1,
       total: curriculum.concepts.length,
     },
   };
-  const base = (actions: AllowedAction[]) => ({
+  const base = (actions: AllowedAction[], more: Partial<ContextInput> = {}) => ({
     sessionId: stored.id,
     courseId: stored.courseId,
     conceptId: concept.id,
     conceptName: concept.name,
+    context: buildSessionContext({
+      status: state.status,
+      mode: review ? "review" : "learning",
+      courseTitle: curriculum.title,
+      conceptName: concept.name,
+      masteryState,
+      purpose: null,
+      feedbackNext: null,
+      prerequisiteName: null,
+      nextStepName: null,
+      review: progress.review,
+      ...more,
+    }),
     progress,
     allowedActions: actions,
     budgetExceeded: ext.budgetExceeded,
@@ -121,12 +169,19 @@ export async function buildView(env: Env, input: ViewInput): Promise<SessionView
       const eq = ext.question;
       const q = eq === null ? null : questionById(eq.id);
       if (eq !== null && q !== null) {
-        const qv = toQuestionView(q, eq.hints);
+        const cap = review ? REVIEW_HINT_CAP : 5;
+        const qv = toQuestionView(q, eq.hints, cap);
         const actions: AllowedAction[] = ["submit_answer"];
-        if (qv.hintLevelUsed < 5) actions.push("request_hint");
+        if (qv.hintLevelUsed < cap) actions.push("request_hint");
         if (eq.ungradedNotice !== null) actions.push("continue");
         actions.push("pause");
-        return { kind: "practice_question", ...base(actions), phase: eq.purpose, question: qv, ungradedNotice: eq.ungradedNotice };
+        return {
+          kind: "practice_question",
+          ...base(actions, { purpose: eq.purpose }),
+          phase: review ? "review" : eq.purpose,
+          question: qv,
+          ungradedNotice: eq.ungradedNotice,
+        };
       }
       break;
     }
@@ -135,17 +190,22 @@ export async function buildView(env: Env, input: ViewInput): Promise<SessionView
       const q = fb === null ? null : questionById(fb.questionId);
       if (fb !== null && q !== null) {
         const mis = fb.misconceptionId === null ? undefined : curriculum.misconceptions.find((m) => m.id === fb.misconceptionId);
+        const nextStep = nextStepAfterFeedback(input);
+        const [attempt] = await getAttemptsByIds(env.db, stored.userId, [fb.attemptId]);
+        const choice = q.options?.find((o) => o.id === fb.response);
         return {
           kind: "feedback",
-          ...base(["continue", "pause"]),
+          ...base(["continue", "pause"], { feedbackNext: nextStep }),
           question: { id: q.id, prompt: q.prompt },
+          yourAnswer: q.answer_type === "multiple_choice" ? (choice?.text ?? null) : fb.response,
+          hintLevelUsed: attempt?.maxHintLevel ?? 0,
           outcome: fb.outcome,
           whatWasRight: fb.whatWasRight,
           whatWasWrong: fb.whatWasWrong,
           why: fb.why,
           nextCorrection: fb.nextCorrection,
           misconception: mis === undefined ? null : { id: mis.id, description: mis.description },
-          nextStep: nextStepAfterFeedback(input),
+          nextStep,
         };
       }
       break;
@@ -164,19 +224,27 @@ export async function buildView(env: Env, input: ViewInput): Promise<SessionView
       const rec = await getMasteryRecord(env.db, stored.userId, target.id);
       return {
         kind: "prerequisite_check",
-        ...base(["continue", "pause"]),
+        ...base(["continue", "pause"], { prerequisiteName: target.name }),
         prerequisite: { conceptId: target.id, name: target.name, masteryState: rec?.state ?? "UNKNOWN" },
         reason: pre?.reason ?? "",
       };
     }
     case "MASTERY_UPDATE":
-    case "NEXT_ACTION": {
+    case "NEXT_ACTION":
+    case "COMPLETED": {
+      if (review) return reviewSummaryView(env, input, base);
       const s = ext.summary;
+      if (state.status === "COMPLETED") break;
       if (s !== null) {
         const next = conceptOf(curriculum, s.nextAction.conceptId);
+        const shown = conceptOf(curriculum, s.conceptId) ?? concept;
+        const attempts = await listMasteryAttempts(env.db, stored.userId, shown.id);
+        const shownRecord = shown.id === concept.id ? record : await getMasteryRecord(env.db, stored.userId, shown.id);
+        const summary = summarizeEvidence(attempts);
+        const active = (await listStudentMisconceptions(env.db, stored.userId)).filter((m) => m.status === "active" && m.conceptId === shown.id);
         return {
           kind: "mastery_summary",
-          ...base(["continue", "pause"]),
+          ...base(["continue", "pause"], { nextStepName: next?.name ?? null }),
           masteryState: s.state,
           event:
             s.event === null
@@ -194,27 +262,62 @@ export async function buildView(env: Env, input: ViewInput): Promise<SessionView
             reason: s.nextAction.reason,
           },
           bankExhausted: s.bankExhausted,
+          evidenceSummary: summary,
+          evidenceSentence: evidenceSentence(summary),
+          remaining: remainingGaps({ state: s.state, attempts, nextReviewAt: shownRecord?.nextReviewAt?.toISOString() ?? null }),
+          unlocks: unlocksFor(curriculum, shown.id, s.state),
+          activeMisconceptions: active.map((m) => ({ id: m.misconceptionTypeId, description: m.description })),
         };
       }
       break;
     }
     case "PAUSED":
       return { kind: "paused", ...base(["resume"]) };
-    case "COMPLETED": {
-      const records = await listMasteryRecords(env.db, stored.userId);
-      return {
-        kind: "completed",
-        ...base([]),
-        mastery: curriculum.concepts.map((c) => ({
-          conceptId: c.id,
-          name: c.name,
-          state: records.find((r) => r.conceptId === c.id)?.state ?? "UNKNOWN",
-        })),
-      };
-    }
     case "CREATED":
       break;
   }
+  if (state.status === "COMPLETED") {
+    const records = await listMasteryRecords(env.db, stored.userId);
+    return {
+      kind: "completed",
+      ...base([]),
+      mastery: curriculum.concepts.map((c) => ({
+        conceptId: c.id,
+        name: c.name,
+        state: records.find((r) => r.conceptId === c.id)?.state ?? "UNKNOWN",
+      })),
+    };
+  }
   // Persisted content missing (should not happen): degrade to a safe teaching view rather than throwing.
   return { kind: "teaching", ...base(["pause"]), explanation: concept.description, fallback: true, pending: false };
+}
+
+/** The results of a review session: one line per reviewed concept, with what the mastery rules did with it. */
+function reviewSummaryView(
+  env: Env,
+  input: ViewInput,
+  base: (actions: AllowedAction[], more?: Partial<ContextInput>) => Omit<ReviewSummaryView, "kind" | "results" | "finished">,
+): ReviewSummaryView {
+  const { stored, ext, curriculum } = input;
+  const finished = stored.state.status === "COMPLETED";
+  const now = env.now().toISOString();
+  const results = (ext.review?.results ?? []).map((r) => {
+    const name = conceptOf(curriculum, r.conceptId)?.name ?? r.conceptId;
+    return {
+      conceptId: r.conceptId,
+      name,
+      outcome: r.outcome,
+      stateBefore: r.stateBefore,
+      stateAfter: r.stateAfter,
+      result: describeReviewResult({
+        before: r.stateBefore,
+        after: r.stateAfter,
+        outcome: r.outcome,
+        maxHintLevel: r.maxHintLevel,
+        nextReviewAt: r.nextReviewAt,
+        now,
+      }),
+    };
+  });
+  return { kind: "review_summary", ...base(finished ? [] : ["continue", "pause"]), results, finished };
 }

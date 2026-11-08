@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, lte } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, lte } from "drizzle-orm";
 import type { MasteryResult } from "@tutorio/core";
 import type { Db } from "../client";
 import { masteryEvent, masteryRecord } from "../schema";
@@ -17,6 +17,15 @@ export async function listMasteryEvents(db: Db, userId: string, conceptId: strin
     .select()
     .from(masteryEvent)
     .where(and(eq(masteryEvent.userId, userId), eq(masteryEvent.conceptId, conceptId)))
+    .orderBy(asc(masteryEvent.createdAt), asc(masteryEvent.id));
+}
+
+/** State changes since `since`, oldest first, for the end-of-session recap. */
+export async function listMasteryEventsSince(db: Db, userId: string, since: Date): Promise<(typeof masteryEvent.$inferSelect)[]> {
+  return db
+    .select()
+    .from(masteryEvent)
+    .where(and(eq(masteryEvent.userId, userId), gte(masteryEvent.createdAt, since)))
     .orderBy(asc(masteryEvent.createdAt), asc(masteryEvent.id));
 }
 

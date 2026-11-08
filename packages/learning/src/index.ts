@@ -8,3 +8,5 @@ export { createMathChecker } from "./maths-checker";
 export type * from "./types";
 export * from "./materials";
 export * from "./working-photo";
+export { refreshQuestionFlags, FLAG_WINDOW_DAYS, type FlagRefresh } from "./flags";
+export { REPORTS_PER_DAY, MAX_REPORT_NOTE_CHARS } from "./reports";
