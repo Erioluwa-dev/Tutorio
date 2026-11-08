@@ -8,6 +8,7 @@ const PHASES: Record<PracticeQuestionView["phase"], string> = {
   practice: "Practice",
   retry: "Try again",
   transfer: "A new situation",
+  review: "Review question",
 };
 
 export function PracticeQuestion({ view }: { view: PracticeQuestionView }) {
@@ -15,20 +16,12 @@ export function PracticeQuestion({ view }: { view: PracticeQuestionView }) {
     <ViewFrame view={view}>
       <h2>{PHASES[view.phase]}</h2>
       {view.ungradedNotice !== null && (
-        <>
-          <p role="status" className="notice">
-            {view.ungradedNotice}
-          </p>
+        <div className="panel warn" role="status">
+          <p>{view.ungradedNotice}</p>
           {view.allowedActions.includes("continue") && (
-            <p>
-              <StepButton
-                action={continueAction.bind(null, view.sessionId)}
-                label="Continue"
-                pendingLabel="Continuing..."
-              />
-            </p>
+            <StepButton action={continueAction.bind(null, view.sessionId)} label="Continue with another question" pendingLabel="Continuing..." />
           )}
-        </>
+        </div>
       )}
       <QuestionForm
         key={view.question.id}

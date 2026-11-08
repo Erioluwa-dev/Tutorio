@@ -27,6 +27,11 @@ function fakeService(seen: Seen, owner: string, streamer: Streamer = () => Promi
       return r.ok ? ({ ok: true, value: {} } as never) : { ok: false, error: { code: r.code, message: "INTERNAL stack" } };
     },
     startCourse: unused,
+    startReview: unused,
+    getCourseDetail: unused,
+    getConceptMastery: unused,
+    getSessionSummary: unused,
+    reportQuestion: unused,
     startTopicCourse: unused,
     startSession: unused,
     submitAnswer: unused,

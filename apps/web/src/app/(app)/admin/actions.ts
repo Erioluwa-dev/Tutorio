@@ -2,7 +2,8 @@
 
 import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
-import { decideReview } from "@tutorio/db";
+import { decideQuestionFlag, decideQuestionReports, decideReview } from "@tutorio/db";
+import { refreshQuestionFlags } from "@tutorio/learning";
 import { z } from "zod";
 import { isAdmin } from "@/lib/admin";
 import { getAuth, getDb } from "@/lib/server";
@@ -18,4 +19,45 @@ export async function decideReviewAction(reviewId: string, status: "accepted" | 
   const decided = await decideReview(getDb(), parsed.data.reviewId, { status: parsed.data.status, reviewer: session.user.email });
   revalidatePath("/admin");
   return decided ? { ok: true } : { ok: false, message: "That review was already decided." };
+}
+
+const questionDecisionSchema = z.object({
+  questionId: z.string().trim().min(1).max(200),
+  reason: z.string().trim().min(1).max(100).optional(),
+  status: z.enum(["reviewed", "dismissed"]),
+});
+
+async function adminEmail(): Promise<string | null> {
+  const session = await getAuth().api.getSession({ headers: await headers() });
+  return session && isAdmin(session.user.email, process.env) ? session.user.email : null;
+}
+
+/** Closes every open student report on a question: `reviewed` (acted on) or `dismissed` (nothing wrong). */
+export async function decideReportsAction(questionId: string, status: "reviewed" | "dismissed"): Promise<{ ok: boolean; message?: string }> {
+  const reviewer = await adminEmail();
+  if (reviewer === null) return { ok: false, message: "Not allowed." };
+  const parsed = questionDecisionSchema.safeParse({ questionId, status });
+  if (!parsed.success) return { ok: false, message: "Invalid request." };
+  const decided = await decideQuestionReports(getDb(), parsed.data.questionId, parsed.data.status, reviewer, new Date());
+  revalidatePath("/admin");
+  return decided > 0 ? { ok: true } : { ok: false, message: "Those reports were already decided." };
+}
+
+/** Closes one automatic flag on a question. */
+export async function decideFlagAction(questionId: string, reason: string, status: "reviewed" | "dismissed"): Promise<{ ok: boolean; message?: string }> {
+  const reviewer = await adminEmail();
+  if (reviewer === null) return { ok: false, message: "Not allowed." };
+  const parsed = questionDecisionSchema.safeParse({ questionId, reason, status });
+  if (!parsed.success || parsed.data.reason === undefined) return { ok: false, message: "Invalid request." };
+  const decided = await decideQuestionFlag(getDb(), parsed.data.questionId, parsed.data.reason, parsed.data.status, reviewer, new Date());
+  revalidatePath("/admin");
+  return decided ? { ok: true } : { ok: false, message: "That flag was already decided." };
+}
+
+/** Recomputes the automatic flags from recorded attempts and queues anything new. Safe to run repeatedly. */
+export async function refreshFlagsAction(): Promise<{ ok: boolean; message: string }> {
+  if ((await adminEmail()) === null) return { ok: false, message: "Not allowed." };
+  const result = await refreshQuestionFlags(getDb(), new Date());
+  revalidatePath("/admin");
+  return { ok: true, message: `${String(result.flagged.length)} questions meet a flag rule; ${String(result.open)} are open for review.` };
 }

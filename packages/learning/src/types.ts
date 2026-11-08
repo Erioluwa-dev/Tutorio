@@ -472,8 +472,7 @@ export interface LearningService {
   exportStudyNote(userId: string, courseId: string, conceptId: string): Promise<Result<{ title: string; markdown: string }>>;
 }
 
-export const REPORT_REASONS = ["wrong_answer", "unclear", "typo", "other"] as const;
-export type ReportReasonCode = (typeof REPORT_REASONS)[number];
+export type ReportReasonCode = "wrong_answer" | "unclear" | "typo" | "other";
 
 export interface ReportQuestionInput {
   questionId: string;

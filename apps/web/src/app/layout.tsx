@@ -27,7 +27,12 @@ export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="en" className={`${display.variable} ${sans.variable}`}>
       <body>
-        <main>{children}</main>
+        <a className="skip-link" href="#main">
+          Skip to main content
+        </a>
+        <main id="main" tabIndex={-1}>
+          {children}
+        </main>
       </body>
     </html>
   );

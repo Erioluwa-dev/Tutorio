@@ -215,3 +215,13 @@ describe("review mode (G-013)", () => {
     expect(await s.svc.startReview("alice", { courseId: s.courseId })).toMatchObject({ ok: false, error: { code: "review_unavailable" } });
   });
 });
+
+describe("review mode keeps answers independent", () => {
+  test("the tutor is closed during a review, just as hints above the nudge are", async () => {
+    const s = await setup();
+    await s.proficient("base-case", "bc-identify-1", "bc-transfer-1");
+    s.clock.at = T0 + 8 * DAY;
+    const sessionId = expectOk(await s.svc.startReview("alice", { courseId: s.courseId }));
+    expect(await s.svc.askTutor("alice", sessionId, { message: "what is the answer?", history: [] })).toMatchObject({ ok: false, error: { code: "invalid_action" } });
+  });
+});

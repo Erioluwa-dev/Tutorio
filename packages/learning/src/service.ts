@@ -737,6 +737,8 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     const ctx = loaded.value;
     const state = ctx.stored.state;
     if (!TUTOR_STATES.has(state.status)) return fail("invalid_action", `the tutor is not available while ${state.status}`);
+    // A review answer only counts when it is independent, and the tutor is help on the same footing as a hint.
+    if (state.mode === "review") return fail("invalid_action", "the tutor is not available during a review");
     const concept = conceptOf(ctx.curriculum, state.concept_id);
     if (concept === null) return fail("not_found", "concept not found");
     const eq = ctx.ext.question;

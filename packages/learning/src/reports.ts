@@ -1,7 +1,9 @@
 import { submitQuestionReport, listUserAttempts, getCourse, getSession } from "@tutorio/db";
 import { readExt } from "./ext";
 import { fail, ok, type Env } from "./env";
-import { REPORT_REASONS, type ReportQuestionInput, type Result } from "./types";
+import type { ReportQuestionInput, ReportReasonCode, Result } from "./types";
+
+export const REPORT_REASONS: readonly ReportReasonCode[] = ["wrong_answer", "unclear", "typo", "other"];
 
 /** Reports a student may file per rolling day. A real problem is rarely more than a few; this stops a flood. */
 export const REPORTS_PER_DAY = 10;

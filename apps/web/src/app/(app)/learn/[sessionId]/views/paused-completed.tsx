@@ -9,10 +9,13 @@ export function Paused({ view }: { view: PausedView }) {
   return (
     <ViewFrame view={view}>
       <h2>Session paused</h2>
-      <StepButton action={resumeAction.bind(null, view.sessionId)} label="Resume" pendingLabel="Resuming..." />
-      <p>
-        <Link href="/dashboard">Back to your dashboard</Link>
-      </p>
+      <p>Your place is saved. Nothing is lost if you close this page.</p>
+      <div className="actions">
+        <StepButton action={resumeAction.bind(null, view.sessionId)} label="Resume where I stopped" pendingLabel="Resuming..." />
+        <Link className="button secondary" href="/dashboard">
+          Back to your dashboard
+        </Link>
+      </div>
     </ViewFrame>
   );
 }
@@ -34,7 +37,17 @@ export function Completed({ view }: { view: CompletedView }) {
           </li>
         ))}
       </ul>
-      <Link href="/dashboard">Back to your dashboard</Link>
+      <div className="actions">
+        <Link className="button" href={`/learn/${view.sessionId}/summary`}>
+          See what moved
+        </Link>
+        <Link className="button secondary" href={`/courses/${view.courseId}`}>
+          Back to the course
+        </Link>
+        <Link className="button secondary" href="/dashboard">
+          Dashboard
+        </Link>
+      </div>
     </ViewFrame>
   );
 }

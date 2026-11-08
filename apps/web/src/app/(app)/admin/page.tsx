@@ -1,10 +1,10 @@
 import Link from "next/link";
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
-import { adminOverview, listPendingReviewItems } from "@tutorio/db";
+import { adminOverview, listFlaggedQuestions, listPendingReviewItems, listReportedQuestions } from "@tutorio/db";
 import { isAdmin } from "@/lib/admin";
 import { getAuth, getDb } from "@/lib/server";
-import { ReviewButtons } from "./review-buttons";
+import { QuestionDecisionButtons, RefreshFlagsButton, ReviewButtons } from "./review-buttons";
 
 export const dynamic = "force-dynamic";
 
@@ -16,7 +16,12 @@ export default async function AdminPage() {
   // Not-found rather than "forbidden", so the page does not advertise itself to students.
   if (!isAdmin(session.user.email, process.env)) notFound();
   const db = getDb();
-  const [overview, reviews] = await Promise.all([adminOverview(db, new Date(Date.now() - DAY_MS)), listPendingReviewItems(db)]);
+  const [overview, reviews, reported, flagged] = await Promise.all([
+    adminOverview(db, new Date(Date.now() - DAY_MS)),
+    listPendingReviewItems(db),
+    listReportedQuestions(db),
+    listFlaggedQuestions(db),
+  ]);
   const { agentRuns } = overview;
 
   return (
@@ -35,6 +40,8 @@ export default async function AdminPage() {
           <li><strong>{overview.sessions}</strong> sessions</li>
           <li><strong>{overview.activeSessions}</strong> in progress</li>
           <li><strong>{overview.pendingReviews}</strong> reviews pending</li>
+          <li><strong>{overview.reportedQuestions}</strong> questions reported</li>
+          <li><strong>{overview.flaggedQuestions}</strong> questions flagged</li>
         </ul>
       </section>
 
@@ -46,6 +53,80 @@ export default async function AdminPage() {
           <li><strong>{agentRuns.tokens.toLocaleString("en")}</strong> tokens</li>
           <li><strong>${agentRuns.cost.toFixed(2)}</strong> estimated cost</li>
         </ul>
+      </section>
+
+      <section aria-labelledby="reported-heading">
+        <h2 id="reported-heading">Reported by students</h2>
+        <p className="help">Most reported first. Notes are written by students and shown as plain text.</p>
+        {reported.length === 0 ? (
+          <p>No open reports.</p>
+        ) : (
+          <ol className="plain">
+            {reported.map((r) => (
+              <li key={r.questionId}>
+                <article className="card">
+                  <h3>
+                    {r.reports} {r.reports === 1 ? "report" : "reports"}
+                  </h3>
+                  <p>
+                    <strong>Question:</strong> {r.prompt}
+                  </p>
+                  {r.expectedAnswer !== null && (
+                    <p>
+                      <strong>Answer key:</strong> {r.expectedAnswer}
+                    </p>
+                  )}
+                  <p className="muted">
+                    Reasons:{" "}
+                    {Object.entries(r.reasons)
+                      .map(([reason, n]) => `${reason.replace("_", " ")} (${String(n)})`)
+                      .join(", ")}
+                  </p>
+                  {r.notes.length > 0 && (
+                    <ul>
+                      {r.notes.map((note, i) => (
+                        <li key={i}>{note}</li>
+                      ))}
+                    </ul>
+                  )}
+                  <p className="muted">First reported {r.firstReportedAt.toISOString().slice(0, 10)}</p>
+                  <QuestionDecisionButtons questionId={r.questionId} />
+                </article>
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
+
+      <section aria-labelledby="flagged-heading">
+        <h2 id="flagged-heading">Flagged by student behaviour</h2>
+        <p className="help">
+          Questions that strong students keep failing, or that nobody gets right. A flag is a prompt to check the key, not a verdict.
+        </p>
+        <RefreshFlagsButton />
+        {flagged.length === 0 ? (
+          <p>No open flags.</p>
+        ) : (
+          <ol className="plain">
+            {flagged.map((f) => (
+              <li key={`${f.questionId}:${f.reason}`}>
+                <article className="card">
+                  <h3>{f.reason.replaceAll("_", " ")}</h3>
+                  <p>{f.detail}</p>
+                  <p>
+                    <strong>Question:</strong> {f.prompt}
+                  </p>
+                  {f.expectedAnswer !== null && (
+                    <p>
+                      <strong>Answer key:</strong> {f.expectedAnswer}
+                    </p>
+                  )}
+                  <QuestionDecisionButtons questionId={f.questionId} flagReason={f.reason} />
+                </article>
+              </li>
+            ))}
+          </ol>
+        )}
       </section>
 
       <section aria-labelledby="queue-heading">
