@@ -10,3 +10,4 @@ export * from "./materials";
 export * from "./working-photo";
 export { refreshQuestionFlags, FLAG_WINDOW_DAYS, type FlagRefresh } from "./flags";
 export { REPORTS_PER_DAY, MAX_REPORT_NOTE_CHARS, REPORT_REASONS } from "./reports";
+export { createFakeProviders, sampleFromSchema, type FakeProviderOptions } from "./fake-ai";
