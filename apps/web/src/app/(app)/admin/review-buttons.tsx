@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { decideFlagAction, decideReportsAction, decideReviewAction, refreshFlagsAction } from "./actions";
+import { decideFlagAction, decideReportsAction, decideReviewAction, refreshFlagsAction, retireQuestionAction } from "./actions";
 
 export function ReviewButtons({ reviewId }: { reviewId: string }) {
   const [busy, setBusy] = useState(false);
@@ -42,6 +42,7 @@ export function ReviewButtons({ reviewId }: { reviewId: string }) {
 /** Close a reported or flagged question: acted on, or nothing wrong. */
 export function QuestionDecisionButtons({ questionId, flagReason }: { questionId: string; flagReason?: string }) {
   const [busy, setBusy] = useState(false);
+  const [confirmRetire, setConfirmRetire] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   async function decide(status: "reviewed" | "dismissed") {
@@ -57,6 +58,20 @@ export function QuestionDecisionButtons({ questionId, flagReason }: { questionId
     }
   }
 
+  async function retire() {
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await retireQuestionAction(questionId);
+      if (!result.ok) setError(result.message ?? "Could not retire the question.");
+    } catch {
+      setError("Network error. Please try again.");
+    } finally {
+      setBusy(false);
+      setConfirmRetire(false);
+    }
+  }
+
   return (
     <>
       <div className="links">
@@ -66,6 +81,24 @@ export function QuestionDecisionButtons({ questionId, flagReason }: { questionId
         <button type="button" className="secondary" disabled={busy} onClick={() => void decide("dismissed")}>
           Nothing wrong
         </button>
+        {confirmRetire ? (
+          <>
+            <button type="button" disabled={busy} onClick={() => void retire()}>
+              Confirm: never serve this question again
+            </button>
+            <button type="button" className="secondary" disabled={busy} onClick={() => {
+                setConfirmRetire(false);
+              }}>
+              Cancel
+            </button>
+          </>
+        ) : (
+          <button type="button" className="secondary" disabled={busy} onClick={() => {
+              setConfirmRetire(true);
+            }}>
+            Retire question
+          </button>
+        )}
       </div>
       {error && (
         <p role="alert" className="error">

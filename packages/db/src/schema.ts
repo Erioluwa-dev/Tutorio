@@ -451,8 +451,9 @@ export const studyNote = pgTable(
 );
 
 /**
- * A student's report that a question looks wrong (Q-003). One per student and question, so a repeat is a no-op
- * rather than a way to inflate the count; `note` is free text shown only to admins.
+ * A student's report that a question looks wrong (Q-003). One open report per student and question, so a repeat
+ * is a no-op rather than a way to inflate the count; once a reviewer has decided it the student may report again.
+ * `note` is free text shown only to admins.
  */
 export const questionReport = pgTable(
   "question_report",
@@ -469,12 +470,22 @@ export const questionReport = pgTable(
     reviewedAt: ts("reviewed_at"),
   },
   (t) => [
-    uniqueIndex("question_report_user_question_uq").on(t.userId, t.questionId),
+    uniqueIndex("question_report_user_question_open_uq").on(t.userId, t.questionId).where(sql`${t.status} = 'open'`),
     index("question_report_status_idx").on(t.status, t.createdAt),
     index("question_report_question_idx").on(t.questionId),
     index("question_report_user_created_idx").on(t.userId, t.createdAt),
   ],
 );
+
+/**
+ * A question an admin has taken out of service (wrong key, unclear, etc.). Selection never serves it again.
+ * Past attempts are untouched and mastery is not recomputed; voiding them is a separate, later step.
+ */
+export const retiredQuestion = pgTable("retired_question", {
+  questionId: text("question_id").primaryKey().references(() => question.id, { onDelete: "cascade" }),
+  retiredBy: text("retired_by").notNull(),
+  retiredAt: ts("retired_at").notNull().defaultNow(),
+});
 
 /** Questions whose outcomes look anomalous (Q-003), computed by `flagQuestions` in core. */
 export const questionFlag = pgTable(

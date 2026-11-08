@@ -38,6 +38,15 @@ describe("selectReviewQuestion", () => {
     expect(selectReviewQuestion({ ...base, curriculum: tagged, excludedTemplateIds: ["tpl-bad"] })).toBeNull();
   });
 
+  test("a retired question id is never the review question", () => {
+    const first = selectReviewQuestion(base);
+    const next = selectReviewQuestion({ ...base, excludedTemplateIds: [first?.id ?? ""] });
+    expect(next?.id).not.toBe(first?.id);
+    const everyId = curriculum.questions.map((q) => q.id);
+    expect(selectReviewQuestion({ ...base, excludedTemplateIds: everyId })).toBeNull();
+    expect(planReview({ curriculum, due: ["base-case"], seenQuestionIds: [], seenVariantGroups: [], excludedTemplateIds: everyId })).toEqual([]);
+  });
+
   test("only questions for the concept are considered", () => {
     expect(selectReviewQuestion({ ...base, conceptId: "no-such-concept" })).toBeNull();
     expect(selectReviewQuestion(base)?.concept_ids).toContain("base-case");

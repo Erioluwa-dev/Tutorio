@@ -8,7 +8,7 @@ export interface SelectQuestionInput {
   purpose: SelectionPurpose;
   seenQuestionIds: readonly string[];
   seenVariantGroups: readonly string[];
-  /** Questions drawn from these templates are never served (retired templates). */
+  /** Never served: questions drawn from these templates (retired templates) and questions with these ids (retired questions). */
   excludedTemplateIds?: readonly string[];
 }
 
@@ -25,7 +25,7 @@ function forConcept(curriculum: Curriculum, conceptId: string): Question[] {
 }
 
 function usable(q: Question, excluded: readonly string[] | undefined): boolean {
-  return q.template_id === undefined || excluded === undefined || !excluded.includes(q.template_id);
+  return excluded === undefined || (!excluded.includes(q.id) && (q.template_id === undefined || !excluded.includes(q.template_id)));
 }
 
 export function selectQuestion(input: SelectQuestionInput): Question | null {

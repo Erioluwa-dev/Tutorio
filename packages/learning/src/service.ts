@@ -29,7 +29,6 @@ import {
   listMasteryEvents,
   listMasteryRecords,
   listRecommendations,
-  listRetiredTemplateIds,
   listSessions,
   listStudentMisconceptions,
   listUserAttempts,
@@ -72,6 +71,7 @@ import {
   pickReviewQuestion,
   storeRecommendation,
   type MasteryMap,
+  listExcludedIds,
 } from "./progress";
 import type {
   AttemptOutcome,
@@ -172,7 +172,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     if (course === null) return fail("not_found", "course not found");
     const curriculum = await env.curriculum(course.curriculumSlug);
     if (curriculum === null) return fail("curriculum_not_found", "curriculum not found");
-    return ok({ userId, stored, ext: readExt(stored.state), curriculum, retiredTemplateIds: new Set(await listRetiredTemplateIds(db)) });
+    return ok({ userId, stored, ext: readExt(stored.state), curriculum, retiredTemplateIds: new Set(await listExcludedIds(db)) });
   }
 
   /** Runs `produce` and the version-checked state write in one transaction; a stale version rolls everything back. */
@@ -419,7 +419,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
 
     const seen = await seenQuestions(db, userId);
     const order = [target, ...(conceptOf(curriculum, target)?.prerequisite_concept_ids ?? [])];
-    const retired = await listRetiredTemplateIds(db);
+    const retired = await listExcludedIds(db);
     const items = selectDiagnostic({ curriculum, conceptId: target, seenQuestionIds: seen.ids, excludedTemplateIds: retired })
       .filter((q) => q.answer_type !== "free_text")
       .map((q) => ({ questionId: q.id, conceptId: order.find((id) => q.concept_ids.includes(id)) ?? target }));
@@ -456,7 +456,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     if (open !== undefined) return ok(open.id);
 
     const seen = await seenQuestions(db, userId);
-    const retired = new Set(await listRetiredTemplateIds(db));
+    const retired = new Set(await listExcludedIds(db));
     const due = await reviewableConcepts(db, userId, env.now(), curriculum, seen, retired);
     const queue = planReview({ curriculum, due, seenQuestionIds: seen.ids, seenVariantGroups: seen.groups, excludedTemplateIds: [...retired] });
     const first = queue[0];
@@ -1128,7 +1128,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     const courses = await listCourses(db, userId);
     const records = await listMasteryRecords(db, userId);
     const seen = await seenQuestions(db, userId);
-    const retiredTemplateIds = new Set(await listRetiredTemplateIds(db));
+    const retiredTemplateIds = new Set(await listExcludedIds(db));
     const curricula = new Map<string, Curriculum>();
     for (const c of courses) {
       const cur = await env.curriculum(c.curriculumSlug);

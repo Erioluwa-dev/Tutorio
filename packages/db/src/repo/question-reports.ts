@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import type { QuestionFlag } from "@tutorio/core";
 import type { Db } from "../client";
-import { attempt, learningSession, question, questionFlag, questionReport, user } from "../schema";
+import { attempt, learningSession, question, questionFlag, questionReport, retiredQuestion, user } from "../schema";
 import { newId } from "./ids";
 
 export type ReportReason = (typeof questionReport.$inferInsert)["reason"];
@@ -40,7 +40,7 @@ export async function submitQuestionReport(
     const [existing] = await tx
       .select({ id: questionReport.id })
       .from(questionReport)
-      .where(and(eq(questionReport.userId, userId), eq(questionReport.questionId, input.questionId)));
+      .where(and(eq(questionReport.userId, userId), eq(questionReport.questionId, input.questionId), eq(questionReport.status, "open")));
     if (existing !== undefined) return "duplicate";
     const [recent] = await tx
       .select({ n: sql<number>`count(*)::int` })
@@ -188,18 +188,18 @@ export async function decideQuestionFlag(db: Db, questionId: string, reason: str
   return rows.length > 0;
 }
 
-/** One attempt as the flagging rules need it. `response` lets the caller tell "I don't know" from a real answer. */
+/** One attempt as the flagging rules need it. `dontKnow` is computed in SQL so response text is never loaded. */
 export interface FlagAttemptRow {
   userId: string;
   questionId: string;
   conceptId: string;
   outcome: (typeof attempt.$inferSelect)["outcome"];
   maxHintLevel: number;
-  response: string;
+  dontKnow: boolean;
 }
 
 /** Attempts since `since`, for the flagging job. Reads every student's attempts; the result never leaves the server. */
-export async function listAttemptsForFlagging(db: Db, since: Date): Promise<FlagAttemptRow[]> {
+export async function listAttemptsForFlagging(db: Db, since: Date, dontKnowResponse: string): Promise<FlagAttemptRow[]> {
   return db
     .select({
       userId: attempt.userId,
@@ -207,8 +207,41 @@ export async function listAttemptsForFlagging(db: Db, since: Date): Promise<Flag
       conceptId: attempt.conceptId,
       outcome: attempt.outcome,
       maxHintLevel: attempt.maxHintLevel,
-      response: attempt.response,
+      dontKnow: sql<boolean>`${attempt.response} = ${dontKnowResponse}`,
     })
     .from(attempt)
     .where(gt(attempt.createdAt, since));
+}
+
+export type RetireOutcome = "retired" | "already" | "not_found";
+
+/**
+ * Takes a question out of service for good and closes its open reports and flags as reviewed, in one transaction.
+ * Selection reads `listRetiredQuestionIds`. Attempts and mastery are not touched.
+ */
+export async function retireQuestion(db: Db, questionId: string, reviewer: string, now: Date): Promise<RetireOutcome> {
+  return db.transaction(async (tx) => {
+    const [q] = await tx.select({ id: question.id }).from(question).where(eq(question.id, questionId));
+    if (q === undefined) return "not_found";
+    const inserted = await tx
+      .insert(retiredQuestion)
+      .values({ questionId, retiredBy: reviewer, retiredAt: now })
+      .onConflictDoNothing()
+      .returning({ id: retiredQuestion.questionId });
+    await tx
+      .update(questionReport)
+      .set({ status: "reviewed", reviewer, reviewedAt: now })
+      .where(and(eq(questionReport.questionId, questionId), eq(questionReport.status, "open")));
+    await tx
+      .update(questionFlag)
+      .set({ status: "reviewed", reviewer, updatedAt: now })
+      .where(and(eq(questionFlag.questionId, questionId), eq(questionFlag.status, "open")));
+    return inserted.length > 0 ? "retired" : "already";
+  });
+}
+
+/** Ids of questions an admin has retired; merged with retired template ids when selecting. */
+export async function listRetiredQuestionIds(db: Db): Promise<string[]> {
+  const rows = await db.select({ id: retiredQuestion.questionId }).from(retiredQuestion);
+  return rows.map((r) => r.id);
 }

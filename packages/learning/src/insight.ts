@@ -16,14 +16,13 @@ import {
   listMasteryEvents,
   listMasteryEventsSince,
   listMasteryRecords,
-  listRetiredTemplateIds,
   listSessions,
   listStudentMisconceptions,
   listUserAttempts,
 } from "@tutorio/db";
 import { conceptOf } from "./content";
 import { fail, ok, type Env } from "./env";
-import { masteryMap, recommend, reviewableConcepts, seenQuestions, type MasteryMap } from "./progress";
+import { listExcludedIds, masteryMap, recommend, reviewableConcepts, seenQuestions, type MasteryMap } from "./progress";
 import type { ConceptMasteryView, ConceptStatus, CourseConcept, CourseDetail, Result, SessionSummary } from "./types";
 
 const DONE: readonly MasteryState[] = ["PROFICIENT", "MASTERED"];
@@ -55,7 +54,7 @@ async function loadCourse(env: Env, userId: string, courseId: string) {
 
 /** Due reviews for one curriculum, in the order their schedules came due. */
 async function dueFor(env: Env, userId: string, curriculum: Curriculum): Promise<string[]> {
-  const retired = new Set(await listRetiredTemplateIds(env.db));
+  const retired = new Set(await listExcludedIds(env.db));
   return reviewableConcepts(env.db, userId, env.now(), curriculum, await seenQuestions(env.db, userId), retired);
 }
 
@@ -225,5 +224,6 @@ export async function sessionSummaryView(env: Env, userId: string, sessionId: st
     stillWeak,
     next: { action: rec.action, conceptId: rec.concept_id, conceptName: nameOf(rec.concept_id), reason: explainNextAction(curriculum, rec, mastery) },
     resumable: isOpenSession(stored.state.status),
+    courseComplete: curriculum.concepts.every((c) => ["PROFICIENT", "MASTERED"].includes(mastery[c.id] ?? "UNKNOWN")),
   });
 }

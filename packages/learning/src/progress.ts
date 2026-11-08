@@ -6,6 +6,8 @@ import {
   listMasteryAttempts,
   listMasteryRecords,
   listUserAttempts,
+  listRetiredQuestionIds,
+  listRetiredTemplateIds,
   setNextReview,
   type Db,
 } from "@tutorio/db";
@@ -134,6 +136,11 @@ export function routeFor(rec: NextAction, mastery: MasteryMap): Route {
     case "complete":
       return { kind: "complete" };
   }
+}
+
+/** Retired template ids and retired question ids together: selection never serves either. */
+export async function listExcludedIds(db: Db): Promise<string[]> {
+  return [...(await listRetiredTemplateIds(db)), ...(await listRetiredQuestionIds(db))];
 }
 
 export async function seenQuestions(db: Db, userId: string): Promise<{ ids: string[]; groups: string[] }> {

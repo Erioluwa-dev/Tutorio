@@ -37,6 +37,7 @@ export function selectReviewQuestion(input: ReviewSelectionInput): Question | nu
           !q.is_transfer &&
           !input.seenQuestionIds.includes(q.id) &&
           !input.seenVariantGroups.includes(q.variant_group) &&
+          !excluded.includes(q.id) &&
           (q.template_id === undefined || !excluded.includes(q.template_id)),
       )
       .sort(byDifficultyThenId)[0] ?? null

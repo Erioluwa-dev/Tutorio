@@ -8,7 +8,10 @@ import {
   learningSession,
   listFlaggedQuestions,
   listReportedQuestions,
+  listRetiredQuestionIds,
+  retireQuestion,
   oldestCourseGenerationSince,
+  retiredQuestion,
   reserveCourseGeneration,
   seedCurriculum,
   submitQuestionReport,
@@ -51,6 +54,33 @@ describe("question reports", () => {
     const [listed] = await listReportedQuestions(db);
     expect(listed).toMatchObject({ questionId: q1.id, reports: 2, reasons: { wrong_answer: 1, unclear: 1 }, notes: ["The key says 5 but I get 6"] });
     expect(listed?.expectedAnswer).toBe(q1.expected_answer ?? null);
+  });
+
+  test("a student may report the same question again once the earlier report is decided", async () => {
+    const db = await setup();
+    const input = { questionId: q1.id, sessionId: "s-alice", reason: "wrong_answer" as const, note: null };
+    expect(await submitQuestionReport(db, "alice", input, limit, T0)).toBe("created");
+    expect(await submitQuestionReport(db, "alice", input, limit, T0)).toBe("duplicate");
+    await decideQuestionReports(db, q1.id, "dismissed", "admin@example.com", T0);
+    expect(await submitQuestionReport(db, "alice", input, limit, T0)).toBe("created");
+    // The daily limit still counts the earlier, decided report.
+    const tight = { perDay: 2, since: limit.since };
+    expect(await submitQuestionReport(db, "alice", { ...input, questionId: q2.id }, tight, T0)).toBe("limit");
+  });
+
+  test("retiring a question records who and when, closes its reports and flags, and is idempotent", async () => {
+    const db = await setup();
+    await submitQuestionReport(db, "alice", { questionId: q1.id, sessionId: "s-alice", reason: "wrong_answer", note: null }, limit, T0);
+    await upsertQuestionFlags(db, [{ questionId: q1.id, reason: "strong_students_failing", attempts: 10, students: 10, strongAttempts: 10, strongFailRate: 0.8, baselineFailRate: 0, detail: "x" }], T0);
+    expect(await listRetiredQuestionIds(db)).toEqual([]);
+    expect(await retireQuestion(db, q1.id, "admin@example.com", T0)).toBe("retired");
+    expect(await retireQuestion(db, q1.id, "other@example.com", T0)).toBe("already");
+    expect(await retireQuestion(db, "no-such-question", "admin@example.com", T0)).toBe("not_found");
+    expect(await listRetiredQuestionIds(db)).toEqual([q1.id]);
+    const rows = await db.select().from(retiredQuestion);
+    expect(rows).toEqual([{ questionId: q1.id, retiredBy: "admin@example.com", retiredAt: T0 }]);
+    expect(await listReportedQuestions(db)).toEqual([]);
+    expect(await listFlaggedQuestions(db)).toEqual([]);
   });
 
   test("a student can only report from their own session, and only real questions", async () => {

@@ -2,7 +2,7 @@
 
 import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
-import { decideQuestionFlag, decideQuestionReports, decideReview } from "@tutorio/db";
+import { decideQuestionFlag, decideQuestionReports, decideReview, retireQuestion } from "@tutorio/db";
 import { refreshQuestionFlags } from "@tutorio/learning";
 import { z } from "zod";
 import { isAdmin } from "@/lib/admin";
@@ -52,6 +52,21 @@ export async function decideFlagAction(questionId: string, reason: string, statu
   const decided = await decideQuestionFlag(getDb(), parsed.data.questionId, parsed.data.reason, parsed.data.status, reviewer, new Date());
   revalidatePath("/admin");
   return decided ? { ok: true } : { ok: false, message: "That flag was already decided." };
+}
+
+/**
+ * Takes a question out of service for good: it is never served again, and its open reports and flags are closed.
+ * Past attempts and mastery are not changed.
+ */
+export async function retireQuestionAction(questionId: string): Promise<{ ok: boolean; message?: string }> {
+  const reviewer = await adminEmail();
+  if (reviewer === null) return { ok: false, message: "Not allowed." };
+  const parsed = questionDecisionSchema.pick({ questionId: true }).safeParse({ questionId });
+  if (!parsed.success) return { ok: false, message: "Invalid request." };
+  const outcome = await retireQuestion(getDb(), parsed.data.questionId, reviewer, new Date());
+  revalidatePath("/admin");
+  if (outcome === "not_found") return { ok: false, message: "That question no longer exists." };
+  return outcome === "already" ? { ok: false, message: "That question was already retired." } : { ok: true };
 }
 
 /** Recomputes the automatic flags from recorded attempts and queues anything new. Safe to run repeatedly. */
