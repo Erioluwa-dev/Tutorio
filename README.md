@@ -67,6 +67,7 @@ The product is not "a council of chatbots." Agents are an internal orchestration
 - [`docs/PROGRESS.md`](docs/PROGRESS.md) — checklist of what is built and what is left
 - [`docs/PROJECT_STATUS_AUDIT_2026-10-18.md`](docs/PROJECT_STATUS_AUDIT_2026-10-18.md) — audit findings, evidence, and PR #1 remediation status
 - [`docs/AUDIT_REPRODUCTION.md`](docs/AUDIT_REPRODUCTION.md) — manual audit commands and their scope
+- [`docs/ROADMAP_TUTOR_COUNCIL.md`](docs/ROADMAP_TUTOR_COUNCIL.md) — phased plan for the tutor council (phases 1 to 6)
 - [`docs/LOGBOOK.md`](docs/LOGBOOK.md) — what was done, in order, and the decisions behind it
 - [`docs/TASK_BOARD.json`](docs/TASK_BOARD.json) — machine-readable task list (must match `08_EXECUTION_PLAN.md`)
 
