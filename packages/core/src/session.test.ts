@@ -80,3 +80,41 @@ describe("session transitions", () => {
     }
   });
 });
+
+describe("review sessions (G-013)", () => {
+  const review = (): SessionState => apply(createSession("c", "review"), { type: "start_review" });
+
+  test("go straight to a question, with no diagnostic", () => {
+    expect(review().status).toBe("PRACTICE");
+    expect(transition(createSession("c", "review"), { type: "start_diagnostic" }).ok).toBe(false);
+    expect(transition(createSession("c"), { type: "start_review" }).ok).toBe(false);
+  });
+
+  test("feedback leads to the next due concept or to the summary, never to reteach, retry or transfer", () => {
+    for (const outcome of ["correct", "partially_correct", "incorrect"] as const) {
+      const answered = apply(review(), answer(outcome));
+      expect(answered.status).toBe("FEEDBACK");
+      expect(apply(answered, { type: "review_next", concept_id: "d" })).toMatchObject({ status: "PRACTICE", concept_id: "d", feedback: null });
+      expect(apply(answered, ack).status).toBe("MASTERY_UPDATE");
+    }
+  });
+
+  test("a miss never builds the failure streak into a prerequisite check", () => {
+    let s = review();
+    for (const id of ["a", "b", "c"]) s = apply(s, answer("incorrect"), { type: "review_next", concept_id: id });
+    expect(s.consecutive_incorrect).toBe(0);
+  });
+
+  test("the session can only end, not branch into teaching", () => {
+    const done = apply(review(), answer("correct"), ack, { type: "mastery_updated" });
+    expect(done.status).toBe("NEXT_ACTION");
+    expect(transition(done, { type: "next_action_chosen", action: "teach", concept_id: "d" }).ok).toBe(false);
+    expect(transition(done, { type: "next_action_chosen", action: "practice", concept_id: "d" }).ok).toBe(false);
+    expect(apply(done, { type: "next_action_chosen", action: "complete" }).status).toBe("COMPLETED");
+  });
+
+  test("review_next is illegal in an ordinary session, and the mode survives pause and resume", () => {
+    expect(transition(apply(toPractice(), answer("correct")), { type: "review_next", concept_id: "d" }).ok).toBe(false);
+    expect(apply(review(), { type: "pause" }, { type: "resume" }).mode).toBe("review");
+  });
+});
