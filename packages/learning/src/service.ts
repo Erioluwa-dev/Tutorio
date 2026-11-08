@@ -4,11 +4,15 @@ import {
   gradeAnswer,
   gradeWorking,
   invalidStepNote,
+  planReview,
+  explainNextAction,
+  REVIEW_HINT_CAP,
   selectDiagnostic,
   TopicRequestSchema,
   transition,
   type Curriculum,
   type MasteryAttempt,
+  type NextActionKind,
   type Question,
   type SessionEvent,
   type SessionState,
@@ -18,13 +22,13 @@ import {
   createCourse,
   createSession as insertSession,
   getCourse,
+  getMasteryRecord,
   getSession,
   getStudyNote as loadStudyNote,
   listCourses,
   listMasteryEvents,
   listMasteryRecords,
   listRecommendations,
-  listRetiredTemplateIds,
   listSessions,
   listStudentMisconceptions,
   listUserAttempts,
@@ -64,8 +68,10 @@ import {
   reviewableConcepts,
   routeFor,
   seenQuestions,
+  pickReviewQuestion,
   storeRecommendation,
   type MasteryMap,
+  listExcludedIds,
 } from "./progress";
 import type {
   AttemptOutcome,
@@ -85,6 +91,8 @@ import { acceptsWorking, buildView } from "./view";
 import { courseForTopic, DEFAULT_GENERATION_LIMITS, topUpConcept, type GenerationLimits } from "./generation";
 import { buildNote, currentHash, refreshNoteEvidence } from "./notes/service";
 import { noteMarkdown } from "./notes/markdown";
+import { conceptMasteryView, courseDetailView, sessionSummaryView } from "./insight";
+import { fileQuestionReport } from "./reports";
 
 const DEFAULT_MAX_LLM_CALLS = 60;
 const MAX_RESPONSE_CHARS = 4000;
@@ -164,7 +172,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     if (course === null) return fail("not_found", "course not found");
     const curriculum = await env.curriculum(course.curriculumSlug);
     if (curriculum === null) return fail("curriculum_not_found", "curriculum not found");
-    return ok({ userId, stored, ext: readExt(stored.state), curriculum, retiredTemplateIds: new Set(await listRetiredTemplateIds(db)) });
+    return ok({ userId, stored, ext: readExt(stored.state), curriculum, retiredTemplateIds: new Set(await listExcludedIds(db)) });
   }
 
   /** Runs `produce` and the version-checked state write in one transaction; a stale version rolls everything back. */
@@ -411,7 +419,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
 
     const seen = await seenQuestions(db, userId);
     const order = [target, ...(conceptOf(curriculum, target)?.prerequisite_concept_ids ?? [])];
-    const retired = await listRetiredTemplateIds(db);
+    const retired = await listExcludedIds(db);
     const items = selectDiagnostic({ curriculum, conceptId: target, seenQuestionIds: seen.ids, excludedTemplateIds: retired })
       .filter((q) => q.answer_type !== "free_text")
       .map((q) => ({ questionId: q.id, conceptId: order.find((id) => q.concept_ids.includes(id)) ?? target }));
@@ -429,6 +437,41 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
       const committed = await commitStep(ctx.value, scope, next);
       if (!committed.ok) return committed;
     }
+    return ok(stored.id);
+  }
+
+  /**
+   * A review session (G-013): one fresh question for each due concept of the course, up to a handful. It reuses
+   * the learning session and its mastery rules; only the selection and the hint cap differ. An open review of the
+   * same course is resumed rather than duplicated.
+   */
+  async function startReview(userId: string, input: { courseId: string }): Promise<Result<string>> {
+    const course = await getCourse(db, userId, input.courseId);
+    if (course === null) return fail("not_found", "course not found");
+    const curriculum = await env.curriculum(course.curriculumSlug);
+    if (curriculum === null) return fail("curriculum_not_found", "curriculum not found");
+    const open = (await listSessions(db, userId)).find(
+      (s) => s.courseId === input.courseId && s.state.mode === "review" && s.state.status !== "COMPLETED",
+    );
+    if (open !== undefined) return ok(open.id);
+
+    const seen = await seenQuestions(db, userId);
+    const retired = new Set(await listExcludedIds(db));
+    const due = await reviewableConcepts(db, userId, env.now(), curriculum, seen, retired);
+    const queue = planReview({ curriculum, due, seenQuestionIds: seen.ids, seenVariantGroups: seen.groups, excludedTemplateIds: [...retired] });
+    const first = queue[0];
+    const question = first === undefined ? null : pickReviewQuestion(curriculum, first, seen, retired);
+    if (first === undefined || question === null) return fail("review_unavailable", "nothing is due for review right now");
+
+    const started = step(newSessionState(first, "review"), { type: "start_review" });
+    const ext: Ext = {
+      ...emptyExt(),
+      taught: [first],
+      question: { id: question.id, purpose: "practice", hints: [], ungradedNotice: null },
+      review: { queue, index: 0, results: [] },
+    };
+    const stored = await insertSession(db, userId, { courseId: input.courseId, targetConceptId: first, state: withExt(started, ext) });
+    if (stored === null) return fail("not_found", "course not found");
     return ok(stored.id);
   }
 
@@ -585,9 +628,33 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
         };
       }
 
-      await applyFor(env, tx, userId, conceptId, ctx.ext.taught.includes(conceptId));
-      const due = await reviewableConcepts(tx, userId, env.now(), ctx.curriculum, await seenQuestions(tx, userId), ctx.retiredTemplateIds);
-      await storeRecommendation(tx, userId, sessionId, recommend(ctx.curriculum, ctx.stored.targetConceptId, await masteryMap(tx, userId), due));
+      // A review answer is ordinary evidence: the same mastery rules (G-012) run on it, so a pass can earn MASTERED.
+      const reviewing = state.mode === "review";
+      const stateBefore = reviewing ? ((await getMasteryRecord(tx, userId, conceptId))?.state ?? "UNKNOWN") : "UNKNOWN";
+      const applied = await applyFor(env, tx, userId, conceptId, ctx.ext.taught.includes(conceptId));
+      if (!reviewing) {
+        const due = await reviewableConcepts(tx, userId, env.now(), ctx.curriculum, await seenQuestions(tx, userId), ctx.retiredTemplateIds);
+        await storeRecommendation(tx, userId, sessionId, recommend(ctx.curriculum, ctx.stored.targetConceptId, await masteryMap(tx, userId), due));
+      }
+      const plan = ctx.ext.review;
+      const review =
+        reviewing && plan !== null
+          ? {
+              ...plan,
+              results: [
+                ...plan.results,
+                {
+                  conceptId,
+                  attemptId: attempt.id,
+                  outcome,
+                  maxHintLevel: hintLevel,
+                  stateBefore,
+                  stateAfter: applied.state,
+                  nextReviewAt: (await getMasteryRecord(tx, userId, conceptId))?.nextReviewAt?.toISOString() ?? null,
+                },
+              ],
+            }
+          : plan;
 
       const nextState = step(state, { type: "answer_submitted", outcome });
       const right = outcome === "correct" ? (graded.right ?? "Your answer is correct.") : (graded.right ?? (outcome === "partially_correct" ? "Part of your answer is right." : null));
@@ -596,6 +663,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
         state: nextState,
         ext: {
           ...cleared(ctx.ext),
+          review,
           feedback: {
             questionId: q.id,
             attemptId: attempt.id,
@@ -630,6 +698,8 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     if (eq === null || eq.id !== input.questionId) return fail("wrong_question", "that is not the current question");
     const level = maxHint(ctx.ext) + 1;
     if (level > MAX_HINT_LEVEL) return fail("hint_limit", "all hint levels have been used");
+    // A review answer must stay independent to count, so a review offers the nudge and nothing more.
+    if (ctx.stored.state.mode === "review" && level > REVIEW_HINT_CAP) return fail("hint_limit", "a review allows only the first hint");
     if (level === MAX_HINT_LEVEL && input.confirmFullSolution !== true) {
       return fail("confirmation_required", "the full solution needs confirmFullSolution: true");
     }
@@ -669,6 +739,8 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     const ctx = loaded.value;
     const state = ctx.stored.state;
     if (!TUTOR_STATES.has(state.status)) return fail("invalid_action", `the tutor is not available while ${state.status}`);
+    // A review answer only counts when it is independent, and the tutor is help on the same footing as a hint.
+    if (state.mode === "review") return fail("invalid_action", "the tutor is not available during a review");
     const concept = conceptOf(ctx.curriculum, state.concept_id);
     if (concept === null) return fail("not_found", "concept not found");
     const eq = ctx.ext.question;
@@ -813,6 +885,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     defer: boolean,
   ): Promise<Step | { ok: false; error: LearningError }> {
     const invalid = fail("invalid_action", `nothing to continue from ${state.status}`);
+    if (state.mode === "review") return continueReview(ctx, state, invalid);
     switch (state.status) {
       case "TEACHING":
         // An explanation still being generated must be finished (or fall back) before the student moves on.
@@ -854,6 +927,49 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
       case "DIAGNOSTIC":
       case "COMPLETED":
       case "PAUSED":
+        return invalid;
+    }
+  }
+
+  /** Review sessions move between due concepts and the results screen only; there is no reteach, retry or transfer. */
+  async function continueReview(ctx: Ctx, state: SessionState, invalid: { ok: false; error: LearningError }): Promise<Step | { ok: false; error: LearningError }> {
+    const plan = ctx.ext.review;
+    switch (state.status) {
+      case "PRACTICE": {
+        // An ungradable answer: ask a different fresh question on the same concept, or the same one again.
+        const eq = ctx.ext.question;
+        if (eq === null || eq.ungradedNotice === null) return invalid;
+        const seen = await seenQuestions(db, ctx.userId);
+        const next = pickReviewQuestion(ctx.curriculum, state.concept_id, { ids: [...seen.ids, eq.id], groups: seen.groups }, ctx.retiredTemplateIds);
+        const id = next?.id ?? eq.id;
+        return { state, ext: { ...ctx.ext, question: { id, purpose: "practice", hints: next === null ? eq.hints : [], ungradedNotice: null } } };
+      }
+      case "FEEDBACK": {
+        if (plan === null) return invalid;
+        const seen = await seenQuestions(db, ctx.userId);
+        // The next concept that still has something fresh to ask; ones whose bank ran dry meanwhile are skipped.
+        for (let i = plan.index + 1; i < plan.queue.length; i++) {
+          const conceptId = plan.queue[i];
+          const q = conceptId === undefined ? null : pickReviewQuestion(ctx.curriculum, conceptId, seen, ctx.retiredTemplateIds);
+          if (conceptId === undefined || q === null) continue;
+          return {
+            state: step(state, { type: "review_next", concept_id: conceptId }),
+            ext: {
+              ...cleared(ctx.ext),
+              taught: ctx.ext.taught.includes(conceptId) ? ctx.ext.taught : [...ctx.ext.taught, conceptId],
+              question: { id: q.id, purpose: "practice", hints: [], ungradedNotice: null },
+              review: { ...plan, index: i },
+            },
+          };
+        }
+        return { state: step(state, { type: "feedback_acknowledged" }), ext: cleared(ctx.ext) };
+      }
+      case "MASTERY_UPDATE":
+      case "NEXT_ACTION": {
+        const from = state.status === "MASTERY_UPDATE" ? step(state, { type: "mastery_updated" }) : state;
+        return { state: step(from, { type: "next_action_chosen", action: "complete" }), ext: cleared(ctx.ext) };
+      }
+      default:
         return invalid;
     }
   }
@@ -994,6 +1110,8 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
       title: c.curriculumTitle,
       status: c.course.status,
       createdAt: c.course.createdAt.toISOString(),
+      level: c.course.level,
+      targetDate: c.course.targetDate?.toISOString() ?? null,
       mastery,
     };
   }
@@ -1010,7 +1128,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     const courses = await listCourses(db, userId);
     const records = await listMasteryRecords(db, userId);
     const seen = await seenQuestions(db, userId);
-    const retiredTemplateIds = new Set(await listRetiredTemplateIds(db));
+    const retiredTemplateIds = new Set(await listExcludedIds(db));
     const curricula = new Map<string, Curriculum>();
     for (const c of courses) {
       const cur = await env.curriculum(c.curriculumSlug);
@@ -1027,7 +1145,15 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
       if (cur === undefined) continue;
       const due = await reviewableConcepts(db, userId, env.now(), cur, seen, retiredTemplateIds);
       for (const conceptId of due) {
-        dueReviews.push({ courseId: c.course.id, conceptId, conceptName: nameOf(conceptId) });
+        const record = records.find((r) => r.conceptId === conceptId);
+        dueReviews.push({
+          courseId: c.course.id,
+          courseTitle: c.curriculumTitle,
+          conceptId,
+          conceptName: nameOf(conceptId),
+          masteryState: record?.state ?? "PROFICIENT",
+          dueAt: record?.nextReviewAt?.toISOString() ?? null,
+        });
       }
     }
 
@@ -1068,6 +1194,10 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
 
     const sessions = await listSessions(db, userId);
     const latest = (await listRecommendations(db, userId))[0];
+    const recommendedCourseId = sessions.find((s) => s.id === latest?.sessionId)?.courseId;
+    const recommendedCourse = courses.find((c) => c.course.id === recommendedCourseId);
+    const recommendedCurriculum = [...curricula.values()].find((cur) => cur.concepts.some((k) => k.id === latest?.conceptId));
+    const mastery: MasteryMap = Object.fromEntries(records.map((r) => [r.conceptId, r.state]));
     return {
       courses: dashCourses,
       dueReviews,
@@ -1080,8 +1210,9 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
               action: latest.action,
               conceptId: latest.conceptId,
               conceptName: nameOf(latest.conceptId),
-              courseId: sessions.find((s) => s.id === latest.sessionId)?.courseId ?? null,
-              reason: latest.reason,
+              courseId: recommendedCourse?.course.id ?? null,
+              courseTitle: recommendedCourse?.curriculumTitle ?? null,
+              reason: recommendedCurriculum === undefined ? latest.reason : explainNextAction(recommendedCurriculum, { action: latest.action as NextActionKind, concept_id: latest.conceptId, reason: latest.reason }, mastery),
               sessionId: latest.sessionId,
               createdAt: latest.createdAt.toISOString(),
             },
@@ -1090,6 +1221,8 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
         .map((s) => ({
           sessionId: s.id,
           courseId: s.courseId,
+          courseTitle: courses.find((c) => c.course.id === s.courseId)?.curriculumTitle ?? "",
+          mode: s.state.mode === "review" ? ("review" as const) : ("learning" as const),
           status: s.state.status,
           conceptId: s.state.concept_id,
           conceptName: nameOf(s.state.concept_id),
@@ -1112,6 +1245,11 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     resume: (userId, sessionId) => pauseResume(userId, sessionId, "resume"),
     getDashboard,
     getCourseProgress,
+    startReview,
+    getCourseDetail: (userId, courseId) => courseDetailView(env, userId, courseId),
+    getConceptMastery: (userId, courseId, conceptId) => conceptMasteryView(env, userId, courseId, conceptId),
+    getSessionSummary: (userId, sessionId) => sessionSummaryView(env, userId, sessionId),
+    reportQuestion: (userId, sessionId, input) => fileQuestionReport(env, userId, sessionId, input),
     getStudyNote: getStudyNoteView,
     requestStudyNote: (userId, courseId, conceptId) => buildNoteView(userId, courseId, conceptId, false),
     regenerateStudyNote: (userId, courseId, conceptId) => buildNoteView(userId, courseId, conceptId, true),

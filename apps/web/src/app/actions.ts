@@ -7,10 +7,12 @@ import {
   askTutorFlow,
   formToObject,
   regenerateNotesFlow,
+  reportQuestionFlow,
   requestHintFlow,
   requestNotesFlow,
   sessionStepFlow,
   startCourseFlow,
+  startReviewFlow,
   startSessionFlow,
   submitAnswerFlow,
   withUser,
@@ -36,6 +38,15 @@ function toState(outcome: Outcome<unknown>, sessionId?: string): FormState {
 export async function startCourseAction(_prev: FormState, form: FormData): Promise<FormState> {
   const outcome = await authed((userId) => startCourseFlow(getLearning(), userId, formToObject(form)));
   if (outcome.ok) redirect(`/learn/${outcome.value}`);
+  return { ...toState(outcome), failure: outcome.failure ?? null };
+}
+
+export async function startReviewAction(_prev: FormState, form: FormData): Promise<FormState> {
+  const outcome = await authed((userId) => startReviewFlow(getLearning(), userId, formToObject(form)));
+  if (outcome.ok) redirect(`/learn/${outcome.value}`);
+  // Nothing due any more (a stale dashboard): show the fresh one.
+  revalidatePath("/review");
+  revalidatePath("/dashboard");
   return toState(outcome);
 }
 
@@ -70,6 +81,16 @@ export async function askTutorAction(
   const outcome = await authed((userId) => askTutorFlow(getLearning(), userId, sessionId, { message, history }));
   if (!outcome.ok && outcome.refresh === true) revalidatePath(`/learn/${sessionId}`);
   return outcome.ok ? { ok: true, value: outcome.value } : { ok: false, message: outcome.message };
+}
+
+export async function reportQuestionAction(
+  sessionId: string,
+  questionId: string,
+  reason: string,
+  note: string,
+): Promise<ActionResult<null>> {
+  const outcome = await authed((userId) => reportQuestionFlow(getLearning(), userId, sessionId, { questionId, reason, note }));
+  return outcome.ok ? { ok: true, value: null } : { ok: false, message: outcome.message };
 }
 
 async function step(kind: SessionStep, sessionId: string): Promise<FormState> {

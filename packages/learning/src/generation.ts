@@ -18,6 +18,7 @@ import {
 import {
   addCurriculumAliases,
   appendQuestions,
+  oldestCourseGenerationSince,
   reserveCourseGeneration,
   createCurriculumIfAbsent,
   findCurriculumSlugByAlias,
@@ -136,7 +137,12 @@ async function buildCourse(env: Env, userId: string, request: TopicRequest, limi
   const now = env.now();
   const since = new Date(now.getTime() - DAY_MS);
   if (!(await reserveCourseGeneration(env.db, userId, since, limits.perUserPerDay, now))) {
-    return fail("generation_limit", "course generation attempt limit reached for the last 24 hours");
+    const oldest = await oldestCourseGenerationSince(env.db, userId, since);
+    return fail(
+      "generation_limit",
+      "course generation attempt limit reached for the last 24 hours",
+      oldest === null ? undefined : { resetsAt: new Date(oldest.getTime() + DAY_MS).toISOString() },
+    );
   }
 
   const spend = { tokens: 0, calls: 0, maxTokens: limits.budget.maxTokensPerCourse, maxCalls: limits.budget.maxCallsPerCourse };
@@ -154,7 +160,7 @@ async function buildCourse(env: Env, userId: string, request: TopicRequest, limi
   stats.domain = domain;
   stats.canonicalTopic = plan.canonical_topic;
   if (plan.refusal.trim() !== "" || domain === "other" || !limits.enabledDomains.includes(domain)) {
-    return fail("topic_not_supported", plan.refusal.trim() === "" ? `${domain} topics are not available yet` : plan.refusal.trim());
+    return fail("topic_not_supported", plan.refusal.trim() === "" ? `${domain} topics are not available yet` : plan.refusal.trim(), { domain });
   }
   const concepts = cleanConcepts(plan);
   stats.concepts = concepts.length;

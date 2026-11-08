@@ -5,6 +5,7 @@ import { MasterySummary } from "./mastery-summary";
 import { Completed, Paused } from "./paused-completed";
 import { PracticeQuestion } from "./practice-question";
 import { PrerequisiteCheck } from "./prerequisite-check";
+import { ReviewSummary } from "./review-summary";
 import { Reteach, Teaching } from "./teaching";
 
 export function SessionViewSwitch({ view }: { view: SessionView }) {
@@ -23,6 +24,8 @@ export function SessionViewSwitch({ view }: { view: SessionView }) {
       return <PrerequisiteCheck view={view} />;
     case "mastery_summary":
       return <MasterySummary view={view} />;
+    case "review_summary":
+      return <ReviewSummary view={view} />;
     case "paused":
       return <Paused view={view} />;
     case "completed":

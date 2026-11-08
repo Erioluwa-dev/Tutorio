@@ -9,13 +9,16 @@ import { ViewFrame } from "./view-frame";
 export function Teaching({ view }: { view: TeachingView }) {
   return (
     <ViewFrame view={view}>
+      <h2>The idea</h2>
       {view.pending ? (
         <StreamedExplanation sessionId={view.sessionId} />
       ) : (
         <>
           <ReadAloudButton texts={[view.explanation]} />
           <RichText text={view.explanation} />
-          <StepButton action={continueAction.bind(null, view.sessionId)} label="I'm ready to practice" />
+          <div className="actions">
+            <StepButton action={continueAction.bind(null, view.sessionId)} label="Try a question" pendingLabel="Finding a question..." />
+          </div>
         </>
       )}
     </ViewFrame>
@@ -32,7 +35,9 @@ export function Reteach({ view }: { view: ReteachView }) {
         <>
           <ReadAloudButton texts={[view.explanation]} />
           <RichText text={view.explanation} />
-          <StepButton action={continueAction.bind(null, view.sessionId)} label="Try again" />
+          <div className="actions">
+            <StepButton action={continueAction.bind(null, view.sessionId)} label="Try a fresh question" pendingLabel="Finding a question..." />
+          </div>
         </>
       )}
     </ViewFrame>

@@ -30,6 +30,18 @@ describe("selectQuestion", () => {
     expect(selectQuestion({ ...base, purpose: "retry" })).toEqual(selectQuestion({ ...base, purpose: "retry" }));
   });
 
+  test("a retired question id is never served by any purpose or the diagnostic", () => {
+    const all = curriculum.questions.filter((q) => q.concept_ids.includes("base-case")).map((q) => q.id);
+    for (const purpose of ["diagnostic", "practice", "retry", "transfer"] as const) {
+      expect(selectQuestion({ ...base, purpose, excludedTemplateIds: all })).toBeNull();
+    }
+    expect(selectQuestion({ ...base, purpose: "practice", excludedTemplateIds: ["bc-1"] })?.id).toBe("bc-2");
+    expect(selectQuestion({ ...base, purpose: "transfer", excludedTemplateIds: ["bc-t"] })).toBeNull();
+    const diag = selectDiagnostic({ curriculum, conceptId: "base-case", excludedTemplateIds: ["bc-1"] });
+    expect(diag.length).toBeGreaterThan(0);
+    expect(diag.map((q) => q.id)).not.toContain("bc-1");
+  });
+
   test("excluded templates are never served while others still are", () => {
     const tagged = { ...curriculum, questions: curriculum.questions.map((q) => ({ ...q, template_id: "tpl-bad" })) };
     expect(selectQuestion({ ...base, curriculum: tagged, purpose: "practice", excludedTemplateIds: ["tpl-bad"] })).toBeNull();

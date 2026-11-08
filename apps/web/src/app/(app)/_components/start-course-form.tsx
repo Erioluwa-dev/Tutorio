@@ -1,76 +1,254 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, useEffect, useRef, useState } from "react";
+import { DOMAIN_HINT_LABELS, DOMAIN_HINTS, normalizeTopic } from "@tutorio/core";
 import { startCourseAction } from "@/app/actions";
-import { GOAL_LABELS, initialFormState, LEVEL_LABELS } from "@/lib/learning-actions";
+import { GOAL_LABELS, initialFormState, LEVEL_LABELS, type CourseFailure } from "@/lib/learning-actions";
+import { GeneratingScreen } from "./generating-screen";
 
-export function StartCourseForm() {
-  const [state, action, pending] = useActionState(startCourseAction, initialFormState);
+const CONFIDENCE = [
+  { value: "low", label: "Low", hint: "I'm new to this" },
+  { value: "medium", label: "Medium", hint: "I know some of it" },
+  { value: "high", label: "High", hint: "I mostly know it" },
+] as const;
+
+const isAuthored = (topic: string): boolean => normalizeTopic(topic) === "recursion";
+
+function formatReset(iso: string): string {
+  const at = new Date(iso);
+  return Number.isNaN(at.getTime()) ? "later today" : at.toLocaleString(undefined, { weekday: "short", hour: "numeric", minute: "2-digit" });
+}
+
+export function FailurePanel({ failure, onPick, onRecursion }: { failure: CourseFailure; onPick: (topic: string) => void; onRecursion: () => void }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    ref.current?.focus();
+  }, [failure]);
+  const heading = { refused: "We can't build that one yet", limited: "You've reached today's limit", failed: "We couldn't finish your course", generic: "Something went wrong" }[failure.kind];
   return (
-    <form action={action} aria-describedby={state.error ? "start-error" : undefined}>
-      <div className="field">
-        <label htmlFor="topic">What do you want to learn?</label>
-        <input
-          id="topic"
-          name="topic"
-          type="text"
-          required
-          minLength={2}
-          maxLength={200}
-          placeholder="For example: recursion, Newton's second law, solving linear equations"
-          aria-describedby="topic-help"
-        />
-        <p id="topic-help" className="help">
-          Programming, maths, physics and chemistry topics for now. Recursion has a hand-written course; other topics get a course built for you.
-        </p>
-      </div>
-      <div className="field">
-        <label htmlFor="goal">Why are you learning it?</label>
-        <select id="goal" name="goal" required defaultValue="class">
-          {Object.entries(GOAL_LABELS).map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </select>
-      </div>
-      <div className="field">
-        <label htmlFor="level">Your level</label>
-        <select id="level" name="level" required defaultValue="beginner">
-          {Object.entries(LEVEL_LABELS).map(([value, label]) => (
-            <option key={value} value={value}>
-              {label}
-            </option>
-          ))}
-        </select>
-      </div>
-      <fieldset>
-        <legend>How confident are you with this topic right now?</legend>
-        {(["low", "medium", "high"] as const).map((level) => (
-          <label key={level} className="choice">
-            <input type="radio" name="selfReportedConfidence" value={level} required />
-            {level[0]?.toUpperCase()}
-            {level.slice(1)}
-          </label>
-        ))}
-      </fieldset>
-      <div className="field">
-        <label htmlFor="targetDate">Target date (optional)</label>
-        <input id="targetDate" name="targetDate" type="date" />
-      </div>
-      {state.error && (
-        <p id="start-error" role="alert" className="error">
-          {state.error}
-        </p>
+    <div ref={ref} tabIndex={-1} role="alert" className={`panel ${failure.kind === "refused" ? "warn" : "danger"}`} aria-labelledby="failure-heading">
+      <h2 id="failure-heading">{heading}</h2>
+      <p>{failure.message}</p>
+      {failure.kind === "refused" && failure.suggestions !== undefined && (
+        <>
+          <p>
+            <strong>Closest topics we can teach:</strong>
+          </p>
+          <ul className="chips">
+            {failure.suggestions.map((t) => (
+              <li key={t}>
+                <button type="button" className="secondary small" onClick={() => { onPick(t); }}>
+                  {t}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </>
       )}
-      <p role={pending ? "status" : undefined} aria-live="polite">
-        {pending
-          ? "Creating your course. This can take a little while; keep this page open."
-          : "Course creation can take a little while. You will continue to your first session when it is ready."}
-      </p>
-      <button type="submit" disabled={pending}>
-        {pending ? "Creating your course…" : "Start learning"}
-      </button>
-    </form>
+      {failure.kind === "limited" && (
+        <>
+          <p>
+            {failure.resetsAt === undefined
+              ? "You can try a new topic again within 24 hours."
+              : `You can build another new course after ${formatReset(failure.resetsAt)}.`}{" "}
+            Courses you already built keep working, and the recursion course is always open.
+          </p>
+          <button type="button" className="secondary small" onClick={onRecursion}>
+            Use the recursion course instead
+          </button>
+        </>
+      )}
+      {failure.kind === "failed" && <p>Nothing was lost. You can try again now, or rephrase the topic first.</p>}
+    </div>
+  );
+}
+
+export function StartCourseForm({ compact = false }: { compact?: boolean }) {
+  const [state, action, pending] = useActionState(startCourseAction, initialFormState);
+  const [topic, setTopic] = useState("");
+  const [goal, setGoal] = useState("class");
+  const [level, setLevel] = useState("beginner");
+  const [confidence, setConfidence] = useState("");
+  const [targetDate, setTargetDate] = useState("");
+  const [domainHint, setDomainHint] = useState("");
+  const today = new Date().toISOString().slice(0, 10);
+  const failure = state.failure ?? (state.error === null ? null : { kind: "generic" as const, message: state.error });
+  const authored = isAuthored(topic);
+
+  return (
+    <>
+      {pending && <GeneratingScreen topic={topic} authored={authored} />}
+      <form action={action} hidden={pending} aria-describedby={failure ? "failure-heading" : undefined} >
+        {failure !== null && (
+          <FailurePanel
+            failure={failure}
+            onPick={(t) => {
+              setTopic(t);
+              document.getElementById("topic")?.focus();
+            }}
+            onRecursion={() => {
+              setTopic("recursion");
+              setDomainHint("programming");
+            }}
+          />
+        )}
+
+        {!compact && (
+          <div className="panel">
+            <p>
+              <strong>Want to start right away?</strong> Recursion has a hand-written course that opens in seconds.
+            </p>
+            <button
+              type="button"
+              className="secondary small"
+              onClick={() => {
+                setTopic("recursion");
+                setDomainHint("programming");
+              }}
+            >
+              Use the recursion course
+            </button>
+          </div>
+        )}
+
+        <div className="field">
+          <label htmlFor="topic">What do you want to learn?</label>
+          <input
+            id="topic"
+            name="topic"
+            type="text"
+            required
+            minLength={2}
+            maxLength={200}
+            value={topic}
+            onChange={(e) => {
+              setTopic(e.target.value);
+            }}
+            placeholder="For example: Python for loops, Newton's second law, solving linear equations"
+            aria-describedby="topic-help"
+          />
+          <p id="topic-help" className="help">
+            {authored
+              ? "Recursion has a hand-written course, so there is no waiting."
+              : "Programming, maths, physics and chemistry for now. A topic we have not built before takes about a minute to prepare."}
+          </p>
+        </div>
+
+        <div className="field">
+          <label htmlFor="domainHint">What kind of subject is it? (optional)</label>
+          <select
+            id="domainHint"
+            name="domainHint"
+            value={domainHint}
+            onChange={(e) => {
+              setDomainHint(e.target.value);
+            }}
+            aria-describedby="domain-help"
+          >
+            <option value="">Not sure</option>
+            {DOMAIN_HINTS.map((d) => (
+              <option key={d} value={d}>
+                {DOMAIN_HINT_LABELS[d]}
+              </option>
+            ))}
+          </select>
+          <p id="domain-help" className="help">
+            Helps us suggest the nearest topic if we cannot build the one you typed.
+          </p>
+        </div>
+
+        <div className="field">
+          <label htmlFor="goal">Why are you learning it?</label>
+          <select
+            id="goal"
+            name="goal"
+            required
+            value={goal}
+            onChange={(e) => {
+              setGoal(e.target.value);
+            }}
+          >
+            {Object.entries(GOAL_LABELS).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="field">
+          <label htmlFor="level">Your level</label>
+          <select
+            id="level"
+            name="level"
+            required
+            value={level}
+            onChange={(e) => {
+              setLevel(e.target.value);
+            }}
+          >
+            {Object.entries(LEVEL_LABELS).map(([value, label]) => (
+              <option key={value} value={value}>
+                {label}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <fieldset>
+          <legend>How confident are you with this topic right now?</legend>
+          <div className="choices-row">
+            {CONFIDENCE.map((c) => (
+              <label key={c.value} className="choice">
+                <input
+                  type="radio"
+                  name="selfReportedConfidence"
+                  value={c.value}
+                  required
+                  checked={confidence === c.value}
+                  onChange={() => {
+                    setConfidence(c.value);
+                  }}
+                />
+                <span>
+                  {c.label} <span className="muted">({c.hint})</span>
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+
+        <div className="field">
+          <label htmlFor="targetDate">Target date (optional)</label>
+          <input
+            id="targetDate"
+            name="targetDate"
+            type="date"
+            min={today}
+            value={targetDate}
+            onChange={(e) => {
+              setTargetDate(e.target.value);
+            }}
+            aria-describedby="date-help"
+          />
+          <p id="date-help" className="help">
+            An exam or deadline, if you have one. We keep it with your course so you can see how many days are left.
+          </p>
+        </div>
+
+        <section className="panel" aria-labelledby="next-heading">
+          <h2 id="next-heading">What happens next</h2>
+          <ol>
+            <li>{authored ? "Your course opens in a few seconds." : "We prepare your course (about a minute for a new topic)."}</li>
+            <li>A short check, about 5 minutes, shows where to start. Not knowing an answer is fine.</li>
+            <li>A lesson on what is missing, then practice with hints available.</li>
+          </ol>
+        </section>
+
+        <button type="submit" disabled={pending}>
+          {failure?.kind === "failed" ? "Try again" : "Start learning"}
+        </button>
+      </form>
+    </>
   );
 }

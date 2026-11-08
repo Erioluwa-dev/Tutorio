@@ -72,6 +72,28 @@ export const ExtSchema = z.object({
       bankExhausted: z.boolean(),
     })
     .nullable(),
+  /**
+   * Review sessions (G-013): the concepts planned when the session started, the position in them, and what each
+   * answer did. Session-wide, so it survives every step and the final results screen.
+   */
+  review: z
+    .object({
+      queue: z.array(z.string()),
+      index: z.number().int().min(0),
+      results: z.array(
+        z.object({
+          conceptId: z.string(),
+          attemptId: z.string(),
+          outcome: z.enum(["correct", "partially_correct", "incorrect", "insufficient_evidence"]),
+          maxHintLevel: z.number().int(),
+          stateBefore: MasteryStateSchema,
+          stateAfter: MasteryStateSchema,
+          nextReviewAt: z.string().nullable(),
+        }),
+      ),
+    })
+    .nullable()
+    .default(null),
   budgetExceeded: z.boolean(),
   /**
    * ISO time until which one request, in any process, holds the right to generate the pending explanation.
@@ -91,6 +113,7 @@ export const emptyExt = (): Ext => ({
   reteach: null,
   prerequisite: null,
   summary: null,
+  review: null,
   budgetExceeded: false,
 });
 

@@ -1,6 +1,17 @@
 import type { TelemetryErrorHandler } from "./run-telemetry";
 import type { Gateway } from "@tutorio/ai";
-import type { AnswerType, LearningGoal, MathChecker, Level, MasteryState, NextActionKind, StudyNoteContent, VisualSpec } from "@tutorio/core";
+import type {
+  AnswerType,
+  EvidenceSummary,
+  LearningGoal,
+  MathChecker,
+  Level,
+  MasteryState,
+  NextActionKind,
+  ReviewResult,
+  StudyNoteContent,
+  VisualSpec,
+} from "@tutorio/core";
 import type { Db } from "@tutorio/db";
 import type { ProseSink, RunBuffer } from "./env";
 import type { GenerationLimits, GenerationStats } from "./generation";
@@ -53,11 +64,22 @@ export type LearningErrorCode =
   | "generation_limit"
   | "notes_locked"
   | "notes_limit"
-  | "tutor_unavailable";
+  | "tutor_unavailable"
+  | "report_limit"
+  | "review_unavailable";
+
+/** Facts a screen needs to explain a failure; never raw provider text. */
+export interface LearningErrorDetails {
+  /** `generation_limit`: when the oldest attempt in the window ages out and another becomes possible. */
+  resetsAt?: string;
+  /** `topic_not_supported`: the domain the planner placed the request in, when it got that far. */
+  domain?: string;
+}
 
 export interface LearningError {
   code: LearningErrorCode;
   message: string;
+  details?: LearningErrorDetails;
 }
 
 export type Result<T> = { ok: true; value: T } | { ok: false; error: LearningError };
@@ -67,6 +89,8 @@ export type AllowedAction = "submit_answer" | "request_hint" | "continue" | "pau
 export interface Progress {
   /** 1-based position within the diagnostic, null outside it. */
   diagnostic: { current: number; total: number } | null;
+  /** 1-based position within a review session, null in ordinary sessions. */
+  review: { current: number; total: number } | null;
   masteryState: MasteryState;
   /** Position of the current concept in curriculum order. */
   concept: { position: number; total: number };
@@ -82,7 +106,8 @@ export interface QuestionView {
   hintLevelUsed: number;
   /** Hints already shown, so a reload renders the same ladder. */
   hints: { level: number; text: string }[];
-  maxHintLevel: 5;
+  /** How many hint levels this question offers: 5 in a lesson, fewer in a review (see `REVIEW_HINT_CAP`). */
+  maxHintLevel: number;
   /** Show the optional "Show your working" field (exact-value maths questions). */
   acceptsWorking: boolean;
 }
@@ -104,13 +129,37 @@ export interface NextActionView {
   reason: string;
 }
 
-export type FeedbackNextStep = "reteach" | "transfer" | "prerequisite_check" | "mastery_summary";
+export type FeedbackNextStep =
+  | "reteach"
+  | "transfer"
+  | "prerequisite_check"
+  | "mastery_summary"
+  | "review_next"
+  | "review_summary";
+
+/**
+ * The always-visible answer to "what am I learning, why, and what comes next". Plain text, built from session
+ * state only, so it never shows agent output and costs no model call.
+ */
+export interface SessionContext {
+  courseTitle: string;
+  mode: "learning" | "review";
+  /** Short label for the kind of screen, for example "Practice" or "Quick check on foundations". */
+  stage: string;
+  /** What the student is learning right now. */
+  learning: string;
+  /** Why this is the thing to do. */
+  why: string;
+  /** What happens after this screen. */
+  next: string;
+}
 
 interface ViewBase {
   sessionId: string;
   courseId: string;
   conceptId: string;
   conceptName: string;
+  context: SessionContext;
   progress: Progress;
   allowedActions: AllowedAction[];
   /** True once the per-session LLM budget forced a fallback. */
@@ -133,7 +182,7 @@ export interface TeachingView extends ViewBase {
 
 export interface PracticeQuestionView extends ViewBase {
   kind: "practice_question";
-  phase: "practice" | "retry" | "transfer";
+  phase: "practice" | "retry" | "transfer" | "review";
   question: QuestionView;
   /** Set when the last answer could not be graded reliably; no mastery change was made. */
   ungradedNotice: string | null;
@@ -142,6 +191,10 @@ export interface PracticeQuestionView extends ViewBase {
 export interface FeedbackView extends ViewBase {
   kind: "feedback";
   question: { id: string; prompt: string };
+  /** What the student answered, shown back to them (a multiple-choice answer is the option's text). */
+  yourAnswer: string | null;
+  /** Highest hint level used on this question. */
+  hintLevelUsed: number;
   outcome: "correct" | "partially_correct" | "incorrect";
   whatWasRight: string | null;
   whatWasWrong: string | null;
@@ -173,6 +226,31 @@ export interface MasterySummaryView extends ViewBase {
   nextAction: NextActionView;
   /** True when practice for the concept ran out of unseen questions. */
   bankExhausted: boolean;
+  /** How the concept's counted answers add up, with a ready-made sentence ("2 correct answers without hints, ..."). */
+  evidenceSummary: EvidenceSummary;
+  evidenceSentence: string;
+  /** What is still missing for the next state, in plain language. */
+  remaining: string[];
+  /** What the next state would open up; null when there is nothing further. */
+  unlocks: string | null;
+  /** Mix-ups seen on this concept that have not been resolved. */
+  activeMisconceptions: { id: string; description: string }[];
+}
+
+export interface ReviewedConcept {
+  conceptId: string;
+  name: string;
+  outcome: AttemptOutcome;
+  stateBefore: MasteryState;
+  stateAfter: MasteryState;
+  result: ReviewResult;
+}
+
+/** The result screen of a review session. `finished` once the session is completed. */
+export interface ReviewSummaryView extends ViewBase {
+  kind: "review_summary";
+  results: ReviewedConcept[];
+  finished: boolean;
 }
 
 export interface PausedView extends ViewBase {
@@ -192,6 +270,7 @@ export type SessionView =
   | ReteachView
   | PrerequisiteCheckView
   | MasterySummaryView
+  | ReviewSummaryView
   | PausedView
   | CompletedView;
 
@@ -223,6 +302,9 @@ export interface DashboardCourse {
   title: string;
   status: string;
   createdAt: string;
+  /** What the student told us when starting the course. */
+  level: string | null;
+  targetDate: string | null;
   mastery: DashboardConceptMastery[];
 }
 
@@ -255,6 +337,7 @@ export interface DashboardRecommendation {
   conceptId: string;
   conceptName: string;
   courseId: string | null;
+  courseTitle: string | null;
   reason: string;
   sessionId: string | null;
   createdAt: string;
@@ -263,6 +346,8 @@ export interface DashboardRecommendation {
 export interface DashboardSession {
   sessionId: string;
   courseId: string;
+  courseTitle: string;
+  mode: "learning" | "review";
   status: string;
   conceptId: string;
   conceptName: string;
@@ -271,13 +356,17 @@ export interface DashboardSession {
 
 export interface DashboardDueReview {
   courseId: string;
+  courseTitle: string;
   conceptId: string;
   conceptName: string;
+  masteryState: MasteryState;
+  /** When it became due. */
+  dueAt: string | null;
 }
 
 export interface Dashboard {
   courses: DashboardCourse[];
-  /** Reviews due now that still have an unseen practice question, grouped by enrolled course. */
+  /** Reviews due now that still have a fresh review question, in course then curriculum order. */
   dueReviews: DashboardDueReview[];
   weakAreas: { concepts: DashboardWeakConcept[]; misconceptions: DashboardMisconception[] };
   recentActivity: DashboardActivity[];
@@ -367,8 +456,111 @@ export interface LearningService {
   getDashboard(userId: string): Promise<Dashboard>;
   /** One enrolled course with mastery, or null when the user is not enrolled in it. */
   getCourseProgress(userId: string, courseId: string): Promise<DashboardCourse | null>;
+  /** Starts a review session over the course's due concepts (G-013); fails with `review_unavailable` when none are due. */
+  startReview(userId: string, input: { courseId: string }): Promise<Result<string>>;
+  /** The course page: progress, every concept with its state and status, and the recommended next step. */
+  getCourseDetail(userId: string, courseId: string): Promise<CourseDetail | null>;
+  /** The concept page: state, evidence, what is still missing, mix-ups, review schedule and recent answers. */
+  getConceptMastery(userId: string, courseId: string, conceptId: string): Promise<Result<ConceptMasteryView>>;
+  /** What a session did: answers, state changes, what is still weak and what to do next. Works in any state. */
+  getSessionSummary(userId: string, sessionId: string): Promise<Result<SessionSummary>>;
+  /** Files a student's report that a question looks wrong; repeats are accepted and ignored. */
+  reportQuestion(userId: string, sessionId: string, input: ReportQuestionInput): Promise<Result<{ created: boolean }>>;
   getStudyNote(userId: string, courseId: string, conceptId: string): Promise<Result<StudyNoteView | null>>;
   requestStudyNote(userId: string, courseId: string, conceptId: string): Promise<Result<StudyNoteView>>;
   regenerateStudyNote(userId: string, courseId: string, conceptId: string): Promise<Result<StudyNoteView>>;
   exportStudyNote(userId: string, courseId: string, conceptId: string): Promise<Result<{ title: string; markdown: string }>>;
+}
+
+export type ReportReasonCode = "wrong_answer" | "unclear" | "typo" | "other";
+
+export interface ReportQuestionInput {
+  questionId: string;
+  reason: ReportReasonCode;
+  /** Optional, up to 500 characters; shown only to admins. */
+  note?: string | undefined;
+}
+
+export type ConceptStatus = "done" | "due_review" | "ready" | "needs_prerequisite" | "in_progress";
+
+export interface CourseConcept {
+  conceptId: string;
+  name: string;
+  description: string;
+  state: MasteryState;
+  status: ConceptStatus;
+  /** Prerequisites that are not yet developing, by name, for the "builds on" hint. */
+  blockedBy: string[];
+  prerequisites: string[];
+  evidenceSentence: string;
+  nextReviewAt: string | null;
+  /** The session paused or in progress for this concept, if any. */
+  sessionId: string | null;
+}
+
+export interface CourseDetail {
+  courseId: string;
+  title: string;
+  level: string | null;
+  targetDate: string | null;
+  daysToTarget: number | null;
+  proficientCount: number;
+  totalCount: number;
+  concepts: CourseConcept[];
+  recommended: { action: NextActionKind; conceptId: string; conceptName: string; reason: string };
+  /** Concepts due for a review right now, in review order. */
+  dueReviews: { conceptId: string; name: string }[];
+  /** "Up next": concept ids in the order to work on them. */
+  queue: string[];
+  resumable: { sessionId: string; conceptName: string; status: string; mode: "learning" | "review" } | null;
+}
+
+export interface ConceptAttemptRow {
+  attemptId: string;
+  outcome: AttemptOutcome;
+  maxHintLevel: number;
+  isTransfer: boolean;
+  createdAt: string;
+}
+
+export interface ConceptMasteryView {
+  courseId: string;
+  courseTitle: string;
+  conceptId: string;
+  name: string;
+  description: string;
+  state: MasteryState;
+  evidenceSummary: EvidenceSummary;
+  evidenceSentence: string;
+  remaining: string[];
+  lastChange: { rule: string; fromState: MasteryState; toState: MasteryState; at: string } | null;
+  nextReviewAt: string | null;
+  reviewDue: boolean;
+  misconceptions: { id: string; description: string; status: "active" | "resolved"; seen: number }[];
+  prerequisites: { conceptId: string; name: string; state: MasteryState }[];
+  recent: ConceptAttemptRow[];
+  hasNotes: boolean;
+  /** An open session for this concept, so "Practice this" can resume instead of starting a second one. */
+  sessionId: string | null;
+}
+
+export interface SessionSummary {
+  sessionId: string;
+  courseId: string;
+  courseTitle: string;
+  mode: "learning" | "review";
+  status: string;
+  startedAt: string;
+  answered: number;
+  correct: number;
+  /** Answers that used a hint above the nudge. */
+  helped: number;
+  /** State changes recorded since the session began, for concepts in this course. */
+  moved: { conceptId: string; name: string; fromState: MasteryState; toState: MasteryState }[];
+  /** Concepts in this course that are still developing or have slipped, in plain language. */
+  stillWeak: { conceptId: string; name: string; state: MasteryState; why: string }[];
+  next: { action: NextActionKind; conceptId: string; conceptName: string; reason: string };
+  resumable: boolean;
+  /** True only when every concept in the course is proficient or mastered. */
+  courseComplete: boolean;
 }

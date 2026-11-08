@@ -24,6 +24,11 @@ export interface SessionState {
   paused_from: ResumableStatus | null;
   /** Set while in FEEDBACK so the next step knows which phase produced it. */
   feedback: { from: "practice" | "transfer"; outcome: GradedOutcome } | null;
+  /**
+   * `review` marks a spaced-review session (G-013): one question per due concept, no reteach, retry or transfer.
+   * Absent for ordinary learning sessions, including every session stored before review mode existed.
+   */
+  mode?: "review";
 }
 
 export type SessionEvent =
@@ -37,13 +42,24 @@ export type SessionEvent =
   | { type: "mastery_updated" }
   | { type: "next_action_chosen"; action: "teach" | "practice"; concept_id: string }
   | { type: "next_action_chosen"; action: "complete" }
+  /** Review sessions only: leave the feedback screen for the next due concept. */
+  | { type: "review_next"; concept_id: string }
+  /** Review sessions only: skip the diagnostic and go straight to the first due question. */
+  | { type: "start_review" }
   | { type: "pause" }
   | { type: "resume" };
 
 export type TransitionResult = { ok: true; state: SessionState } | { ok: false; error: string };
 
-export function createSession(conceptId: string): SessionState {
-  return { status: "CREATED", concept_id: conceptId, consecutive_incorrect: 0, paused_from: null, feedback: null };
+export function createSession(conceptId: string, mode?: "review"): SessionState {
+  return {
+    status: "CREATED",
+    concept_id: conceptId,
+    consecutive_incorrect: 0,
+    paused_from: null,
+    feedback: null,
+    ...(mode !== undefined && { mode }),
+  };
 }
 
 const TWO_FAILURES = 2;
@@ -63,7 +79,8 @@ export function transition(s: SessionState, e: SessionEvent): TransitionResult {
 
   switch (s.status) {
     case "CREATED":
-      return e.type === "start_diagnostic" ? go({ status: "DIAGNOSTIC" }) : illegal();
+      if (e.type === "start_review") return s.mode === "review" ? go({ status: "PRACTICE" }) : illegal();
+      return e.type === "start_diagnostic" && s.mode !== "review" ? go({ status: "DIAGNOSTIC" }) : illegal();
     case "DIAGNOSTIC":
       return e.type === "diagnostic_complete" ? go({ status: "TEACHING" }) : illegal();
     case "TEACHING":
@@ -81,6 +98,14 @@ export function transition(s: SessionState, e: SessionEvent): TransitionResult {
       });
     }
     case "FEEDBACK": {
+      if (s.mode === "review") {
+        // A review checks recall; a miss is recorded as evidence, and the concept comes back through the schedule.
+        if (e.type === "feedback_acknowledged" && s.feedback !== null) return go({ status: "MASTERY_UPDATE", feedback: null });
+        if (e.type === "review_next" && s.feedback !== null) {
+          return go({ status: "PRACTICE", concept_id: e.concept_id, consecutive_incorrect: 0, feedback: null });
+        }
+        return illegal();
+      }
       if (e.type !== "feedback_acknowledged" || s.feedback === null) return illegal();
       const { from, outcome } = s.feedback;
       if (from === "transfer") return go({ status: "MASTERY_UPDATE", feedback: null });
@@ -101,6 +126,7 @@ export function transition(s: SessionState, e: SessionEvent): TransitionResult {
     case "NEXT_ACTION": {
       if (e.type !== "next_action_chosen") return illegal();
       if (e.action === "complete") return go({ status: "COMPLETED" });
+      if (s.mode === "review") return illegal();
       return go({
         status: e.action === "teach" ? "TEACHING" : "PRACTICE",
         concept_id: e.concept_id,

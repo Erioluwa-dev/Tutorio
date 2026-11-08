@@ -7,6 +7,7 @@
   "types": "src/index.ts",
   "exports": {
     ".": "./src/index.ts",
+    "./testing": "./src/testing.ts",
     "./package.json": "./package.json"
   },
   "scripts": {
@@ -17,6 +18,8 @@
     "bench:score": "bun src/benchmark-cli.ts score",
     "bench:models": "bun --env-file=../../.env.local src/model-eval/cli.ts",
     "bench:tutor": "bun --env-file=../../.env.local src/tutor-eval/cli.ts",
+    "check:prompts": "bun --env-file=../../.env.local src/prompt-check/cli.ts",
+    "review:sheets": "bun src/review-sheets-cli.ts",
     "postinstall": "bun scripts/fetch-pyodide-wheels.ts",
     "wheels:check": "bun scripts/fetch-pyodide-wheels.ts --strict"
   },

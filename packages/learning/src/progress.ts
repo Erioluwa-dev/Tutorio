@@ -6,6 +6,8 @@ import {
   listMasteryAttempts,
   listMasteryRecords,
   listUserAttempts,
+  listRetiredQuestionIds,
+  listRetiredTemplateIds,
   setNextReview,
   type Db,
 } from "@tutorio/db";
@@ -14,6 +16,7 @@ import {
   nextReviewAt,
   recommendNextAction,
   selectQuestion,
+  selectReviewQuestion,
   type Curriculum,
   type MasteryAttempt,
   type MasteryResult,
@@ -73,7 +76,10 @@ export async function applyFor(env: Env, db: Db, userId: string, conceptId: stri
   return result;
 }
 
-/** Concepts due for review that still have an unseen practice question, so a review can always be served. */
+/**
+ * Concepts due for review that still have a question a review session can serve (a fresh variant group, never a
+ * transfer item), so whatever is offered can always be served.
+ */
 export async function reviewableConcepts(
   db: Db,
   userId: string,
@@ -84,8 +90,24 @@ export async function reviewableConcepts(
 ): Promise<string[]> {
   const inCourse = new Set(curriculum.concepts.map((c) => c.id));
   return (await listDueReviewConceptIds(db, userId, now)).filter(
-    (id) => inCourse.has(id) && pickQuestion(curriculum, id, "practice", seen, excludedTemplateIds) !== null,
+    (id) => inCourse.has(id) && pickReviewQuestion(curriculum, id, seen, excludedTemplateIds) !== null,
   );
+}
+
+/** The question a review of this concept would ask (G-013). */
+export function pickReviewQuestion(
+  curriculum: Curriculum,
+  conceptId: string,
+  seen: { ids: string[]; groups: string[] },
+  excludedTemplateIds: ReadonlySet<string> = new Set(),
+): Question | null {
+  return selectReviewQuestion({
+    curriculum,
+    conceptId,
+    seenQuestionIds: seen.ids,
+    seenVariantGroups: seen.groups,
+    excludedTemplateIds: [...excludedTemplateIds],
+  });
 }
 
 export function recommend(curriculum: Curriculum, targetConceptId: string, mastery: MasteryMap, dueForReview: readonly string[] = []): NextAction {
@@ -114,6 +136,11 @@ export function routeFor(rec: NextAction, mastery: MasteryMap): Route {
     case "complete":
       return { kind: "complete" };
   }
+}
+
+/** Retired template ids and retired question ids together: selection never serves either. */
+export async function listExcludedIds(db: Db): Promise<string[]> {
+  return [...(await listRetiredTemplateIds(db)), ...(await listRetiredQuestionIds(db))];
 }
 
 export async function seenQuestions(db: Db, userId: string): Promise<{ ids: string[]; groups: string[] }> {

@@ -1,6 +1,6 @@
 import { numbersIn, type Concept, type Curriculum, type Question } from "@tutorio/core";
 import { listStudentMisconceptions } from "@tutorio/db";
-import { masteryMap, seenQuestions } from "../progress";
+import { listExcludedIds, masteryMap, seenQuestions } from "../progress";
 import type { Env, Scope } from "../env";
 
 export interface BundleExample {
@@ -42,6 +42,7 @@ export async function notesBundle(env: Env, scope: Scope, curriculum: Curriculum
   const states = await masteryMap(env.db, scope.userId);
   const seen = await seenQuestions(env.db, scope.userId);
   const seenIds = new Set(seen.ids);
+  const excluded = new Set(await listExcludedIds(env.db));
   const student = await listStudentMisconceptions(env.db, scope.userId);
   const activeIds = new Set(student.filter((m) => m.status === "active").map((m) => m.misconceptionTypeId));
 
@@ -49,7 +50,7 @@ export async function notesBundle(env: Env, scope: Scope, curriculum: Curriculum
   for (const q of curriculum.questions) {
     if (!q.concept_ids.includes(concept.id) || q.is_transfer || q.answer_type === "free_text") continue;
     const verified = q.verification_tier !== undefined && q.verification_tier !== "unverified";
-    if (!seenIds.has(q.id) || !verified) continue;
+    if (!seenIds.has(q.id) || !verified || excluded.has(q.id) || (q.template_id !== undefined && excluded.has(q.template_id))) continue;
     examples.push(exampleView(q));
   }
 

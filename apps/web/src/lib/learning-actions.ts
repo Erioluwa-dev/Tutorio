@@ -1,12 +1,28 @@
-import { LEARNING_GOALS, LEVELS, normalizeTopic } from "@tutorio/core";
+import { DOMAIN_HINTS, LEARNING_GOALS, LEVELS, normalizeTopic, suggestSupportedTopics } from "@tutorio/core";
+import type { DomainHint } from "@tutorio/core";
 import type { LearningError, LearningErrorCode, LearningService, Result } from "@tutorio/learning";
 import { z } from "zod";
 
 /** What the UI sees from a mutation; never carries raw service messages. */
 export type ActionResult<T> = { ok: true; value: T } | { ok: false; message: string };
 
+/**
+ * Why starting a course failed, in the terms the start-course screen designs for (U-001). Built on the server from
+ * a service error code, so no provider or planner text ever reaches the screen.
+ */
+export interface CourseFailure {
+  kind: "refused" | "limited" | "failed" | "generic";
+  message: string;
+  /** `refused`: supported topics closest to what was typed. */
+  suggestions?: string[];
+  /** `limited`: ISO time when another attempt becomes possible. */
+  resetsAt?: string;
+}
+
 export interface FormState {
   error: string | null;
+  /** Set only by the start-course form. */
+  failure?: CourseFailure | null;
 }
 
 export const initialFormState: FormState = { error: null };
@@ -38,12 +54,14 @@ const FRIENDLY: Record<LearningErrorCode, string> = {
   hint_limit: "You have used all the hints for this question.",
   hint_unavailable: "No further hint is available for this question.",
   conflict: "This screen was out of date, so we refreshed it. Please try again.",
-  topic_not_supported: "For now Tutorio can build courses on programming, maths, physics and chemistry topics. Try a topic in one of those.",
+  topic_not_supported: "We can't build a course on that one yet. For now Tutorio covers programming, maths, physics and chemistry.",
   generation_failed: "We couldn't build a reliable course for that topic. Try rephrasing it, or try again later.",
   generation_limit: "You've reached the limit for course creation attempts in the last 24 hours. Previously created topics still work.",
   notes_locked: "Study notes unlock once you've started developing this concept. Keep practicing.",
   notes_limit: "You've reached today's limit for study notes. Try again tomorrow.",
   tutor_unavailable: "The tutor can't reply right now. Try again in a moment, or use a hint.",
+  report_limit: "You've sent a lot of reports today. Thank you; we'll look at them before you send more.",
+  review_unavailable: "Nothing is ready to review right now. Check back when your next review is due.",
 };
 
 const GENERIC = "Something went wrong. Please try again.";
@@ -61,10 +79,27 @@ export function shouldRefresh(code: LearningErrorCode): boolean {
   return code === "conflict" || code === "invalid_action" || code === "wrong_question";
 }
 
-export type Outcome<T> = ActionResult<T> & { refresh?: boolean };
+export type Outcome<T> = ActionResult<T> & { refresh?: boolean; failure?: CourseFailure };
 
 function failure(error: LearningError): Outcome<never> {
   return { ok: false, message: friendlyMessage(error.code), refresh: shouldRefresh(error.code) };
+}
+
+/** The start-course failure states: refused, daily limit, generation failed. Anything else stays a plain message. */
+export function courseFailure(error: LearningError, topic: string, hint: DomainHint | null): CourseFailure {
+  const message = friendlyMessage(error.code);
+  switch (error.code) {
+    case "topic_not_supported": {
+      const suggestions = suggestSupportedTopics(topic, hint);
+      return { kind: "refused", message, suggestions };
+    }
+    case "generation_limit":
+      return { kind: "limited", message, ...(error.details?.resetsAt !== undefined && { resetsAt: error.details.resetsAt }) };
+    case "generation_failed":
+      return { kind: "failed", message };
+    default:
+      return { kind: "generic", message };
+  }
 }
 
 function fromResult<T, U>(result: Result<T>, map: (value: T) => U): Outcome<U> {
@@ -103,12 +138,16 @@ const startCourseSchema = z.object({
   goal: z.enum(LEARNING_GOALS),
   level: z.enum(LEVELS),
   selfReportedConfidence: confidence,
+  /** Optional: which kind of subject this is. Used to suggest the closest supported topic if the request is refused. */
+  domainHint: z.enum(DOMAIN_HINTS).optional(),
   targetDate: z
     .string()
     .trim()
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .optional(),
 });
+
+const MAX_TARGET_YEARS = 5;
 
 // "I don't know" needs neither an answer nor a confidence rating, so it is checked first.
 const answerSchema = z.union([
@@ -136,6 +175,12 @@ const hintSchema = z.object({ questionId: id, confirmFullSolution: z.boolean().o
 const startSessionSchema = z.object({ courseId: id, targetConceptId: id.optional() });
 const sessionIdSchema = id;
 const notesSchema = z.object({ courseId: id, conceptId: id });
+const reviewSchema = z.object({ courseId: id });
+const reportSchema = z.object({
+  questionId: id,
+  reason: z.enum(["wrong_answer", "unclear", "typo", "other"]),
+  note: z.string().trim().max(500).optional(),
+});
 
 /** Empty form fields arrive as "" and mean "not provided". */
 export function formToObject(form: FormData): Record<string, unknown> {
@@ -152,12 +197,20 @@ export async function startCourseFlow(
   learning: LearningService,
   userId: string,
   raw: unknown,
+  now: () => Date = () => new Date(),
 ): Promise<Outcome<string>> {
   const parsed = startCourseSchema.safeParse(raw);
   if (!parsed.success) return invalid();
-  const { topic, goal, level, selfReportedConfidence, targetDate } = parsed.data;
+  const { topic, goal, level, selfReportedConfidence, targetDate, domainHint } = parsed.data;
   const date = targetDate === undefined ? undefined : new Date(`${targetDate}T00:00:00.000Z`);
   if (date !== undefined && (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== targetDate)) return invalid();
+  if (date !== undefined) {
+    // A date that has already passed, or one years away, is a typo rather than a plan.
+    const today = new Date(now().toISOString().slice(0, 10) + "T00:00:00.000Z");
+    const latest = new Date(today);
+    latest.setUTCFullYear(latest.getUTCFullYear() + MAX_TARGET_YEARS);
+    if (date < today || date > latest) return { ok: false, message: "Pick a target date from today up to five years away." };
+  }
   const dated = date === undefined ? {} : { targetDate: date };
 
   const authored = AUTHORED_TOPICS[normalizeTopic(topic)];
@@ -167,7 +220,9 @@ export async function startCourseFlow(
     return fromResult(await learning.startSession(userId, { courseId: course.value }), (v) => v);
   }
   const course = await learning.startTopicCourse(userId, { topic, goal, level, selfReportedConfidence, ...dated });
-  if (!course.ok) return failure(course.error);
+  if (!course.ok) {
+    return { ...failure(course.error), failure: courseFailure(course.error, topic, domainHint ?? null) };
+  }
   return fromResult(await learning.startSession(userId, course.value), (v) => v);
 }
 
@@ -226,6 +281,25 @@ export async function requestHintFlow(
     }),
     (h) => ({ level: h.level, text: h.text }),
   );
+}
+
+export async function startReviewFlow(learning: LearningService, userId: string, raw: unknown): Promise<Outcome<string>> {
+  const parsed = reviewSchema.safeParse(raw);
+  if (!parsed.success) return invalid();
+  return fromResult(await learning.startReview(userId, { courseId: parsed.data.courseId }), (v) => v);
+}
+
+export async function reportQuestionFlow(
+  learning: LearningService,
+  userId: string,
+  sessionId: unknown,
+  raw: unknown,
+): Promise<Outcome<null>> {
+  const sid = sessionIdSchema.safeParse(sessionId);
+  const parsed = reportSchema.safeParse(raw);
+  if (!sid.success || !parsed.success) return invalid();
+  const { questionId, reason, note } = parsed.data;
+  return fromResult(await learning.reportQuestion(userId, sid.data, { questionId, reason, ...(note === undefined || note === "" ? {} : { note }) }), () => null);
 }
 
 export type SessionStep = "continue" | "pause" | "resume";

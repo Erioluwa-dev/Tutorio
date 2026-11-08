@@ -198,13 +198,14 @@ export async function listStudentMisconceptions(db: Db, userId: string): Promise
 export async function listMasteryRecords(
   db: Db,
   userId: string,
-): Promise<{ conceptId: string; state: MasteryState; evidenceCount: number; lastEvaluatedAt: Date | null }[]> {
+): Promise<{ conceptId: string; state: MasteryState; evidenceCount: number; lastEvaluatedAt: Date | null; nextReviewAt: Date | null }[]> {
   const rows = await db
     .select({
       conceptId: masteryRecord.conceptId,
       state: masteryRecord.state,
       evidenceCount: masteryRecord.evidenceCount,
       lastEvaluatedAt: masteryRecord.lastEvaluatedAt,
+      nextReviewAt: masteryRecord.nextReviewAt,
     })
     .from(masteryRecord)
     .innerJoin(concept, eq(concept.id, masteryRecord.conceptId))

@@ -1,13 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import type { LearningService } from "@tutorio/learning";
+import type { LearningError, LearningService } from "@tutorio/learning";
 import {
   askTutorFlow,
   formToObject,
   friendlyMessage,
   regenerateNotesFlow,
+  reportQuestionFlow,
   requestNotesFlow,
   sessionStepFlow,
   startCourseFlow,
+  startReviewFlow,
   submitAnswerFlow,
   withUser,
 } from "./learning-actions";
@@ -36,7 +38,14 @@ function fakeService(calls: Call[], failWith?: "conflict" | "not_found"): Learni
   const regenerateStudyNote = record("regenerateStudyNote");
   const step = record("step");
   const askTutor = record("askTutor");
+  const startReview = record("startReview");
+  const reportQuestion = record("reportQuestion");
   return {
+    startReview: (u, i) => (startReview(u, i), reply("review-1")),
+    getCourseDetail: () => Promise.reject(new Error("unused")),
+    getConceptMastery: () => Promise.reject(new Error("unused")),
+    getSessionSummary: () => Promise.reject(new Error("unused")),
+    reportQuestion: (u, s, i) => (reportQuestion(u, s, i), reply({ created: true })),
     startCourse: (u, i) => (startCourse(u, i), reply("course-1")),
     startTopicCourse: (u, i) => (startTopicCourse(u, i), reply({ courseId: "course-2", targetConceptId: "gen-x--target" })),
     startSession: (u, i) => (startSession(u, i), reply("session-1")),
@@ -196,5 +205,90 @@ describe("flows", () => {
     expect(await askTutorFlow(svc, "u1", "s1", { message: "hi", history: [{ from: "system", text: "x" }] })).toMatchObject({ ok: false });
     expect(calls).toHaveLength(1);
     expect(friendlyMessage("tutor_unavailable")).toContain("hint");
+  });
+});
+
+describe("start-course failure states (U-001)", () => {
+  const form = (extra: Record<string, string> = {}) => ({
+    topic: "medieval castles",
+    goal: "class",
+    level: "beginner",
+    selfReportedConfidence: "low",
+    ...extra,
+  });
+  const failing = (error: LearningError): LearningService => ({
+    ...fakeService([]),
+    startTopicCourse: () => Promise.resolve({ ok: false, error }),
+  });
+
+  test("a refused topic gets our own wording and the closest supported topics, never the planner's text", async () => {
+    const out = await startCourseFlow(
+      failing({ code: "topic_not_supported", message: "RAW PLANNER REFUSAL: castles are out of scope", details: { domain: "other" } }),
+      "u1",
+      form({ domainHint: "physics" }),
+    );
+    expect(out.ok).toBe(false);
+    if (out.ok) throw new Error("unreachable");
+    expect(out.failure?.kind).toBe("refused");
+    expect(out.failure?.suggestions).toHaveLength(3);
+    expect(out.failure?.suggestions?.[0]).toBe("Newton's second law");
+    expect(JSON.stringify(out)).not.toContain("RAW PLANNER");
+  });
+
+  test("the daily limit carries the time another attempt becomes possible", async () => {
+    const out = await startCourseFlow(failing({ code: "generation_limit", message: "internal", details: { resetsAt: "2026-02-03T10:00:00.000Z" } }), "u1", form());
+    expect(out).toMatchObject({ ok: false, failure: { kind: "limited", resetsAt: "2026-02-03T10:00:00.000Z" } });
+  });
+
+  test("a failed build and any other error map to retryable states with friendly text", async () => {
+    const failed = await startCourseFlow(failing({ code: "generation_failed", message: "stack trace at gen.ts" }), "u1", form());
+    expect(failed).toMatchObject({ ok: false, failure: { kind: "failed" } });
+    const other = await startCourseFlow(failing({ code: "not_found", message: "stack trace at gen.ts" }), "u1", form());
+    expect(other).toMatchObject({ ok: false, failure: { kind: "generic" } });
+    expect(JSON.stringify([failed, other])).not.toContain("stack trace");
+  });
+
+  test("the domain hint must be one we know, and is never sent to the service", async () => {
+    const calls: Call[] = [];
+    expect((await startCourseFlow(fakeService(calls), "u1", form({ domainHint: "history" }))).ok).toBe(false);
+    expect(calls).toHaveLength(0);
+    expect((await startCourseFlow(fakeService(calls), "u1", form({ domainHint: "math" }))).ok).toBe(true);
+    expect(JSON.stringify(calls[0]?.args)).not.toContain("domainHint");
+  });
+
+  test("a target date must be today or later, and within five years", async () => {
+    const now = () => new Date("2026-06-15T12:00:00Z");
+    const calls: Call[] = [];
+    const svc = fakeService(calls);
+    expect((await startCourseFlow(svc, "u1", form({ targetDate: "2026-06-14" }), now)).ok).toBe(false);
+    expect((await startCourseFlow(svc, "u1", form({ targetDate: "2031-06-16" }), now)).ok).toBe(false);
+    expect(calls).toHaveLength(0);
+    expect((await startCourseFlow(svc, "u1", form({ targetDate: "2026-06-15" }), now)).ok).toBe(true);
+    expect((await startCourseFlow(svc, "u1", form({ targetDate: "2031-06-15" }), now)).ok).toBe(true);
+    expect(calls.filter((c) => c.method === "startTopicCourse")).toHaveLength(2);
+    expect(calls[0]?.args[0]).toMatchObject({ targetDate: new Date("2026-06-15T00:00:00.000Z") });
+  });
+});
+
+describe("review and report flows", () => {
+  test("starting a review passes only the course id", async () => {
+    const calls: Call[] = [];
+    expect(await startReviewFlow(fakeService(calls), "u1", { courseId: "c1", userId: "evil" })).toEqual({ ok: true, value: "review-1" });
+    expect(calls[0]).toEqual({ method: "startReview", userId: "u1", args: [{ courseId: "c1" }] });
+    expect((await startReviewFlow(fakeService(calls), "u1", {})).ok).toBe(false);
+    expect(friendlyMessage("review_unavailable")).toContain("Nothing is ready");
+  });
+
+  test("a report carries a known reason and a short trimmed note, nothing else", async () => {
+    const calls: Call[] = [];
+    const svc = fakeService(calls);
+    expect(await reportQuestionFlow(svc, "u1", "s1", { questionId: "q1", reason: "wrong_answer", note: "  key says 5  ", userId: "evil" })).toEqual({ ok: true, value: null });
+    expect(calls[0]?.args).toEqual(["s1", { questionId: "q1", reason: "wrong_answer", note: "key says 5" }]);
+    await reportQuestionFlow(svc, "u1", "s1", { questionId: "q1", reason: "typo", note: "   " });
+    expect(calls[1]?.args).toEqual(["s1", { questionId: "q1", reason: "typo" }]);
+    expect((await reportQuestionFlow(svc, "u1", "s1", { questionId: "q1", reason: "spam" })).ok).toBe(false);
+    expect((await reportQuestionFlow(svc, "u1", "s1", { questionId: "q1", reason: "other", note: "x".repeat(501) })).ok).toBe(false);
+    expect(calls).toHaveLength(2);
+    expect(friendlyMessage("report_limit")).toContain("reports");
   });
 });

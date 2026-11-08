@@ -1,0 +1,829 @@
+{
+  "title": "Browser run-through (Q-005)",
+  "date": "2026-11-08",
+  "mode": "next dev server, in-process PGlite database, fake model provider (no keys, no network, no traces)",
+  "command": "cd apps/web && bun e2e/run.ts",
+  "viewport": {
+    "desktop": "1100x900",
+    "mobile": "390x844",
+    "deviceScaleFactor": 1
+  },
+  "durationSeconds": 78,
+  "passed": true,
+  "failure": null,
+  "stepCount": 39,
+  "consoleErrors": [],
+  "axe": {
+    "engine": "axe-core 4.10.2, rules tagged wcag2a, wcag2aa, wcag21a, wcag21aa, run on every step's final state",
+    "screensScanned": 39,
+    "violations": {
+      "critical": 0,
+      "serious": 0,
+      "moderate": 0,
+      "minor": 0
+    },
+    "failsOn": "serious or critical",
+    "details": []
+  },
+  "keyboardOnly": {
+    "reachedByKeyboardOnly": true,
+    "everyFocusedControlShowedAnIndicator": true,
+    "focusIndicators": [
+      true,
+      true,
+      true,
+      true,
+      true
+    ]
+  },
+  "structuralFindings": [],
+  "screenshots": {
+    "folder": "docs/e2e-2026-11-08",
+    "count": 35,
+    "totalKilobytes": 6609
+  },
+  "steps": [
+    {
+      "n": 1,
+      "name": "Sign up",
+      "url": "/dashboard",
+      "screenshot": "01-sign-up.png",
+      "viewport": "desktop",
+      "ok": true,
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 2,
+      "name": "Dashboard, first run (empty state with the start-course form)",
+      "url": "/dashboard",
+      "screenshot": "02-dashboard-first-run.png",
+      "viewport": "desktop",
+      "ok": true,
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 3,
+      "name": "Start course: generating screen while a new topic is built",
+      "url": "/dashboard",
+      "screenshot": "03-start-generating.png",
+      "viewport": "desktop",
+      "ok": true,
+      "notes": {
+        "stepsShown": 4
+      },
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 4,
+      "name": "Start course: refused topic suggests the closest supported ones",
+      "url": "/dashboard",
+      "screenshot": "04-start-refused.png",
+      "viewport": "desktop",
+      "ok": true,
+      "notes": {
+        "suggestions": 3
+      },
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 5,
+      "name": "Start course: failed build offers a retry",
+      "url": "/dashboard",
+      "screenshot": "05-start-failed.png",
+      "viewport": "desktop",
+      "ok": true,
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 6,
+      "name": "Start course: daily limit says when to come back",
+      "url": "/dashboard",
+      "screenshot": "06-start-limited.png",
+      "viewport": "desktop",
+      "ok": true,
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 7,
+      "name": "Start the hand-written recursion course with a target date",
+      "url": "/learn/76974b27-f999-42fd-a6aa-53f718647e7c",
+      "screenshot": null,
+      "viewport": "desktop",
+      "ok": true,
+      "notes": {
+        "targetDate": "2026-11-29"
+      },
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 8,
+      "name": "Diagnostic: a check, not a test (question 1)",
+      "url": "/learn/76974b27-f999-42fd-a6aa-53f718647e7c",
+      "screenshot": "08-diagnostic-question.png",
+      "viewport": "desktop",
+      "ok": true,
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 9,
+      "name": "Diagnostic: answering \"I don't know\"",
+      "url": "/learn/76974b27-f999-42fd-a6aa-53f718647e7c",
+      "screenshot": null,
+      "viewport": "desktop",
+      "ok": true,
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 10,
+      "name": "Diagnostic: wrong answers until the check ends",
+      "url": "/learn/76974b27-f999-42fd-a6aa-53f718647e7c",
+      "screenshot": null,
+      "viewport": "desktop",
+      "ok": true,
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 11,
+      "name": "Teaching: one small lesson, streamed",
+      "url": "/learn/76974b27-f999-42fd-a6aa-53f718647e7c",
+      "screenshot": "11-teaching.png",
+      "viewport": "desktop",
+      "ok": true,
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 12,
+      "name": "Practice: question with answer help and confidence",
+      "url": "/learn/76974b27-f999-42fd-a6aa-53f718647e7c",
+      "screenshot": "12-practice-question.png",
+      "viewport": "desktop",
+      "ok": true,
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 13,
+      "name": "Hints: progressive reveal, and the full solution is gated behind a warning",
+      "url": "/learn/76974b27-f999-42fd-a6aa-53f718647e7c",
+      "screenshot": "13-hints-ladder.png",
+      "viewport": "desktop",
+      "ok": true,
+      "notes": {
+        "fullSolutionRequiresConfirmation": true
+      },
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 14,
+      "name": "Report a question: reason, note, and the promise that grades are unaffected",
+      "url": "/learn/76974b27-f999-42fd-a6aa-53f718647e7c",
+      "screenshot": "14-report-question.png",
+      "viewport": "desktop",
+      "ok": true,
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 15,
+      "name": "Feedback: wrong answer, inline",
+      "url": "/learn/76974b27-f999-42fd-a6aa-53f718647e7c",
+      "screenshot": "15-feedback-incorrect.png",
+      "viewport": "desktop",
+      "ok": true,
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 16,
+      "name": "Reteach: another way to see it",
+      "url": "/learn/76974b27-f999-42fd-a6aa-53f718647e7c",
+      "screenshot": "16-reteach.png",
+      "viewport": "desktop",
+      "ok": true,
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 17,
+      "name": "Keyboard only: answer, hint, submit, continue (no mouse)",
+      "url": "/learn/76974b27-f999-42fd-a6aa-53f718647e7c",
+      "screenshot": null,
+      "viewport": "desktop",
+      "ok": true,
+      "notes": {
+        "reachedByKeyboardOnly": true,
+        "everyFocusedControlShowedAnIndicator": true,
+        "focusIndicators": [
+          true,
+          true,
+          true,
+          true,
+          true
+        ]
+      },
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 18,
+      "name": "Prerequisite check: two misses in a row",
+      "url": "/learn/76974b27-f999-42fd-a6aa-53f718647e7c",
+      "screenshot": "18-prerequisite-check.png",
+      "viewport": "desktop",
+      "ok": true,
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 19,
+      "name": "Feedback: correct answer",
+      "url": "/learn/76974b27-f999-42fd-a6aa-53f718647e7c",
+      "screenshot": "19-feedback-correct.png",
+      "viewport": "desktop",
+      "ok": true,
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 20,
+      "name": "Transfer: a question in a new situation",
+      "url": "/learn/76974b27-f999-42fd-a6aa-53f718647e7c",
+      "screenshot": "20-transfer-question.png",
+      "viewport": "desktop",
+      "ok": true,
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 21,
+      "name": "Mastery update: state, evidence, what is missing, what it unlocks",
+      "url": "/learn/76974b27-f999-42fd-a6aa-53f718647e7c",
+      "screenshot": "21-mastery-update.png",
+      "viewport": "desktop",
+      "ok": true,
+      "notes": {
+        "proficient": true
+      },
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 22,
+      "name": "Pause and resume keep the place",
+      "url": "/learn/76974b27-f999-42fd-a6aa-53f718647e7c",
+      "screenshot": "22-paused.png",
+      "viewport": "desktop",
+      "ok": true,
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 23,
+      "name": "Session summary: what moved, what is weak, next step",
+      "url": "/learn/76974b27-f999-42fd-a6aa-53f718647e7c/summary",
+      "screenshot": "23-session-summary.png",
+      "viewport": "desktop",
+      "ok": true,
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 24,
+      "name": "Dashboard: next-best action, courses, weak areas, activity",
+      "url": "/dashboard",
+      "screenshot": "24-dashboard.png",
+      "viewport": "desktop",
+      "ok": true,
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 25,
+      "name": "Course detail: progress, queue, concepts",
+      "url": "/courses/6004c0e7-4276-4aca-852a-7a72cfd26ad7",
+      "screenshot": "25-course-detail.png",
+      "viewport": "desktop",
+      "ok": true,
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 26,
+      "name": "Concept mastery: evidence, remaining weakness, recent answers",
+      "url": "/courses/6004c0e7-4276-4aca-852a-7a72cfd26ad7/concepts/functions",
+      "screenshot": "26-concept-mastery.png",
+      "viewport": "desktop",
+      "ok": true,
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 27,
+      "name": "Study notes written for the concept",
+      "url": "/courses/6004c0e7-4276-4aca-852a-7a72cfd26ad7/concepts/functions",
+      "screenshot": "27-notes.png",
+      "viewport": "desktop",
+      "ok": true,
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 28,
+      "name": "Study notes print view (print media)",
+      "url": "/courses/6004c0e7-4276-4aca-852a-7a72cfd26ad7/concepts/functions",
+      "screenshot": "28-notes-print.png",
+      "viewport": "desktop",
+      "ok": true,
+      "notes": {
+        "printHidesChrome": true
+      },
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 29,
+      "name": "A week passes (history aged by 8 days) and a review is due",
+      "url": "/dashboard",
+      "screenshot": "29-dashboard-review-due.png",
+      "viewport": "desktop",
+      "ok": true,
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 30,
+      "name": "Review hub",
+      "url": "/review",
+      "screenshot": "30-review-hub.png",
+      "viewport": "desktop",
+      "ok": true,
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 31,
+      "name": "Review session: fresh question, one nudge at most",
+      "url": "/learn/6835e175-66d8-4f11-a1de-bee984a342de",
+      "screenshot": "31-review-question.png",
+      "viewport": "desktop",
+      "ok": true,
+      "notes": {
+        "hintsOffered": 0
+      },
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 32,
+      "name": "Review feedback",
+      "url": "/learn/6835e175-66d8-4f11-a1de-bee984a342de",
+      "screenshot": "32-review-feedback.png",
+      "viewport": "desktop",
+      "ok": true,
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 33,
+      "name": "Review results: MASTERED through the same mastery rules",
+      "url": "/learn/6835e175-66d8-4f11-a1de-bee984a342de",
+      "screenshot": "33-review-results.png",
+      "viewport": "desktop",
+      "ok": true,
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 34,
+      "name": "Admin: reported question and behaviour flags feed the review queue",
+      "url": "/admin",
+      "screenshot": "34-admin-queue.png",
+      "viewport": "desktop",
+      "ok": true,
+      "notes": {
+        "reportListed": true
+      },
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 35,
+      "name": "Mobile: dashboard",
+      "url": "/dashboard",
+      "screenshot": "35-mobile-dashboard.png",
+      "viewport": "mobile",
+      "ok": true,
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 36,
+      "name": "Mobile: course detail",
+      "url": "/courses/6004c0e7-4276-4aca-852a-7a72cfd26ad7",
+      "screenshot": "36-mobile-course.png",
+      "viewport": "mobile",
+      "ok": true,
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 37,
+      "name": "Mobile: concept mastery and notes",
+      "url": "/courses/6004c0e7-4276-4aca-852a-7a72cfd26ad7/concepts/functions",
+      "screenshot": "37-mobile-concept.png",
+      "viewport": "mobile",
+      "ok": true,
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 38,
+      "name": "Mobile: start a new course",
+      "url": "/courses/new",
+      "screenshot": "38-mobile-new-course.png",
+      "viewport": "mobile",
+      "ok": true,
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 39,
+      "name": "Mobile: a learning question with hints",
+      "url": "/learn/b542c798-403d-4584-aa73-e3a2af8573a2",
+      "screenshot": "39-mobile-session.png",
+      "viewport": "mobile",
+      "ok": true,
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    }
+  ],
+  "notVerified": [
+    "Visual design was not judged by a person; screenshots are evidence of what rendered, not of quality.",
+    "Screen-reader speech was not heard by anyone. Axe checks contrast only where it can compute it (not text over images or gradients), and it cannot judge whether the experience makes sense to a person.",
+    "Keyboard-only use was exercised on one path (answer, hint, submit, continue) by a script, not by a person using assistive technology.",
+    "The model replies are scripted, so teaching quality, hint quality and grading with real models are not covered (see Q-002)."
+  ]
+}

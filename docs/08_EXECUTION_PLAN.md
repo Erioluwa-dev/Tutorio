@@ -177,7 +177,7 @@ Layered answer-key verification (see `docs/LOGBOOK.md`, entries 9 to 14). Struct
 Spaced review (unlocks MASTERED). A PROFICIENT concept is due for review 7 days after it became PROFICIENT; each passed review widens the gap (7, 21, 60 days). One independent correct answer at least 7 days after PROFICIENT earns MASTERED. REGRESSED still needs two incorrect answers in a row. `review` is a next-action; `next_review_at` is stored on the mastery record.
 
 ### G-013
-Review screens. Show due reviews on the dashboard and serve them in a session (the policy and storage exist; the screens do not yet).
+Review mode. Done: a review session serves one fresh question per due concept (at most 5, curriculum order). Selection is in `packages/core/src/review.ts`: unseen variant groups only, never a transfer item (so one answer cannot count twice), and hints capped at the nudge (`REVIEW_HINT_CAP`) so a review answer stays independent; the tutor is closed during a review for the same reason. Each answer is recorded as ordinary evidence and the existing G-012 rules decide MASTERED and `next_review_at`. The session state machine has a `review` mode (`start_review`, `review_next`; no reteach, retry or transfer). Screens: `/review`, the review question, feedback and results, and dashboard and course due-review entries that open it.
 
 ### N-001
 Study notes. A student can ask the Teacher for a per-concept study summary and export it. Notes are grounded in the verified question bank and the misconception catalog, not free generation. The G-013 dependency is relaxed: notes need no review-screen code. Notes gate on DEVELOPING or higher, cap at 10 per day, and render an allowlisted visual set as deterministic SVG.
@@ -187,16 +187,16 @@ Study notes. A student can ask the Teacher for a per-concept study summary and e
 Screen-by-screen plan in `10_SCREEN_PLAN.md`. U-001 to U-004 are MVP, in that order; U-005 and U-006 are post-MVP. The Review session screen is G-013.
 
 ### U-001
-Start course and generating screens. Start-course form (topic, goal, level, self-confidence, target date, domain hint), a dedicated generating screen with progress copy, and refused, limited (daily cap) and failed states with friendly messages. Extends G-005.
+Done: the form also takes a domain hint (used only to suggest the closest supported topics on refusal) and validates the target date (today to five years); the date was already stored on the course, so no migration. A dedicated generating screen with honest step copy; refused, daily-limit (with the time another attempt becomes possible) and failed states are built from service error codes, never provider text. Start course and generating screens. Start-course form (topic, goal, level, self-confidence, target date, domain hint), a dedicated generating screen with progress copy, and refused, limited (daily cap) and failed states with friendly messages. Extends G-005.
 
 ### U-002
-Learning session sub-states. Designed screens for diagnostic, prerequisite check, teaching, practice (by answer type), progressive hint reveal, inline feedback, mastery update, and paused/completed/failed, with the "what, why, what next" context bar.
+Done: every session screen carries the context bar (stage, what, why, next) built from state alone; hints show their level and what each gives; the full solution is gated behind a warning that growth pauses; feedback shows the answer given and hint level; the mastery update shows evidence, what is missing, mix-ups and what it unlocks; a failed load shows a retry. Learning session sub-states. Designed screens for diagnostic, prerequisite check, teaching, practice (by answer type), progressive hint reveal, inline feedback, mastery update, and paused/completed/failed, with the "what, why, what next" context bar.
 
 ### U-003
-Course detail (`/courses/[id]`), Concept mastery page and Session summary. Progress header, concept list with mastery badges, study queue, evidence and remaining weakness per concept, end-of-session recap.
+Done: `/courses/[id]` (progress, target date, study queue, concept cards with status), the concept page (evidence, remaining weakness, mix-ups, review schedule, recent answers, then the study notes), and `/learn/[id]/summary`. Course detail (`/courses/[id]`), Concept mastery page and Session summary. Progress header, concept list with mastery badges, study queue, evidence and remaining weakness per concept, end-of-session recap.
 
 ### U-004
-Dashboard rework. Next-best action card, resume strip, per-course mastery badges, weak areas in plain language, recent activity, first-run empty state and load error, and a hidden "reviews due" slot.
+Done: next-best action card (reviews first), resume strip, per-course badges and progress, plain-language weak areas, recent activity, first-run empty state, load error with retry, and the due-reviews list. Dashboard rework. Next-best action card, resume strip, per-course mastery badges, weak areas in plain language, recent activity, first-run empty state and load error, and a hidden "reviews due" slot.
 
 ### U-005
 Settings (post-MVP). Profile, password, sign out; account deletion only if `07_SECURITY_PRIVACY.md` requires it. Done: `/settings` changes the name and password (other devices are signed out) through Better Auth and signs out; account deletion is not built.
@@ -244,6 +244,25 @@ Ask the tutor (Socratic Tutor, `03_AI_ORCHESTRATION.md`). Done: an "Ask the tuto
 ### T-009
 Stream teaching prose. Done: gateway half with T-001 (`gateway.stream`), screen half via `streamExplanation` and the `/api/learn/[sessionId]/teach` route. The gateway can stream a completion; only the prose fields of teaching replies stream to the screen; the full reply is still validated against its schema before it is saved or used, and a validation failure replaces the streamed text with the friendly error path. Only one request generates a pending explanation: it takes a 60-second claim in `session_data` (version-checked, so this holds across app instances and processes); duplicates wait for its result, and a request abandoned mid-stream releases the claim so the next visit generates at once.
 
+## Phase 3e — MVP close-out
+
+What stands between a working loop and a release decision: everything the loop does is visible on screen, review sessions exist, model choices and prompts are checked, and the human reviews are ready to run. Q-001, Q-002 and Q-004 end in steps only a person with provider keys or subject knowledge can complete, so they finish as `awaiting_human_review`.
+
+### Q-001
+Real model ids per tier. The OpenRouter entries in the gateway config are placeholders. Choose ids from benchmark evidence only; until a person has run `bench:models` with keys, the placeholders stay marked and `docs/MODEL_SELECTION_RUNBOOK.md` gives the exact commands and pass criteria. Status: awaiting human review. No repository evidence supports an OpenRouter id, so none was proposed; the runbook is `MODEL_SELECTION_RUNBOOK.md`.
+
+### Q-002
+Prompts checked against real models. A single command (`bun run check:prompts` in `packages/learning`) runs every runtime role's prompts against the configured tiers, validates each reply against its schema and the answer-leak rules, and records a dated result. It is verified against the fake provider; the run with real keys is a human step. Status: awaiting human review. Built and verified against the fake provider (46 runs pass; negative cases fail as they should); the run with real keys is a human step in the same runbook.
+
+### Q-003
+Report a question, and flag suspect questions. A report button on every question (reason and optional note, rate-limited, scoped to the student's own sessions) and a deterministic flag for questions with anomalous outcomes (for example strong students failing them at an unusual rate). Both feed the review queue at `/admin`. Done. Migration 0013 adds `question_report` and `question_flag`. Reports: one per student and question, 10 per day, only for questions shown in the student's own session, with the note visible to admins only. Flags: `flagQuestions` in core (strong students failing at least 50% and 30 points above their own baseline on the concept's other questions, or nobody passing, with minimum data), recomputed on demand from `/admin`. Neither changes a key, a grade or mastery. Review round 1 (migration 0014): a student may report a question again once the earlier report is no longer open (one open report per student and question; the daily limit still counts every report), and an admin can retire a question (`retired_question`, with who and when) so selection never serves it again in practice, retry, transfer, diagnostic, review or notes worked examples; retiring closes its open reports and flags. Past attempts and mastery are not recomputed; voiding them is a follow-up.
+
+### Q-004
+Prepare the human key reviews: review sheets for the C-001 recursion keys and four rubrics, and for the G-009 rows the model review flagged plus a random sample. Nothing is reviewed here; the status stays `awaiting_human_review`. Status: awaiting human review. Sheets are generated by `bun run review:sheets` (see `HUMAN_REVIEW_SHEETS.md`); nothing has been reviewed.
+
+### Q-005
+Browser run-through. A reproducible Playwright script walks sign-up, start course, diagnostic, teaching, practice, hints, feedback, transfer, mastery, review session, dashboard, course and concept pages and the notes print view against the in-process database and a fake provider, and saves dated screenshots and a validation record. Done. `cd apps/web && bun e2e/run.ts`; evidence in `e2e-2026-11-08/` and `E2E_VALIDATION_2026-11-08.json`.
+
 ---
 
 ## Phase 4 — Scout: focused implementation support
@@ -255,7 +274,7 @@ Generate unit tests for domain utilities.
 Add schema validation tests.
 
 ### H-008
-Implement isolated UI polish tickets.
+Implement isolated UI polish tickets. Done for the Phase 3e screens: one app stylesheet section with shared components, skip link and breadcrumbs, text-plus-symbol-plus-tint mastery badges, contrast-safe muted text, 44px targets, labelled controls, mobile layout at 390px with no horizontal scroll, and a print stylesheet that leaves only the notes.
 
 ### H-009
 Write migrations/data fixtures and the curriculum seed loader.

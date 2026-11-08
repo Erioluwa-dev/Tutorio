@@ -453,8 +453,8 @@
       "depends_on": [
         "G-012"
       ],
-      "status": "todo",
-      "title": "Review screens: due reviews on dashboard and in sessions"
+      "status": "done",
+      "title": "Review mode: review sessions, review-specific selection, due reviews on the dashboard"
     },
     {
       "id": "N-001",
@@ -471,7 +471,7 @@
       "depends_on": [
         "G-005"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Start course and generating screens with refused, limited and failed states"
     },
     {
@@ -481,7 +481,7 @@
       "depends_on": [
         "S-016"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Learning session sub-states: feedback, hints, mastery update, paused/failed"
     },
     {
@@ -491,7 +491,7 @@
       "depends_on": [
         "U-002"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Course detail, concept mastery page and session summary"
     },
     {
@@ -501,7 +501,7 @@
       "depends_on": [
         "U-003"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Dashboard rework: next-best action, resume, weak areas, empty state"
     },
     {
@@ -636,6 +636,59 @@
       "title": "Ask the tutor (Socratic chat, hints not answers)"
     },
     {
+      "id": "Q-001",
+      "owner": "builder",
+      "phase": 3.8,
+      "depends_on": [
+        "U-004"
+      ],
+      "status": "awaiting_human_review",
+      "title": "Real model ids chosen per tier (benchmark run needs provider keys)"
+    },
+    {
+      "id": "Q-002",
+      "owner": "builder",
+      "phase": 3.8,
+      "depends_on": [
+        "Q-001"
+      ],
+      "status": "awaiting_human_review",
+      "title": "One-command prompt check of every runtime role against the configured tiers"
+    },
+    {
+      "id": "Q-003",
+      "owner": "builder",
+      "phase": 3.8,
+      "depends_on": [
+        "U-002"
+      ],
+      "status": "done",
+      "title": "Report-question button and student-behaviour flagging into the admin queue"
+    },
+    {
+      "id": "Q-004",
+      "owner": "builder",
+      "phase": 3.8,
+      "depends_on": [
+        "C-001",
+        "G-009"
+      ],
+      "status": "awaiting_human_review",
+      "title": "Prepare the human answer-key and rubric review sheets"
+    },
+    {
+      "id": "Q-005",
+      "owner": "builder",
+      "phase": 3.8,
+      "depends_on": [
+        "U-003",
+        "U-004",
+        "G-013"
+      ],
+      "status": "done",
+      "title": "Reproducible browser run-through of the whole loop with screenshots"
+    },
+    {
       "id": "H-006",
       "owner": "scout",
       "phase": 4,
@@ -662,7 +715,7 @@
       "depends_on": [
         "S-016"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Isolated UI polish tickets"
     },
     {

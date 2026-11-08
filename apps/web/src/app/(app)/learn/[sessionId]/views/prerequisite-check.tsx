@@ -7,12 +7,14 @@ import { ViewFrame } from "./view-frame";
 export function PrerequisiteCheck({ view }: { view: PrerequisiteCheckView }) {
   return (
     <ViewFrame view={view}>
-      <h2>Let us revisit {view.prerequisite.name}</h2>
+      <h2>Quick check on foundations: {view.prerequisite.name}</h2>
       <p>
-        Your current level there: <MasteryBadge state={view.prerequisite.masteryState} />
+        Your level there so far: <MasteryBadge state={view.prerequisite.masteryState} />
       </p>
-      <p>{view.reason}</p>
-      <StepButton action={continueAction.bind(null, view.sessionId)} label="Continue" />
+      {view.reason !== "" && <p>{view.reason}</p>}
+      <div className="actions">
+        <StepButton action={continueAction.bind(null, view.sessionId)} label={`Review ${view.prerequisite.name}`} pendingLabel="Preparing..." />
+      </div>
     </ViewFrame>
   );
 }

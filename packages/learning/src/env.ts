@@ -6,7 +6,7 @@ import type { GenerationStats } from "./generation";
 import { createStringFieldExtractor } from "./json-stream";
 import { attemptsOf, recordRuns, type TelemetryErrorHandler } from "./run-telemetry";
 import type { CodeRunner } from "./sandbox";
-import type { LlmGateway, Result, LearningError, LearningErrorCode } from "./types";
+import type { LlmGateway, Result, LearningError, LearningErrorCode, LearningErrorDetails } from "./types";
 
 /**
  * Collects every provider attempt the gateway makes. A gateway result only carries the final run (on success),
@@ -72,9 +72,13 @@ export interface Scope {
 }
 
 export const ok = <T>(value: T): Result<T> => ({ ok: true, value });
-export const fail = (code: LearningErrorCode, message: string): { ok: false; error: LearningError } => ({
+export const fail = (
+  code: LearningErrorCode,
+  message: string,
+  details?: LearningErrorDetails,
+): { ok: false; error: LearningError } => ({
   ok: false,
-  error: { code, message },
+  error: { code, message, ...(details !== undefined && { details }) },
 });
 
 const CURRICULUM_TTL_MS = 60_000;

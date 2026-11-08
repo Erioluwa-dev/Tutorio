@@ -161,7 +161,13 @@ describe("open-topic courses", () => {
     const other = await h.svc.startTopicCourse("alice", { ...request, topic: "medieval history" });
     expect(other.ok ? null : other.error.code).toBe("topic_not_supported");
     const refused = await h.svc.startTopicCourse("alice", { ...request, topic: "something harmful" });
-    expect(refused.ok ? null : refused.error).toEqual({ code: "topic_not_supported", message: "This is not something that can be taught here." });
+    expect(refused.ok ? null : refused.error).toEqual({
+      code: "topic_not_supported",
+      message: "This is not something that can be taught here.",
+      details: { domain: "programming" },
+    });
+    // The planner's own domain is passed on, so the screen can suggest the closest supported topics.
+    expect(other.ok ? null : other.error.details).toEqual({ domain: "other" });
     expect(h.fake.callsFor("examiner")).toHaveLength(0);
 
     const limited = await harness({ enabledDomains: ["math"] });
@@ -216,6 +222,10 @@ describe("open-topic courses", () => {
     expectOk(await h.svc.startTopicCourse("alice", request));
     const second = await h.svc.startTopicCourse("alice", { ...request, topic: "fractions" });
     expect(second.ok ? null : second.error.code).toBe("generation_limit");
+    // The screen can say when to come back: 24 hours after the oldest attempt in the window.
+    const resetsAt = Date.parse(second.ok ? "" : (second.error.details?.resetsAt ?? ""));
+    expect(resetsAt).toBeGreaterThan(Date.parse("2026-01-02T00:00:00Z"));
+    expect(resetsAt).toBeLessThan(Date.parse("2026-01-02T00:05:00Z"));
     expect(h.fake.callsFor("planner")).toHaveLength(1);
     expectOk(await h.svc.startTopicCourse("alice", request));
   });

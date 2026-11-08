@@ -17,7 +17,7 @@ export function masteryLabel(state: MasteryState): string {
 export function MasteryBadge({ state }: { state: MasteryState }) {
   const { text, icon } = LABELS[state];
   return (
-    <span className="badge">
+    <span className="badge" data-state={state}>
       <span aria-hidden="true">{icon}</span> {text}
     </span>
   );

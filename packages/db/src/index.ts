@@ -13,3 +13,4 @@ export * from "./repo/working-photos";
 export * from "./repo/telemetry";
 export * from "./repo/learning";
 export * from "./repo/admin";
+export * from "./repo/question-reports";

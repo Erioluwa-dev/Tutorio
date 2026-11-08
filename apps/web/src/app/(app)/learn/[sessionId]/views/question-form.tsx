@@ -7,6 +7,7 @@ import { initialFormState } from "@/lib/learning-actions";
 import { RichText } from "../../../_components/rich-text";
 import { VoiceInputButton } from "../../../_components/voice-input-button";
 import { CodeEditor } from "./code-editor";
+import { ReportQuestion } from "./report-question";
 import { WorkingField } from "./working-field";
 
 interface Hint {
@@ -14,13 +15,32 @@ interface Hint {
   text: string;
 }
 
+/** What each rung of the ladder gives, so a student can choose how much help to ask for. */
+export const HINT_LABELS: Record<number, string> = {
+  1: "A nudge about where to look",
+  2: "The idea to apply",
+  3: "A similar worked example",
+  4: "A partial solution",
+  5: "The full solution",
+};
+
+const ANSWER_HELP: Record<QuestionView["answerType"], string> = {
+  multiple_choice: "Pick the one answer you think is best.",
+  exact_value: "Type just the value. Add a unit only if the question asks for one.",
+  free_text: "Answer in your own words, in a few sentences. Explaining why counts.",
+  code: "Write a Python program. Its printed output is checked against the expected output.",
+};
+
 function Hints({ sessionId, question }: { sessionId: string; question: QuestionView }) {
   const [hints, setHints] = useState<Hint[]>(question.hints);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
-  const nextLevel = hints.reduce((max, h) => Math.max(max, h.level), question.hintLevelUsed) + 1;
-  const exhausted = nextLevel > question.maxHintLevel;
+  const used = hints.reduce((max, h) => Math.max(max, h.level), question.hintLevelUsed);
+  const nextLevel = used + 1;
+  const max = question.maxHintLevel;
+  const exhausted = nextLevel > max;
+  const review = max < 5;
 
   async function request(confirmFullSolution: boolean) {
     setBusy(true);
@@ -42,42 +62,64 @@ function Hints({ sessionId, question }: { sessionId: string; question: QuestionV
 
   function onHintClick() {
     // The last level reveals the whole solution, so it needs an explicit second click.
-    if (nextLevel === question.maxHintLevel) setConfirming(true);
+    if (nextLevel === 5) setConfirming(true);
     else void request(false);
   }
 
   return (
-    <section aria-labelledby="hints-heading">
+    <section aria-labelledby="hints-heading" className="panel">
       <h2 id="hints-heading">Hints</h2>
+      <p className="hint-level" aria-label={`${String(used)} of ${String(max)} hints used`}>
+        {Array.from({ length: max }, (_, i) => (
+          <span key={i} className={i < used ? "pip used" : "pip"} aria-hidden="true" />
+        ))}
+        <span>
+          {used} of {max} used
+        </span>
+      </p>
+      {review && <p className="help">A review allows one nudge, so your answer still counts as your own.</p>}
       <div aria-live="polite">
-        {hints.length === 0 && <p className="muted">No hints used yet.</p>}
-        <ol className="plain">
+        {hints.length === 0 && <p className="muted">No hints used yet. Trying first is the quickest way to learn.</p>}
+        <ol className="plain hint-list">
           {hints.map((h) => (
             <li key={h.level}>
-              <strong>Hint {h.level}:</strong> <RichText text={h.text} />
+              <strong>
+                Hint {h.level} of {max}: {HINT_LABELS[h.level] ?? "Hint"}
+              </strong>
+              <RichText text={h.text} />
             </li>
           ))}
         </ol>
       </div>
       {!exhausted && !confirming && (
         <button type="button" className="secondary" onClick={onHintClick} disabled={busy}>
-          {busy ? "Getting a hint..." : "Get a hint"}
+          {busy ? "Getting a hint..." : `Show hint ${String(nextLevel)}: ${HINT_LABELS[nextLevel] ?? "Hint"}`}
         </button>
       )}
       {confirming && (
-        <div role="group" aria-label="Confirm full solution">
-          <p>The next step shows the full solution, and using it will be recorded. Show it anyway?</p>
-          <button type="button" onClick={() => void request(true)} disabled={busy}>
-            Yes, show the full solution
-          </button>{" "}
-          <button type="button" className="secondary" onClick={() => {
-              setConfirming(false);
-            }} disabled={busy}>
-            Not yet
-          </button>
+        <div role="group" aria-label="Confirm full solution" className="panel warn">
+          <p>
+            <strong>This shows the whole solution.</strong> It is recorded, and your level will not go up until you answer another question
+            correctly without hints.
+          </p>
+          <div className="actions">
+            <button type="button" onClick={() => void request(true)} disabled={busy}>
+              Yes, show the full solution
+            </button>
+            <button
+              type="button"
+              className="secondary"
+              onClick={() => {
+                setConfirming(false);
+              }}
+              disabled={busy}
+            >
+              Not yet
+            </button>
+          </div>
         </div>
       )}
-      {exhausted && <p className="muted">You have used every hint for this question.</p>}
+      {exhausted && <p className="muted">{review ? "That was the one hint a review allows. Give it your best answer." : "You have used every hint for this question."}</p>}
       {error !== null && (
         <p role="alert" className="error">
           {error}
@@ -98,18 +140,24 @@ export function QuestionForm({
 }) {
   const [state, action, pending] = useActionState(submitAnswerAction.bind(null, sessionId), initialFormState);
   const errorId = "answer-error";
+  const helpId = "answer-help";
   return (
     <>
-      <form action={action} aria-describedby={state.error ? errorId : undefined}>
-        <input type="hidden" name="questionId" value={question.id} />
+      <div className="question-box">
         <RichText text={question.prompt} />
+      </div>
+      <form action={action} aria-describedby={state.error ? errorId : helpId}>
+        <input type="hidden" name="questionId" value={question.id} />
+        <p id={helpId} className="help">
+          {ANSWER_HELP[question.answerType]}
+        </p>
         {question.answerType === "multiple_choice" && question.options ? (
           <fieldset>
             <legend>Choose one answer</legend>
             {question.options.map((o) => (
               <label key={o.id} className="choice">
                 <input type="radio" name="response" value={o.id} required />
-                {o.text}
+                <span>{o.text}</span>
               </label>
             ))}
           </fieldset>
@@ -131,28 +179,33 @@ export function QuestionForm({
         {question.acceptsWorking && <WorkingField sessionId={sessionId} />}
         <fieldset>
           <legend>How confident are you in this answer?</legend>
-          {(["low", "medium", "high"] as const).map((level) => (
-            <label key={level} className="choice">
-              <input type="radio" name="selfReportedConfidence" value={level} required />
-              {level[0]?.toUpperCase()}
-              {level.slice(1)}
-            </label>
-          ))}
+          <div className="choices-row">
+            {(["low", "medium", "high"] as const).map((level) => (
+              <label key={level} className="choice">
+                <input type="radio" name="selfReportedConfidence" value={level} required />
+                {level[0]?.toUpperCase()}
+                {level.slice(1)}
+              </label>
+            ))}
+          </div>
         </fieldset>
         {state.error && (
           <p id={errorId} role="alert" className="error">
             {state.error}
           </p>
         )}
-        <button type="submit" disabled={pending}>
-          {pending ? "Checking..." : "Submit answer"}
-        </button>
-        {/* Skips the required answer and confidence: not knowing is a useful answer, guessing is not. */}
-        <button type="submit" name="dontKnow" value="1" formNoValidate className="secondary" disabled={pending}>
-          I don&apos;t know
-        </button>
+        <div className="actions">
+          <button type="submit" disabled={pending}>
+            {pending ? "Checking..." : "Submit answer"}
+          </button>
+          {/* Skips the required answer and confidence: not knowing is a useful answer, guessing is not. */}
+          <button type="submit" name="dontKnow" value="1" formNoValidate className="secondary" disabled={pending}>
+            I don&apos;t know
+          </button>
+        </div>
       </form>
       {canHint && <Hints sessionId={sessionId} question={question} />}
+      <ReportQuestion sessionId={sessionId} questionId={question.id} />
     </>
   );
 }
