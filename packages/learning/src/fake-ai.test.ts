@@ -64,3 +64,12 @@ describe("fake providers behind the real gateway", () => {
     for (const level of [1, 2, 3, 4]) expect(await hint(level)).not.toContain("42");
   });
 });
+
+describe("fake providers stay out of the main entry", () => {
+  test("only the testing subpath exports them", async () => {
+    const main = await import("./index");
+    expect("createFakeProviders" in main).toBe(false);
+    const testing = await import("./testing");
+    expect(typeof testing.createFakeProviders).toBe("function");
+  });
+});

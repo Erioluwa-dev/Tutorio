@@ -3,7 +3,7 @@ import { recursionCurriculum } from "@tutorio/content";
 import { seedCurriculum } from "@tutorio/db";
 import { createTestDb } from "@tutorio/db/testing";
 import type { Provider, ProviderRequest } from "@tutorio/ai";
-import { createFakeProviders } from "@tutorio/learning";
+import { createFakeProviders } from "@tutorio/learning/testing";
 import { setE2EState } from "./e2e-mode";
 
 /**
