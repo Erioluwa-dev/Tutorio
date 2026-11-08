@@ -37,6 +37,9 @@ export const misconceptionStatusEnum = pgEnum("misconception_status", ["active",
 export const agentRunStatusEnum = pgEnum("agent_run_status", ["succeeded", "failed", "invalid_output", "timed_out"]);
 export const verificationTierEnum = pgEnum("verification_tier", ["computed", "grounded", "model_agreed", "unverified"]);
 export const entailmentReviewStatusEnum = pgEnum("entailment_review_status", ["pending", "accepted", "rejected"]);
+export const questionReportReasonEnum = pgEnum("question_report_reason", ["wrong_answer", "unclear", "typo", "other"]);
+/** Shared by student reports and automatic flags: `open` waits for a person, the other two record their decision. */
+export const questionReviewStatusEnum = pgEnum("question_review_status", ["open", "reviewed", "dismissed"]);
 
 // ---------- auth (Better Auth core schema) ----------
 export const user = pgTable("user", {
@@ -445,6 +448,47 @@ export const studyNote = pgTable(
     uniqueIndex("study_note_user_concept_uq").on(t.userId, t.conceptId),
     index("study_note_user_idx").on(t.userId),
   ],
+);
+
+/**
+ * A student's report that a question looks wrong (Q-003). One per student and question, so a repeat is a no-op
+ * rather than a way to inflate the count; `note` is free text shown only to admins.
+ */
+export const questionReport = pgTable(
+  "question_report",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    questionId: text("question_id").notNull().references(() => question.id, { onDelete: "cascade" }),
+    sessionId: text("session_id").references(() => learningSession.id, { onDelete: "set null" }),
+    reason: questionReportReasonEnum("reason").notNull(),
+    note: text("note"),
+    status: questionReviewStatusEnum("status").notNull().default("open"),
+    reviewer: text("reviewer"),
+    createdAt: createdAt(),
+    reviewedAt: ts("reviewed_at"),
+  },
+  (t) => [
+    uniqueIndex("question_report_user_question_uq").on(t.userId, t.questionId),
+    index("question_report_status_idx").on(t.status, t.createdAt),
+    index("question_report_question_idx").on(t.questionId),
+    index("question_report_user_created_idx").on(t.userId, t.createdAt),
+  ],
+);
+
+/** Questions whose outcomes look anomalous (Q-003), computed by `flagQuestions` in core. */
+export const questionFlag = pgTable(
+  "question_flag",
+  {
+    questionId: text("question_id").notNull().references(() => question.id, { onDelete: "cascade" }),
+    reason: text("reason").notNull(),
+    status: questionReviewStatusEnum("status").notNull().default("open"),
+    details: jsonb("details").$type<Record<string, unknown>>().notNull(),
+    reviewer: text("reviewer"),
+    flaggedAt: createdAt(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [primaryKey({ columns: [t.questionId, t.reason] }), index("question_flag_status_idx").on(t.status, t.flaggedAt)],
 );
 
 // ---------- uploaded materials (T-005) ----------

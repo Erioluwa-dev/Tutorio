@@ -1,3 +1,4 @@
+import { and, eq, gt, min } from "drizzle-orm";
 import type { Db } from "../client";
 import { courseGenerationAttempt } from "../schema";
 import { newId } from "./ids";
@@ -15,4 +16,16 @@ export async function reserveCourseGeneration(db: Db, userId: string, since: Dat
       await tx.insert(courseGenerationAttempt).values({ id: newId(), userId, createdAt: now });
     },
   });
+}
+
+/**
+ * When the oldest attempt inside the rolling window ages out, which is when one more attempt becomes possible
+ * if the window is full. Null when the window holds no attempts.
+ */
+export async function oldestCourseGenerationSince(db: Db, userId: string, since: Date): Promise<Date | null> {
+  const [row] = await db
+    .select({ at: min(courseGenerationAttempt.createdAt) })
+    .from(courseGenerationAttempt)
+    .where(and(eq(courseGenerationAttempt.userId, userId), gt(courseGenerationAttempt.createdAt, since)));
+  return row?.at ?? null;
 }
