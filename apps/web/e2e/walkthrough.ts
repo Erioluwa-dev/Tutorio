@@ -2,7 +2,7 @@ import { recursionCurriculum } from "@tutorio/content";
 import type { Question } from "@tutorio/core";
 import { mkdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import { auditPage, type PageAudit } from "./audit";
+import { auditPage, axeScan, type AxeResult, type PageAudit } from "./audit";
 import type { Browser } from "./playwright-types";
 
 export interface StepRecord {
@@ -14,6 +14,7 @@ export interface StepRecord {
   ok: boolean;
   error?: string;
   audit?: PageAudit;
+  axe?: AxeResult;
   notes?: Record<string, unknown>;
 }
 
@@ -70,7 +71,13 @@ export async function walkthrough(browser: Browser, base: string, outDir: string
         rec.screenshot = `${String(n).padStart(2, "0")}-${shot}.png`;
       }
       rec.audit = await auditPage(page);
+      rec.axe = await axeScan(page);
       rec.ok = true;
+      if (rec.axe.blocking > 0) {
+        // Recorded and reported at the end rather than stopping the walk, so one run lists every screen that needs fixing.
+        rec.ok = false;
+        rec.error = `axe: ${rec.axe.violations.filter((v) => v.impact === "serious" || v.impact === "critical").map((v) => `${v.id} (${v.impact}, ${String(v.nodes)} nodes, e.g. ${v.targets.join(" | ")})`).join("; ")}`;
+      }
     } catch (e) {
       rec.error = e instanceof Error ? e.message : String(e);
       rec.url = new URL(page.url()).pathname;
@@ -110,6 +117,24 @@ export async function walkthrough(browser: Browser, base: string, outDir: string
     await page.getByLabel(confidence, { exact: true }).first().check();
     await click("Submit answer", true);
     return q;
+  }
+
+  /** Presses Tab (or Shift+Tab) until the focused element matches; returns whether it shows a visible focus indicator. */
+  async function focusVia(selector: string, text: string | null = null, backwards = false): Promise<boolean> {
+    for (let i = 0; i < 80; i++) {
+      await page.keyboard.press(backwards ? "Shift+Tab" : "Tab");
+      const hit = await page.evaluate(
+        (a: { selector: string; text: string | null }) => {
+          const el = document.activeElement;
+          if (el === null || !el.matches(a.selector) || (a.text !== null && !el.textContent.includes(a.text))) return null;
+          const cs = getComputedStyle(el);
+          return (cs.outlineStyle !== "none" && parseFloat(cs.outlineWidth) > 0) || cs.boxShadow !== "none";
+        },
+        { selector, text },
+      );
+      if (hit !== null) return hit;
+    }
+    throw new Error(`keyboard focus never reached ${selector}${text === null ? "" : ` "${text}"`}`);
   }
 
   const age = async (days: number): Promise<number> => (await page.request.post(`${base}/api/e2e/age`, { data: { days } })).status();
@@ -229,10 +254,34 @@ export async function walkthrough(browser: Browser, base: string, outDir: string
     });
     await click("Try a fresh question", true);
     await stage("Try again");
-    await answer("wrong", "Medium");
-    await stage("Feedback");
+    await step("Keyboard only: answer, hint, submit, continue (no mouse)", null, async () => {
+      const q = findQuestion(await questionText());
+      const indicators: boolean[] = [];
+      if (q.answer_type === "multiple_choice") {
+        const options = q.options ?? [];
+        const wrong = options.findIndex((o) => o.id !== q.expected_answer);
+        indicators.push(await focusVia("input[name=response]"));
+        for (let i = 0; i < wrong; i++) await page.keyboard.press("ArrowDown");
+      } else {
+        indicators.push(await focusVia("#response"));
+        await page.keyboard.type("999");
+      }
+      indicators.push(await focusVia("input[name=selfReportedConfidence]"));
+      await page.keyboard.press("ArrowRight");
+      const chosen = await page.evaluate(() => document.querySelector<HTMLInputElement>("input[name=selfReportedConfidence]:checked")?.value ?? "");
+      if (chosen !== "medium") throw new Error(`keyboard confidence choice gave "${chosen}", expected medium`);
+      indicators.push(await focusVia("button", "Show hint 1:"));
+      await page.keyboard.press("Enter");
+      await page.waitForSelector("text=Hint 1 of 5", { timeout: 30_000 });
+      indicators.push(await focusVia("button", "Submit answer", true));
+      await page.keyboard.press("Enter");
+      await stage("Feedback");
+      indicators.push(await focusVia("button", "Check an earlier idea"));
+      await page.keyboard.press("Enter");
+      await stage("Quick check on foundations");
+      return { reachedByKeyboardOnly: true, everyFocusedControlShowedAnIndicator: indicators.every(Boolean), focusIndicators: indicators };
+    });
     await step("Prerequisite check: two misses in a row", "prerequisite-check", async () => {
-      await click("Check an earlier idea", true);
       await stage("Quick check on foundations");
     });
     await click(/^Review /);

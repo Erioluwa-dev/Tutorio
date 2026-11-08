@@ -26,6 +26,8 @@ export interface Page {
   waitForLoadState(state?: "load" | "domcontentloaded" | "networkidle", opts?: { timeout?: number }): Promise<void>;
   setViewportSize(size: { width: number; height: number }): Promise<void>;
   emulateMedia(opts: { media: "print" | "screen" | null }): Promise<void>;
+  addScriptTag(opts: { content: string }): Promise<unknown>;
+  keyboard: { press(key: string): Promise<void>; type(text: string): Promise<void> };
   evaluate<R, A = undefined>(fn: (arg: A) => R, arg?: A): Promise<R>;
   on(event: "console", handler: (msg: { type(): string; text(): string }) => void): void;
   on(event: "pageerror", handler: (error: Error) => void): void;

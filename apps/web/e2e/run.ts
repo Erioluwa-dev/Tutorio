@@ -89,6 +89,18 @@ const report = {
   failure,
   stepCount: steps.length,
   consoleErrors: result?.consoleErrors ?? [],
+  axe: (() => {
+    const all = steps.flatMap((s) => (s.axe === undefined ? [] : s.axe.violations.map((v) => ({ step: `${String(s.n)} ${s.name}`, viewport: s.viewport, ...v }))));
+    const count = (impact: string): number => all.filter((v) => v.impact === impact).length;
+    return {
+      engine: "axe-core 4.10.2, rules tagged wcag2a, wcag2aa, wcag21a, wcag21aa, run on every step's final state",
+      screensScanned: steps.filter((s) => s.axe !== undefined).length,
+      violations: { critical: count("critical"), serious: count("serious"), moderate: count("moderate"), minor: count("minor") },
+      failsOn: "serious or critical",
+      details: all,
+    };
+  })(),
+  keyboardOnly: steps.find((s) => s.name.startsWith("Keyboard only"))?.notes ?? null,
   structuralFindings: steps.flatMap((s) => {
     const a = s.audit;
     if (a === undefined) return [];
@@ -104,12 +116,13 @@ const report = {
   steps,
   notVerified: [
     "Visual design was not judged by a person; screenshots are evidence of what rendered, not of quality.",
-    "Screen-reader speech, keyboard-only use and colour contrast were not tested by tools or people; only structural checks above ran.",
+    "Screen-reader speech was not heard by anyone. Axe checks contrast only where it can compute it (not text over images or gradients), and it cannot judge whether the experience makes sense to a person.",
+    "Keyboard-only use was exercised on one path (answer, hint, submit, continue) by a script, not by a person using assistive technology.",
     "The model replies are scripted, so teaching quality, hint quality and grading with real models are not covered (see Q-002).",
   ],
 };
 writeFileSync(join(docs, `E2E_VALIDATION_${date}.json`), JSON.stringify(report, null, 2) + "\n");
-console.log(JSON.stringify({ passed: report.passed, steps: report.stepCount, failure: report.failure, findings: report.structuralFindings, consoleErrors: report.consoleErrors.length }, null, 2));
+console.log(JSON.stringify({ passed: report.passed, steps: report.stepCount, failure: report.failure, findings: report.structuralFindings, axe: report.axe.violations, consoleErrors: report.consoleErrors.length }, null, 2));
 if (!report.passed) {
   console.error(serverLog.join("").slice(-3000));
   process.exit(1);

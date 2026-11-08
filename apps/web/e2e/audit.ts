@@ -1,3 +1,5 @@
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import type { Page } from "./playwright-types";
 
 /** Cheap structural checks run on every screen; they flag problems, they do not replace a human review. */
@@ -36,4 +38,38 @@ export async function auditPage(page: Page): Promise<PageAudit> {
       mainCount: document.querySelectorAll("main").length,
     };
   });
+}
+
+export interface AxeViolation {
+  id: string;
+  impact: "minor" | "moderate" | "serious" | "critical";
+  help: string;
+  nodes: number;
+  /** First few CSS selectors, for fixing; no page text. */
+  targets: string[];
+}
+
+export interface AxeResult {
+  violations: AxeViolation[];
+  /** Serious or critical: these fail the run. */
+  blocking: number;
+}
+
+interface AxeGlobal {
+  run(ctx: Document, opts: unknown): Promise<{ violations: { id: string; impact: AxeViolation["impact"] | null; help: string; nodes: { target: unknown[] }[] }[] }>;
+}
+
+const axeSource = readFileSync(createRequire(import.meta.url).resolve("axe-core/axe.min.js"), "utf8");
+
+/** axe-core (WCAG 2.0/2.1 A and AA rules) on the screen as it is now. Injected per page load; nothing is installed in the app. */
+export async function axeScan(page: Page): Promise<AxeResult> {
+  const loaded = await page.evaluate(() => "axe" in window);
+  if (!loaded) await page.addScriptTag({ content: axeSource });
+  const raw = await page.evaluate(async () => {
+    const axe = (window as unknown as { axe: AxeGlobal }).axe;
+    const r = await axe.run(document, { runOnly: { type: "tag", values: ["wcag2a", "wcag2aa", "wcag21a", "wcag21aa"] } });
+    return r.violations.map((v) => ({ id: v.id, impact: v.impact ?? "minor", help: v.help, nodes: v.nodes.length, targets: v.nodes.slice(0, 3).map((n) => String(n.target[0])) }));
+  });
+  const violations = raw as AxeViolation[];
+  return { violations, blocking: violations.filter((v) => v.impact === "serious" || v.impact === "critical").length };
 }
