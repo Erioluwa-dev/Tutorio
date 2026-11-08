@@ -636,6 +636,59 @@
       "title": "Ask the tutor (Socratic chat, hints not answers)"
     },
     {
+      "id": "Q-001",
+      "owner": "builder",
+      "phase": 3.8,
+      "depends_on": [
+        "U-004"
+      ],
+      "status": "todo",
+      "title": "Real model ids chosen per tier (benchmark run needs provider keys)"
+    },
+    {
+      "id": "Q-002",
+      "owner": "builder",
+      "phase": 3.8,
+      "depends_on": [
+        "Q-001"
+      ],
+      "status": "todo",
+      "title": "One-command prompt check of every runtime role against the configured tiers"
+    },
+    {
+      "id": "Q-003",
+      "owner": "builder",
+      "phase": 3.8,
+      "depends_on": [
+        "U-002"
+      ],
+      "status": "todo",
+      "title": "Report-question button and student-behaviour flagging into the admin queue"
+    },
+    {
+      "id": "Q-004",
+      "owner": "builder",
+      "phase": 3.8,
+      "depends_on": [
+        "C-001",
+        "G-009"
+      ],
+      "status": "todo",
+      "title": "Prepare the human answer-key and rubric review sheets"
+    },
+    {
+      "id": "Q-005",
+      "owner": "builder",
+      "phase": 3.8,
+      "depends_on": [
+        "U-003",
+        "U-004",
+        "G-013"
+      ],
+      "status": "todo",
+      "title": "Reproducible browser run-through of the whole loop with screenshots"
+    },
+    {
       "id": "H-006",
       "owner": "scout",
       "phase": 4,

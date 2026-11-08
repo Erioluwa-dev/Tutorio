@@ -244,6 +244,25 @@ Ask the tutor (Socratic Tutor, `03_AI_ORCHESTRATION.md`). Done: an "Ask the tuto
 ### T-009
 Stream teaching prose. Done: gateway half with T-001 (`gateway.stream`), screen half via `streamExplanation` and the `/api/learn/[sessionId]/teach` route. The gateway can stream a completion; only the prose fields of teaching replies stream to the screen; the full reply is still validated against its schema before it is saved or used, and a validation failure replaces the streamed text with the friendly error path. Only one request generates a pending explanation: it takes a 60-second claim in `session_data` (version-checked, so this holds across app instances and processes); duplicates wait for its result, and a request abandoned mid-stream releases the claim so the next visit generates at once.
 
+## Phase 3e — MVP close-out
+
+What stands between a working loop and a release decision: everything the loop does is visible on screen, review sessions exist, model choices and prompts are checked, and the human reviews are ready to run. Q-001, Q-002 and Q-004 end in steps only a person with provider keys or subject knowledge can complete, so they finish as `awaiting_human_review`.
+
+### Q-001
+Real model ids per tier. The OpenRouter entries in the gateway config are placeholders. Choose ids from benchmark evidence only; until a person has run `bench:models` with keys, the placeholders stay marked and `docs/MODEL_SELECTION_RUNBOOK.md` gives the exact commands and pass criteria.
+
+### Q-002
+Prompts checked against real models. A single command (`bun run check:prompts` in `packages/learning`) runs every runtime role's prompts against the configured tiers, validates each reply against its schema and the answer-leak rules, and records a dated result. It is verified against the fake provider; the run with real keys is a human step.
+
+### Q-003
+Report a question, and flag suspect questions. A report button on every question (reason and optional note, rate-limited, scoped to the student's own sessions) and a deterministic flag for questions with anomalous outcomes (for example strong students failing them at an unusual rate). Both feed the review queue at `/admin`.
+
+### Q-004
+Prepare the human key reviews: review sheets for the C-001 recursion keys and four rubrics, and for the G-009 rows the model review flagged plus a random sample. Nothing is reviewed here; the status stays `awaiting_human_review`.
+
+### Q-005
+Browser run-through. A reproducible Playwright script walks sign-up, start course, diagnostic, teaching, practice, hints, feedback, transfer, mastery, review session, dashboard, course and concept pages and the notes print view against the in-process database and a fake provider, and saves dated screenshots and a validation record.
+
 ---
 
 ## Phase 4 — Scout: focused implementation support
