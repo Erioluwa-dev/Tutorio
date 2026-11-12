@@ -3,7 +3,7 @@ import { continueAction } from "@/app/actions";
 import { ReadAloudButton } from "../../../_components/read-aloud-button";
 import { RichText } from "../../../_components/rich-text";
 import { StepButton } from "../../../_components/step-button";
-import { HINT_LABELS } from "./question-form";
+import { HINT_LABELS } from "./hint-text";
 import { ReportQuestion } from "./report-question";
 import { ViewFrame } from "./view-frame";
 
@@ -22,6 +22,22 @@ const NEXT: Record<FeedbackNextStep, string> = {
   review_summary: "See my review results",
 };
 
+/** The reward at the moment of the answer: what this answer did to the learner-model strength, in words and numbers. */
+function StrengthChange({ change, conceptName }: { change: FeedbackView["strengthChange"]; conceptName: string }) {
+  const { before, after } = change;
+  if (after === null) return null;
+  const delta = before === null ? null : after - before;
+  return (
+    <p className={delta !== null && delta > 0 ? "strength-change up" : "strength-change"} role="status">
+      <span className="muted">{conceptName} strength </span>
+      {before !== null && <span>{before}% → </span>}
+      <strong>{after}%</strong>
+      {delta !== null && delta !== 0 && <span className="delta"> ({delta > 0 ? "+" : ""}{delta})</span>}
+      {before === null && <span className="muted"> (first reading)</span>}
+    </p>
+  );
+}
+
 /** Inline feedback straight after an answer: what was right, what went wrong, why, one correction. No answer dumps. */
 export function Feedback({ view }: { view: FeedbackView }) {
   const outcome = OUTCOME[view.outcome];
@@ -33,12 +49,18 @@ export function Feedback({ view }: { view: FeedbackView }) {
   ];
   return (
     <ViewFrame view={view}>
-      <h2>Feedback</h2>
-      <p>
+      <h2 className="sr-only">Feedback</h2>
+      <p className="chips">
         <span className={`verdict ${view.outcome}`}>
           <span aria-hidden="true">{outcome.symbol}</span> {outcome.label}
         </span>
+        {view.misconception !== null && (
+          <span className="mixup-chip">
+            <span aria-hidden="true">⚠</span> Mix-up spotted
+          </span>
+        )}
       </p>
+      <StrengthChange change={view.strengthChange} conceptName={view.conceptName} />
       <div className="question-box">
         <RichText text={view.question.prompt} />
         {view.yourAnswer !== null && (
@@ -68,7 +90,7 @@ export function Feedback({ view }: { view: FeedbackView }) {
           <p>{view.misconception.description}</p>
         </section>
       )}
-      <div className="actions">
+      <div className="actions action-bar">
         <StepButton action={continueAction.bind(null, view.sessionId)} label={NEXT[view.nextStep]} pendingLabel="Loading..." />
       </div>
       <ReportQuestion sessionId={view.sessionId} questionId={view.question.id} />

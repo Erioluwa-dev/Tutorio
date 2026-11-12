@@ -88,9 +88,9 @@ export async function walkthrough(browser: Browser, base: string, outDir: string
 
   const stage = async (text: string): Promise<void> => {
     try {
-      await page.waitForSelector(`.context-bar .stage:has-text("${text}")`, { timeout: 30_000 });
+      await page.waitForSelector(`.session-top .stage-pill:has-text("${text}")`, { timeout: 30_000 });
     } catch {
-      const seen = await page.locator(".context-bar .stage").first().innerText().catch(() => "(no context bar)");
+      const seen = await page.locator(".session-top .stage-pill").first().innerText().catch(() => "(no context bar)");
       throw new Error(`expected the "${text}" screen but saw "${seen}" at ${new URL(page.url()).pathname}`);
     }
   };
@@ -200,14 +200,14 @@ export async function walkthrough(browser: Browser, base: string, outDir: string
       await page.waitForSelector("text=Question 2 of");
     });
     await step("Diagnostic: wrong answers until the check ends", null, async () => {
-      const checking = async (): Promise<boolean> => (await page.locator(".context-bar .stage").first().innerText()).toLowerCase().includes("checking");
+      const checking = async (): Promise<boolean> => (await page.locator(".session-top .stage-pill").first().innerText()).toLowerCase().includes("checking");
       for (let i = 0; i < 10 && (await checking()); i++) {
         const before = await questionText();
         await answer("wrong", "Low");
         // The screen is replaced after the server action: wait for a different question or for the lesson.
         for (let t = 0; t < 60; t++) {
           await page.waitForTimeout(250);
-          const now = await page.locator(".context-bar .stage").first().innerText().catch(() => "");
+          const now = await page.locator(".session-top .stage-pill").first().innerText().catch(() => "");
           if (!now.toLowerCase().includes("checking")) break;
           if ((await questionText().catch(() => before)) !== before) break;
         }
@@ -308,6 +308,7 @@ export async function walkthrough(browser: Browser, base: string, outDir: string
       return { proficient: (await page.getByText("Proficient").count()) > 0 };
     });
     await step("Pause and resume keep the place", "paused", async () => {
+      await page.getByLabel("Session options").click();
       await page.getByRole("button", { name: "Pause and come back later" }).click();
       await stage("Paused");
     });
@@ -316,6 +317,7 @@ export async function walkthrough(browser: Browser, base: string, outDir: string
 
     // ---- 7. session summary, dashboard, course, concept
     await step("Session summary: what moved, what is weak, next step", "session-summary", async () => {
+      await page.getByLabel("Session options").click();
       await page.getByRole("link", { name: "Session summary" }).first().click();
       await page.waitForURL(/\/summary/);
       await page.waitForSelector("text=What moved");
@@ -328,7 +330,7 @@ export async function walkthrough(browser: Browser, base: string, outDir: string
     await step("Course detail: progress, queue, concepts", "course-detail", async () => {
       await page.getByRole("link", { name: "Recursion", exact: true }).first().click();
       await page.waitForURL(/\/courses\/[^/]+$/);
-      await page.waitForSelector("text=Study queue");
+      await page.waitForSelector("text=Your path");
       courseHref = new URL(page.url()).pathname;
     });
     await step("Concept mastery: evidence, remaining weakness, recent answers", "concept-mastery", async () => {
@@ -362,7 +364,7 @@ export async function walkthrough(browser: Browser, base: string, outDir: string
     });
     await step("Review session: fresh question, one nudge at most", "review-question", async () => {
       await page.getByRole("button", { name: /Start review/ }).first().click();
-      await page.waitForSelector(".context-bar .stage:has-text(\"Review 1 of\")", { timeout: 30_000 });
+      await page.waitForSelector(".session-top .stage-pill:has-text(\"Review 1 of\")", { timeout: 30_000 });
       return { hintsOffered: await page.getByRole("button", { name: /Show hint 2/ }).count() };
     });
     await step("Review feedback", "review-feedback", async () => {

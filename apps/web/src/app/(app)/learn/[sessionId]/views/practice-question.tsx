@@ -1,7 +1,7 @@
 import type { PracticeQuestionView } from "@tutorio/learning";
 import { continueAction } from "@/app/actions";
 import { StepButton } from "../../../_components/step-button";
-import { QuestionForm } from "./question-form";
+import { Hints, QuestionForm } from "./question-form";
 import { ViewFrame } from "./view-frame";
 
 const PHASES: Record<PracticeQuestionView["phase"], string> = {
@@ -13,7 +13,10 @@ const PHASES: Record<PracticeQuestionView["phase"], string> = {
 
 export function PracticeQuestion({ view }: { view: PracticeQuestionView }) {
   return (
-    <ViewFrame view={view}>
+    <ViewFrame
+      view={view}
+      rail={view.allowedActions.includes("request_hint") ? <Hints key={view.question.id} sessionId={view.sessionId} question={view.question} /> : undefined}
+    >
       <h2>{PHASES[view.phase]}</h2>
       {view.ungradedNotice !== null && (
         <div className="panel warn" role="status">
@@ -27,7 +30,6 @@ export function PracticeQuestion({ view }: { view: PracticeQuestionView }) {
         key={view.question.id}
         sessionId={view.sessionId}
         question={view.question}
-        canHint={view.allowedActions.includes("request_hint")}
       />
     </ViewFrame>
   );

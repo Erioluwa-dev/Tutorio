@@ -32,7 +32,7 @@ export function ReviewSummary({ view }: { view: ReviewSummaryView }) {
           ))}
         </ul>
       )}
-      <div className="actions">
+      <div className="actions action-bar">
         {view.finished ? (
           <>
             <Link className="button" href="/dashboard">

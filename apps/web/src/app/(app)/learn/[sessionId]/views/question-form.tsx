@@ -9,20 +9,18 @@ import { VoiceInputButton } from "../../../_components/voice-input-button";
 import { CodeEditor } from "./code-editor";
 import { ReportQuestion } from "./report-question";
 import { WorkingField } from "./working-field";
+import { HINT_COSTS, HINT_LABELS } from "./hint-text";
 
 interface Hint {
   level: number;
   text: string;
 }
 
-/** What each rung of the ladder gives, so a student can choose how much help to ask for. */
-export const HINT_LABELS: Record<number, string> = {
-  1: "A nudge about where to look",
-  2: "The idea to apply",
-  3: "A similar worked example",
-  4: "A partial solution",
-  5: "The full solution",
-};
+const CONFIDENCE = [
+  { value: "low", label: "Guessing" },
+  { value: "medium", label: "Fairly sure" },
+  { value: "high", label: "Certain" },
+] as const;
 
 const ANSWER_HELP: Record<QuestionView["answerType"], string> = {
   multiple_choice: "Pick the one answer you think is best.",
@@ -31,7 +29,7 @@ const ANSWER_HELP: Record<QuestionView["answerType"], string> = {
   code: "Write a Python program. Its printed output is checked against the expected output.",
 };
 
-function Hints({ sessionId, question }: { sessionId: string; question: QuestionView }) {
+export function Hints({ sessionId, question }: { sessionId: string; question: QuestionView }) {
   const [hints, setHints] = useState<Hint[]>(question.hints);
   const [confirming, setConfirming] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -69,14 +67,27 @@ function Hints({ sessionId, question }: { sessionId: string; question: QuestionV
   return (
     <section aria-labelledby="hints-heading" className="panel">
       <h2 id="hints-heading">Hints</h2>
-      <p className="hint-level" aria-label={`${String(used)} of ${String(max)} hints used`}>
-        {Array.from({ length: max }, (_, i) => (
-          <span key={i} className={i < used ? "pip used" : "pip"} aria-hidden="true" />
-        ))}
-        <span>
-          {used} of {max} used
-        </span>
+      <p className="help">
+        {used} of {max} used
       </p>
+      <ol className="ladder" aria-label="What each hint gives and what it costs">
+        {Array.from({ length: max }, (_, i) => {
+          const level = i + 1;
+          const state = level <= used ? "used" : level === nextLevel ? "next" : "";
+          return (
+            <li key={level} className={[state, level === 5 ? "costly" : ""].join(" ").trim() || undefined}>
+              <span className="rung-dot" aria-hidden="true">
+                {level <= used ? "✓" : level}
+              </span>
+              <span>
+                {HINT_LABELS[level] ?? "Hint"}
+                {level <= used && <span className="sr-only"> (used)</span>}
+                <span className="cost">{HINT_COSTS[level] ?? ""}</span>
+              </span>
+            </li>
+          );
+        })}
+      </ol>
       {review && <p className="help">A review allows one nudge, so your answer still counts as your own.</p>}
       <div aria-live="polite">
         {hints.length === 0 && <p className="muted">No hints used yet. Trying first is the quickest way to learn.</p>}
@@ -129,14 +140,16 @@ function Hints({ sessionId, question }: { sessionId: string; question: QuestionV
   );
 }
 
+/** The question and answer form. Hints are rendered separately (in the session rail) via `Hints`. */
 export function QuestionForm({
   sessionId,
   question,
-  canHint,
+  allowWorking = true,
 }: {
   sessionId: string;
   question: QuestionView;
-  canHint: boolean;
+  /** Off for the starting check, which is short and only measures what the learner already knows. */
+  allowWorking?: boolean;
 }) {
   const [state, action, pending] = useActionState(submitAnswerAction.bind(null, sessionId), initialFormState);
   const errorId = "answer-error";
@@ -176,15 +189,14 @@ export function QuestionForm({
             <VoiceInputButton targetId="response" />
           </div>
         )}
-        {question.acceptsWorking && <WorkingField sessionId={sessionId} />}
-        <fieldset>
-          <legend>How confident are you in this answer?</legend>
-          <div className="choices-row">
-            {(["low", "medium", "high"] as const).map((level) => (
-              <label key={level} className="choice">
-                <input type="radio" name="selfReportedConfidence" value={level} required />
-                {level[0]?.toUpperCase()}
-                {level.slice(1)}
+        {allowWorking && question.acceptsWorking && <WorkingField sessionId={sessionId} />}
+        <fieldset className="segmented">
+          <legend>How sure are you?</legend>
+          <div className="segmented-options">
+            {CONFIDENCE.map(({ value, label }) => (
+              <label key={value}>
+                <input type="radio" name="selfReportedConfidence" value={value} required />
+                {label}
               </label>
             ))}
           </div>
@@ -194,7 +206,7 @@ export function QuestionForm({
             {state.error}
           </p>
         )}
-        <div className="actions">
+        <div className="actions action-bar">
           <button type="submit" disabled={pending}>
             {pending ? "Checking..." : "Submit answer"}
           </button>
@@ -204,7 +216,6 @@ export function QuestionForm({
           </button>
         </div>
       </form>
-      {canHint && <Hints sessionId={sessionId} question={question} />}
       <ReportQuestion sessionId={sessionId} questionId={question.id} />
     </>
   );

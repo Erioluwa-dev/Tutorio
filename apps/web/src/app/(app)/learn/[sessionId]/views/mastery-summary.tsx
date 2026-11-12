@@ -2,6 +2,8 @@ import Link from "next/link";
 import type { AttemptOutcome, MasterySummaryView } from "@tutorio/learning";
 import { continueAction } from "@/app/actions";
 import { MasteryBadge, masteryLabel } from "../../../_components/mastery-badge";
+import { MasteryLadder } from "../../../_components/mastery-ladder";
+import { StrengthMeter } from "../../../_components/progression";
 import { StepButton } from "../../../_components/step-button";
 import { ViewFrame } from "./view-frame";
 
@@ -21,10 +23,18 @@ export function MasterySummary({ view }: { view: MasterySummaryView }) {
       <h2>
         Where you stand: <MasteryBadge state={view.masteryState} />
       </h2>
+      <MasteryLadder state={view.masteryState} />
+      {view.strength !== null ? (
+        <StrengthMeter value={view.strength} label={`${view.conceptName} strength`} />
+      ) : (
+        <p className="muted">A strength reading appears after three answers on this concept.</p>
+      )}
       {moved && view.event !== null && (
-        <p>
-          This moved from <strong>{masteryLabel(view.event.fromState)}</strong> to <strong>{masteryLabel(view.event.toState)}</strong>.
-        </p>
+        <div className={view.event.toState === "REGRESSED" ? "panel warn" : "celebrate"} role="status">
+          <p>
+            This moved from <strong>{masteryLabel(view.event.fromState)}</strong> to <strong>{masteryLabel(view.event.toState)}</strong>.
+          </p>
+        </div>
       )}
 
       <section aria-labelledby="evidence-heading">
@@ -64,6 +74,12 @@ export function MasterySummary({ view }: { view: MasterySummaryView }) {
         </section>
       )}
 
+      {view.calibrationAdvice !== null && (
+        <p className="notice" role="note">
+          <strong>About your confidence:</strong> {view.calibrationAdvice}
+        </p>
+      )}
+
       {view.unlocks !== null && <p className="notice">{view.unlocks}</p>}
       {view.bankExhausted && <p className="notice">You have seen all the practice questions for this concept.</p>}
 
@@ -74,7 +90,7 @@ export function MasterySummary({ view }: { view: MasterySummaryView }) {
         </p>
         <p>{view.nextAction.reason}</p>
       </section>
-      <div className="actions">
+      <div className="actions action-bar">
         <StepButton action={continueAction.bind(null, view.sessionId)} label="Go to the next step" pendingLabel="Loading..." />
         <Link className="button secondary" href={`/courses/${view.courseId}/concepts/${view.conceptId}`}>
           Evidence and notes for {view.conceptName}

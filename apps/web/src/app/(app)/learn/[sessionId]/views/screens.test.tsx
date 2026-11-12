@@ -60,15 +60,15 @@ const practice = (q: QuestionView, over: Partial<PracticeQuestionView> = {}): Pr
   ...over,
 });
 
-describe("context bar", () => {
-  test("every learning screen shows stage, what, why and next, plus breadcrumbs back up", () => {
+describe("session shell", () => {
+  test("every learning screen shows stage, what, why and next, plus a way back to the course", () => {
     const html = renderToStaticMarkup(<PracticeQuestion view={practice(question())} />);
-    expect(html).toContain('class="context-bar"');
-    expect(html).toContain("Practice");
+    expect(html).toContain('class="session-top"');
+    expect(html).toContain('class="stage-pill">Practice<');
+    expect(html).toContain("Why this step");
     for (const label of ["Learning", "Why", "Next"]) expect(html).toContain(`<dt>${label}</dt>`);
     expect(html).toContain("Trying first is how the idea sticks.");
     expect(html).toContain("Feedback right after you answer.");
-    expect(html).toContain('aria-label="Breadcrumb"');
     expect(html).toContain('href="/courses/c1"');
     expect(html).toContain("Concept 3 of 6");
     expect(html).toContain("Developing");
@@ -115,6 +115,30 @@ describe("context bar", () => {
     expect(html).toContain("Remembering Base case");
   });
 
+  test("leaving controls live in the overflow menu, and the primary action sits in the action bar", () => {
+    const html = renderToStaticMarkup(<Feedback view={feedback()} />);
+    expect(html).toContain('aria-label="Session options"');
+    expect(html).toContain("Pause and come back later");
+    expect(html).toMatch(/class="actions action-bar"[\s\S]*See another explanation/);
+  });
+
+  test("hints sit in the rail with the cost of every rung stated before it is used", () => {
+    const html = renderToStaticMarkup(<PracticeQuestion view={practice(question())} />);
+    expect(html).toMatch(/class="session-rail[^"]*"[\s\S]*Hints<\/h2>/);
+    expect(html).toContain("Your answer still counts as your own");
+    expect(html).toContain("Pauses your level until a hint-free correct answer");
+  });
+
+  test("the starting check never offers a working field", () => {
+    const view: DiagnosticQuestionView = {
+      kind: "diagnostic_question",
+      ...base({ stage: "Checking where to start" }),
+      progress: { diagnostic: { current: 1, total: 3 }, review: null, masteryState: "UNKNOWN", concept: { position: 1, total: 6 } },
+      question: question({ acceptsWorking: true }),
+    };
+    expect(renderToStaticMarkup(<DiagnosticQuestion view={view} />)).not.toContain("working");
+  });
+
   test("a paused session says the place is saved and offers a way back", () => {
     const html = renderToStaticMarkup(<Paused view={{ kind: "paused", ...base({ stage: "Paused" }), allowedActions: ["resume"] }} />);
     expect(html).toContain("Your place is saved");
@@ -147,7 +171,8 @@ describe("practice by answer type", () => {
 
   test("confidence is asked and a skip is offered, but no show-solution shortcut exists", () => {
     const html = renderToStaticMarkup(<PracticeQuestion view={practice(question())} />);
-    expect(html).toContain("How confident are you in this answer?");
+    expect(html).toContain("How sure are you?");
+    for (const label of ["Guessing", "Fairly sure", "Certain"]) expect(html).toContain(label);
     expect(html).toContain("I don&#x27;t know");
     expect(html).not.toMatch(/show (me )?the (answer|solution)/i);
     expect(html).not.toContain("Show hint 5");
@@ -202,6 +227,7 @@ const feedback = (over: Partial<FeedbackView> = {}): FeedbackView => ({
   nextCorrection: "Check what the empty product is.",
   misconception: null,
   nextStep: "reteach",
+  strengthChange: { before: null, after: null },
   allowedActions: ["continue", "pause"],
   ...over,
 });
@@ -224,6 +250,16 @@ describe("inline feedback", () => {
     expect(html).toContain("Hints used: up to level 2 (The idea to apply).");
     expect(html).toContain("Try a new situation");
     expect(renderToStaticMarkup(<Feedback view={feedback({ nextStep: "review_summary" })} />)).toContain("See my review results");
+  });
+
+  test("shows what the answer did to strength, and nothing until there is a reading", () => {
+    const up = renderToStaticMarkup(<Feedback view={feedback({ outcome: "correct", strengthChange: { before: 41, after: 58 } })} />);
+    expect(up).toContain('class="strength-change up"');
+    expect(up).toContain("41% → ");
+    expect(up).toContain("(+17)");
+    const first = renderToStaticMarkup(<Feedback view={feedback({ strengthChange: { before: null, after: 30 } })} />);
+    expect(first).toContain("(first reading)");
+    expect(renderToStaticMarkup(<Feedback view={feedback()} />)).not.toContain("strength-change");
   });
 
   test("lets the student report the question they just saw", () => {
@@ -249,6 +285,8 @@ describe("mastery update", () => {
     remaining: ["A correct answer without hints in a review, due 2026-01-08."],
     unlocks: "Recursive case builds on this and is ready to start.",
     activeMisconceptions: [{ id: "m1", description: "Thinks recursion stops on its own." }],
+    strength: 72,
+    calibrationAdvice: "When you feel certain here you are often wrong.",
     allowedActions: ["continue", "pause"],
   };
 
@@ -266,9 +304,19 @@ describe("mastery update", () => {
     expect(html).toContain('href="/courses/c1/concepts/k1"');
   });
 
-  test("makes no gamified claims", () => {
+  test("shows the ladder, a worded strength meter and confidence advice", () => {
     const html = renderToStaticMarkup(<MasterySummary view={summary} />);
-    expect(html).not.toMatch(/points|streak|xp|level up|badge earned/i);
+    expect(html).toContain('aria-label="Mastery ladder"');
+    expect(html).toContain("(you are here)");
+    expect(html).toContain("Strong");
+    expect(html).toContain('aria-valuenow="72"');
+    expect(html).toContain("About your confidence:");
+    expect(html).toContain('class="celebrate"');
+  });
+
+  test("never rewards activity: no points, XP or level-ups", () => {
+    const html = renderToStaticMarkup(<MasterySummary view={summary} />);
+    expect(html).not.toMatch(/points|\bxp\b|level up/i);
   });
 });
 
