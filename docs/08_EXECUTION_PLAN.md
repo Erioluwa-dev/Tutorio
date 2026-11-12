@@ -263,6 +263,45 @@ Prepare the human key reviews: review sheets for the C-001 recursion keys and fo
 ### Q-005
 Browser run-through. A reproducible Playwright script walks sign-up, start course, diagnostic, teaching, practice, hints, feedback, transfer, mastery, review session, dashboard, course and concept pages and the notes print view against the in-process database and a fake provider, and saves dated screenshots and a validation record. Done. `cd apps/web && bun e2e/run.ts`; evidence in `e2e-2026-11-08/` and `E2E_VALIDATION_2026-11-08.json`.
 
+## Phase 3f — Redesign and adaptive capability
+The product looked like a form stack and claimed adaptivity instead of showing it. This phase gives it one visual system with dark mode, a session layout built for phones and desktops, a landing page that demonstrates the product, a continuous learner model behind selection and display, and progression the learner can chase that is earned only by evidence. Mastery states are still decided by the rules in `computeMastery` alone.
+
+### R-001
+One token layer in `globals.css` (surfaces, ink, lines, accent, status, mastery pairs, spacing, type, radii) shared by the landing page and the app. Dark mode follows the OS unless the learner picks a theme with the app-bar toggle (`data-theme` on `<html>`, set before first paint). One filled primary per screen, outline secondary, text tertiary. Done.
+
+### R-002
+`view-frame.tsx`: a sticky top bar (course, concept, stage, progress, overflow menu holding pause and summary), the stage, and a rail with a collapsible "Why this step" (open the first time a stage is met), the hint ladder and the tutor. On mobile the rail stacks under the stage and the primary action is pinned to the bottom. The hint ladder states every rung's cost before it is used; confidence is a segmented control; the starting check hides the working field. Done.
+
+### R-003
+New positioning ("Know it, or know you don't."), a real practice frame with the hint ladder, the six-step session, a mastery evidence card, an honesty block and FAQ. `_landing/mini-check.tsx` serves three real recursion items (one per early concept), checked in the browser with no account or model call, and names the learner's starting point. The Wispr-style promo bar, marquee and before/after cards are gone. Done.
+
+### R-004
+`core/learner-model.ts`: Bayesian knowledge tracing (hints, admitted guesses and difficulty weight the evidence) plus an FSRS-style stability that grows only when recalled after a gap. Strength = knowledge x predicted recall, shown with words, and only once a concept has three counted answers. Misses earn no learning credit. Target difficulty rises by knowledge thresholds and at most one step per answer. Computed from attempt history like the mastery rules, so there is no new table; `computeMastery` stays the only thing that changes a state. Parameters are starting values to recalibrate on real data. Done.
+
+### R-005
+`selectQuestion` takes `targetDifficulty` and serves the unseen question closest to it (easier first on ties); the service derives it from the learner model. Retry and transfer constraints are unchanged and diagnostics ignore it. Done.
+
+### R-006
+`reviewSchedule`: a decisive miss once a review is due brings the concept back after `RELEARN_DAYS` (1). The pass that repairs it is a relearning pass, not a review pass: it restarts the 7/21/60 ladder at the first rung, and earlier passes are dropped, so MASTERED is never earned the day after a slip (found in review round 1). A miss before the review is due does not move the schedule. Done.
+
+### R-007
+`core/progression.ts`: the streak counts days with at least one solo correct answer (hint level 1 or less), never logins; the daily goal counts today's solo answers, raised by due reviews; milestones are earned only from solo answers, transfer solves, mastery states and streak length. Days follow the learner's time zone (a `tz-offset` cookie set by the app bar). Shown on the dashboard; the feedback screen shows what each answer did to strength. No points for activity. Done.
+
+### R-008
+`calibrate` compares stated confidence with results (Brier score, confident misses, correct guesses) and gives one sentence of advice once four rated answers exist, over the last 20 rated answers. Shown on the mastery update and the dashboard; it never affects a grade or state. Done.
+
+### R-009
+The dashboard becomes "Today": streak, daily goal, proficient count and reviews due, the next best step, resume strip, courses with per-concept strength, and a side panel of milestones and weak spots; empty sections are hidden. The course page becomes a concept map grouped as up next, unlocks after its foundations, and done for now. Done.
+
+### R-010
+For UNKNOWN concepts: worked example, then a completion problem (the learner finishes the last step, capped so it cannot count as independent), then an independent item. Needs a teaching schema change and the R-012 bench before it ships.
+
+### R-011
+`askTutor` may return a catalogue misconception id the learner revealed in chat; the service stores it as soft evidence that feeds teach and reteach context but never changes a state.
+
+### R-012
+A rubric (grounded, one idea, ends with an attempt, no answer leak) scored on the verifier tier against a golden set, run alongside `bench:tutor`. Unblocks R-010 and model swaps.
+
 ---
 
 ## Phase 4 — Scout: focused implementation support
