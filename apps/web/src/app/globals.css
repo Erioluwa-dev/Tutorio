@@ -586,3 +586,5 @@ img, svg { max-width: 100%; height: auto; }
 .worked-blank { display: grid; gap: var(--s-1); }
 .worked-blank label { font-weight: 600; }
 .worked-blank textarea { font: inherit; padding: var(--s-2); border: 1px dashed var(--line-strong); border-radius: var(--r-s); background: var(--surface-2); color: var(--ink); min-height: 2.75rem; }
+
+.fade-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2); padding: var(--s-2) 0; border-top: 1px solid var(--line); }

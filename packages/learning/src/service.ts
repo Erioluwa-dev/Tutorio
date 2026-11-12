@@ -3,6 +3,7 @@ import {
   computeDailyGoal,
   computeMilestones,
   computeStreak,
+  forecastFade,
   createSession as newSessionState,
   estimateLearner,
   targetDifficulty,
@@ -154,6 +155,18 @@ const DONT_KNOW_GRADE: FreeTextGrade & { gradedBy: "deterministic" } = {
 const EXPLAIN_CLAIM_MS = 60_000;
 const EXPLAIN_POLL_MS = 250;
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** The fade forecast, placed in the course that teaches each concept. A concept due for review already has its own prompt. */
+function fadingSoon(attempts: readonly ReturnType<typeof toMasteryAttempt>[], courses: readonly DashboardCourse[], now: string): Dashboard["progress"]["fading"] {
+  const byConcept = new Map<string, ReturnType<typeof toMasteryAttempt>[]>();
+  for (const a of attempts) byConcept.set(a.concept_id, [...(byConcept.get(a.concept_id) ?? []), a]);
+  return forecastFade(byConcept, now).flatMap((f) => {
+    const course = courses.find((c) => c.mastery.some((m) => m.conceptId === f.conceptId));
+    const concept = course?.mastery.find((m) => m.conceptId === f.conceptId);
+    if (course === undefined || concept === undefined) return [];
+    return [{ conceptId: f.conceptId, conceptName: concept.name, courseId: course.courseId, strengthNow: f.strengthNow, strengthThen: f.strengthThen, crossesAt: f.crossesAt }];
+  });
+}
 
 /** An attempt row in the shape the core rules read, keeping its concept for grouping. */
 function toMasteryAttempt(a: AttemptDetail): MasteryAttempt & { concept_id: string } {
@@ -1216,6 +1229,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
         courses: dashCourses.map((c) => ({ courseId: c.courseId, title: c.title, states: c.mastery.map((m) => m.state) })),
       }),
       calibrationAdvice: calibrate(allAttempts).advice,
+      fading: fadingSoon(allAttempts, dashCourses, now),
     };
 
     const weakConcepts: Dashboard["weakAreas"]["concepts"] = [];

@@ -392,6 +392,17 @@ export interface DashboardProgress {
   milestones: Milestone[];
   /** Advice from comparing stated confidence with results, or null when there is not enough to say. */
   calibrationAdvice: string | null;
+  /** Concepts whose strength drops a label within two days if left alone, soonest first. */
+  fading: DashboardFade[];
+}
+
+export interface DashboardFade {
+  conceptId: string;
+  conceptName: string;
+  courseId: string;
+  strengthNow: number;
+  strengthThen: number;
+  crossesAt: string;
 }
 
 export interface Dashboard {

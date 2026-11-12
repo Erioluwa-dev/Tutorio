@@ -5,7 +5,7 @@ import type { Dashboard, DashboardCourse, DashboardDueReview, DashboardMisconcep
 import { getAuth, getLearning } from "@/lib/server";
 import { MasteryBadge } from "../_components/mastery-badge";
 import { ProgressMeter } from "../_components/page-chrome";
-import { GoalStat, Milestones, StreakStat, StrengthMeter } from "../_components/progression";
+import { FadingSoon, GoalStat, Milestones, StreakStat, StrengthMeter } from "../_components/progression";
 import { parseTzOffset, TZ_COOKIE } from "../_components/timezone-cookie";
 import { StartCourseForm } from "../_components/start-course-form";
 import { StartReviewForm } from "../_components/start-review-form";
@@ -164,8 +164,9 @@ export default async function DashboardPage() {
   const session = await getAuth().api.getSession({ headers: await headers() });
   if (!session) redirect("/sign-in");
   let dashboard: Dashboard | null = null;
+  const tzOffset = parseTzOffset((await cookies()).get(TZ_COOKIE)?.value);
   try {
-    dashboard = await getLearning().getDashboard(session.user.id, parseTzOffset((await cookies()).get(TZ_COOKIE)?.value));
+    dashboard = await getLearning().getDashboard(session.user.id, tzOffset);
   } catch (e) {
     // Logged without student data; the page shows a retry instead of the generic error screen.
     console.error(JSON.stringify({ event: "dashboard.load_failed", message: e instanceof Error ? e.message : "unknown" }));
@@ -275,6 +276,7 @@ export default async function DashboardPage() {
             </div>
 
             <aside className="today-side" aria-label="Milestones and weak spots">
+              <FadingSoon fading={dashboard.progress.fading} now={Date.now()} utcOffsetMinutes={tzOffset} />
               <section aria-labelledby="milestones-heading" className="panel">
                 <h2 id="milestones-heading">Milestones</h2>
                 <p className="help">Earned by what you can do, never by time spent.</p>

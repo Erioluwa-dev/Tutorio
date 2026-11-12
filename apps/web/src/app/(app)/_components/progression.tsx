@@ -1,4 +1,6 @@
 import type { DailyGoal, Milestone, Streak } from "@tutorio/core";
+import type { DashboardFade } from "@tutorio/learning";
+import { StartSessionForm } from "./start-session-form";
 import { strengthLabel } from "@tutorio/core";
 import type { CSSProperties } from "react";
 
@@ -53,6 +55,40 @@ export function StrengthMeter({ value, label }: { value: number; label: string }
         <span style={{ width: `${String(value)}%` }} />
       </div>
     </div>
+  );
+}
+
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+
+/** "by Friday" in the learner's own time zone, or "within a day" when it is that close. */
+export function fadeWhen(crossesAt: string, now: number, utcOffsetMinutes: number): string {
+  const at = Date.parse(crossesAt);
+  if (at - now <= 86_400_000) return "within a day";
+  const local = new Date(at + utcOffsetMinutes * 60_000);
+  return `by ${WEEKDAYS[local.getUTCDay()] ?? "the weekend"}`;
+}
+
+/**
+ * Concepts about to drop a label if left alone, from the same memory model as the strength meter. A short check now
+ * is the cheapest time to keep them, so each one comes with a one-click way to do it.
+ */
+export function FadingSoon({ fading, now, utcOffsetMinutes }: { fading: readonly DashboardFade[]; now: number; utcOffsetMinutes: number }) {
+  if (fading.length === 0) return null;
+  return (
+    <section aria-labelledby="fading-heading" className="panel fading">
+      <h2 id="fading-heading">Fading soon</h2>
+      <p className="help">A two-minute check now keeps these strong.</p>
+      <ul className="plain">
+        {fading.slice(0, 4).map((f) => (
+          <li key={f.conceptId} className="fade-row">
+            <span>
+              <strong>{f.conceptName}</strong>: {strengthLabel(f.strengthNow)} → {strengthLabel(f.strengthThen)} {fadeWhen(f.crossesAt, now, utcOffsetMinutes)}
+            </span>
+            <StartSessionForm courseId={f.courseId} conceptId={f.conceptId} label="Keep it" secondary small />
+          </li>
+        ))}
+      </ul>
+    </section>
   );
 }
 
