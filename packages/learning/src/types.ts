@@ -2,13 +2,16 @@ import type { TelemetryErrorHandler } from "./run-telemetry";
 import type { Gateway } from "@tutorio/ai";
 import type {
   AnswerType,
+  DailyGoal,
   EvidenceSummary,
   LearningGoal,
   MathChecker,
   Level,
   MasteryState,
+  Milestone,
   NextActionKind,
   ReviewResult,
+  Streak,
   StudyNoteContent,
   VisualSpec,
 } from "@tutorio/core";
@@ -202,6 +205,8 @@ export interface FeedbackView extends ViewBase {
   nextCorrection: string | null;
   misconception: { id: string; description: string } | null;
   nextStep: FeedbackNextStep;
+  /** Strength before and after this answer, for the moment-of-answer reward. Null fields until there is enough evidence. */
+  strengthChange: { before: number | null; after: number | null };
 }
 
 export interface ReteachView extends ViewBase {
@@ -235,6 +240,10 @@ export interface MasterySummaryView extends ViewBase {
   unlocks: string | null;
   /** Mix-ups seen on this concept that have not been resolved. */
   activeMisconceptions: { id: string; description: string }[];
+  /** Learner-model strength now, 0..100, or null until there are enough answers. Display only; the mastery rules alone change the state. */
+  strength: number | null;
+  /** How well stated confidence matched results on this concept, or null when there is not enough to say. */
+  calibrationAdvice: string | null;
 }
 
 export interface ReviewedConcept {
@@ -294,6 +303,8 @@ export interface DashboardConceptMastery {
   name: string;
   state: MasteryState;
   latestEvent: MasteryLatestEvent | null;
+  /** Learner-model strength, 0..100, or null until there are enough answers to show it. Display only; never decides a state. */
+  strength: number | null;
 }
 
 export interface DashboardCourse {
@@ -364,7 +375,17 @@ export interface DashboardDueReview {
   dueAt: string | null;
 }
 
+/** Progression the learner can chase, earned only by evidence (see core `progression.ts`). */
+export interface DashboardProgress {
+  streak: Streak;
+  dailyGoal: DailyGoal;
+  milestones: Milestone[];
+  /** Advice from comparing stated confidence with results, or null when there is not enough to say. */
+  calibrationAdvice: string | null;
+}
+
 export interface Dashboard {
+  progress: DashboardProgress;
   courses: DashboardCourse[];
   /** Reviews due now that still have a fresh review question, in course then curriculum order. */
   dueReviews: DashboardDueReview[];
@@ -453,7 +474,8 @@ export interface LearningService {
   streamExplanation(userId: string, sessionId: string, sink: ProseSink): Promise<Result<SessionView>>;
   pause(userId: string, sessionId: string): Promise<Result<SessionView>>;
   resume(userId: string, sessionId: string): Promise<Result<SessionView>>;
-  getDashboard(userId: string): Promise<Dashboard>;
+  /** `utcOffsetMinutes` sets where the learner's day starts for the streak and the daily goal (minutes ahead of UTC). */
+  getDashboard(userId: string, utcOffsetMinutes?: number): Promise<Dashboard>;
   /** One enrolled course with mastery, or null when the user is not enrolled in it. */
   getCourseProgress(userId: string, courseId: string): Promise<DashboardCourse | null>;
   /** Starts a review session over the course's due concepts (G-013); fails with `review_unavailable` when none are due. */
@@ -496,6 +518,8 @@ export interface CourseConcept {
   nextReviewAt: string | null;
   /** The session paused or in progress for this concept, if any. */
   sessionId: string | null;
+  /** Learner-model strength, 0..100, or null until there are enough answers to show it. Display only. */
+  strength: number | null;
 }
 
 export interface CourseDetail {

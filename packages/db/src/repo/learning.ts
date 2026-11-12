@@ -68,6 +68,9 @@ export interface AttemptDetail {
   variantGroup: string;
   isTransfer: boolean;
   createdAt: Date;
+  verificationTier: typeof question.$inferSelect.verificationTier;
+  selfReportedConfidence: typeof attempt.$inferSelect.selfReportedConfidence;
+  difficulty: number;
 }
 
 const attemptDetailColumns = {
@@ -80,6 +83,9 @@ const attemptDetailColumns = {
   variantGroup: question.variantGroup,
   isTransfer: question.isTransfer,
   createdAt: attempt.createdAt,
+  verificationTier: question.verificationTier,
+  selfReportedConfidence: attempt.selfReportedConfidence,
+  difficulty: question.difficulty,
 };
 
 /** Newest first. */

@@ -1,4 +1,6 @@
 import {
+  calibrate,
+  estimateLearner,
   describeReviewResult,
   evidenceSentence,
   explainNextAction,
@@ -195,6 +197,12 @@ export async function buildView(env: Env, input: ViewInput): Promise<SessionView
         const nextStep = nextStepAfterFeedback(input);
         const [attempt] = await getAttemptsByIds(env.db, stored.userId, [fb.attemptId]);
         const choice = q.options?.find((o) => o.id === fb.response);
+        const history = await listMasteryAttempts(env.db, stored.userId, concept.id);
+        const nowIso = env.now().toISOString();
+        const strengthChange = {
+          before: estimateLearner(history.filter((a) => a.id !== fb.attemptId), nowIso).shownStrength,
+          after: estimateLearner(history, nowIso).shownStrength,
+        };
         return {
           kind: "feedback",
           ...base(["continue", "pause"], { feedbackNext: nextStep }),
@@ -208,6 +216,7 @@ export async function buildView(env: Env, input: ViewInput): Promise<SessionView
           nextCorrection: fb.nextCorrection,
           misconception: mis === undefined ? null : { id: mis.id, description: mis.description },
           nextStep,
+          strengthChange,
         };
       }
       break;
@@ -269,6 +278,8 @@ export async function buildView(env: Env, input: ViewInput): Promise<SessionView
           remaining: remainingGaps({ state: s.state, attempts, nextReviewAt: shownRecord?.nextReviewAt?.toISOString() ?? null }),
           unlocks: unlocksFor(curriculum, shown.id, s.state),
           activeMisconceptions: active.map((m) => ({ id: m.misconceptionTypeId, description: m.description })),
+          strength: estimateLearner(attempts, env.now().toISOString()).shownStrength,
+          calibrationAdvice: calibrate(attempts).advice,
         };
       }
       break;
