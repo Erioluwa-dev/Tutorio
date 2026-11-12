@@ -18,6 +18,7 @@
     "bench:score": "bun src/benchmark-cli.ts score",
     "bench:models": "bun --env-file=../../.env.local src/model-eval/cli.ts",
     "bench:tutor": "bun --env-file=../../.env.local src/tutor-eval/cli.ts",
+    "bench:teaching": "bun --env-file=../../.env.local src/teaching-eval/cli.ts",
     "check:prompts": "bun --env-file=../../.env.local src/prompt-check/cli.ts",
     "review:sheets": "bun src/review-sheets-cli.ts",
     "postinstall": "bun scripts/fetch-pyodide-wheels.ts",
