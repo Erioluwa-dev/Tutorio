@@ -192,6 +192,29 @@ describe("delayed review", () => {
     expect(nextReviewAt("DEVELOPING", base)).toBeNull();
   });
 
+  test("a missed review brings the concept back the next day and restarts the gap ladder", () => {
+    const one = [...proficient(), on(8, "correct", "g3")];
+    const missed = [...one, on(30, "incorrect", "g4")];
+    expect(nextReviewAt("MASTERED", missed)).toBe(new Date(T0 + 31 * DAY).toISOString());
+    const repaired = [...missed, on(31, "correct", "g5")];
+    expect(nextReviewAt("MASTERED", repaired)).toBe(new Date(T0 + 38 * DAY).toISOString());
+  });
+
+  test("a pass the day after a missed review never earns MASTERED; a pass a week later does", () => {
+    const missed = [...proficient(), on(7.5, "incorrect", "g3")];
+    const relearned = [...missed, on(8.5, "correct", "g4")];
+    expect(run("PROFICIENT", relearned).state).toBe("PROFICIENT");
+    const pass = on(15.6, "correct", "g5");
+    const r = run("PROFICIENT", [...relearned, pass]);
+    expect(r.state).toBe("MASTERED");
+    expect(r.event?.evidence_attempt_ids).toEqual([pass.id]);
+  });
+
+  test("a miss before the review is due does not move the schedule", () => {
+    const early = [...proficient(), on(3, "incorrect", "g3")];
+    expect(nextReviewAt("PROFICIENT", early)).toBe(new Date(T0 + 0.1 * DAY + 7 * DAY).toISOString());
+  });
+
   test("after a regression the schedule restarts from the recovery, not the old history", () => {
     const old = [...proficient(), on(8, "correct", "g3")];
     const fail = [on(40, "incorrect", "g4"), on(40.1, "incorrect", "g5")];

@@ -15,3 +15,5 @@ export * from "./review";
 export * from "./evidence";
 export * from "./topic-suggestions";
 export * from "./question-flags";
+export * from "./learner-model";
+export * from "./progression";

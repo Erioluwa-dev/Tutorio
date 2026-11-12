@@ -18,6 +18,10 @@ export interface MasteryAttempt {
   is_transfer: boolean;
   created_at: string;
   verification_tier?: "computed" | "grounded" | "model_agreed" | "unverified";
+  /** What the learner said before seeing the result. Never changes a state; the learner model and calibration read it. */
+  self_reported_confidence?: "low" | "medium" | "high" | null;
+  /** The question's authored difficulty, 1 (easiest) to 5. */
+  difficulty?: number;
 }
 
 function isCounted(a: MasteryAttempt): boolean {
@@ -115,9 +119,15 @@ export interface ReviewSchedule {
   nextDueAt: string;
 }
 
+/** After a missed review the concept comes back this soon, so the slip is repaired while it is fresh. */
+export const RELEARN_DAYS = 1;
+
 /**
  * Review chain for a concept: due 7 days after the attempt that made it PROFICIENT, then each independent correct
- * attempt made once due pushes the next review further out. Null when the attempts never reached PROFICIENT.
+ * attempt made once due pushes the next review further out. A decisive miss once due is a lapse: the concept comes
+ * back after RELEARN_DAYS. The pass that repairs it is a relearning pass, not a review pass: it restarts the gap
+ * ladder at the first rung, and only a later pass counts as remembering. Earlier passes are dropped, so MASTERED can
+ * never be earned by a pass made the day after a slip. Null when the attempts never reached PROFICIENT.
  */
 export function reviewSchedule(attempts: readonly MasteryAttempt[]): ReviewSchedule | null {
   const counted = attempts.filter(isCounted);
@@ -129,12 +139,26 @@ export function reviewSchedule(attempts: readonly MasteryAttempt[]): ReviewSched
   if (!entered) return null;
   const interval = (passes: number): number => (REVIEW_INTERVAL_DAYS[Math.min(passes, REVIEW_INTERVAL_DAYS.length - 1)] ?? 0) * DAY_MS;
   let due = Date.parse(entered.created_at) + interval(0);
+  let step = 0;
+  let relearning = false;
   const passedReviewIds: string[] = [];
   for (const a of counted.slice(entry + 1)) {
     const at = Date.parse(a.created_at);
-    if (a.outcome === "correct" && isIndependent(a) && at >= due) {
-      passedReviewIds.push(a.id);
-      due = at + interval(passedReviewIds.length);
+    if (at < due) continue;
+    if (a.outcome === "correct" && isIndependent(a)) {
+      if (relearning) {
+        relearning = false;
+        step = 0;
+        due = at + interval(0);
+      } else {
+        passedReviewIds.push(a.id);
+        step += 1;
+        due = at + interval(step);
+      }
+    } else if (a.outcome === "incorrect") {
+      relearning = true;
+      passedReviewIds.length = 0;
+      due = at + RELEARN_DAYS * DAY_MS;
     }
   }
   return { passedReviewIds, nextDueAt: new Date(due).toISOString() };

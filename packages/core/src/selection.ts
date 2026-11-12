@@ -10,6 +10,12 @@ export interface SelectQuestionInput {
   seenVariantGroups: readonly string[];
   /** Never served: questions drawn from these templates (retired templates) and questions with these ids (retired questions). */
   excludedTemplateIds?: readonly string[];
+  /**
+   * Authored difficulty (1-5) to aim for, from the learner model. Practice and retry pick the unseen question closest
+   * to it (easier first on ties). Omitted: easiest first, as before. Diagnostics and transfer ignore it, since
+   * transfer items are scarce and decide PROFICIENT.
+   */
+  targetDifficulty?: number | undefined;
 }
 
 const DIAGNOSTIC_MIN = 3;
@@ -33,12 +39,15 @@ export function selectQuestion(input: SelectQuestionInput): Question | null {
     (q) => !input.seenQuestionIds.includes(q.id) && usable(q, input.excludedTemplateIds),
   );
   const freshGroup = (q: Question): boolean => !input.seenVariantGroups.includes(q.variant_group);
+  if (input.purpose === "diagnostic") return unseen[0] ?? null;
+  const target = input.targetDifficulty;
+  // Stable sort keeps easier-then-id order among questions equally far from the target.
+  const ranked = target === undefined ? unseen : unseen.toSorted((a, b) => Math.abs(a.difficulty - target) - Math.abs(b.difficulty - target));
   switch (input.purpose) {
-    case "diagnostic":
     case "practice":
-      return unseen[0] ?? null;
+      return ranked[0] ?? null;
     case "retry":
-      return unseen.find(freshGroup) ?? null;
+      return ranked.find(freshGroup) ?? null;
     case "transfer":
       return unseen.find((q) => q.is_transfer && freshGroup(q)) ?? null;
   }
