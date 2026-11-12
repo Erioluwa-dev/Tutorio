@@ -27,10 +27,12 @@ import type { Env } from "./env";
 import { looksLikeMaths } from "./maths-checker";
 import type { Ext } from "./ext";
 import type { ContextInput } from "./context";
+import type { WorkedExample } from "./agents";
 import type {
   AllowedAction,
   AttemptEvidence,
   FeedbackNextStep,
+  WorkedExampleView,
   Progress,
   QuestionView,
   ReviewSummaryView,
@@ -167,6 +169,7 @@ export async function buildView(env: Env, input: ViewInput): Promise<SessionView
         explanation: ext.teaching?.text ?? concept.description,
         fallback: ext.teaching?.fallback ?? true,
         pending: ext.teaching?.pending === true,
+        worked: workedView(ext.teaching?.worked),
       };
     case "PRACTICE":
     case "TRANSFER": {
@@ -302,7 +305,15 @@ export async function buildView(env: Env, input: ViewInput): Promise<SessionView
     };
   }
   // Persisted content missing (should not happen): degrade to a safe teaching view rather than throwing.
-  return { kind: "teaching", ...base(["pause"]), explanation: concept.description, fallback: true, pending: false };
+  return { kind: "teaching", ...base(["pause"]), explanation: concept.description, fallback: true, pending: false, worked: null };
+}
+
+function workedView(w: WorkedExample | null | undefined): WorkedExampleView | null {
+  if (w == null) return null;
+  return {
+    example: { problem: w.worked_example.problem, steps: w.worked_example.steps },
+    completion: { problem: w.completion.problem, shownSteps: w.completion.shown_steps, finalStep: w.completion.final_step },
+  };
 }
 
 /** The results of a review session: one line per reviewed concept, with what the mastery rules did with it. */

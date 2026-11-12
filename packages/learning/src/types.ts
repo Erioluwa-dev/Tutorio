@@ -181,6 +181,14 @@ export interface TeachingView extends ViewBase {
   fallback: boolean;
   /** True while the explanation has not been generated yet; the client streams it from the teach endpoint. */
   pending: boolean;
+  /** Faded worked example for a concept the learner has not started (R-010); null for ordinary teaching. */
+  worked: WorkedExampleView | null;
+}
+
+export interface WorkedExampleView {
+  example: { problem: string; steps: string[] };
+  /** A similar problem with its last step held back for the learner to try, then reveal. Never graded. */
+  completion: { problem: string; shownSteps: string[]; finalStep: string };
 }
 
 export interface PracticeQuestionView extends ViewBase {

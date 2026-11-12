@@ -73,6 +73,18 @@ function respond(req: ProviderRequest): Json {
       return contract({
         explanation: `${concept} is easiest to see with one small example. Follow what the code does, one step at a time, and notice what decides when it stops. Try a question when you are ready.`,
       });
+    case "teacher_explain_worked":
+      return contract({
+        worked_example: {
+          problem: "What does f(3) return?\n\n```python\ndef f(n):\n    if n == 0:\n        return 0\n    return n + f(n - 1)\n```",
+          steps: ["f(3) returns 3 + f(2), so first find f(2).", "f(2) returns 2 + f(1), and f(1) returns 1 + f(0).", "f(0) is the base case and returns 0, so f(1) = 1, f(2) = 3, f(3) = 6."],
+        },
+        completion: {
+          problem: "Using the same f, what does f(2) return?",
+          shown_steps: ["f(2) returns 2 + f(1).", "f(1) returns 1 + f(0), and f(0) returns 0, so f(1) = 1."],
+          final_step: "So f(2) = 2 + 1 = 3.",
+        },
+      });
     case "teacher_reteach":
       return contract({
         explanation: `Let us look at ${concept} from another side. Trace the smallest case by hand first, then the next one up, and compare. Try a fresh question when you are ready.`,

@@ -13,6 +13,7 @@ import {
   ROLES,
   SolverSchema,
   TeacherExplanationSchema,
+  TeacherWorkedSchema,
   TeacherHintSchema,
   TemplateAuthorSchema,
   TutorReplySchema,
@@ -33,6 +34,7 @@ import {
   reteachPrompt,
   solverPrompt,
   teachPrompt,
+  workedTeachPrompt,
   templateAuthorPrompt,
   tutorPrompt,
   type Prompt,
@@ -111,6 +113,20 @@ export const PROMPT_CASES: PromptCase[] = [
     check: (o) => {
       const text = as<{ explanation: string }>(o).result.explanation;
       return [...words(text, 220, "explanation"), ...mentionsFences(text), ...(text.trim().length < 40 ? ["explanation is too short to teach anything"] : [])];
+    },
+  },
+  {
+    id: "explain-worked",
+    role: ROLES.teachWorked,
+    tier: "standard",
+    prompt: workedTeachPrompt(teachContext),
+    schema: TeacherWorkedSchema,
+    check: (o) => {
+      const r = as<{ worked_example: { steps: string[] }; completion: { shown_steps: string[]; final_step: string } }>(o).result;
+      return [
+        ...(r.worked_example.steps.length < 2 ? ["worked example needs at least two steps"] : []),
+        ...(r.completion.final_step.trim() === "" ? ["completion has no final step"] : []),
+      ];
     },
   },
   {

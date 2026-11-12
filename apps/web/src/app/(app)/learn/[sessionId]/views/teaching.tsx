@@ -5,6 +5,7 @@ import { RichText } from "../../../_components/rich-text";
 import { StepButton } from "../../../_components/step-button";
 import { StreamedExplanation } from "../../../_components/streamed-explanation";
 import { ViewFrame } from "./view-frame";
+import { WorkedExample } from "./worked-example";
 
 export function Teaching({ view }: { view: TeachingView }) {
   return (
@@ -18,6 +19,7 @@ export function Teaching({ view }: { view: TeachingView }) {
             <ReadAloudButton texts={[view.explanation]} />
             <RichText text={view.explanation} />
           </div>
+          {view.worked !== null && <WorkedExample worked={view.worked} />}
           <div className="actions action-bar">
             <StepButton action={continueAction.bind(null, view.sessionId)} label="Try a question" pendingLabel="Finding a question..." />
           </div>

@@ -63,6 +63,26 @@ export function teachPrompt(c: TeachContext): Prompt {
   };
 }
 
+/**
+ * For a concept the learner has not started: a worked example, then a completion problem, so a novice studies a
+ * solution before solving alone (worked-example effect; faded to avoid expertise reversal later). Sent alongside the
+ * ordinary explanation, which stays the Teacher's main reply.
+ */
+export function workedTeachPrompt(c: TeachContext): Prompt {
+  return {
+    system: [
+      "You are the Teacher in an adaptive tutoring system. The student has not started this concept yet and has just read a short explanation of it.",
+      "worked_example: one concrete problem and its full solution as 2 to 6 short steps, each step one action with its reason.",
+      "completion: a different problem of the same kind and difficulty, with every step shown in shown_steps except the last, and that last step in final_step.",
+      "Both problems must be your own: never reuse a practice question. Keep the numbers small and the steps checkable by hand.",
+      "Address the listed misconceptions if any apply.",
+      DATA_RULE,
+      STYLE,
+    ].join("\n"),
+    user: contextBlock(c),
+  };
+}
+
 export interface ReteachContext extends TeachContext {
   question: Question;
   response: string;

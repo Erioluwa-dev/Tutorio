@@ -577,3 +577,12 @@ img, svg { max-width: 100%; height: auto; }
 .strength-change { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0.2rem; margin: var(--s-2) 0; padding: var(--s-1) var(--s-3); border-radius: var(--r-pill); background: var(--surface-2); }
 .strength-change.up { background: var(--ok-wash); }
 .strength-change.up .delta { color: var(--ok); font-weight: 700; }
+
+/* Faded worked example (R-010) */
+.worked { margin-top: var(--s-4); }
+.worked h3 { margin: 0 0 var(--s-2); }
+.worked-steps { padding-left: 1.4rem; display: grid; gap: var(--s-2); }
+.worked-steps li::marker { font-weight: 700; color: var(--ink-2); }
+.worked-blank { display: grid; gap: var(--s-1); }
+.worked-blank label { font-weight: 600; }
+.worked-blank textarea { font: inherit; padding: var(--s-2); border: 1px dashed var(--line-strong); border-radius: var(--r-s); background: var(--surface-2); color: var(--ink); min-height: 2.75rem; }

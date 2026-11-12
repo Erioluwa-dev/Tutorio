@@ -253,7 +253,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
       state: next,
       ext: {
         ...cleared(ctx.ext),
-        teaching: { conceptId, text: t.text, fallback: t.fallback, ...("pending" in t && { pending: true }) },
+        teaching: { conceptId, text: t.text, fallback: t.fallback, ...("pending" in t && { pending: true }), ...("worked" in t && { worked: t.worked }) },
         taught: ctx.ext.taught.includes(conceptId) ? ctx.ext.taught : [...ctx.ext.taught, conceptId],
       },
       taught: conceptId,
@@ -888,7 +888,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
       const concept = conceptOf(ctx.curriculum, base.teaching.conceptId);
       if (concept === null) return fail("not_found", "concept not found");
       const t = await generateTeaching(env, scope, ctx.curriculum, concept, sink);
-      return ok({ ...base, teaching: { conceptId: concept.id, text: t.text, fallback: t.fallback } });
+      return ok({ ...base, teaching: { conceptId: concept.id, text: t.text, fallback: t.fallback, worked: t.worked } });
     }
     if (state.status === "RETEACH" && base.reteach?.pending !== undefined) {
       const pending = base.reteach.pending;
