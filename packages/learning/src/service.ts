@@ -34,6 +34,7 @@ import {
   listCourses,
   listMasteryAttempts,
   listMasteryEvents,
+  recordChatMisconceptionSignal,
   listMasteryRecords,
   listRecommendations,
   listSessions,
@@ -775,9 +776,11 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     const history = input.history
       .slice(-MAX_TUTOR_HISTORY)
       .map((t) => ({ from: t.from, text: t.text.slice(0, MAX_TUTOR_MESSAGE_CHARS) }));
-    const reply = await generateTutorReply(env, scopeFor(ctx), concept, question, history, message);
-    if (reply === null) return fail("tutor_unavailable", "the tutor is not available right now");
-    return ok({ reply });
+    const out = await generateTutorReply(env, scopeFor(ctx), ctx.curriculum, concept, question, history, message);
+    if (out === null) return fail("tutor_unavailable", "the tutor is not available right now");
+    // Soft evidence: it opens or counts a mix-up so teaching addresses it, and never touches grades or mastery.
+    if (out.observedMisconceptionId !== null) await recordChatMisconceptionSignal(db, userId, out.observedMisconceptionId, env.now());
+    return ok({ reply: out.reply });
   }
 
   async function continueSession(userId: string, sessionId: string, opts: ContinueOptions = {}): Promise<Result<SessionView>> {
@@ -1233,6 +1236,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
         conceptName: nameOf(m.conceptId),
         description: m.description,
         evidenceCount: m.evidenceCount,
+        chatSignalCount: m.chatSignalCount,
       }));
 
     const recent = (await listUserAttempts(db, userId, { limit: RECENT_ACTIVITY })).map((a) => ({

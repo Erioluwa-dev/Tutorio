@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
-import type { Dashboard, DashboardCourse, DashboardDueReview } from "@tutorio/learning";
+import type { Dashboard, DashboardCourse, DashboardDueReview, DashboardMisconception } from "@tutorio/learning";
 import { getAuth, getLearning } from "@/lib/server";
 import { MasteryBadge } from "../_components/mastery-badge";
 import { ProgressMeter } from "../_components/page-chrome";
@@ -32,6 +32,17 @@ function daysLeft(course: DashboardCourse): string | null {
   if (days < 0) return `target date ${day(course.targetDate)} has passed`;
   if (days === 0) return "target date is today";
   return `${String(days)} ${days === 1 ? "day" : "days"} to your target date`;
+}
+
+const times = (n: number): string => `${String(n)} ${n === 1 ? "time" : "times"}`;
+
+/** Where a mix-up was seen: graded answers, the tutor chat, or both. Chat sightings are labelled so they never read as grades. */
+function mixupSource(m: DashboardMisconception): string {
+  const parts = [
+    ...(m.evidenceCount > 0 ? [`in your answers ${times(m.evidenceCount)}`] : []),
+    ...(m.chatSignalCount > 0 ? [`noticed in chat ${times(m.chatSignalCount)}`] : []),
+  ];
+  return `${m.conceptName}, ${parts.join(", ")}`;
 }
 
 /** Plain-language reason a concept needs another look. */
@@ -287,9 +298,7 @@ export default async function DashboardPage() {
                         {dashboard.weakAreas.misconceptions.map((m) => (
                           <li key={m.misconceptionId}>
                             {m.description}{" "}
-                            <span className="muted">
-                              ({m.conceptName}, seen {String(m.evidenceCount)} {m.evidenceCount === 1 ? "time" : "times"})
-                            </span>
+                            <span className="muted">({mixupSource(m)})</span>
                           </li>
                         ))}
                       </ul>

@@ -339,6 +339,8 @@ export interface DashboardMisconception {
   conceptName: string;
   description: string;
   evidenceCount: number;
+  /** Times the tutor chat noticed it (soft evidence, never graded). */
+  chatSignalCount: number;
 }
 
 export interface DashboardActivity {

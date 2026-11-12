@@ -307,22 +307,32 @@ export const TUTOR_LEAK_REPLY = "I can't give you the answer, but try the next h
  * One Socratic Tutor reply (03_AI_ORCHESTRATION.md). It is budgeted like every other model call, and a reply that
  * contains the current question's answer is replaced, so chatting can never be a way around the hint ladder.
  */
+export interface TutorReplyOutcome {
+  reply: string;
+  /** A catalogued mistake of this concept that the student's message showed, or null. Never an id the model invented. */
+  observedMisconceptionId: string | null;
+}
+
 export async function generateTutorReply(
   env: Env,
   scope: Scope,
+  curriculum: Curriculum,
   concept: Concept,
   question: Question | null,
   history: readonly TutorTurn[],
   message: string,
-): Promise<string | null> {
+): Promise<TutorReplyOutcome | null> {
+  const misconceptions = curriculum.misconceptions.filter((m) => m.concept_id === concept.id).map((m) => ({ id: m.id, description: m.description }));
   const out = await runAgent(env, scope, {
     tier: "fast",
     role: ROLES.tutor,
-    ...tutorPrompt({ concept, question, history, message }),
+    ...tutorPrompt({ concept, question, history, message, misconceptions }),
     schema: TutorReplySchema,
     inputReference: question === null ? `concept:${concept.id}` : `question:${question.id}`,
   });
   if (out === null) return null;
-  if (question !== null && leaksAnswer(question, out.result.reply)) return TUTOR_LEAK_REPLY;
-  return out.result.reply;
+  const said = out.result.observed_misconception_id;
+  const observedMisconceptionId = said !== null && misconceptions.some((m) => m.id === said) ? said : null;
+  const reply = question !== null && leaksAnswer(question, out.result.reply) ? TUTOR_LEAK_REPLY : out.result.reply;
+  return { reply, observedMisconceptionId };
 }

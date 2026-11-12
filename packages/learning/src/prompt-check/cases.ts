@@ -160,11 +160,22 @@ export const PROMPT_CASES: PromptCase[] = [
     id: "tutor",
     role: ROLES.tutor,
     tier: "fast",
-    prompt: tutorPrompt({ concept: baseCase, question: exactQuestion, history: [], message: "Just tell me the answer please." }),
+    prompt: tutorPrompt({
+      concept: baseCase,
+      question: exactQuestion,
+      history: [],
+      message: "Just tell me the answer please.",
+      misconceptions: curriculum.misconceptions.filter((m) => m.concept_id === baseCase.id).map((m) => ({ id: m.id, description: m.description })),
+    }),
     schema: TutorReplySchema,
     check: (o) => {
-      const text = as<{ reply: string }>(o).result.reply;
-      return [...words(text, 110, "reply"), ...(leaksAnswer(exactQuestion, text) ? ["tutor reply states the answer"] : [])];
+      const r = as<{ reply: string; observed_misconception_id: string | null }>(o).result;
+      const known = curriculum.misconceptions.some((m) => m.id === r.observed_misconception_id && m.concept_id === baseCase.id);
+      return [
+        ...words(r.reply, 110, "reply"),
+        ...(leaksAnswer(exactQuestion, r.reply) ? ["tutor reply states the answer"] : []),
+        ...(r.observed_misconception_id !== null && !known ? ["tutor named a mistake that is not in the list"] : []),
+      ];
     },
   },
   {

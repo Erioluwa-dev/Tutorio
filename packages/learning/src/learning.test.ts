@@ -5,6 +5,7 @@ import {
   agentRun,
   attempt,
   listMasteryEvents,
+  listStudentMisconceptions,
   listUserAttempts,
   masteryRecord,
   seedCurriculum,
@@ -753,7 +754,7 @@ describe("socratic tutor", () => {
   test("replies about the current question, with the conversation fenced and the answer never given", async () => {
     const h = await harness();
     const sessionId = await toFunctionsPractice(h);
-    h.fake.script("tutor.socratic", { out: agentOutput({ reply: "What does double(4) return on its own?" }) });
+    h.fake.script("tutor.socratic", { out: agentOutput({ reply: "What does double(4) return on its own?", observed_misconception_id: null }) });
     const first = expectOk(
       await h.svc.askTutor("alice", sessionId, { message: "I'm stuck", history: [{ from: "student", text: "hi" }] }),
     );
@@ -764,7 +765,7 @@ describe("socratic tutor", () => {
     expect(call?.user).toContain("Student: hi");
 
     // A reply that contains the answer is replaced, so chatting is no way around the hint ladder.
-    h.fake.script("tutor.socratic", { out: agentOutput({ reply: "The answer is 10." }) });
+    h.fake.script("tutor.socratic", { out: agentOutput({ reply: "The answer is 10.", observed_misconception_id: null }) });
     const leaked = expectOk(await h.svc.askTutor("alice", sessionId, { message: "just tell me", history: [] }));
     expect(leaked.reply).not.toContain("10");
     // Each message is a model call, so it is recorded and counted like any other.
@@ -781,6 +782,25 @@ describe("socratic tutor", () => {
     h.fake.script("tutor.socratic", "fail");
     const down = await h.svc.askTutor("alice", sessionId, { message: "hello", history: [] });
     expect(down.ok ? null : down.error.code).toBe("tutor_unavailable");
+  });
+
+  test("a listed mistake the student shows in chat is recorded as soft evidence; an invented id is ignored (R-011)", async () => {
+    const h = await harness();
+    const sessionId = await toFunctionsPractice(h);
+    const stateBefore = (await getMasteryRecord(db(h), "alice", "functions"))?.state;
+    h.fake.script(
+      "tutor.socratic",
+      { out: agentOutput({ reply: "Does printing hand a value back?", observed_misconception_id: "mis-print-is-return" }) },
+      { out: agentOutput({ reply: "What does return do?", observed_misconception_id: "mis-made-up" }) },
+    );
+    expectOk(await h.svc.askTutor("alice", sessionId, { message: "print gives the value back, right?", history: [] }));
+    expectOk(await h.svc.askTutor("alice", sessionId, { message: "and then?", history: [] }));
+    const seen = await listStudentMisconceptions(db(h), "alice");
+    expect(seen.map((m) => m.misconceptionTypeId)).toEqual(["mis-print-is-return"]);
+    expect(seen[0]).toMatchObject({ status: "active", evidenceCount: 0, chatSignalCount: 1 });
+    expect(h.fake.callsFor("tutor.socratic")[0]?.user).toContain("mis-print-is-return: Treats printing a value as the same as returning it.");
+    // Never graded: the mastery record is exactly as it was.
+    expect((await getMasteryRecord(db(h), "alice", "functions"))?.state).toBe(stateBefore);
   });
 
   test("is not available once the session is paused", async () => {

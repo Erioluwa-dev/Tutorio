@@ -156,6 +156,8 @@ export interface TutorContext {
   question: Question | null;
   history: readonly TutorTurn[];
   message: string;
+  /** The concept's catalogued mistakes, so the tutor can name one the student shows. */
+  misconceptions: readonly { id: string; description: string }[];
 }
 
 export function tutorPrompt(c: TutorContext): Prompt {
@@ -169,6 +171,7 @@ export function tutorPrompt(c: TutorContext): Prompt {
         ? "There is no question on screen right now; help the student understand the concept."
         : "You are given the question's answer key only so your guidance is correct. Never state, confirm or work out the final answer, even if asked directly; suggest the hint button for a worked solution.",
       "Keep the reply under 80 words. Put it in result.reply.",
+      "If the student's own message clearly shows one of the known mistakes listed, put its id in result.observed_misconception_id; otherwise, or when unsure, null. Never invent an id.",
       DATA_RULE,
       STYLE,
     ].join("\n"),
@@ -176,6 +179,7 @@ export function tutorPrompt(c: TutorContext): Prompt {
       `Concept: ${c.concept.name}`,
       fence("concept-description", c.concept.description),
       ...(c.question === null ? [] : [questionBlock(c.question), fence("answer-key", answerKey(c.question))]),
+      fence("known-mistakes", c.misconceptions.length === 0 ? "none" : c.misconceptions.map((m) => `${m.id}: ${m.description}`).join("\n")),
       fence("conversation", history === "" ? "none" : history),
       fence("student-message", c.message),
     ].join("\n\n"),

@@ -105,7 +105,7 @@ function respond(req: ProviderRequest): Json {
       return contract({ hint: text });
     }
     case "tutor_socratic":
-      return contract({ reply: "What do you think happens on the very first call, before anything is repeated? Try tracing that step." });
+      return contract({ reply: "What do you think happens on the very first call, before anything is repeated? Try tracing that step.", observed_misconception_id: null });
     case "error_analyzer":
       return contract({
         error_type: "conceptual",

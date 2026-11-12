@@ -31,7 +31,13 @@ export const TeacherHintSchema = contract(z.object({ hint: z.string().min(1) }))
 export type TeacherHint = z.infer<typeof TeacherHintSchema>;
 
 /** One Socratic Tutor turn: a guiding reply, never the answer (see 03_AI_ORCHESTRATION.md). */
-export const TutorReplySchema = contract(z.object({ reply: z.string().min(1) }));
+export const TutorReplySchema = contract(
+  z.object({
+    reply: z.string().min(1),
+    /** A listed mistake the student's own message clearly shows (R-011), or null. Checked against the catalogue in code. */
+    observed_misconception_id: z.string().nullable(),
+  }),
+);
 export type TutorReply = z.infer<typeof TutorReplySchema>;
 
 /** Per-criterion verdicts only: the grade itself is computed in code by `gradeFromRubric`. */
