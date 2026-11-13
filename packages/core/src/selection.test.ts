@@ -10,6 +10,17 @@ describe("selectQuestion", () => {
     expect(selectQuestion({ ...base, purpose: "practice", seenQuestionIds: ["bc-1", "bc-2"] })?.id).toBe("bc-3");
   });
 
+  test("with a target difficulty, practice picks the closest unseen question, easier first on ties", () => {
+    expect(selectQuestion({ ...base, purpose: "practice", targetDifficulty: 2 })?.id).toBe("bc-3");
+    expect(selectQuestion({ ...base, purpose: "practice", targetDifficulty: 5 })?.id).toBe("bc-t");
+    expect(selectQuestion({ ...base, purpose: "practice", targetDifficulty: 1 })?.id).toBe("bc-1");
+  });
+
+  test("the target never overrides the retry and transfer constraints", () => {
+    expect(selectQuestion({ ...base, purpose: "retry", seenVariantGroups: ["bc-c"], targetDifficulty: 2 })?.id).toBe("bc-4");
+    expect(selectQuestion({ ...base, purpose: "transfer", targetDifficulty: 1 })?.id).toBe("bc-t");
+  });
+
   test("practice returns null when everything is seen", () => {
     const all = curriculum.questions.map((q) => q.id);
     expect(selectQuestion({ ...base, purpose: "practice", seenQuestionIds: all })).toBeNull();

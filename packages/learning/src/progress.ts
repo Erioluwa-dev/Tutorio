@@ -159,11 +159,12 @@ export function pickQuestion(
   purpose: "practice" | "retry" | "transfer",
   seen: { ids: string[]; groups: string[] },
   excludedTemplateIds: ReadonlySet<string> = new Set(),
+  targetDifficulty?: number,
 ): Question | null {
   const nonTransfer: Curriculum = { ...curriculum, questions: curriculum.questions.filter((q) => !q.is_transfer) };
   const excluded = [...excludedTemplateIds];
   const pick = (c: Curriculum, p: SelectionPurpose): Question | null =>
-    selectQuestion({ curriculum: c, conceptId, purpose: p, seenQuestionIds: seen.ids, seenVariantGroups: seen.groups, excludedTemplateIds: excluded });
+    selectQuestion({ curriculum: c, conceptId, purpose: p, seenQuestionIds: seen.ids, seenVariantGroups: seen.groups, excludedTemplateIds: excluded, targetDifficulty });
   switch (purpose) {
     case "practice":
       return pick(nonTransfer, "practice");

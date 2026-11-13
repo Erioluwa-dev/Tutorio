@@ -2,16 +2,8 @@ import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { friendlyMessage } from "@/lib/learning-actions";
 import { getAuth, getLearning } from "@/lib/server";
-import type { SessionView } from "@tutorio/learning";
 import { SessionViewSwitch } from "./views";
 import { SessionFailed } from "./views/session-failed";
-import { TutorChat } from "./views/tutor-chat";
-
-// Steps with a concept on screen and nothing being graded; the service enforces the same rule.
-const TUTOR_VIEWS = new Set<SessionView["kind"]>(["teaching", "practice_question", "feedback", "reteach", "prerequisite_check"]);
-
-const tutorKey = (view: SessionView): string =>
-  [view.kind, view.conceptName, "question" in view ? view.question.id : ""].join(":");
 
 export const dynamic = "force-dynamic";
 
@@ -24,12 +16,5 @@ export default async function LearnPage({ params }: { params: Promise<{ sessionI
     if (result.error.code === "not_found") notFound();
     return <SessionFailed message={friendlyMessage(result.error.code)} />;
   }
-  const view = result.value;
-  return (
-    <>
-      <SessionViewSwitch view={view} />
-      {/* Keyed by step, so a new screen starts a new conversation about what is on it. */}
-      {TUTOR_VIEWS.has(view.kind) && view.context.mode !== "review" && <TutorChat key={tutorKey(view)} sessionId={sessionId} conceptName={view.conceptName} />}
-    </>
-  );
+  return <SessionViewSwitch view={result.value} />;
 }

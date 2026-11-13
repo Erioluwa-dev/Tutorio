@@ -7,6 +7,7 @@ import { MasteryBadge } from "../../_components/mastery-badge";
 import { Breadcrumbs, ProgressMeter } from "../../_components/page-chrome";
 import { StartReviewForm } from "../../_components/start-review-form";
 import { StartSessionForm } from "../../_components/start-session-form";
+import { StrengthMeter } from "../../_components/progression";
 
 export const dynamic = "force-dynamic";
 
@@ -40,23 +41,26 @@ function Target({ course }: { course: CourseDetail }) {
   return <>Target date {when}: {course.daysToTarget} {course.daysToTarget === 1 ? "day" : "days"} left.</>;
 }
 
-function ConceptCard({ course, concept }: { course: CourseDetail; concept: CourseConcept }) {
-  const queuePlace = course.queue.indexOf(concept.conceptId);
+/** One stop on the course map: where it stands, how strong it is, and the one thing to do with it. */
+function ConceptNode({ course, concept, isNext }: { course: CourseDetail; concept: CourseConcept; isNext: boolean }) {
+  const classes = ["concept-node", concept.status === "needs_prerequisite" ? "blocked" : "", isNext ? "next" : ""].filter(Boolean).join(" ");
   return (
-    <li className="card" id={`concept-${concept.conceptId}`}>
-      <div className="card-row">
-        <h3>
-          <Link href={`/courses/${course.courseId}/concepts/${concept.conceptId}`}>{concept.name}</Link>
-        </h3>
-        <MasteryBadge state={concept.state} />
+    <li className={classes} id={`concept-${concept.conceptId}`} data-state={concept.state}>
+      <span className="dot" aria-hidden="true" />
+      <div>
+        <div className="card-row">
+          <h3>
+            <Link href={`/courses/${course.courseId}/concepts/${concept.conceptId}`}>{concept.name}</Link>
+          </h3>
+          <MasteryBadge state={concept.state} />
+        </div>
+        <p className="muted">
+          {isNext ? "Up next · " : ""}
+          {statusText(concept)}
+          {concept.nextReviewAt !== null ? ` · next review ${day(concept.nextReviewAt)}` : ""}
+        </p>
+        {concept.strength !== null ? <StrengthMeter value={concept.strength} label="Strength" /> : <p className="muted">{concept.evidenceSentence}</p>}
       </div>
-      <p className="muted">
-        {statusText(concept)}
-        {queuePlace >= 0 && concept.status !== "done" ? ` · Up next: ${String(queuePlace + 1)}` : ""}
-        {concept.prerequisites.length > 0 && concept.status !== "needs_prerequisite" ? ` · Builds on ${concept.prerequisites.join(", ")}` : ""}
-      </p>
-      <p>{concept.evidenceSentence}</p>
-      {concept.nextReviewAt !== null && <p className="muted">Next review {day(concept.nextReviewAt)}.</p>}
       <div className="actions">
         {concept.sessionId !== null ? (
           <Link className="button small" href={`/learn/${concept.sessionId}`}>
@@ -69,13 +73,10 @@ function ConceptCard({ course, concept }: { course: CourseDetail; concept: Cours
             courseId={course.courseId}
             conceptId={concept.conceptId}
             label={concept.status === "done" ? "Practise again" : concept.status === "needs_prerequisite" ? "Start anyway" : "Start"}
-            secondary={concept.status === "done" || concept.status === "needs_prerequisite"}
+            secondary={!isNext}
             small
           />
         )}
-        <Link className="button secondary small" href={`/courses/${course.courseId}/concepts/${concept.conceptId}`}>
-          Evidence and notes
-        </Link>
       </div>
     </li>
   );
@@ -88,12 +89,18 @@ export default async function CoursePage({ params }: { params: Promise<{ courseI
   const course = await getLearning().getCourseDetail(session.user.id, courseId);
   if (course === null) notFound();
   const rec = course.recommended;
-  const names = new Map(course.concepts.map((c) => [c.conceptId, c.name]));
   const queue = course.queue.filter((id) => course.concepts.find((c) => c.conceptId === id)?.status !== "done");
+  const byId = new Map(course.concepts.map((c) => [c.conceptId, c]));
+  const upNext = queue.map((id) => byId.get(id)).filter((c): c is CourseConcept => c !== undefined && c.status !== "needs_prerequisite");
+  const groups = [
+    { title: "Up next", items: upNext },
+    { title: "Unlocks after its foundations", items: course.concepts.filter((c) => c.status === "needs_prerequisite") },
+    { title: "Done for now", items: course.concepts.filter((c) => c.status === "done") },
+  ];
 
   return (
-    <>
-      <Breadcrumbs items={[{ label: "Dashboard", href: "/dashboard" }, { label: course.title }]} />
+    <div className="wide-page course-page">
+      <Breadcrumbs items={[{ label: "Today", href: "/dashboard" }, { label: course.title }]} />
       <h1>{course.title}</h1>
       <section aria-labelledby="progress-heading">
         <h2 id="progress-heading" className="sr-only">
@@ -149,33 +156,27 @@ export default async function CoursePage({ params }: { params: Promise<{ courseI
         </section>
       )}
 
-      <section aria-labelledby="queue-heading">
-        <h2 id="queue-heading">Study queue</h2>
-        {queue.length === 0 ? (
-          <p>Every concept is proficient or mastered. Reviews will appear here when they are due.</p>
-        ) : (
-          <ol>
-            {queue.map((id) => (
-              <li key={id}>
-                <a href={`#concept-${id}`}>{names.get(id) ?? id}</a>
-              </li>
-            ))}
-          </ol>
+      <section aria-labelledby="path-heading">
+        <h2 id="path-heading">Your path</h2>
+        {queue.length === 0 && <p>Every concept is proficient or mastered. Reviews will appear here when they are due.</p>}
+        {groups.map(
+          (g) =>
+            g.items.length > 0 && (
+              <div key={g.title}>
+                <h3>{g.title}</h3>
+                <ol className="concept-map">
+                  {g.items.map((c) => (
+                    <ConceptNode key={c.conceptId} course={course} concept={c} isNext={c.conceptId === queue[0]} />
+                  ))}
+                </ol>
+              </div>
+            ),
         )}
-      </section>
-
-      <section aria-labelledby="concepts-heading">
-        <h2 id="concepts-heading">Concepts</h2>
-        <ul className="cards">
-          {course.concepts.map((c) => (
-            <ConceptCard key={c.conceptId} course={course} concept={c} />
-          ))}
-        </ul>
       </section>
 
       <p>
         <Link href={`/courses/${course.courseId}/materials`}>Your notes and materials for this course</Link>
       </p>
-    </>
+    </div>
   );
 }

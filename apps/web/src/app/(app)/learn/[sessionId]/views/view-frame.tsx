@@ -3,33 +3,43 @@ import type { ReactNode } from "react";
 import type { SessionView } from "@tutorio/learning";
 import { pauseAction } from "@/app/actions";
 import { MasteryBadge } from "../../../_components/mastery-badge";
-import { Breadcrumbs, ProgressMeter } from "../../../_components/page-chrome";
+import { ProgressMeter } from "../../../_components/page-chrome";
 import { StepButton } from "../../../_components/step-button";
+import { TutorChat } from "./tutor-chat";
+import { SessionMenu } from "./session-menu";
+import { WhyThis } from "./why-this";
+
+// Steps with a concept on screen and nothing being graded; the service enforces the same rule.
+const TUTOR_VIEWS = new Set<SessionView["kind"]>(["teaching", "practice_question", "feedback", "reteach", "prerequisite_check"]);
+
+const tutorKey = (view: SessionView): string => [view.kind, view.conceptName, "question" in view ? view.question.id : ""].join(":");
 
 function Position({ view }: { view: SessionView }) {
   const { progress } = view;
   if (progress.diagnostic !== null) {
     return (
-      <ProgressMeter value={progress.diagnostic.current} max={progress.diagnostic.total} label="Progress through the starting check">
+      <div className="session-progress">
+        <ProgressMeter value={progress.diagnostic.current} max={progress.diagnostic.total} label="Progress through the starting check" />
         <span>
           Question {progress.diagnostic.current} of {progress.diagnostic.total}
         </span>
-      </ProgressMeter>
+      </div>
     );
   }
   if (progress.review !== null) {
     return (
-      <ProgressMeter value={progress.review.current} max={progress.review.total} label="Progress through the review">
+      <div className="session-progress">
+        <ProgressMeter value={progress.review.current} max={progress.review.total} label="Progress through the review" />
         <span>
           Review {progress.review.current} of {progress.review.total}
         </span>
-      </ProgressMeter>
+      </div>
     );
   }
   return (
-    <div className="context-meta">
+    <div className="session-progress">
       <MasteryBadge state={progress.masteryState} />
-      <span className="muted">
+      <span>
         Concept {progress.concept.position} of {progress.concept.total}
       </span>
     </div>
@@ -37,31 +47,37 @@ function Position({ view }: { view: SessionView }) {
 }
 
 /**
- * Chrome shared by every learning screen: breadcrumbs, the context bar that always answers "what am I learning,
- * why, and what comes next", any budget notice, and the pause control. Built from state alone, never agent output.
+ * Chrome shared by every learning screen, built from state alone, never agent output.
+ * Top bar: where you are, the stage, progress, and an overflow menu for leaving. Stage: the one thing to do now.
+ * Rail (beside the stage on desktop, under it on mobile): why this step, step-specific help, and the tutor.
  */
-export function ViewFrame({ view, children }: { view: SessionView; children: ReactNode }) {
+export function ViewFrame({ view, children, rail }: { view: SessionView; children: ReactNode; rail?: ReactNode }) {
   const { context } = view;
+  const showTutor = TUTOR_VIEWS.has(view.kind) && context.mode !== "review";
   return (
-    <>
-      <Breadcrumbs
-        items={[
-          { label: "Dashboard", href: "/dashboard" },
-          { label: context.courseTitle, href: `/courses/${view.courseId}` },
-          { label: context.mode === "review" ? "Review" : view.conceptName },
-        ]}
-      />
-      <header className="context-bar" aria-labelledby="session-title">
-        <p className="stage">{context.stage}</p>
-        <h1 id="session-title">{view.conceptName}</h1>
-        <dl>
-          <dt>Learning</dt>
-          <dd>{context.learning}</dd>
-          <dt>Why</dt>
-          <dd>{context.why}</dd>
-          <dt>Next</dt>
-          <dd>{context.next}</dd>
-        </dl>
+    <div className="session-shell">
+      <header className="session-top" aria-labelledby="session-title">
+        <div className="session-top-row">
+          <div className="session-where">
+            <Link href={`/courses/${view.courseId}`}>
+              <span aria-hidden="true">← </span>
+              {context.courseTitle}
+            </Link>
+            <h1 id="session-title">{context.mode === "review" ? "Review" : view.conceptName}</h1>
+          </div>
+          <span className="stage-pill">{context.stage}</span>
+          <SessionMenu>
+              {view.allowedActions.includes("pause") && (
+                <StepButton secondary action={pauseAction.bind(null, view.sessionId)} label="Pause and come back later" pendingLabel="Pausing..." />
+              )}
+              <Link className="button secondary" href={`/learn/${view.sessionId}/summary`}>
+                Session summary
+              </Link>
+              <Link className="button tertiary" href="/dashboard">
+                Back to today
+              </Link>
+          </SessionMenu>
+        </div>
         <Position view={view} />
       </header>
       {view.budgetExceeded && (
@@ -70,15 +86,14 @@ export function ViewFrame({ view, children }: { view: SessionView; children: Rea
           material instead.
         </p>
       )}
-      {children}
-      <div className="actions no-print">
-        {view.allowedActions.includes("pause") && (
-          <StepButton secondary action={pauseAction.bind(null, view.sessionId)} label="Pause and come back later" pendingLabel="Pausing..." />
-        )}
-        <Link className="button secondary" href={`/learn/${view.sessionId}/summary`}>
-          Session summary
-        </Link>
+      <div className="session-grid">
+        <div className="session-stage">{children}</div>
+        <aside className="session-rail no-print" aria-label="Help for this step">
+          <WhyThis stage={context.stage} learning={context.learning} why={context.why} next={context.next} />
+          {rail}
+          {showTutor && <TutorChat key={tutorKey(view)} sessionId={view.sessionId} conceptName={view.conceptName} />}
+        </aside>
       </div>
-    </>
+    </div>
   );
 }

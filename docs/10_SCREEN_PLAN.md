@@ -19,7 +19,7 @@ Planning only, no code. Builds on `05_UX_SPEC.md`. Screens are listed in the ord
 ## Screen inventory
 
 ### 1. Landing — `/`
-Promise and entry. Keep as is; sign-up and sign-in calls to action.
+Promise and entry, shown rather than claimed (R-003): hero with the real practice frame, the six-step session, a public three-question check that names the starting point, a mastery evidence card, an honesty block, FAQ, and sign-up and sign-in calls to action.
 
 ### 2. Auth — `/sign-in`, `/sign-up`
 Email and password, inline errors, redirect to dashboard. No change.

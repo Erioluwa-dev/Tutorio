@@ -74,8 +74,8 @@ Student should always know:
 - why they are doing it
 - what happens next
 
-### No fake gamification
-Use progress to communicate real evidence, not arbitrary points.
+### Gamified, but only with evidence
+Progress should be motivating enough to bring learners back daily, and every reward must point at real learning. Streaks count days with a solo correct answer, never logins. Milestones need real mastery. Strength meters come from the learner model and fade without practice, so reviews feel timely rather than arbitrary. No points, XP or level-ups for activity, clicks or time spent.
 
 ---
 

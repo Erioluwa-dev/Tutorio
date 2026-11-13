@@ -714,12 +714,12 @@ const questions: Question[] = [
   }),
   q({
     id: "tree-calls-1", concept: "tree-recursion", difficulty: 4, answer: "9",
-    prompt: `Using the same fib function, how many times is fib called in total, including the first call fib(4)?\n\n${py(TREE_FIB)}`,
+    prompt: `Using this fib function, how many times is fib called in total, including the first call fib(4)?\n\n${py(TREE_FIB)}`,
     hints: ["Draw the calls as a tree.", "Every call except the base cases makes two more calls."],
   }),
   q({
     id: "tree-calls-2", concept: "tree-recursion", difficulty: 4, answer: "b",
-    prompt: "As n grows, how does the number of calls made by the naive recursive fib(n) above grow?",
+    prompt: `As n grows, how does the number of calls made by this naive recursive fib(n) grow?\n\n${py(TREE_FIB)}`,
     options: [["a", "Linearly: about n calls"], ["b", "Exponentially: the count multiplies by a constant factor each time n increases by 1"], ["c", "Quadratically: about n squared calls"], ["d", "It stays constant"]],
     hints: ["Each call makes two more calls instead of one.", "Compare the call counts for fib(3), fib(4) and fib(5)."],
   }),

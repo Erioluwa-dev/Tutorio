@@ -11,7 +11,7 @@ export function DiagnosticQuestion({ view }: { view: DiagnosticQuestionView }) {
         key={view.question.id}
         sessionId={view.sessionId}
         question={view.question}
-        canHint={false}
+        allowWorking={false}
       />
     </ViewFrame>
   );

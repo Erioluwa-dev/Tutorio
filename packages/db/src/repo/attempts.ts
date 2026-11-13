@@ -59,6 +59,8 @@ export async function listMasteryAttempts(db: Db, userId: string, conceptId: str
       isTransfer: question.isTransfer,
       verificationTier: question.verificationTier,
       createdAt: attempt.createdAt,
+      confidence: attempt.selfReportedConfidence,
+      difficulty: question.difficulty,
     })
     .from(attempt)
     .innerJoin(question, eq(question.id, attempt.questionId))
@@ -73,6 +75,8 @@ export async function listMasteryAttempts(db: Db, userId: string, conceptId: str
     is_transfer: r.isTransfer,
     verification_tier: r.verificationTier,
     created_at: r.createdAt.toISOString(),
+    self_reported_confidence: r.confidence,
+    difficulty: r.difficulty,
   }));
 }
 

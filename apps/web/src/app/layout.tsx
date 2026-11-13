@@ -23,16 +23,21 @@ export const metadata: Metadata = {
   description: "Don't just get an explanation. Get to the point where you can actually do it.",
 };
 
+// Runs before first paint so a chosen theme never flashes the other one; storage can throw in private modes.
+const THEME_BOOT = `try{var t=localStorage.getItem("tutorio-theme");if(t==="light"||t==="dark")document.documentElement.dataset.theme=t}catch(e){}`;
+
+// Each route renders its own <main id="main">, so app chrome can sit outside it.
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
-    <html lang="en" className={`${display.variable} ${sans.variable}`}>
+    <html lang="en" className={`${display.variable} ${sans.variable}`} suppressHydrationWarning>
+      <head>
+        <script dangerouslySetInnerHTML={{ __html: THEME_BOOT }} />
+      </head>
       <body>
         <a className="skip-link" href="#main">
           Skip to main content
         </a>
-        <main id="main" tabIndex={-1}>
-          {children}
-        </main>
+        {children}
       </body>
     </html>
   );

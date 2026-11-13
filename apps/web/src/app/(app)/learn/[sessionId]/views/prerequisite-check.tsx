@@ -12,7 +12,7 @@ export function PrerequisiteCheck({ view }: { view: PrerequisiteCheckView }) {
         Your level there so far: <MasteryBadge state={view.prerequisite.masteryState} />
       </p>
       {view.reason !== "" && <p>{view.reason}</p>}
-      <div className="actions">
+      <div className="actions action-bar">
         <StepButton action={continueAction.bind(null, view.sessionId)} label={`Review ${view.prerequisite.name}`} pendingLabel="Preparing..." />
       </div>
     </ViewFrame>

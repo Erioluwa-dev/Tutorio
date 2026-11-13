@@ -1,5 +1,6 @@
 import {
   daysUntil,
+  estimateLearner,
   evidenceSentence,
   explainNextAction,
   remainingGaps,
@@ -95,6 +96,7 @@ export async function courseDetailView(env: Env, userId: string, courseId: strin
       evidenceSentence: evidenceSentence(summarizeEvidence(attempts)),
       nextReviewAt: records.find((r) => r.conceptId === c.id)?.nextReviewAt?.toISOString() ?? null,
       sessionId: open?.id ?? null,
+      strength: estimateLearner(attempts, env.now().toISOString()).shownStrength,
     });
   }
 

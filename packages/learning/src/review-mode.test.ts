@@ -157,7 +157,11 @@ describe("review mode (G-013)", () => {
     expect(summary.results[0]?.result.verdict).toBe("missed");
     expect(summary.results[0]?.result.detail).toContain("One miss does not lower your level");
     expect((await listUserAttempts(s.db, "alice")).some((a) => a.questionId === q.id && a.outcome === "incorrect")).toBe(true);
-    // Still due: the concept comes back for another review while fresh questions remain.
+    // A missed review is a lapse: not asked again in the same sitting, back the next day while fresh questions remain (R-006).
+    expect((await s.svc.getDashboard("alice")).dueReviews).toEqual([]);
+    // Attempts carry the database's own timestamp, so step the fake clock from the miss itself.
+    const miss = (await listUserAttempts(s.db, "alice")).find((a) => a.questionId === q.id);
+    s.clock.at = (miss?.createdAt.getTime() ?? T0) + 1.1 * DAY;
     expect((await s.svc.getDashboard("alice")).dueReviews.map((d) => d.conceptId)).toEqual(["base-case"]);
   });
 

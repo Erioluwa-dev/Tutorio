@@ -1,5 +1,11 @@
 import {
+  calibrate,
+  computeDailyGoal,
+  computeMilestones,
+  computeStreak,
   createSession as newSessionState,
+  estimateLearner,
+  targetDifficulty,
   firstInvalidStep,
   gradeAnswer,
   gradeWorking,
@@ -26,6 +32,7 @@ import {
   getSession,
   getStudyNote as loadStudyNote,
   listCourses,
+  listMasteryAttempts,
   listMasteryEvents,
   listMasteryRecords,
   listRecommendations,
@@ -38,6 +45,7 @@ import {
   resolveConceptMisconceptions,
   saveSessionState,
   upsertStudentMisconception,
+  type AttemptDetail,
   type Db,
   type StoredSession,
 } from "@tutorio/db";
@@ -145,6 +153,22 @@ const DONT_KNOW_GRADE: FreeTextGrade & { gradedBy: "deterministic" } = {
 const EXPLAIN_CLAIM_MS = 60_000;
 const EXPLAIN_POLL_MS = 250;
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
+
+/** An attempt row in the shape the core rules read, keeping its concept for grouping. */
+function toMasteryAttempt(a: AttemptDetail): MasteryAttempt & { concept_id: string } {
+  return {
+    id: a.id,
+    concept_id: a.conceptId,
+    outcome: a.outcome,
+    max_hint_level: a.maxHintLevel,
+    variant_group: a.variantGroup,
+    is_transfer: a.isTransfer,
+    created_at: a.createdAt.toISOString(),
+    verification_tier: a.verificationTier,
+    self_reported_confidence: a.selfReportedConfidence,
+    difficulty: a.difficulty,
+  };
+}
 
 export function createLearningService(opts: LearningServiceOptions): LearningService {
   const { db } = opts;
@@ -281,11 +305,13 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     purpose: "practice" | "retry" | "transfer",
     seen: { ids: string[]; groups: string[] },
   ): Promise<Question | null> {
-    const q = pickQuestion(ctx.curriculum, conceptId, purpose, seen, ctx.retiredTemplateIds);
+    // Aim each question at the level this learner is likely, but not certain, to get right.
+    const target = targetDifficulty(estimateLearner(await listMasteryAttempts(db, scope.userId, conceptId), env.now().toISOString()));
+    const q = pickQuestion(ctx.curriculum, conceptId, purpose, seen, ctx.retiredTemplateIds, target);
     if (q !== null || ctx.curriculum.status !== "generated") return q;
     if ((await topUpConcept(env, scope, ctx.curriculum, conceptId)) === 0) return null;
     const fresh = await env.curriculum(ctx.curriculum.slug);
-    return fresh === null ? null : pickQuestion(fresh, conceptId, purpose, seen, ctx.retiredTemplateIds);
+    return fresh === null ? null : pickQuestion(fresh, conceptId, purpose, seen, ctx.retiredTemplateIds, target);
   }
 
   /**
@@ -1084,6 +1110,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     c: Awaited<ReturnType<typeof listCourses>>[number],
     cur: Curriculum | undefined,
     stateOf: (conceptId: string) => DashboardCourse["mastery"][number]["state"],
+    strengthOf: (conceptId: string) => number | null,
   ): Promise<DashboardCourse> {
     const mastery: DashboardCourse["mastery"] = [];
     for (const k of cur?.concepts ?? []) {
@@ -1092,6 +1119,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
         conceptId: k.id,
         name: k.name,
         state: stateOf(k.id),
+        strength: strengthOf(k.id),
         latestEvent:
           last === undefined
             ? null
@@ -1121,10 +1149,20 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     if (c === undefined) return null;
     const records = await listMasteryRecords(db, userId);
     const cur = (await env.curriculum(c.curriculumSlug)) ?? undefined;
-    return dashboardCourse(userId, c, cur, (id) => records.find((r) => r.conceptId === id)?.state ?? "UNKNOWN");
+    const strengthOf = await strengthLookup(userId);
+    return dashboardCourse(userId, c, cur, (id) => records.find((r) => r.conceptId === id)?.state ?? "UNKNOWN", strengthOf);
   }
 
-  async function getDashboard(userId: string): Promise<Dashboard> {
+  /** Learner-model strength per concept as of now, from one read of the learner's attempts. */
+  async function strengthLookup(userId: string, attempts?: ReturnType<typeof toMasteryAttempt>[]): Promise<(conceptId: string) => number | null> {
+    const now = env.now().toISOString();
+    const all = attempts ?? (await listUserAttempts(db, userId)).map(toMasteryAttempt);
+    const byConcept = new Map<string, ReturnType<typeof toMasteryAttempt>[]>();
+    for (const a of all) byConcept.set(a.concept_id, [...(byConcept.get(a.concept_id) ?? []), a]);
+    return (conceptId) => estimateLearner(byConcept.get(conceptId) ?? [], now).shownStrength;
+  }
+
+  async function getDashboard(userId: string, utcOffsetMinutes = 0): Promise<Dashboard> {
     const courses = await listCourses(db, userId);
     const records = await listMasteryRecords(db, userId);
     const seen = await seenQuestions(db, userId);
@@ -1157,10 +1195,25 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
       }
     }
 
+    const now = env.now().toISOString();
+    const allAttempts = (await listUserAttempts(db, userId)).map(toMasteryAttempt);
+    const strengthOf = await strengthLookup(userId, allAttempts);
+
     const dashCourses: Dashboard["courses"] = [];
     for (const c of courses) {
-      dashCourses.push(await dashboardCourse(userId, c, curricula.get(c.curriculumSlug), stateOf));
+      dashCourses.push(await dashboardCourse(userId, c, curricula.get(c.curriculumSlug), stateOf, strengthOf));
     }
+    const streak = computeStreak(allAttempts, now, utcOffsetMinutes);
+    const progress: Dashboard["progress"] = {
+      streak,
+      dailyGoal: computeDailyGoal(allAttempts, now, dueReviews.length, utcOffsetMinutes),
+      milestones: computeMilestones({
+        attempts: allAttempts,
+        streak,
+        courses: dashCourses.map((c) => ({ courseId: c.courseId, title: c.title, states: c.mastery.map((m) => m.state) })),
+      }),
+      calibrationAdvice: calibrate(allAttempts).advice,
+    };
 
     const weakConcepts: Dashboard["weakAreas"]["concepts"] = [];
     const seenConcepts = new Set<string>();
@@ -1199,6 +1252,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     const recommendedCurriculum = [...curricula.values()].find((cur) => cur.concepts.some((k) => k.id === latest?.conceptId));
     const mastery: MasteryMap = Object.fromEntries(records.map((r) => [r.conceptId, r.state]));
     return {
+      progress,
       courses: dashCourses,
       dueReviews,
       weakAreas: { concepts: weakConcepts, misconceptions },

@@ -1,7 +1,9 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import type { ReactNode } from "react";
+import { isAdmin } from "@/lib/admin";
 import { getAuth } from "@/lib/server";
+import { AppBar } from "./_components/app-bar";
 
 export const dynamic = "force-dynamic";
 
@@ -9,5 +11,12 @@ export const dynamic = "force-dynamic";
 export default async function AppLayout({ children }: { children: ReactNode }) {
   const session = await getAuth().api.getSession({ headers: await headers() });
   if (!session) redirect("/sign-in");
-  return <>{children}</>;
+  return (
+    <>
+      <AppBar showAdmin={isAdmin(session.user.email, process.env)} />
+      <main id="main" tabIndex={-1}>
+        {children}
+      </main>
+    </>
+  );
 }

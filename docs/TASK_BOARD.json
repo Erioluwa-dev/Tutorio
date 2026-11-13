@@ -689,6 +689,117 @@
       "title": "Reproducible browser run-through of the whole loop with screenshots"
     },
     {
+      "id": "R-001",
+      "owner": "builder",
+      "phase": 3.9,
+      "depends_on": [],
+      "status": "done",
+      "title": "Semantic design tokens, dark mode and button hierarchy"
+    },
+    {
+      "id": "R-002",
+      "owner": "builder",
+      "phase": 3.9,
+      "depends_on": [
+        "R-001"
+      ],
+      "status": "done",
+      "title": "Mobile-first session shell with a desktop rail"
+    },
+    {
+      "id": "R-003",
+      "owner": "builder",
+      "phase": 3.9,
+      "depends_on": [
+        "R-001"
+      ],
+      "status": "done",
+      "title": "Landing rebuild with a public three-question check"
+    },
+    {
+      "id": "R-004",
+      "owner": "builder",
+      "phase": 3.9,
+      "depends_on": [],
+      "status": "done",
+      "title": "Learner model: knowledge tracing and memory stability"
+    },
+    {
+      "id": "R-005",
+      "owner": "builder",
+      "phase": 3.9,
+      "depends_on": [
+        "R-004"
+      ],
+      "status": "done",
+      "title": "Difficulty targeting in question selection"
+    },
+    {
+      "id": "R-006",
+      "owner": "builder",
+      "phase": 3.9,
+      "depends_on": [],
+      "status": "done",
+      "title": "A missed review shortens the next interval"
+    },
+    {
+      "id": "R-007",
+      "owner": "builder",
+      "phase": 3.9,
+      "depends_on": [
+        "R-004"
+      ],
+      "status": "done",
+      "title": "Evidence-based progression: streak, daily goal, milestones"
+    },
+    {
+      "id": "R-008",
+      "owner": "builder",
+      "phase": 3.9,
+      "depends_on": [
+        "R-004"
+      ],
+      "status": "done",
+      "title": "Confidence calibration feedback"
+    },
+    {
+      "id": "R-009",
+      "owner": "builder",
+      "phase": 3.9,
+      "depends_on": [
+        "R-002",
+        "R-007"
+      ],
+      "status": "done",
+      "title": "Today dashboard and course map"
+    },
+    {
+      "id": "R-010",
+      "owner": "builder",
+      "phase": 3.9,
+      "depends_on": [
+        "R-004"
+      ],
+      "status": "todo",
+      "title": "Faded worked-example path for new concepts"
+    },
+    {
+      "id": "R-011",
+      "owner": "builder",
+      "phase": 3.9,
+      "depends_on": [],
+      "status": "todo",
+      "title": "Tutor chat records soft misconception evidence"
+    },
+    {
+      "id": "R-012",
+      "owner": "builder",
+      "phase": 3.9,
+      "depends_on": [],
+      "status": "todo",
+      "title": "Teaching-quality bench"
+    },
+    {
       "id": "H-006",
       "owner": "scout",
       "phase": 4,

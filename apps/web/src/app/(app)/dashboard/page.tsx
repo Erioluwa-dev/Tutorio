@@ -1,24 +1,18 @@
 import Link from "next/link";
-import { headers } from "next/headers";
+import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
-import type { AttemptOutcome, Dashboard, DashboardCourse, DashboardDueReview } from "@tutorio/learning";
-import { isAdmin } from "@/lib/admin";
+import type { Dashboard, DashboardCourse, DashboardDueReview } from "@tutorio/learning";
 import { getAuth, getLearning } from "@/lib/server";
 import { MasteryBadge } from "../_components/mastery-badge";
 import { ProgressMeter } from "../_components/page-chrome";
+import { GoalStat, Milestones, StreakStat, StrengthMeter } from "../_components/progression";
+import { parseTzOffset, TZ_COOKIE } from "../_components/timezone-cookie";
 import { StartCourseForm } from "../_components/start-course-form";
 import { StartReviewForm } from "../_components/start-review-form";
 import { StartSessionForm } from "../_components/start-session-form";
 import { SignOutButton } from "./sign-out-button";
 
 export const dynamic = "force-dynamic";
-
-const OUTCOMES: Record<AttemptOutcome, string> = {
-  correct: "Correct",
-  partially_correct: "Partly correct",
-  incorrect: "Not yet correct",
-  insufficient_evidence: "Could not be graded",
-};
 
 const ACTIONS: Record<string, string> = {
   teach: "Learn",
@@ -129,11 +123,12 @@ function CourseCard({ course }: { course: DashboardCourse }) {
           {finished} of {course.mastery.length} concepts proficient or mastered{left !== null ? ` · ${left}` : ""}
         </p>
       </ProgressMeter>
-      <ul className="plain">
+      <ul className="plain concept-strengths">
         {course.mastery.map((m) => (
           <li key={m.conceptId} className="card-row">
             <Link href={`/courses/${course.courseId}/concepts/${m.conceptId}`}>{m.name}</Link>
             <MasteryBadge state={m.state} />
+            {m.strength !== null && <StrengthMeter value={m.strength} label={m.name} />}
           </li>
         ))}
       </ul>
@@ -159,25 +154,23 @@ export default async function DashboardPage() {
   if (!session) redirect("/sign-in");
   let dashboard: Dashboard | null = null;
   try {
-    dashboard = await getLearning().getDashboard(session.user.id);
+    dashboard = await getLearning().getDashboard(session.user.id, parseTzOffset((await cookies()).get(TZ_COOKIE)?.value));
   } catch (e) {
     // Logged without student data; the page shows a retry instead of the generic error screen.
     console.error(JSON.stringify({ event: "dashboard.load_failed", message: e instanceof Error ? e.message : "unknown" }));
   }
 
   return (
-    <>
-      <nav aria-label="Account" className="links page-head">
-        <span className="links">
-          <Link href="/courses/new">Start a new course</Link>
-          <Link href="/review">Reviews</Link>
-        </span>
-        <span className="links">
-          <Link href="/settings">Settings</Link>
-          {isAdmin(session.user.email, process.env) && <Link href="/admin">Admin</Link>}
-        </span>
-      </nav>
-      <h1>Welcome, {session.user.name}</h1>
+    <div className="wide-page today">
+      <div className="page-head">
+        <div>
+          <p className="eyebrow">Today</p>
+          <h1>Welcome back, {session.user.name}</h1>
+        </div>
+        <Link className="button secondary" href="/courses/new">
+          Start a new course
+        </Link>
+      </div>
 
       {dashboard === null ? (
         <LoadError />
@@ -189,114 +182,128 @@ export default async function DashboardPage() {
         </section>
       ) : (
         <>
-          <NextBest dashboard={dashboard} />
+          <ul className="stat-row" aria-label="Your progress today">
+            <StreakStat streak={dashboard.progress.streak} />
+            <GoalStat goal={dashboard.progress.dailyGoal} />
+            <li className="stat">
+              <span className="num">{dashboard.courses.reduce((n, c) => n + c.mastery.filter((m) => done(m.state)).length, 0)}</span>
+              <span className="label">concepts proficient or mastered</span>
+            </li>
+            <li className="stat">
+              <span className="num">{dashboard.dueReviews.length}</span>
+              <span className="label">{dashboard.dueReviews.length === 1 ? "review due" : "reviews due"}</span>
+            </li>
+          </ul>
 
-          {dashboard.resumableSessions.length > 0 && (
-            <section aria-labelledby="resume-heading">
-              <h2 id="resume-heading">Pick up where you left off</h2>
-              <ul className="cards">
-                {dashboard.resumableSessions.map((s) => (
-                  <li key={s.sessionId} className="card card-row">
-                    <span>
-                      <Link href={`/learn/${s.sessionId}`}>{s.mode === "review" ? `Review: ${s.courseTitle}` : s.conceptName}</Link>{" "}
-                      <span className="muted">
-                        ({s.status === "PAUSED" ? "paused" : "in progress"}, started {day(s.startedAt)})
-                      </span>
-                    </span>
-                    <Link className="button secondary small" href={`/learn/${s.sessionId}`}>
-                      Resume
-                    </Link>
-                  </li>
-                ))}
-              </ul>
-            </section>
-          )}
+          <div className="today-grid">
+            <div>
+              <NextBest dashboard={dashboard} />
 
-          <section aria-labelledby="reviews-heading">
-            <h2 id="reviews-heading">Reviews due</h2>
-            {dashboard.dueReviews.length === 0 ? (
-              <p>No reviews are due right now. When a concept you earned is ready for a check, it appears here.</p>
-            ) : (
-              <ul className="cards">
-                {[...new Set(dashboard.dueReviews.map((d) => d.courseId))].map((courseId) => {
-                  const mine = dashboard.dueReviews.filter((d) => d.courseId === courseId);
-                  return (
-                    <li key={courseId} className="card">
-                      <div className="card-row">
-                        <strong>{mine[0]?.courseTitle}</strong>
-                        <StartReviewForm courseId={courseId} label={`Start review (${String(mine.length)})`} secondary />
-                      </div>
-                      <ul className="plain">
-                        {mine.map((d) => (
-                          <li key={d.conceptId}>
-                            {d.conceptName} <MasteryBadge state={d.masteryState} />
-                            {d.dueAt !== null && <span className="muted"> due since {day(d.dueAt)}</span>}
+              {dashboard.progress.calibrationAdvice !== null && (
+                <p className="notice" role="note">
+                  <strong>About your confidence:</strong> {dashboard.progress.calibrationAdvice}
+                </p>
+              )}
+
+              {dashboard.resumableSessions.length > 0 && (
+                <section aria-labelledby="resume-heading">
+                  <h2 id="resume-heading">Pick up where you left off</h2>
+                  <ul className="cards">
+                    {dashboard.resumableSessions.map((s) => (
+                      <li key={s.sessionId} className="card card-row">
+                        <span>
+                          <Link href={`/learn/${s.sessionId}`}>{s.mode === "review" ? `Review: ${s.courseTitle}` : s.conceptName}</Link>{" "}
+                          <span className="muted">
+                            ({s.status === "PAUSED" ? "paused" : "in progress"}, started {day(s.startedAt)})
+                          </span>
+                        </span>
+                        <Link className="button secondary small" href={`/learn/${s.sessionId}`}>
+                          Resume
+                        </Link>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+
+              {dashboard.dueReviews.length > 0 && (
+                <section aria-labelledby="reviews-heading">
+                  <h2 id="reviews-heading">Reviews due</h2>
+                  <ul className="cards">
+                    {[...new Set(dashboard.dueReviews.map((d) => d.courseId))].map((courseId) => {
+                      const mine = dashboard.dueReviews.filter((d) => d.courseId === courseId);
+                      return (
+                        <li key={courseId} className="card">
+                          <div className="card-row">
+                            <strong>{mine[0]?.courseTitle}</strong>
+                            <StartReviewForm courseId={courseId} label={`Start review (${String(mine.length)})`} secondary />
+                          </div>
+                          <ul className="plain">
+                            {mine.map((d) => (
+                              <li key={d.conceptId}>
+                                {d.conceptName} <MasteryBadge state={d.masteryState} />
+                                {d.dueAt !== null && <span className="muted"> due since {day(d.dueAt)}</span>}
+                              </li>
+                            ))}
+                          </ul>
+                        </li>
+                      );
+                    })}
+                  </ul>
+                </section>
+              )}
+
+              <section aria-labelledby="courses-heading">
+                <h2 id="courses-heading">Your courses</h2>
+                <ul className="cards">
+                  {dashboard.courses.map((course) => (
+                    <CourseCard key={course.courseId} course={course} />
+                  ))}
+                </ul>
+              </section>
+            </div>
+
+            <aside className="today-side" aria-label="Milestones and weak spots">
+              <section aria-labelledby="milestones-heading" className="panel">
+                <h2 id="milestones-heading">Milestones</h2>
+                <p className="help">Earned by what you can do, never by time spent.</p>
+                <Milestones milestones={dashboard.progress.milestones} />
+              </section>
+
+              {(dashboard.weakAreas.concepts.length > 0 || dashboard.weakAreas.misconceptions.length > 0) && (
+                <section aria-labelledby="weak-heading" className="panel">
+                  <h2 id="weak-heading">Worth another look</h2>
+                  <ul>
+                    {dashboard.weakAreas.concepts.map((c) => (
+                      <li key={c.conceptId}>
+                        <strong>{c.name}</strong>: {weakReason(c.state)}.
+                      </li>
+                    ))}
+                  </ul>
+                  {dashboard.weakAreas.misconceptions.length > 0 && (
+                    <>
+                      <h3>Ideas that tripped you up</h3>
+                      <ul>
+                        {dashboard.weakAreas.misconceptions.map((m) => (
+                          <li key={m.misconceptionId}>
+                            {m.description}{" "}
+                            <span className="muted">
+                              ({m.conceptName}, seen {String(m.evidenceCount)} {m.evidenceCount === 1 ? "time" : "times"})
+                            </span>
                           </li>
                         ))}
                       </ul>
-                    </li>
-                  );
-                })}
-              </ul>
-            )}
-          </section>
-
-          <section aria-labelledby="courses-heading">
-            <h2 id="courses-heading">Your courses</h2>
-            <ul className="cards">
-              {dashboard.courses.map((course) => (
-                <CourseCard key={course.courseId} course={course} />
-              ))}
-            </ul>
-          </section>
-
-          <section aria-labelledby="weak-heading">
-            <h2 id="weak-heading">Worth another look</h2>
-            {dashboard.weakAreas.concepts.length === 0 && dashboard.weakAreas.misconceptions.length === 0 ? (
-              <p>Nothing is flagged right now.</p>
-            ) : (
-              <>
-                <ul>
-                  {dashboard.weakAreas.concepts.map((c) => (
-                    <li key={c.conceptId}>
-                      <strong>{c.name}</strong>: {weakReason(c.state)}.
-                    </li>
-                  ))}
-                </ul>
-                {dashboard.weakAreas.misconceptions.length > 0 && (
-                  <>
-                    <h3>Ideas that tripped you up</h3>
-                    <ul>
-                      {dashboard.weakAreas.misconceptions.map((m) => (
-                        <li key={m.misconceptionId}>
-                          {m.description} <span className="muted">({m.conceptName}, seen {String(m.evidenceCount)} {m.evidenceCount === 1 ? "time" : "times"})</span>
-                        </li>
-                      ))}
-                    </ul>
-                  </>
-                )}
-              </>
-            )}
-          </section>
-
-          <section aria-labelledby="recent-heading">
-            <h2 id="recent-heading">Recent activity</h2>
-            {dashboard.recentActivity.length === 0 ? (
-              <p>No answers yet.</p>
-            ) : (
-              <ul>
-                {dashboard.recentActivity.map((a) => (
-                  <li key={a.attemptId}>
-                    {day(a.createdAt)}: {a.conceptName}, {OUTCOMES[a.outcome].toLowerCase()}
-                    {a.maxHintLevel > 0 ? `, used hints up to level ${String(a.maxHintLevel)}` : ""}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </section>
+                    </>
+                  )}
+                </section>
+              )}
+            </aside>
+          </div>
         </>
       )}
-      <SignOutButton />
-    </>
+      <div className="actions">
+        <SignOutButton />
+      </div>
+    </div>
   );
 }

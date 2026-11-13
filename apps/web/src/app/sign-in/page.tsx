@@ -38,7 +38,7 @@ export default function SignInPage() {
   }
 
   return (
-    <>
+    <main id="main" tabIndex={-1}>
       <h1>Sign in</h1>
       <form onSubmit={(e) => void onSubmit(e)} aria-describedby={error ? "form-error" : undefined}>
         <div className="field">
@@ -61,6 +61,6 @@ export default function SignInPage() {
       <p>
         New here? <Link href="/sign-up">Create an account</Link>
       </p>
-    </>
+    </main>
   );
 }

@@ -14,9 +14,11 @@ export function Teaching({ view }: { view: TeachingView }) {
         <StreamedExplanation sessionId={view.sessionId} />
       ) : (
         <>
-          <ReadAloudButton texts={[view.explanation]} />
-          <RichText text={view.explanation} />
-          <div className="actions">
+          <div className="stage-card">
+            <ReadAloudButton texts={[view.explanation]} />
+            <RichText text={view.explanation} />
+          </div>
+          <div className="actions action-bar">
             <StepButton action={continueAction.bind(null, view.sessionId)} label="Try a question" pendingLabel="Finding a question..." />
           </div>
         </>
@@ -33,9 +35,11 @@ export function Reteach({ view }: { view: ReteachView }) {
         <StreamedExplanation sessionId={view.sessionId} />
       ) : (
         <>
-          <ReadAloudButton texts={[view.explanation]} />
-          <RichText text={view.explanation} />
-          <div className="actions">
+          <div className="stage-card">
+            <ReadAloudButton texts={[view.explanation]} />
+            <RichText text={view.explanation} />
+          </div>
+          <div className="actions action-bar">
             <StepButton action={continueAction.bind(null, view.sessionId)} label="Try a fresh question" pendingLabel="Finding a question..." />
           </div>
         </>
