@@ -294,13 +294,16 @@ New positioning ("Know it, or know you don't."), a real practice frame with the 
 The dashboard becomes "Today": streak, daily goal, proficient count and reviews due, the next best step, resume strip, courses with per-concept strength, and a side panel of milestones and weak spots; empty sections are hidden. The course page becomes a concept map grouped as up next, unlocks after its foundations, and done for now. Done.
 
 ### R-010
-For UNKNOWN concepts: worked example, then a completion problem (the learner finishes the last step, capped so it cannot count as independent), then an independent item. Needs a teaching schema change and the R-012 bench before it ships.
+A learner who has shown nothing of a concept yet (no correct or partly correct answer, including someone who answered "I don't know" throughout the starting check) gets, after the usual lesson, a fully worked example and a similar problem worked to all but its last step. The learner writes the last step, then reveals and compares; independent practice follows. The completion is a self-check, never graded and never evidence, because its final step is model-written. It is a separate call on its own role (`teacher.explain_worked`), so a failure leaves the lesson intact, and it runs only when the session keeps four calls in hand. Done.
 
 ### R-011
-`askTutor` may return a catalogue misconception id the learner revealed in chat; the service stores it as soft evidence that feeds teach and reteach context but never changes a state.
+The tutor prompt lists the concept's catalogued mistakes and may name one the learner's own message clearly shows; code keeps only ids from that list. `recordChatMisconceptionSignal` opens a first sighting as active with no graded evidence (so teaching addresses it) and counts later ones in `chat_signal_count` (migration 0015); a mix-up resolved by graded answers is never reopened by chat. Grades and mastery are untouched; the dashboard labels these as noticed in chat. Done.
 
 ### R-012
-A rubric (grounded, one idea, ends with an attempt, no answer leak) scored on the verifier tier against a golden set, run alongside `bench:tutor`. Unblocks R-010 and model swaps.
+`bun run bench:teaching` in `packages/learning` runs 12 teach, worked-example and reteach cases through the app's prompts, roles and tiers. Deterministic rules check length, an invitation to try, bank-answer leaks, that a reteach addresses the diagnosed mistake, and that a worked example has two distinct problems neither of which is the bank question; a rubric judge on the verifier tier scores accurate, grounded, one idea, invites an attempt and worked steps correct, against gates in `TEACHING_GATES`. A failed call or judge is a problem, never a pass. Verified against the fake provider; the run with real keys is a human step. `core/learner-sim.test.ts` replays scripted learners (always right, always wrong, guesser, hint leaner, solution copier, lapser, crammer, daily learner) through the learner model and mastery rules, so a recalibration cannot quietly reintroduce the review round 1 bugs. Done.
+
+### R-013
+"Fading soon" on the Today page: `forecastFade` lists concepts whose learner-model strength drops to a weaker label within two days if left alone (only concepts with a shown strength of at least "Getting there"), soonest first, with "by Friday" in the learner's time zone and a one-click check to keep each one. Same memory model as the strength meter, so the warning is its own prediction. Done.
 
 ---
 

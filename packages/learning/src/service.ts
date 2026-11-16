@@ -3,6 +3,7 @@ import {
   computeDailyGoal,
   computeMilestones,
   computeStreak,
+  forecastFade,
   createSession as newSessionState,
   estimateLearner,
   targetDifficulty,
@@ -34,6 +35,7 @@ import {
   listCourses,
   listMasteryAttempts,
   listMasteryEvents,
+  recordChatMisconceptionSignal,
   listMasteryRecords,
   listRecommendations,
   listSessions,
@@ -154,6 +156,18 @@ const EXPLAIN_CLAIM_MS = 60_000;
 const EXPLAIN_POLL_MS = 250;
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
+/** The fade forecast, placed in the course that teaches each concept. A concept due for review already has its own prompt. */
+function fadingSoon(attempts: readonly ReturnType<typeof toMasteryAttempt>[], courses: readonly DashboardCourse[], now: string): Dashboard["progress"]["fading"] {
+  const byConcept = new Map<string, ReturnType<typeof toMasteryAttempt>[]>();
+  for (const a of attempts) byConcept.set(a.concept_id, [...(byConcept.get(a.concept_id) ?? []), a]);
+  return forecastFade(byConcept, now).flatMap((f) => {
+    const course = courses.find((c) => c.mastery.some((m) => m.conceptId === f.conceptId));
+    const concept = course?.mastery.find((m) => m.conceptId === f.conceptId);
+    if (course === undefined || concept === undefined) return [];
+    return [{ conceptId: f.conceptId, conceptName: concept.name, courseId: course.courseId, strengthNow: f.strengthNow, strengthThen: f.strengthThen, crossesAt: f.crossesAt }];
+  });
+}
+
 /** An attempt row in the shape the core rules read, keeping its concept for grouping. */
 function toMasteryAttempt(a: AttemptDetail): MasteryAttempt & { concept_id: string } {
   return {
@@ -253,7 +267,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
       state: next,
       ext: {
         ...cleared(ctx.ext),
-        teaching: { conceptId, text: t.text, fallback: t.fallback, ...("pending" in t && { pending: true }) },
+        teaching: { conceptId, text: t.text, fallback: t.fallback, ...("pending" in t && { pending: true }), ...("worked" in t && { worked: t.worked }) },
         taught: ctx.ext.taught.includes(conceptId) ? ctx.ext.taught : [...ctx.ext.taught, conceptId],
       },
       taught: conceptId,
@@ -775,9 +789,11 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     const history = input.history
       .slice(-MAX_TUTOR_HISTORY)
       .map((t) => ({ from: t.from, text: t.text.slice(0, MAX_TUTOR_MESSAGE_CHARS) }));
-    const reply = await generateTutorReply(env, scopeFor(ctx), concept, question, history, message);
-    if (reply === null) return fail("tutor_unavailable", "the tutor is not available right now");
-    return ok({ reply });
+    const out = await generateTutorReply(env, scopeFor(ctx), ctx.curriculum, concept, question, history, message);
+    if (out === null) return fail("tutor_unavailable", "the tutor is not available right now");
+    // Soft evidence: it opens or counts a mix-up so teaching addresses it, and never touches grades or mastery.
+    if (out.observedMisconceptionId !== null) await recordChatMisconceptionSignal(db, userId, out.observedMisconceptionId, env.now());
+    return ok({ reply: out.reply });
   }
 
   async function continueSession(userId: string, sessionId: string, opts: ContinueOptions = {}): Promise<Result<SessionView>> {
@@ -888,7 +904,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
       const concept = conceptOf(ctx.curriculum, base.teaching.conceptId);
       if (concept === null) return fail("not_found", "concept not found");
       const t = await generateTeaching(env, scope, ctx.curriculum, concept, sink);
-      return ok({ ...base, teaching: { conceptId: concept.id, text: t.text, fallback: t.fallback } });
+      return ok({ ...base, teaching: { conceptId: concept.id, text: t.text, fallback: t.fallback, worked: t.worked } });
     }
     if (state.status === "RETEACH" && base.reteach?.pending !== undefined) {
       const pending = base.reteach.pending;
@@ -1213,6 +1229,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
         courses: dashCourses.map((c) => ({ courseId: c.courseId, title: c.title, states: c.mastery.map((m) => m.state) })),
       }),
       calibrationAdvice: calibrate(allAttempts).advice,
+      fading: fadingSoon(allAttempts, dashCourses, now),
     };
 
     const weakConcepts: Dashboard["weakAreas"]["concepts"] = [];
@@ -1233,6 +1250,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
         conceptName: nameOf(m.conceptId),
         description: m.description,
         evidenceCount: m.evidenceCount,
+        chatSignalCount: m.chatSignalCount,
       }));
 
     const recent = (await listUserAttempts(db, userId, { limit: RECENT_ACTIVITY })).map((a) => ({

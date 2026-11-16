@@ -780,7 +780,7 @@
       "depends_on": [
         "R-004"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Faded worked-example path for new concepts"
     },
     {
@@ -788,7 +788,7 @@
       "owner": "builder",
       "phase": 3.9,
       "depends_on": [],
-      "status": "todo",
+      "status": "done",
       "title": "Tutor chat records soft misconception evidence"
     },
     {
@@ -796,8 +796,19 @@
       "owner": "builder",
       "phase": 3.9,
       "depends_on": [],
-      "status": "todo",
+      "status": "done",
       "title": "Teaching-quality bench"
+    },
+    {
+      "id": "R-013",
+      "owner": "builder",
+      "phase": 3.9,
+      "depends_on": [
+        "R-004",
+        "R-009"
+      ],
+      "status": "done",
+      "title": "Fading-soon forecast on the Today page"
     },
     {
       "id": "H-006",

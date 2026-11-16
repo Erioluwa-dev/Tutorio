@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { calibrate, estimateLearner, gradeAttempt, recall, strengthLabel, targetDifficulty } from "./learner-model";
+import { calibrate, estimateLearner, forecastFade, gradeAttempt, recall, strengthLabel, targetDifficulty } from "./learner-model";
 import type { AttemptOutcome, MasteryAttempt } from "./mastery";
 
 const T0 = Date.parse("2026-03-01T09:00:00Z");
@@ -111,6 +111,33 @@ describe("helpers", () => {
     expect(strengthLabel(0)).toBe("Not started");
     expect(strengthLabel(30)).toBe("Shaky");
     expect(strengthLabel(90)).toBe("Solid");
+  });
+});
+
+describe("forecastFade", () => {
+  test("warns about a concept about to drop a label, soonest first, and ignores ones too new or too weak to matter", () => {
+    const crammed = [on(0, "correct"), on(0.001, "correct"), on(0.002, "correct"), on(0.003, "correct")];
+    const spaced = [on(0, "correct"), on(4, "correct"), on(12, "correct"), on(30, "correct")];
+    const tooNew = [on(0, "correct")];
+    const weak = Array.from({ length: 4 }, (_, i) => on(i * 0.001, "incorrect"));
+    const byConcept = new Map([["crammed", crammed], ["spaced", spaced], ["new", tooNew], ["weak", weak]]);
+    const soon = forecastFade(byConcept, at(30.01), 2);
+    expect(soon.map((f) => f.conceptId)).not.toContain("new");
+    expect(soon.map((f) => f.conceptId)).not.toContain("weak");
+    for (const f of soon) {
+      expect(strengthLabel(f.strengthThen)).not.toBe(strengthLabel(f.strengthNow));
+      expect(Date.parse(f.crossesAt)).toBeGreaterThan(Date.parse(at(30.01)));
+    }
+    const sorted = soon.map((f) => Date.parse(f.crossesAt));
+    expect(sorted).toEqual(sorted.toSorted((a, b) => a - b));
+  });
+
+  test("a freshly crammed concept fades within days; a well-spaced one holds", () => {
+    const crammed = [on(0, "correct"), on(0.001, "correct"), on(0.002, "correct"), on(0.003, "correct")];
+    const spaced = [on(0, "correct"), on(4, "correct"), on(12, "correct"), on(30, "correct")];
+    const crammedSoon = forecastFade(new Map([["c", crammed]]), at(0.01), 7);
+    expect(crammedSoon).toHaveLength(1);
+    expect(forecastFade(new Map([["s", spaced]]), at(30.01), 2)).toHaveLength(0);
   });
 });
 

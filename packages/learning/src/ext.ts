@@ -1,5 +1,6 @@
 import { MASTERY_STATES, type SessionState } from "@tutorio/core";
 import { z } from "zod";
+import { WorkedExampleSchema } from "./agents";
 
 const MasteryStateSchema = z.enum(MASTERY_STATES);
 
@@ -18,7 +19,9 @@ export const ExtSchema = z.object({
   /** Concepts shown to the student in this session; feeds the INTRODUCED rule. */
   taught: z.array(z.string()),
   /** `pending`: the explanation is generated (and streamed) after the step is shown; `text` is empty until then. */
-  teaching: z.object({ conceptId: z.string(), text: z.string(), fallback: z.boolean(), pending: z.boolean().optional() }).nullable(),
+  teaching: z
+    .object({ conceptId: z.string(), text: z.string(), fallback: z.boolean(), pending: z.boolean().optional(), worked: WorkedExampleSchema.nullable().optional() })
+    .nullable(),
   question: z
     .object({
       id: z.string(),

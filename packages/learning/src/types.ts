@@ -181,6 +181,14 @@ export interface TeachingView extends ViewBase {
   fallback: boolean;
   /** True while the explanation has not been generated yet; the client streams it from the teach endpoint. */
   pending: boolean;
+  /** Faded worked example for a concept the learner has not started (R-010); null for ordinary teaching. */
+  worked: WorkedExampleView | null;
+}
+
+export interface WorkedExampleView {
+  example: { problem: string; steps: string[] };
+  /** A similar problem with its last step held back for the learner to try, then reveal. Never graded. */
+  completion: { problem: string; shownSteps: string[]; finalStep: string };
 }
 
 export interface PracticeQuestionView extends ViewBase {
@@ -331,6 +339,8 @@ export interface DashboardMisconception {
   conceptName: string;
   description: string;
   evidenceCount: number;
+  /** Times the tutor chat noticed it (soft evidence, never graded). */
+  chatSignalCount: number;
 }
 
 export interface DashboardActivity {
@@ -382,6 +392,17 @@ export interface DashboardProgress {
   milestones: Milestone[];
   /** Advice from comparing stated confidence with results, or null when there is not enough to say. */
   calibrationAdvice: string | null;
+  /** Concepts whose strength drops a label within two days if left alone, soonest first. */
+  fading: DashboardFade[];
+}
+
+export interface DashboardFade {
+  conceptId: string;
+  conceptName: string;
+  courseId: string;
+  strengthNow: number;
+  strengthThen: number;
+  crossesAt: string;
 }
 
 export interface Dashboard {

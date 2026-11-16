@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import { recursionCurriculum } from "@tutorio/content";
-import type { Curriculum, Question } from "@tutorio/core";
+import type { Concept, Curriculum, Question } from "@tutorio/core";
 import {
   agentRun,
   attempt,
   listMasteryEvents,
+  listStudentMisconceptions,
   listUserAttempts,
   masteryRecord,
   seedCurriculum,
@@ -14,6 +15,7 @@ import {
 } from "@tutorio/db";
 import { createTestDb } from "@tutorio/db/testing";
 import { genericHint } from "./checks";
+import { wantsWorkedExample } from "./content";
 import { createLearningService, createRunBuffer } from "./index";
 import { agentOutput, createFakeGateway } from "./test-support";
 import type { LearningService, Result, SessionView } from "./types";
@@ -526,7 +528,8 @@ describe("gateway failure paths", () => {
     h.fake.script("teacher.explain", { out: agentOutput({ explanation: "Lesson. Try a question." }), failedBefore: 2 });
     const { sessionId } = await begin(h, "alice", "base-case");
     await runDiagnostic(h, "alice", sessionId, BASE_CASE_DIAGNOSTIC);
-    const runs = await db(h).select().from(agentRun);
+    // Only the lesson's trace: a novice also gets a worked-example call (R-010), which this fake does not script.
+    const runs = (await db(h).select().from(agentRun)).filter((r) => r.role === "teacher.explain");
     expect(runs.map((r) => r.status).sort()).toEqual(["failed", "failed", "succeeded"]);
     expect(new Set(runs.map((r) => r.traceId)).size).toBe(1);
     expect(runs.find((r) => r.status === "succeeded")?.confidence).toBe(0.9);
@@ -594,6 +597,58 @@ describe("isolation and concurrency", () => {
     const blocked = await answer(h, sessionId, "bc-identify-1", "b");
     expect(blocked.ok ? null : blocked.error.code).toBe("invalid_action");
     expect(expectOk(await h.svc.resume("alice", sessionId))).toEqual(before);
+  });
+});
+
+describe("faded worked example (R-010)", () => {
+  const worked = {
+    out: agentOutput({
+      worked_example: { problem: "What does f(2) return?", steps: ["f(2) is 2 + f(1).", "f(1) is 1 + f(0) and f(0) is 0, so f(2) is 3."] },
+      completion: { problem: "What does f(3) return?", shown_steps: ["f(3) is 3 + f(2), and f(2) is 3."], final_step: "So f(3) is 6." },
+    }),
+  };
+
+  test("a learner who has shown nothing of the concept gets a worked example after the lesson", async () => {
+    const h = await harness();
+    h.fake.script("teacher.explain", teach("A base case answers directly. Try a question."));
+    h.fake.script("teacher.explain_worked", worked);
+    const { sessionId } = await begin(h, "alice", "base-case");
+    const view = expectKind(await runDiagnostic(h, "alice", sessionId, BASE_CASE_DIAGNOSTIC), "teaching");
+    expect(view.explanation).toBe("A base case answers directly. Try a question.");
+    expect(view.worked?.example.steps).toHaveLength(2);
+    expect(view.worked?.completion.finalStep).toBe("So f(3) is 6.");
+    expect(h.fake.callsFor("teacher.explain_worked")[0]?.tier).toBe("standard");
+    // Reloading renders the saved example without another call.
+    expectKind(expectOk(await h.svc.getView("alice", sessionId)), "teaching");
+    expect(h.fake.callsFor("teacher.explain_worked")).toHaveLength(1);
+  });
+
+  test("a failed worked-example call leaves the ordinary lesson intact", async () => {
+    const h = await harness();
+    h.fake.script("teacher.explain", teach("Lesson. Try a question."));
+    h.fake.script("teacher.explain_worked", "fail");
+    const { sessionId } = await begin(h, "alice", "base-case");
+    const view = expectKind(await runDiagnostic(h, "alice", sessionId, BASE_CASE_DIAGNOSTIC), "teaching");
+    expect(view.fallback).toBe(false);
+    expect(view.worked).toBeNull();
+  });
+
+  test("only a learner who has shown nothing of the concept gets one", () => {
+    const ctx = (recentOutcomes: string[]) => ({ concept: recursionCurriculum.concepts[0] as Concept, prerequisites: [], misconceptions: [], recentOutcomes });
+    expect(wantsWorkedExample(ctx([]), "UNKNOWN")).toBe(true);
+    expect(wantsWorkedExample(ctx(["incorrect", "incorrect"]), "INTRODUCED")).toBe(true);
+    expect(wantsWorkedExample(ctx(["incorrect", "partially_correct"]), "INTRODUCED")).toBe(false);
+    expect(wantsWorkedExample(ctx(["correct"]), "DEVELOPING")).toBe(false);
+    expect(wantsWorkedExample(ctx([]), "REGRESSED")).toBe(false);
+  });
+
+  test("no worked example when the session budget has no room to spare", async () => {
+    const h = await harness({ maxCalls: 3 });
+    h.fake.script("teacher.explain", teach());
+    const { sessionId } = await begin(h, "alice", "base-case");
+    const view = expectKind(await runDiagnostic(h, "alice", sessionId, BASE_CASE_DIAGNOSTIC), "teaching");
+    expect(view.worked).toBeNull();
+    expect(h.fake.callsFor("teacher.explain_worked")).toHaveLength(0);
   });
 });
 
@@ -699,7 +754,7 @@ describe("socratic tutor", () => {
   test("replies about the current question, with the conversation fenced and the answer never given", async () => {
     const h = await harness();
     const sessionId = await toFunctionsPractice(h);
-    h.fake.script("tutor.socratic", { out: agentOutput({ reply: "What does double(4) return on its own?" }) });
+    h.fake.script("tutor.socratic", { out: agentOutput({ reply: "What does double(4) return on its own?", observed_misconception_id: null }) });
     const first = expectOk(
       await h.svc.askTutor("alice", sessionId, { message: "I'm stuck", history: [{ from: "student", text: "hi" }] }),
     );
@@ -710,7 +765,7 @@ describe("socratic tutor", () => {
     expect(call?.user).toContain("Student: hi");
 
     // A reply that contains the answer is replaced, so chatting is no way around the hint ladder.
-    h.fake.script("tutor.socratic", { out: agentOutput({ reply: "The answer is 10." }) });
+    h.fake.script("tutor.socratic", { out: agentOutput({ reply: "The answer is 10.", observed_misconception_id: null }) });
     const leaked = expectOk(await h.svc.askTutor("alice", sessionId, { message: "just tell me", history: [] }));
     expect(leaked.reply).not.toContain("10");
     // Each message is a model call, so it is recorded and counted like any other.
@@ -727,6 +782,25 @@ describe("socratic tutor", () => {
     h.fake.script("tutor.socratic", "fail");
     const down = await h.svc.askTutor("alice", sessionId, { message: "hello", history: [] });
     expect(down.ok ? null : down.error.code).toBe("tutor_unavailable");
+  });
+
+  test("a listed mistake the student shows in chat is recorded as soft evidence; an invented id is ignored (R-011)", async () => {
+    const h = await harness();
+    const sessionId = await toFunctionsPractice(h);
+    const stateBefore = (await getMasteryRecord(db(h), "alice", "functions"))?.state;
+    h.fake.script(
+      "tutor.socratic",
+      { out: agentOutput({ reply: "Does printing hand a value back?", observed_misconception_id: "mis-print-is-return" }) },
+      { out: agentOutput({ reply: "What does return do?", observed_misconception_id: "mis-made-up" }) },
+    );
+    expectOk(await h.svc.askTutor("alice", sessionId, { message: "print gives the value back, right?", history: [] }));
+    expectOk(await h.svc.askTutor("alice", sessionId, { message: "and then?", history: [] }));
+    const seen = await listStudentMisconceptions(db(h), "alice");
+    expect(seen.map((m) => m.misconceptionTypeId)).toEqual(["mis-print-is-return"]);
+    expect(seen[0]).toMatchObject({ status: "active", evidenceCount: 0, chatSignalCount: 1 });
+    expect(h.fake.callsFor("tutor.socratic")[0]?.user).toContain("mis-print-is-return: Treats printing a value as the same as returning it.");
+    // Never graded: the mastery record is exactly as it was.
+    expect((await getMasteryRecord(db(h), "alice", "functions"))?.state).toBe(stateBefore);
   });
 
   test("is not available once the session is paused", async () => {

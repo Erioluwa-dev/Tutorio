@@ -6,12 +6,14 @@ import {
   EVALUATOR_MIN_CONFIDENCE,
   ROLES,
   TeacherExplanationSchema,
+  TeacherWorkedSchema,
+  type WorkedExample,
   TeacherHintSchema,
   TutorReplySchema,
   type ErrorType,
 } from "./agents";
 import { genericHint, leaksAnswer, matchMisconception, revealedSolution } from "./checks";
-import { runAgent, runAgentStreaming, type Env, type ProseSink, type Scope } from "./env";
+import { hasSpareBudget, runAgent, runAgentStreaming, type Env, type ProseSink, type Scope } from "./env";
 import { masteryMap } from "./progress";
 import {
   errorAnalyzerPrompt,
@@ -19,6 +21,7 @@ import {
   hintPrompt,
   reteachPrompt,
   teachPrompt,
+  workedTeachPrompt,
   tutorPrompt,
   type TeachContext,
   type TutorTurn,
@@ -51,6 +54,35 @@ export interface Generated {
   fallback: boolean;
 }
 
+export interface GeneratedTeaching extends Generated {
+  /** The faded worked example for a concept the learner has not started; null otherwise or on fallback. */
+  worked: WorkedExample | null;
+}
+
+/**
+ * A concept the learner has shown nothing of yet (no correct or partly correct answer, which includes someone who
+ * answered "I don't know" throughout the starting check) starts from a worked example instead of a bare explanation (R-010).
+ */
+export function wantsWorkedExample(ctx: TeachContext, state: string): boolean {
+  const shownSome = ctx.recentOutcomes.some((o) => o === "correct" || o === "partially_correct");
+  return (state === "UNKNOWN" || state === "INTRODUCED") && !shownSome;
+}
+
+/** Calls a session keeps in hand after a worked example, for the practice, grading and hints that follow it. */
+const WORKED_EXAMPLE_RESERVE = 4;
+
+/** The faded worked example for a novice, or null when the call fails: the ordinary lesson still stands on its own. */
+async function generateWorkedExample(env: Env, scope: Scope, ctx: TeachContext, concept: Concept): Promise<WorkedExample | null> {
+  const out = await runAgent(env, scope, {
+    tier: "standard",
+    role: ROLES.teachWorked,
+    ...workedTeachPrompt(ctx),
+    schema: TeacherWorkedSchema,
+    inputReference: `concept:${concept.id}:worked`,
+  });
+  return out === null ? null : out.result;
+}
+
 /** Answer keys are never sent for explanations, so the Teacher cannot leak bank answers. */
 export async function generateTeaching(
   env: Env,
@@ -58,8 +90,9 @@ export async function generateTeaching(
   curriculum: Curriculum,
   concept: Concept,
   sink?: ProseSink,
-): Promise<Generated> {
+): Promise<GeneratedTeaching> {
   const ctx = await teachContext(env, scope, curriculum, concept);
+  const state = (await masteryMap(env.db, scope.userId))[concept.id] ?? "UNKNOWN";
   const call = {
     tier: "standard",
     role: ROLES.teach,
@@ -68,8 +101,9 @@ export async function generateTeaching(
     inputReference: `concept:${concept.id}`,
   } as const;
   const out = sink === undefined ? await runAgent(env, scope, call) : await runAgentStreaming(env, scope, call, sink);
-  if (out === null) return { text: `${concept.description}\n\n${TRY_A_QUESTION}`, fallback: true };
-  return { text: out.result.explanation, fallback: false };
+  if (out === null) return { text: `${concept.description}\n\n${TRY_A_QUESTION}`, fallback: true, worked: null };
+  const worked = wantsWorkedExample(ctx, state) && (await hasSpareBudget(env, scope, WORKED_EXAMPLE_RESERVE)) ? await generateWorkedExample(env, scope, ctx, concept) : null;
+  return { text: out.result.explanation, fallback: false, worked };
 }
 
 export interface Diagnosis {
@@ -273,22 +307,32 @@ export const TUTOR_LEAK_REPLY = "I can't give you the answer, but try the next h
  * One Socratic Tutor reply (03_AI_ORCHESTRATION.md). It is budgeted like every other model call, and a reply that
  * contains the current question's answer is replaced, so chatting can never be a way around the hint ladder.
  */
+export interface TutorReplyOutcome {
+  reply: string;
+  /** A catalogued mistake of this concept that the student's message showed, or null. Never an id the model invented. */
+  observedMisconceptionId: string | null;
+}
+
 export async function generateTutorReply(
   env: Env,
   scope: Scope,
+  curriculum: Curriculum,
   concept: Concept,
   question: Question | null,
   history: readonly TutorTurn[],
   message: string,
-): Promise<string | null> {
+): Promise<TutorReplyOutcome | null> {
+  const misconceptions = curriculum.misconceptions.filter((m) => m.concept_id === concept.id).map((m) => ({ id: m.id, description: m.description }));
   const out = await runAgent(env, scope, {
     tier: "fast",
     role: ROLES.tutor,
-    ...tutorPrompt({ concept, question, history, message }),
+    ...tutorPrompt({ concept, question, history, message, misconceptions }),
     schema: TutorReplySchema,
     inputReference: question === null ? `concept:${concept.id}` : `question:${question.id}`,
   });
   if (out === null) return null;
-  if (question !== null && leaksAnswer(question, out.result.reply)) return TUTOR_LEAK_REPLY;
-  return out.result.reply;
+  const said = out.result.observed_misconception_id;
+  const observedMisconceptionId = said !== null && misconceptions.some((m) => m.id === said) ? said : null;
+  const reply = question !== null && leaksAnswer(question, out.result.reply) ? TUTOR_LEAK_REPLY : out.result.reply;
+  return { reply, observedMisconceptionId };
 }

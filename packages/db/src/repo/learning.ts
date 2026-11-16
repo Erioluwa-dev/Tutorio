@@ -156,6 +156,24 @@ export async function upsertStudentMisconception(
   return row;
 }
 
+/**
+ * The tutor chat noticed this mistake in what the learner wrote (R-011). A first sighting opens it as active with no
+ * graded evidence, so teaching addresses it; later sightings only add to the chat count. A mistake the learner has
+ * since resolved stays resolved: a chat remark is too weak to reopen what graded answers closed.
+ */
+export async function recordChatMisconceptionSignal(db: Db, userId: string, misconceptionTypeId: string, now: Date): Promise<typeof studentMisconception.$inferSelect> {
+  const [row] = await db
+    .insert(studentMisconception)
+    .values({ id: newId(), userId, misconceptionTypeId, status: "active", evidenceCount: 0, chatSignalCount: 1, firstSeenAt: now })
+    .onConflictDoUpdate({
+      target: [studentMisconception.userId, studentMisconception.misconceptionTypeId],
+      set: { chatSignalCount: sql`${studentMisconception.chatSignalCount} + 1` },
+    })
+    .returning();
+  if (row === undefined) throw new Error("student_misconception chat signal returned no row");
+  return row;
+}
+
 /** Marks the user's active misconceptions of one concept resolved; returns how many changed. */
 export async function resolveConceptMisconceptions(db: Db, userId: string, conceptId: string, now: Date): Promise<number> {
   const ids = (await db.select({ id: misconceptionType.id }).from(misconceptionType).where(eq(misconceptionType.conceptId, conceptId))).map((r) => r.id);
@@ -180,6 +198,8 @@ export interface StudentMisconceptionDetail {
   description: string;
   status: "active" | "resolved";
   evidenceCount: number;
+  /** Times the tutor chat noticed it; soft evidence that is never graded. */
+  chatSignalCount: number;
   firstSeenAt: Date;
   resolvedAt: Date | null;
 }
@@ -192,6 +212,7 @@ export async function listStudentMisconceptions(db: Db, userId: string): Promise
       description: misconceptionType.description,
       status: studentMisconception.status,
       evidenceCount: studentMisconception.evidenceCount,
+      chatSignalCount: studentMisconception.chatSignalCount,
       firstSeenAt: studentMisconception.firstSeenAt,
       resolvedAt: studentMisconception.resolvedAt,
     })

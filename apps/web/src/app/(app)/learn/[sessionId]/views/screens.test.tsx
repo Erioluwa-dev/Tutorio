@@ -9,6 +9,7 @@ import type {
   QuestionView,
   ReviewSummaryView,
   SessionContext,
+  TeachingView,
 } from "@tutorio/learning";
 import { DiagnosticQuestion } from "./diagnostic-question";
 import { Feedback } from "./feedback";
@@ -17,6 +18,7 @@ import { Paused } from "./paused-completed";
 import { PracticeQuestion } from "./practice-question";
 import { PrerequisiteCheck } from "./prerequisite-check";
 import { ReviewSummary } from "./review-summary";
+import { Teaching } from "./teaching";
 
 const context = (over: Partial<SessionContext> = {}): SessionContext => ({
   courseTitle: "Recursion",
@@ -200,6 +202,40 @@ describe("progressive hints", () => {
       <PracticeQuestion view={practice(question({ maxHintLevel: 1, hintLevelUsed: 1, hints: [{ level: 1, text: "Hint" }] }), { phase: "review", allowedActions: ["submit_answer", "pause"] })} />,
     );
     expect(spent).not.toContain("Hints</h2>");
+  });
+});
+
+describe("faded worked example", () => {
+  const teaching = (worked: TeachingView["worked"]): TeachingView => ({
+    kind: "teaching",
+    ...base({ stage: "Learning" }),
+    allowedActions: ["continue", "pause"],
+    explanation: "A base case answers directly.",
+    fallback: false,
+    pending: false,
+    worked,
+  });
+
+  test("shows the full example, then a similar problem with its last step held back behind a reveal", () => {
+    const html = renderToStaticMarkup(
+      <Teaching
+        view={teaching({
+          example: { problem: "What does f(2) return?", steps: ["f(2) is 2 + f(1).", "f(1) is 1, so f(2) is 3."] },
+          completion: { problem: "What does f(3) return?", shownSteps: ["f(3) is 3 + f(2)."], finalStep: "So f(3) is 6." },
+        })}
+      />,
+    );
+    expect(html).toContain("A worked example");
+    expect(html).toContain("f(1) is 1, so f(2) is 3.");
+    expect(html).toContain("Finish this one");
+    expect(html).toContain("Write the last step");
+    expect(html).toContain("Show me the last step");
+    expect(html).not.toContain("So f(3) is 6.");
+    expect(html).toContain("Try a question");
+  });
+
+  test("ordinary teaching has no worked example", () => {
+    expect(renderToStaticMarkup(<Teaching view={teaching(null)} />)).not.toContain("A worked example");
   });
 });
 

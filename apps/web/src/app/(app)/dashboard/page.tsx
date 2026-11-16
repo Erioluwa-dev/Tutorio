@@ -1,11 +1,11 @@
 import Link from "next/link";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
-import type { Dashboard, DashboardCourse, DashboardDueReview } from "@tutorio/learning";
+import type { Dashboard, DashboardCourse, DashboardDueReview, DashboardMisconception } from "@tutorio/learning";
 import { getAuth, getLearning } from "@/lib/server";
 import { MasteryBadge } from "../_components/mastery-badge";
 import { ProgressMeter } from "../_components/page-chrome";
-import { GoalStat, Milestones, StreakStat, StrengthMeter } from "../_components/progression";
+import { FadingSoon, GoalStat, Milestones, StreakStat, StrengthMeter } from "../_components/progression";
 import { parseTzOffset, TZ_COOKIE } from "../_components/timezone-cookie";
 import { StartCourseForm } from "../_components/start-course-form";
 import { StartReviewForm } from "../_components/start-review-form";
@@ -32,6 +32,17 @@ function daysLeft(course: DashboardCourse): string | null {
   if (days < 0) return `target date ${day(course.targetDate)} has passed`;
   if (days === 0) return "target date is today";
   return `${String(days)} ${days === 1 ? "day" : "days"} to your target date`;
+}
+
+const times = (n: number): string => `${String(n)} ${n === 1 ? "time" : "times"}`;
+
+/** Where a mix-up was seen: graded answers, the tutor chat, or both. Chat sightings are labelled so they never read as grades. */
+function mixupSource(m: DashboardMisconception): string {
+  const parts = [
+    ...(m.evidenceCount > 0 ? [`in your answers ${times(m.evidenceCount)}`] : []),
+    ...(m.chatSignalCount > 0 ? [`noticed in chat ${times(m.chatSignalCount)}`] : []),
+  ];
+  return `${m.conceptName}, ${parts.join(", ")}`;
 }
 
 /** Plain-language reason a concept needs another look. */
@@ -153,8 +164,9 @@ export default async function DashboardPage() {
   const session = await getAuth().api.getSession({ headers: await headers() });
   if (!session) redirect("/sign-in");
   let dashboard: Dashboard | null = null;
+  const tzOffset = parseTzOffset((await cookies()).get(TZ_COOKIE)?.value);
   try {
-    dashboard = await getLearning().getDashboard(session.user.id, parseTzOffset((await cookies()).get(TZ_COOKIE)?.value));
+    dashboard = await getLearning().getDashboard(session.user.id, tzOffset);
   } catch (e) {
     // Logged without student data; the page shows a retry instead of the generic error screen.
     console.error(JSON.stringify({ event: "dashboard.load_failed", message: e instanceof Error ? e.message : "unknown" }));
@@ -264,6 +276,7 @@ export default async function DashboardPage() {
             </div>
 
             <aside className="today-side" aria-label="Milestones and weak spots">
+              <FadingSoon fading={dashboard.progress.fading} now={Date.now()} utcOffsetMinutes={tzOffset} />
               <section aria-labelledby="milestones-heading" className="panel">
                 <h2 id="milestones-heading">Milestones</h2>
                 <p className="help">Earned by what you can do, never by time spent.</p>
@@ -287,9 +300,7 @@ export default async function DashboardPage() {
                         {dashboard.weakAreas.misconceptions.map((m) => (
                           <li key={m.misconceptionId}>
                             {m.description}{" "}
-                            <span className="muted">
-                              ({m.conceptName}, seen {String(m.evidenceCount)} {m.evidenceCount === 1 ? "time" : "times"})
-                            </span>
+                            <span className="muted">({mixupSource(m)})</span>
                           </li>
                         ))}
                       </ul>

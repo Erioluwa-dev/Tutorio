@@ -15,11 +15,29 @@ function contract<R extends z.ZodType>(result: R) {
 export const TeacherExplanationSchema = contract(z.object({ explanation: z.string().min(1) }));
 export type TeacherExplanation = z.infer<typeof TeacherExplanationSchema>;
 
+/**
+ * Faded worked example for a concept the learner has not started (R-010): a fully worked example, then a similar
+ * problem worked to all but its last step. It accompanies the ordinary explanation. The completion is a self-check,
+ * never graded: its final step is model-written and unverified, so it cannot be evidence.
+ */
+export const WorkedExampleSchema = z.object({
+  worked_example: z.object({ problem: z.string().min(1), steps: z.array(z.string().min(1)).min(2).max(6) }),
+  completion: z.object({ problem: z.string().min(1), shown_steps: z.array(z.string().min(1)).min(1).max(5), final_step: z.string().min(1) }),
+});
+export type WorkedExample = z.infer<typeof WorkedExampleSchema>;
+export const TeacherWorkedSchema = contract(WorkedExampleSchema);
+
 export const TeacherHintSchema = contract(z.object({ hint: z.string().min(1) }));
 export type TeacherHint = z.infer<typeof TeacherHintSchema>;
 
 /** One Socratic Tutor turn: a guiding reply, never the answer (see 03_AI_ORCHESTRATION.md). */
-export const TutorReplySchema = contract(z.object({ reply: z.string().min(1) }));
+export const TutorReplySchema = contract(
+  z.object({
+    reply: z.string().min(1),
+    /** A listed mistake the student's own message clearly shows (R-011), or null. Checked against the catalogue in code. */
+    observed_misconception_id: z.string().nullable(),
+  }),
+);
 export type TutorReply = z.infer<typeof TutorReplySchema>;
 
 /** Per-criterion verdicts only: the grade itself is computed in code by `gradeFromRubric`. */
@@ -175,6 +193,8 @@ export type NotesOutput = z.infer<typeof NotesSchema>;
 
 export const ROLES = {
   teach: "teacher.explain",
+  // Its own role because the output shape differs: the role names the structured-output schema.
+  teachWorked: "teacher.explain_worked",
   reteach: "teacher.reteach",
   hint: "teacher.hint",
   notes: "teacher.notes",

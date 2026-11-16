@@ -1,0 +1,1 @@
+ALTER TABLE "student_misconception" ADD COLUMN "chat_signal_count" integer DEFAULT 0 NOT NULL;

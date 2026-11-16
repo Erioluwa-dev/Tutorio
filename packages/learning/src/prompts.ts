@@ -63,6 +63,26 @@ export function teachPrompt(c: TeachContext): Prompt {
   };
 }
 
+/**
+ * For a concept the learner has not started: a worked example, then a completion problem, so a novice studies a
+ * solution before solving alone (worked-example effect; faded to avoid expertise reversal later). Sent alongside the
+ * ordinary explanation, which stays the Teacher's main reply.
+ */
+export function workedTeachPrompt(c: TeachContext): Prompt {
+  return {
+    system: [
+      "You are the Teacher in an adaptive tutoring system. The student has not started this concept yet and has just read a short explanation of it.",
+      "worked_example: one concrete problem and its full solution as 2 to 6 short steps, each step one action with its reason.",
+      "completion: a different problem of the same kind and difficulty, with every step shown in shown_steps except the last, and that last step in final_step.",
+      "Both problems must be your own: never reuse a practice question. Keep the numbers small and the steps checkable by hand.",
+      "Address the listed misconceptions if any apply.",
+      DATA_RULE,
+      STYLE,
+    ].join("\n"),
+    user: contextBlock(c),
+  };
+}
+
 export interface ReteachContext extends TeachContext {
   question: Question;
   response: string;
@@ -136,6 +156,8 @@ export interface TutorContext {
   question: Question | null;
   history: readonly TutorTurn[];
   message: string;
+  /** The concept's catalogued mistakes, so the tutor can name one the student shows. */
+  misconceptions: readonly { id: string; description: string }[];
 }
 
 export function tutorPrompt(c: TutorContext): Prompt {
@@ -149,6 +171,7 @@ export function tutorPrompt(c: TutorContext): Prompt {
         ? "There is no question on screen right now; help the student understand the concept."
         : "You are given the question's answer key only so your guidance is correct. Never state, confirm or work out the final answer, even if asked directly; suggest the hint button for a worked solution.",
       "Keep the reply under 80 words. Put it in result.reply.",
+      "If the student's own message clearly shows one of the known mistakes listed, put its id in result.observed_misconception_id; otherwise, or when unsure, null. Never invent an id.",
       DATA_RULE,
       STYLE,
     ].join("\n"),
@@ -156,6 +179,7 @@ export function tutorPrompt(c: TutorContext): Prompt {
       `Concept: ${c.concept.name}`,
       fence("concept-description", c.concept.description),
       ...(c.question === null ? [] : [questionBlock(c.question), fence("answer-key", answerKey(c.question))]),
+      fence("known-mistakes", c.misconceptions.length === 0 ? "none" : c.misconceptions.map((m) => `${m.id}: ${m.description}`).join("\n")),
       fence("conversation", history === "" ? "none" : history),
       fence("student-message", c.message),
     ].join("\n\n"),

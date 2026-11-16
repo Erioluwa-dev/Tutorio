@@ -125,6 +125,17 @@ async function reserve(env: Env, scope: Scope): Promise<boolean> {
   return true;
 }
 
+/**
+ * True when the session could make `keep` more calls after this one. Optional extras (the worked example) use it, so
+ * they never push a session over its budget and leave grading or hints on fallbacks later.
+ */
+export async function hasSpareBudget(env: Env, scope: Scope, keep: number): Promise<boolean> {
+  const used = scope.sessionId === null ? 0 : await countSessionAgentCalls(env.db, scope.userId, scope.sessionId);
+  const spend = scope.spend;
+  if (spend !== undefined && spend.calls + 1 + keep > spend.maxCalls) return false;
+  return used + 1 + keep <= env.maxLlmCalls;
+}
+
 /** Writes one agent_run per provider attempt (ids, counts and status; never prompts) and returns the output. */
 async function settle<S extends z.ZodType<{ confidence: number }>>(
   env: Env,

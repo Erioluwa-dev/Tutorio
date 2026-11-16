@@ -289,6 +289,8 @@ export const studentMisconception = pgTable(
     misconceptionTypeId: text("misconception_type_id").notNull().references(() => misconceptionType.id),
     status: misconceptionStatusEnum("status").notNull().default("active"),
     evidenceCount: integer("evidence_count").notNull().default(1),
+    // Times the tutor chat noticed this mistake (R-011). Soft evidence: shown and fed to teaching, never graded.
+    chatSignalCount: integer("chat_signal_count").notNull().default(0),
     firstSeenAt: ts("first_seen_at").notNull().defaultNow(),
     resolvedAt: ts("resolved_at"),
   },

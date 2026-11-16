@@ -164,6 +164,39 @@ export function strengthLabel(strength: number): string {
   return "Not started";
 }
 
+export interface FadeForecast {
+  conceptId: string;
+  strengthNow: number;
+  strengthThen: number;
+  /** When the strength first drops to a weaker label, to the hour. */
+  crossesAt: string;
+}
+
+const FORECAST_STEP_MS = 6 * 3_600_000;
+
+/**
+ * Concepts whose strength will drop to a weaker label within `horizonDays` if left alone, soonest first. Only concepts
+ * with a shown strength of at least "Getting there" qualify, so the forecast warns about something worth keeping.
+ * It reads the same memory model as the strength meter, so the warning is the meter's own prediction, not a nudge.
+ */
+export function forecastFade(byConcept: ReadonlyMap<string, readonly MasteryAttempt[]>, now: string, horizonDays = 2): FadeForecast[] {
+  const start = Date.parse(now);
+  const out: FadeForecast[] = [];
+  for (const [conceptId, attempts] of byConcept) {
+    const current = estimateLearner(attempts, now);
+    if (current.shownStrength === null || current.strength < 40) continue;
+    const label = strengthLabel(current.strength);
+    for (let t = start + FORECAST_STEP_MS; t <= start + horizonDays * DAY_MS; t += FORECAST_STEP_MS) {
+      const later = estimateLearner(attempts, new Date(t).toISOString()).strength;
+      if (strengthLabel(later) !== label) {
+        out.push({ conceptId, strengthNow: current.strength, strengthThen: later, crossesAt: new Date(t).toISOString() });
+        break;
+      }
+    }
+  }
+  return out.toSorted((a, b) => Date.parse(a.crossesAt) - Date.parse(b.crossesAt));
+}
+
 export interface Calibration {
   /** Decisive answers that came with a confidence rating. */
   samples: number;
