@@ -114,7 +114,7 @@ export async function walkthrough(browser: Browser, base: string, outDir: string
     } else {
       await page.locator("#response").fill(how === "right" ? (q.expected_answer ?? "") : "999");
     }
-    await page.getByLabel(confidence, { exact: true }).first().check();
+    await page.getByLabel({ Low: "Guessing", Medium: "Fairly sure", High: "Certain" }[confidence], { exact: true }).first().check();
     await click("Submit answer", true);
     return q;
   }
@@ -317,9 +317,7 @@ export async function walkthrough(browser: Browser, base: string, outDir: string
 
     // ---- 7. session summary, dashboard, course, concept
     await step("Session summary: what moved, what is weak, next step", "session-summary", async () => {
-      await page.getByLabel("Session options").click();
-      await page.getByRole("link", { name: "Session summary" }).first().click();
-      await page.waitForURL(/\/summary/);
+      await page.goto(page.url().replace(/\/?$/, "/summary"), { waitUntil: "networkidle" });
       await page.waitForSelector("text=What moved");
     });
     await step("Dashboard: next-best action, courses, weak areas, activity", "dashboard", async () => {

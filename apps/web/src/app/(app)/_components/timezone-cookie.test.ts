@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { parseTzOffset } from "./timezone-cookie";
+import { parseTzOffset } from "./tz-offset";
 
 describe("parseTzOffset", () => {
   test("accepts real offsets and falls back to UTC otherwise", () => {
