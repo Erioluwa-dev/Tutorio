@@ -68,6 +68,9 @@ function questionRow(curriculumId: string, q: Question, position: number) {
     templateId: q.template_id ?? null,
     params: q.params ?? null,
     grading: q.grading ?? null,
+    language: q.language ?? "python",
+    codeInput: q.code_input ?? null,
+    codeFiles: q.code_files ?? null,
     position,
   };
 }
@@ -166,6 +169,9 @@ export async function loadCurriculum(db: Db, slug: string): Promise<Curriculum |
     ...(r.grading !== null && { grading: r.grading }),
     ...(r.templateId !== null && { template_id: r.templateId }),
     ...(r.params !== null && { params: r.params }),
+    ...(r.language !== "python" && { language: r.language }),
+    ...(r.codeInput !== null && { code_input: r.codeInput }),
+    ...(r.codeFiles !== null && { code_files: r.codeFiles }),
   }));
   const misconceptions: MisconceptionType[] = misRows.map((r) => ({
     id: r.id,

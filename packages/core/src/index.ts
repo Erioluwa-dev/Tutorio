@@ -10,6 +10,7 @@ export * from "./template";
 export * from "./fact-card";
 export * from "./study-note";
 export * from "./answer-grading";
+export * from "./c-checks";
 export * from "./working";
 export * from "./review";
 export * from "./evidence";

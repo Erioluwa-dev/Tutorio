@@ -347,12 +347,15 @@ export function examinerPrompt(c: ExamContext): Prompt {
         ? [
             "Put code in fenced code blocks, in Python unless the topic names another language. Output-prediction questions must be fully deterministic.",
             "run_code: for an exact_value question asking what a Python program prints, the complete program exactly as shown in the prompt, using only the standard library and no input(); it is run to check your answer, which must be its whole printed output. Otherwise an empty string.",
+            "run_language: the language of run_code, python or c. Use c when the topic is C (for example UNILAG CSC103 or CSC106), python otherwise.",
+            "For a C question, run_code is the complete program as shown in the prompt: every #include, int main(void), standard library only, no scanf or other input, no files, no time or rand. It must be fully deterministic and well defined, and must not depend on the platform: never print sizeof of long, size_t or a pointer, never print an address (%p), never rely on plain char being signed, and never read an uninitialised variable, go out of bounds or overflow a signed integer. The code is compiled with clang -Wall -std=gnu17 on a 32-bit target, and any warning about undefined behaviour rejects the question.",
           ].join("\n")
         : [
             c.domain === "math"
               ? "Write maths in plain text a student can read without rendering (for example 3x^2 + 2)."
               : `Write ${c.domain} in plain text a student can read without rendering (for example v^2 = u^2 + 2as, H2SO4). State units in the question. For exact_value, ask for the number only and name the unit in the prompt. ${SCIENCE_CONSTANTS}`,
             "run_code: a short Python program that recomputes the answer from the numbers in the question, using only the standard library (use fractions.Fraction for exact arithmetic) and no input(). It is run to check your key, so it must do the work: never just print the answer.",
+            "run_language: python.",
             "For an exact_value question it prints the answer. For a multiple_choice question it works out each option's value or claim and prints only the id of the one correct option. Leave it empty only for a question that cannot be computed.",
           ].join("\n"),
       "free_text: fill rubric_criteria with 2 to 4 key ideas (id, description), rubric_mistakes (id, description, misconception_key from the list or empty), rubric_no_credit examples and rubric_partial_min. For other kinds leave every rubric field empty and rubric_partial_min 0.",

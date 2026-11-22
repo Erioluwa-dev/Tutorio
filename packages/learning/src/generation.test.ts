@@ -59,6 +59,7 @@ const keyed = (prompt: string, answer: string, extra: Record<string, unknown> = 
   rubric_no_credit: [],
   rubric_partial_min: 0,
   run_code: "",
+  run_language: "python",
   ...extra,
 });
 
@@ -337,8 +338,9 @@ describe("verifying output questions by running them (G-010)", () => {
     return {
       calls,
       run: (programs) => {
-        calls.push([...programs]);
-        return Promise.resolve(programs.map((p) => outputs[p] ?? { ok: false, error: "unknown" }));
+        const sources = programs.map((p) => (typeof p === "string" ? p : p.source));
+        calls.push(sources);
+        return Promise.resolve(sources.map((p) => outputs[p] ?? { ok: false, error: "unknown" }));
       },
     };
   };
@@ -464,5 +466,91 @@ describe("templated maths courses", () => {
       expect(typeof params?.seed).toBe("number");
       expect(typeof (params?.values as Record<string, unknown> | undefined)?.["a"]).toBe("number");
     }
+  });
+});
+
+describe("verifying C output questions by running them (E-018)", () => {
+  const source = (n: number) => `#include <stdio.h>\nint main(void) {\n  printf("%d\\n", ${String(n)});\n  return 0;\n}`;
+  const cOutput = (n: number, answer: string, program: string = source(n), extra: Record<string, unknown> = {}) =>
+    keyed(`What does this C program print?\n\n\`\`\`c\n${program}\n\`\`\``, answer, { run_code: program, run_language: "c", ...extra });
+  const sizeofLong = `#include <stdio.h>\nint main(void) {\n  printf("%zu\\n", sizeof(long));\n  return 0;\n}`;
+  const plain = [keyed("What is 2 + 2?", "4"), keyed("Apply it: 3 shelves of 5?", "15", { is_transfer: true })];
+  // A fake sandbox that can run C: answers from a table and records what it was asked to run.
+  const cRunner = (outputs: Record<string, RunResult>, supportsC = true): CodeRunner & { sources: string[] } => {
+    const sources: string[] = [];
+    return {
+      sources,
+      supports: (language) => language === "python" || supportsC,
+      run: (programs) => {
+        const ran = programs.map((p) => (typeof p === "string" ? p : p.source));
+        sources.push(...ran);
+        return Promise.resolve(ran.map((p) => outputs[p] ?? { ok: false, error: "unknown" }));
+      },
+    };
+  };
+  const ok = (stdout: string, extra: Partial<Extract<RunResult, { ok: true }>> = {}): RunResult => ({ ok: true, stdout, exitCode: 0, warnings: [], ...extra });
+  const stored = async (h: Awaited<ReturnType<typeof harness>>, targetConceptId: string) => {
+    const cur = await loadCurriculum(h.db, targetConceptId.split("--")[0] ?? "");
+    return cur?.questions.filter((q) => q.concept_ids[0] === targetConceptId).map((q) => q.expected_answer);
+  };
+
+  test("a key that matches the C program's output is kept without the solver; platform-dependent and unsafe programs are dropped before anyone solves them", async () => {
+    const warned = source(97);
+    const exited = source(98);
+    const runner = cRunner({
+      [source(1)]: ok("1\n"), [source(2)]: ok("2\n"), [source(3)]: ok("3\n"), [source(4)]: ok("4\n"),
+      [warned]: ok("97\n", { warnings: ["main.c:3:5: warning: variable 'x' is uninitialized [-Wuninitialized]"] }),
+      [exited]: ok("98\n", { exitCode: 1 }),
+      [sizeofLong]: ok("4\n"),
+    });
+    const drafts = [1, 2, 3, 4].map((n) => cOutput(n, String(n))).concat([cOutput(97, "97", warned), cOutput(98, "98", exited), cOutput(0, "4", sizeofLong), ...plain]);
+    const h = await harness({}, runner);
+    h.fake.script("planner", plan());
+    h.fake.script("examiner", examine(drafts), examine(drafts));
+    h.fake.script("solver", solve(["4", "15"]), solve(["4", "15"]));
+    const { targetConceptId } = expectOk(await h.svc.startTopicCourse("alice", request));
+    // sizeof(long) never reaches the sandbox: its output would be ILP32's, not the student's machine's.
+    expect(runner.sources).not.toContain(sizeofLong);
+    expect(h.fake.callsFor("solver")[0]?.user).not.toContain("sizeof(long)");
+    expect(h.fake.callsFor("solver")[0]?.user).not.toContain(warned);
+    expect(await stored(h, targetConceptId)).toEqual(["1", "2", "3", "4", "4", "15"]);
+  });
+
+  test("a C key that the program does not print is dropped", async () => {
+    const runner = cRunner(Object.fromEntries([1, 2, 3, 4, 5].map((n) => [source(n), ok(`${String(n)}\n`)])));
+    const drafts = [1, 2, 3, 4].map((n) => cOutput(n, String(n))).concat([cOutput(5, "6"), ...plain]);
+    const h = await harness({}, runner);
+    h.fake.script("planner", plan());
+    h.fake.script("examiner", examine(drafts), examine(drafts));
+    h.fake.script("solver", solve(["4", "15"]), solve(["4", "15"]));
+    const { targetConceptId } = expectOk(await h.svc.startTopicCourse("alice", request));
+    expect(await stored(h, targetConceptId)).toEqual(["1", "2", "3", "4", "4", "15"]);
+  });
+
+  test("without a C toolchain the same questions fall back to the independent solve, and C is never sent to the sandbox", async () => {
+    const runner = cRunner({}, false);
+    const drafts = [1, 2, 3, 4].map((n) => cOutput(n, String(n))).concat(plain);
+    const h = await harness({}, runner);
+    h.fake.script("planner", plan());
+    h.fake.script("examiner", examine(drafts), examine(drafts));
+    const answers = ["1", "2", "3", "4", "4", "15"];
+    h.fake.script("solver", solve(answers), solve(answers));
+    const { targetConceptId } = expectOk(await h.svc.startTopicCourse("alice", request));
+    expect(runner.sources).toEqual([]);
+    expect(h.fake.callsFor("solver")[0]?.user).toContain("printf");
+    expect(await stored(h, targetConceptId)).toEqual(["1", "2", "3", "4", "4", "15"]);
+  });
+
+  test("a sandbox that was unavailable for this run (queue full, failed to start) also falls back to the solve", async () => {
+    const runner = cRunner(Object.fromEntries([1, 2, 3, 4].map((n) => [source(n), { ok: false, error: "sandbox unavailable" }])));
+    const drafts = [1, 2, 3, 4].map((n) => cOutput(n, String(n))).concat(plain);
+    const h = await harness({}, runner);
+    h.fake.script("planner", plan());
+    h.fake.script("examiner", examine(drafts), examine(drafts));
+    const answers = ["1", "2", "3", "4", "4", "15"];
+    h.fake.script("solver", solve(answers), solve(answers));
+    const { targetConceptId } = expectOk(await h.svc.startTopicCourse("alice", request));
+    expect(h.fake.callsFor("solver")[0]?.user).toContain("printf");
+    expect(await stored(h, targetConceptId)).toEqual(["1", "2", "3", "4", "4", "15"]);
   });
 });

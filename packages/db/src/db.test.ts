@@ -32,6 +32,8 @@ import {
   user,
   type Db,
 } from "./index";
+import { eq } from "drizzle-orm";
+import { question } from "./schema";
 import { createTestDb } from "./testing";
 
 const NOW = new Date("2026-01-01T00:00:00Z");
@@ -67,6 +69,22 @@ describe("curriculum", () => {
     await seedCurriculum(db, recursionCurriculum);
     expect(await loadCurriculum(db, recursionCurriculum.slug)).toEqual(recursionCurriculum);
     expect(await loadCurriculum(db, "nope")).toBeNull();
+  });
+
+  test("a C code question keeps its language, stdin and virtual files; existing questions stay Python (E-018)", async () => {
+    const db = await createTestDb();
+    const first = recursionCurriculum.questions[0];
+    if (first === undefined) throw new Error("no question");
+    const cQuestion = { ...first, id: "c-sum", variant_group: "c-sum", answer_type: "code" as const, expected_answer: "30", language: "c" as const, code_input: "10 20\n", code_files: { "data.txt": "1 2" } };
+    const withC = { ...recursionCurriculum, questions: [...recursionCurriculum.questions, cQuestion] };
+    await seedCurriculum(db, withC);
+    const loaded = await loadCurriculum(db, withC.slug);
+    expect(loaded?.questions.find((q) => q.id === "c-sum")).toEqual(cQuestion);
+    // A question with no language is stored as python and loads back without one.
+    expect(loaded?.questions.find((q) => q.id === first.id)).toEqual(first);
+    const rows = await db.select({ id: question.id, language: question.language }).from(question).where(eq(question.curriculumId, withC.id));
+    expect(rows.find((r) => r.id === "c-sum")?.language).toBe("c");
+    expect(rows.find((r) => r.id === first.id)?.language).toBe("python");
   });
 
   test("re-seeding edited content keeps questions that students have attempted", async () => {

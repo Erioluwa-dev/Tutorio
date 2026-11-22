@@ -60,6 +60,7 @@ export function toQuestionView(q: Question, hints: { level: number; text: string
     hints: hints.map((h) => ({ level: h.level, text: h.text })),
     maxHintLevel,
     acceptsWorking: acceptsWorking(q),
+    ...(q.answer_type === "code" && { codeLanguage: q.language ?? "python" }),
   };
 }
 

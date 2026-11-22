@@ -108,6 +108,7 @@ export const ExaminerSchema = contract(
         rubric_no_credit: z.array(z.string()),
         rubric_partial_min: z.number(),
         run_code: z.string(),
+        run_language: z.enum(["python", "c"]),
       }),
     ),
   }),

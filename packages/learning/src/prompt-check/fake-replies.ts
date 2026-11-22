@@ -57,6 +57,7 @@ export function oracleReplies(req: ProviderRequest): unknown {
             rubric_no_credit: [],
             rubric_partial_min: 0,
             run_code: "",
+            run_language: "python",
           },
         ],
       });
