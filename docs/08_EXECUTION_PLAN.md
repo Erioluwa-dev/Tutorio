@@ -307,6 +307,60 @@ The tutor prompt lists the concept's catalogued mistakes and may name one the le
 
 ---
 
+## Phase 3g — Study materials, past questions and exam prep
+Plan and rules in `12_MATERIALS_AND_EXAM_PREP.md`; decisions D-9 to D-11. First target: Computer Science 100 level, first semester. Run Q-001 and Q-002 before or alongside wave 1.
+
+### E-001
+Record D-9 (modules grounded in materials), D-10 (answer status and re-grading) and D-11 (assignment modes) in `02_SYSTEM_ARCHITECTURE.md`, with the plan in `12_MATERIALS_AND_EXAM_PREP.md`. Done with this plan.
+
+### E-002
+`module` (institution, programme, level, semester, code, title, units, compulsory or elective) and `module_enrolment`, plus a My semester screen. Seed the eight Computer Science 100 level first-semester modules (titles and units only; concept maps come from E-004). The topic-first flow is unchanged.
+
+### E-003
+Extend T-005 uploads with a type (`syllabus`, `notes`, `past_paper`, `mark_scheme`, `assignment`, `other`), chosen by the student with a model suggestion, and attach uploads to a module.
+
+### E-004
+Run the D-8 planner on a module's syllabus and notes (fenced as untrusted data) to build its concept map, with each concept linked to its source chunks. Falls back to notes and past papers when there is no syllabus. The domain gate and D-8 verification still apply.
+
+### E-005
+Split past papers into question items: sub-parts, shared stems, marks, type, MCQ options, cropped diagrams, source metadata, concept tags and a near-duplicate fingerprint. Items start private and `unkeyed`. The student checks the extraction on a review screen.
+
+### E-006
+`key_status` (`unkeyed`, `proposed`, `verified`, `disputed`) and `question_key_evidence`. The verification rules from `12_MATERIALS_AND_EXAM_PREP.md` are implemented in code in `packages/core`. Selection and mastery use only `verified` items; others are practice, labelled unverified.
+
+### E-007
+A background job that matches mark schemes to questions, runs SymPy and the sandbox, makes two independent solves on different gateway targets, generates marking points for open questions, and runs the AI `key_reviewer`. Each result is recorded as evidence. A per-module budget applies.
+
+### E-008
+Add a `teacher` role, granted by admins and optionally scoped to institution and module codes. Extend `/admin` and the Q-003 queue with `proposed` and `disputed` items showing all evidence side by side, sorted by students affected. Decisions are logged; admins can override teachers.
+
+### E-009
+When a key is verified, changed or retired, re-grade affected attempts, recompute mastery by appending `MasteryEvent`s, and notify affected students. Also voids attempts on retired questions (Q-003).
+
+### E-010
+Opt-in sharing of extracted past questions with students taking the same module code at the same institution. Shared items carry no uploader identity, and fingerprint merges combine evidence. Withdrawal follows the rules in the plan. Notes, mark schemes and assignments are never shared.
+
+### E-011
+Per concept: how often it appears, marks, styles and recency, from past papers and the syllabus. Priority = exam weight times (1 minus estimated mastery), computed in code and added to the next-action policy (D-5). Shown on the module page.
+
+### E-012
+Extend N-001 notes to ground in the student's uploads with page citations, and add a module summary sheet and per-topic revision sheets. The AI notice appears in the page and in exports.
+
+### E-013
+A per-assignment toggle, remembered, defaulting to Guided. Guided gives concepts, hints, working checks and draft feedback. Help gives a worked solution, recorded as assisted with no mastery increase, followed by a similar question to try alone.
+
+### E-014
+An onboarding statement that Tutorio is an AI and can make mistakes; a short line under teaching, notes, feedback and tutor replies; a footer in exports; a stronger label on unverified questions and rubric grades. Report a mistake on questions, feedback, teaching and notes; question reports reuse Q-003 and mark the question `disputed`.
+
+### E-015
+A timed mock built to the blueprint from `verified` questions only, with no hints or tutor. Marked to keys or marking points. Ends with readiness per topic and a study plan. Results count as transfer evidence under the existing mastery rules.
+
+### E-016
+Add the `communication` and `computing` domains, and statistics under `math`. Each must pass the G-009 generation benchmark before it is enabled. Confirm the LAG-CSC103 language and the LAG-CYB105 package.
+
+### E-017
+Compare rubric grading on GST111 and other open questions with human marks before any rubric-graded question counts toward mastery. Results go in `EVAL_SUMMARY.md`.
+
 ## Phase 4 — Scout: focused implementation support
 
 ### H-006

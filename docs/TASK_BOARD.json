@@ -811,6 +811,175 @@
       "title": "Fading-soon forecast on the Today page"
     },
     {
+      "id": "E-001",
+      "owner": "architect",
+      "phase": 3.95,
+      "depends_on": [],
+      "status": "done",
+      "title": "Record D-9 to D-11 and the materials and exam-prep plan"
+    },
+    {
+      "id": "E-002",
+      "owner": "builder",
+      "phase": 3.95,
+      "depends_on": [
+        "E-001"
+      ],
+      "status": "todo",
+      "title": "Modules and enrolment; seed CS 100L first semester"
+    },
+    {
+      "id": "E-003",
+      "owner": "builder",
+      "phase": 3.95,
+      "depends_on": [
+        "E-002"
+      ],
+      "status": "todo",
+      "title": "Upload types on materials"
+    },
+    {
+      "id": "E-004",
+      "owner": "builder",
+      "phase": 3.95,
+      "depends_on": [
+        "E-003"
+      ],
+      "status": "todo",
+      "title": "Syllabus and notes to module concept map"
+    },
+    {
+      "id": "E-005",
+      "owner": "builder",
+      "phase": 3.95,
+      "depends_on": [
+        "E-003",
+        "E-004"
+      ],
+      "status": "todo",
+      "title": "Extract past-paper questions into a private bank"
+    },
+    {
+      "id": "E-006",
+      "owner": "builder",
+      "phase": 3.95,
+      "depends_on": [
+        "E-005"
+      ],
+      "status": "todo",
+      "title": "Answer status and key evidence"
+    },
+    {
+      "id": "E-007",
+      "owner": "builder",
+      "phase": 3.95,
+      "depends_on": [
+        "E-006"
+      ],
+      "status": "todo",
+      "title": "Background key resolution"
+    },
+    {
+      "id": "E-008",
+      "owner": "builder",
+      "phase": 3.95,
+      "depends_on": [
+        "E-006"
+      ],
+      "status": "todo",
+      "title": "Reviewer roles and review queue"
+    },
+    {
+      "id": "E-009",
+      "owner": "builder",
+      "phase": 3.95,
+      "depends_on": [
+        "E-006"
+      ],
+      "status": "todo",
+      "title": "Re-grade and recompute mastery on key change"
+    },
+    {
+      "id": "E-010",
+      "owner": "builder",
+      "phase": 3.95,
+      "depends_on": [
+        "E-005",
+        "E-006"
+      ],
+      "status": "todo",
+      "title": "Private-first sharing with consent"
+    },
+    {
+      "id": "E-011",
+      "owner": "builder",
+      "phase": 3.95,
+      "depends_on": [
+        "E-005",
+        "E-006"
+      ],
+      "status": "todo",
+      "title": "Exam blueprint and priority"
+    },
+    {
+      "id": "E-012",
+      "owner": "builder",
+      "phase": 3.95,
+      "depends_on": [
+        "E-003"
+      ],
+      "status": "todo",
+      "title": "Notes grounded in the student's uploads"
+    },
+    {
+      "id": "E-013",
+      "owner": "builder",
+      "phase": 3.95,
+      "depends_on": [
+        "E-003"
+      ],
+      "status": "todo",
+      "title": "Assignment modes: Guided (default) and Help"
+    },
+    {
+      "id": "E-014",
+      "owner": "builder",
+      "phase": 3.95,
+      "depends_on": [],
+      "status": "todo",
+      "title": "AI notice and report a mistake"
+    },
+    {
+      "id": "E-015",
+      "owner": "builder",
+      "phase": 3.95,
+      "depends_on": [
+        "E-011"
+      ],
+      "status": "todo",
+      "title": "Mock exams"
+    },
+    {
+      "id": "E-016",
+      "owner": "builder",
+      "phase": 3.95,
+      "depends_on": [
+        "E-004"
+      ],
+      "status": "todo",
+      "title": "Open domains for the CS 100L modules"
+    },
+    {
+      "id": "E-017",
+      "owner": "builder",
+      "phase": 3.95,
+      "depends_on": [
+        "E-007"
+      ],
+      "status": "todo",
+      "title": "Rubric grading evaluation against human marks"
+    },
+    {
       "id": "H-006",
       "owner": "scout",
       "phase": 4,

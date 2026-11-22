@@ -70,6 +70,19 @@ Reason: round robin across different models makes grading inconsistent for the s
 
 ---
 
+### D-9 University modules grounded in the student's materials
+A module (institution + code, e.g. MTH101) contains a student's uploads, a concept map built from its syllabus and notes, a private question bank, an exam blueprint and assignments. The D-8 planner runs on uploaded text, which is fenced as untrusted data. Generated questions still pass D-8 verification. Domains stay gated by the generation benchmark. See `12_MATERIALS_AND_EXAM_PREP.md`.
+
+### D-10 Past questions carry an answer status; only verified questions move mastery
+Extracted past questions start private and `unkeyed`, and move through `proposed` to `verified` (or `disputed`) as evidence arrives: mark scheme, tool, two independent solves on different gateway targets, an AI reviewer, or a human reviewer. The AI reviewer never verifies alone. Open questions are keyed by marking points, and only a mark scheme or a human can verify those. Code decides key status. When a key changes, past attempts are re-graded and mastery is recomputed from evidence by appending events, never editing them. Sharing a question with other students requires the uploader's opt-in.
+
+Reason: students' past papers rarely come with keys, and a wrong key produces false mastery (D-2). Storing questions now and verifying later keeps the material without trusting unverified keys.
+
+### D-11 Assignment modes: Guided (default) and Help
+Guided explains, gives hints and checks the student's own working. Help gives a full worked solution, and the attempt is recorded as assisted, so it does not raise mastery. The mode is a per-assignment toggle that is remembered. The data leaves room for a teacher lock.
+
+---
+
 ## High-level architecture
 
 ```text
