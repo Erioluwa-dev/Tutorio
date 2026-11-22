@@ -38,6 +38,8 @@ export const agentRunStatusEnum = pgEnum("agent_run_status", ["succeeded", "fail
 export const verificationTierEnum = pgEnum("verification_tier", ["computed", "grounded", "model_agreed", "unverified"]);
 export const entailmentReviewStatusEnum = pgEnum("entailment_review_status", ["pending", "accepted", "rejected"]);
 export const questionReportReasonEnum = pgEnum("question_report_reason", ["wrong_answer", "unclear", "typo", "other"]);
+export const contentReportKindEnum = pgEnum("content_report_kind", ["teaching", "feedback", "tutor", "notes"]);
+export const contentReportReasonEnum = pgEnum("content_report_reason", ["incorrect", "unclear", "other"]);
 /** Shared by student reports and automatic flags: `open` waits for a person, the other two record their decision. */
 export const questionReviewStatusEnum = pgEnum("question_review_status", ["open", "reviewed", "dismissed"]);
 
@@ -476,6 +478,39 @@ export const questionReport = pgTable(
     index("question_report_status_idx").on(t.status, t.createdAt),
     index("question_report_question_idx").on(t.questionId),
     index("question_report_user_created_idx").on(t.userId, t.createdAt),
+  ],
+);
+
+/**
+ * A student's report that teaching text, feedback, a tutor reply or a study note contains a mistake (E-014).
+ * Questions have their own table above. `targetKey` names what was reported (set by the learning service, for
+ * example `notes:<noteId>`), so there is one open report per student and target and a repeat is a no-op. Once a
+ * reviewer has decided it the student may report the same thing again. `excerpt` is the part the student is
+ * reporting (for a tutor reply, the reply itself, since replies are not stored); `excerpt` and `note` are
+ * untrusted free text shown only to admins, as plain text. A report never reaches a model.
+ */
+export const contentReport = pgTable(
+  "content_report",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    kind: contentReportKindEnum("kind").notNull(),
+    targetKey: text("target_key").notNull(),
+    sessionId: text("session_id").references(() => learningSession.id, { onDelete: "set null" }),
+    conceptId: text("concept_id").references(() => concept.id, { onDelete: "set null" }),
+    noteId: text("note_id").references(() => studyNote.id, { onDelete: "set null" }),
+    excerpt: text("excerpt"),
+    reason: contentReportReasonEnum("reason").notNull(),
+    note: text("note"),
+    status: questionReviewStatusEnum("status").notNull().default("open"),
+    reviewer: text("reviewer"),
+    createdAt: createdAt(),
+    reviewedAt: ts("reviewed_at"),
+  },
+  (t) => [
+    uniqueIndex("content_report_user_target_open_uq").on(t.userId, t.targetKey).where(sql`${t.status} = 'open'`),
+    index("content_report_status_idx").on(t.status, t.createdAt),
+    index("content_report_user_created_idx").on(t.userId, t.createdAt),
   ],
 );
 
