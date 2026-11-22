@@ -6,7 +6,7 @@ import { getAuth, getLearning } from "@/lib/server";
 import { MasteryBadge } from "../_components/mastery-badge";
 import { ProgressMeter } from "../_components/page-chrome";
 import { FadingSoon, GoalStat, Milestones, StreakStat, StrengthMeter } from "../_components/progression";
-import { parseTzOffset, TZ_COOKIE } from "../_components/timezone-cookie";
+import { parseTzOffset, TZ_COOKIE } from "../_components/timezone";
 import { StartCourseForm } from "../_components/start-course-form";
 import { StartReviewForm } from "../_components/start-review-form";
 import { StartSessionForm } from "../_components/start-session-form";

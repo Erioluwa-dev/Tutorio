@@ -24,16 +24,20 @@ function ModuleCard({ m, enrolled }: { m: ModuleRow; enrolled: boolean }) {
         </div>
         <EnrolToggleForm moduleId={m.id} code={m.code} enrolled={enrolled} />
       </div>
-      <details className="module-topics">
-        <summary>
-          Topics <span className="muted">({String(m.topics.length)})</span>
-        </summary>
-        <ul>
-          {m.topics.map((t) => (
-            <li key={t}>{t}</li>
-          ))}
-        </ul>
-      </details>
+      {m.topics.length === 0 ? (
+        <p className="muted module-topics-empty">Course outline not available yet</p>
+      ) : (
+        <details className="module-topics">
+          <summary>
+            Topics <span className="muted">({String(m.topics.length)})</span>
+          </summary>
+          <ul>
+            {m.topics.map((t) => (
+              <li key={t}>{t}</li>
+            ))}
+          </ul>
+        </details>
+      )}
     </li>
   );
 }
