@@ -87,7 +87,7 @@ export const unilagCs100FirstSemester: readonly ModuleSeed[] = [
     title: "General Practical Physics I",
     units: 1,
     kind: "compulsory",
-    topics: ["No outline yet"],
+    topics: [],
     domain: "physics",
   },
   {

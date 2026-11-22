@@ -18,14 +18,20 @@ describe("UNILAG CS 100 level, first semester", () => {
     }
   });
 
-  test("every module has a title, a domain and at least one topic, with no blank or repeated topics", () => {
+  test("every module has a title, a domain and topics, except those with no outline yet; topics are never blank or repeated", () => {
     for (const m of unilagCs100FirstSemester) {
       expect(m.title.trim()).not.toBe("");
       expect(m.domain.trim()).not.toBe("");
-      expect(m.topics.length).toBeGreaterThan(0);
-      expect(m.topics.every((t) => t.trim() === t && t !== "")).toBe(true);
-      expect(new Set(m.topics).size).toBe(m.topics.length);
+      if (m.topics.length > 0) {
+        expect(m.topics.every((t) => t.trim() === t && t !== "")).toBe(true);
+        expect(new Set(m.topics).size).toBe(m.topics.length);
+      }
     }
+  });
+
+  test("PHY107 is the only module without an outline, and holds an empty list rather than placeholder text", () => {
+    const empty = unilagCs100FirstSemester.filter((m) => m.topics.length === 0).map((m) => m.code);
+    expect(empty).toEqual(["PHY107"]);
   });
 
   test("only the elective is LAG-CYB105", () => {
