@@ -1,0 +1,10 @@
+{
+  "name": "e-018-c-sandbox-spike",
+  "private": true,
+  "type": "module",
+  "description": "Throwaway spike for E-018 (C in WebAssembly). Not part of the workspace; delete when phase 2 lands.",
+  "dependencies": {
+    "@yowasp/clang": "21.1.4-3",
+    "@bjorn3/browser_wasi_shim": "0.4.2"
+  }
+}
