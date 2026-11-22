@@ -592,3 +592,46 @@ export const materialChunkConcept = pgTable(
   },
   (t) => [primaryKey({ columns: [t.chunkId, t.conceptId] }), index("material_chunk_concept_concept_idx").on(t.userId, t.conceptId)],
 );
+
+// ---------- university modules (E-002) ----------
+export const moduleSemesterEnum = pgEnum("module_semester", ["first", "second"]);
+export const moduleKindEnum = pgEnum("module_kind", ["compulsory", "elective"]);
+
+/**
+ * A university course (for example UNILAG LAG-CSC103): a container bigger than one topic. Keyed by institution and
+ * code, because the same code at another university is a different course. `units` and `kind` are null until
+ * confirmed. `topics` is the course outline as written; `domain` is a hint such as `math` or `programming`.
+ */
+export const module = pgTable(
+  "module",
+  {
+    id: text("id").primaryKey(),
+    institution: text("institution").notNull(),
+    programme: text("programme").notNull(),
+    level: integer("level").notNull(),
+    semester: moduleSemesterEnum("semester").notNull(),
+    code: text("code").notNull(),
+    title: text("title").notNull(),
+    units: integer("units"),
+    kind: moduleKindEnum("kind"),
+    topics: jsonb("topics").$type<string[]>().notNull(),
+    domain: text("domain").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("module_institution_code_uq").on(t.institution, t.code),
+    index("module_listing_idx").on(t.institution, t.level, t.semester),
+  ],
+);
+
+/** A student's semester: the modules they are taking. One row per student and module. */
+export const moduleEnrolment = pgTable(
+  "module_enrolment",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    moduleId: text("module_id").notNull().references(() => module.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("module_enrolment_user_module_uq").on(t.userId, t.moduleId)],
+);
