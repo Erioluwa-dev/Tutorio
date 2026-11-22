@@ -220,6 +220,7 @@ export async function buildView(env: Env, input: ViewInput): Promise<SessionView
           misconception: mis === undefined ? null : { id: mis.id, description: mis.description },
           nextStep,
           strengthChange,
+          gradedByAi: attempt?.gradedBy === "llm",
         };
       }
       break;

@@ -409,6 +409,7 @@ describe("free-text grading", () => {
     expect(h.fake.callsFor("evaluator").map((c) => c.tier)).toEqual(["standard", "reasoning"]);
     expect(view.outcome).toBe("correct");
     expect(view.whatWasRight).toBe("You named the stopping idea.");
+    expect(view.gradedByAi).toBe(true);
     expect((await getMasteryRecord(db(h), "alice", "base-case"))?.state).toBe("DEVELOPING");
   });
 

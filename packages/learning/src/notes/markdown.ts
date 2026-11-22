@@ -1,4 +1,4 @@
-import type { StudyNoteContent, VisualSpec } from "@tutorio/core";
+import { AI_NOTICE_TEXT, type StudyNoteContent, type VisualSpec } from "@tutorio/core";
 
 const cell = (s: string): string => s.replaceAll("|", "\\|");
 
@@ -44,6 +44,10 @@ export function noteMarkdown(conceptName: string, content: StudyNoteContent, vis
     `${e.masteryState}: ${String(e.attemptsCounted)} attempts counted (${String(e.correct)} correct, ${String(e.independentCorrect)} independent, ${String(e.transferCorrect)} transfer).`,
     "",
     `Sources: curriculum ${content.sources.curriculumVersion}.`,
+    "",
+    "---",
+    "",
+    `_${AI_NOTICE_TEXT}_`,
   );
   return lines.join("\n");
 }

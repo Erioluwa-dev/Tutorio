@@ -1,9 +1,13 @@
-import { submitQuestionReport, listUserAttempts, getCourse, getSession } from "@tutorio/db";
+import { createHash } from "node:crypto";
+import { submitQuestionReport, submitContentReport, getStudyNote, listUserAttempts, getCourse, getSession } from "@tutorio/db";
 import { readExt } from "./ext";
 import { fail, ok, type Env } from "./env";
-import type { ReportQuestionInput, ReportReasonCode, Result } from "./types";
+import type { ContentReportReasonCode, ReportContentInput, ReportQuestionInput, ReportReasonCode, Result } from "./types";
 
 export const REPORT_REASONS: readonly ReportReasonCode[] = ["wrong_answer", "unclear", "typo", "other"];
+export const CONTENT_REPORT_REASONS: readonly ContentReportReasonCode[] = ["incorrect", "unclear", "other"];
+/** The reported part of a text. Longer selections are cut, not refused: the reviewer only needs enough to find it. */
+export const MAX_REPORT_EXCERPT_CHARS = 600;
 
 /** Reports a student may file per rolling day. A real problem is rarely more than a few; this stops a flood. */
 export const REPORTS_PER_DAY = 10;
@@ -61,4 +65,83 @@ export async function fileQuestionReport(env: Env, userId: string, sessionId: st
     case "not_found":
       return fail("not_found", "question not found");
   }
+}
+
+const outcomeToResult = (outcome: "created" | "duplicate" | "limit" | "not_found"): Result<{ created: boolean }> => {
+  switch (outcome) {
+    case "created":
+      return ok({ created: true });
+    case "duplicate":
+      return ok({ created: false });
+    case "limit":
+      return fail("report_limit", "daily report limit reached");
+    case "not_found":
+      return fail("not_found", "nothing to report");
+  }
+};
+
+/**
+ * Files a report that teaching text, feedback, a tutor reply or a study note is wrong (E-014). The student must own
+ * the session or note, and the concept must belong to the course. Feedback can be reported only while it is the
+ * session's current screen. The excerpt and note are stored as untrusted text for admins; nothing here reaches a model
+ * or changes grading, mastery or what the student sees next.
+ */
+export async function fileContentReport(env: Env, userId: string, input: ReportContentInput): Promise<Result<{ created: boolean }>> {
+  if (!CONTENT_REPORT_REASONS.includes(input.reason)) return fail("invalid_input", "unknown report reason");
+  const note = cleanNote(input.note);
+  if (note !== null && note.length > MAX_REPORT_NOTE_CHARS) return fail("invalid_input", "the note is too long");
+  const excerpt = cleanNote(input.excerpt)?.slice(0, MAX_REPORT_EXCERPT_CHARS) ?? null;
+  const now = env.now();
+  const limit = { perDay: REPORTS_PER_DAY, since: new Date(now.getTime() - DAY_MS) };
+
+  if (input.kind === "notes") {
+    const course = await getCourse(env.db, userId, input.courseId);
+    const curriculum = course === null ? null : await env.curriculum(course.curriculumSlug);
+    if (curriculum === null || !curriculum.concepts.some((c) => c.id === input.conceptId)) return fail("not_found", "note not found");
+    const stored = await getStudyNote(env.db, userId, input.conceptId);
+    if (stored === null) return fail("not_found", "note not found");
+    return outcomeToResult(
+      await submitContentReport(
+        env.db,
+        userId,
+        { kind: "notes", targetKey: `notes:${stored.id}`, sessionId: null, conceptId: input.conceptId, noteId: stored.id, excerpt, reason: input.reason, note },
+        limit,
+        now,
+      ),
+    );
+  }
+
+  const stored = await getSession(env.db, userId, input.sessionId);
+  if (stored === null) return fail("not_found", "session not found");
+  const course = await getCourse(env.db, userId, stored.courseId);
+  const curriculum = course === null ? null : await env.curriculum(course.curriculumSlug);
+  if (curriculum === null || !curriculum.concepts.some((c) => c.id === input.conceptId)) return fail("not_found", "concept not found");
+
+  let targetKey: string;
+  switch (input.kind) {
+    case "teaching":
+      targetKey = `teaching:${input.sessionId}:${input.conceptId}`;
+      break;
+    case "feedback": {
+      const feedback = readExt(stored.state).feedback;
+      if (feedback === null) return fail("not_found", "feedback not found");
+      targetKey = `feedback:${feedback.attemptId}`;
+      break;
+    }
+    case "tutor": {
+      // Tutor replies are not stored (T-012), so the reported reply is the only record of what was said.
+      if (excerpt === null) return fail("invalid_input", "the reply to report is missing");
+      targetKey = `tutor:${input.sessionId}:${createHash("sha256").update(excerpt).digest("hex").slice(0, 16)}`;
+      break;
+    }
+  }
+  return outcomeToResult(
+    await submitContentReport(
+      env.db,
+      userId,
+      { kind: input.kind, targetKey, sessionId: input.sessionId, conceptId: input.conceptId, noteId: null, excerpt, reason: input.reason, note },
+      limit,
+      now,
+    ),
+  );
 }

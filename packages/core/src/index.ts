@@ -17,3 +17,4 @@ export * from "./topic-suggestions";
 export * from "./question-flags";
 export * from "./learner-model";
 export * from "./progression";
+export * from "./ai-notice";
