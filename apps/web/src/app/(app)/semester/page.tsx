@@ -1,14 +1,15 @@
+import Link from "next/link";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { listEnrolments, listModules, type ModuleRow } from "@tutorio/db";
 import { CURRENT_SEMESTER, semesterFilter, summariseSemester, unitsLabel } from "@/lib/semester-actions";
-import { getAuth, getDb } from "@/lib/server";
+import { getAuth, getDb, getMaterials } from "@/lib/server";
 import { Breadcrumbs } from "../_components/page-chrome";
 import { EnrolAllForm, EnrolToggleForm } from "../_components/semester-forms";
 
 export const dynamic = "force-dynamic";
 
-function ModuleCard({ m, enrolled }: { m: ModuleRow; enrolled: boolean }) {
+function ModuleCard({ m, enrolled, files }: { m: ModuleRow; enrolled: boolean; files: number }) {
   return (
     <li className="card module-card">
       <div className="card-row">
@@ -21,6 +22,23 @@ function ModuleCard({ m, enrolled }: { m: ModuleRow; enrolled: boolean }) {
             {m.kind !== null && <span className="tag">{m.kind === "compulsory" ? "Compulsory" : "Elective"}</span>}
             {enrolled && <span className="tag enrolled">Enrolled</span>}
           </p>
+          {!enrolled && files > 0 && (
+            <>
+              <p className="module-link">
+                <Link href={`/semester/${m.id}`}>
+                  {String(files)} {files === 1 ? "file" : "files"} saved
+                </Link>
+              </p>
+              <p className="muted">Your files for this course stay saved. You can delete them from the course page.</p>
+            </>
+          )}
+          {enrolled && (
+            <p className="module-link">
+              <Link href={`/semester/${m.id}`} aria-label={`Notes, past papers and files for ${m.code}`}>
+                Notes and files
+              </Link>
+            </p>
+          )}
         </div>
         <EnrolToggleForm moduleId={m.id} code={m.code} enrolled={enrolled} />
       </div>
@@ -48,7 +66,11 @@ export default async function SemesterPage() {
   const session = await getAuth().api.getSession({ headers: await headers() });
   if (!session) redirect("/sign-in");
   const db = getDb();
-  const [modules, enrolments] = await Promise.all([listModules(db, semesterFilter), listEnrolments(db, session.user.id)]);
+  const [modules, enrolments, fileCounts] = await Promise.all([
+    listModules(db, semesterFilter),
+    listEnrolments(db, session.user.id),
+    getMaterials().moduleFileCounts(session.user.id),
+  ]);
   const enrolledIds = new Set(enrolments.map((e) => e.module.id));
   const summary = summariseSemester(modules, enrolledIds);
 
@@ -84,7 +106,7 @@ export default async function SemesterPage() {
 
           <ul className="cards" aria-label="Courses this semester">
             {modules.map((m) => (
-              <ModuleCard key={m.id} m={m} enrolled={enrolledIds.has(m.id)} />
+              <ModuleCard key={m.id} m={m} enrolled={enrolledIds.has(m.id)} files={fileCounts.get(m.id) ?? 0} />
             ))}
           </ul>
         </>

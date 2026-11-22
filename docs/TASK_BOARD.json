@@ -835,7 +835,7 @@
       "depends_on": [
         "E-002"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Upload types on materials"
     },
     {

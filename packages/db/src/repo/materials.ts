@@ -1,11 +1,40 @@
 import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import type { Db } from "../client";
-import { concept, course, materialChunk, materialChunkConcept, materialUpload, materialUploadLog } from "../schema";
+import { concept, course, materialChunk, materialChunkConcept, materialUpload, materialUploadLog, moduleEnrolment } from "../schema";
 import { newId } from "./ids";
 import { reserveRollingQuota } from "./quota";
 
 export type MaterialUploadRow = typeof materialUpload.$inferSelect;
 type MaterialStatus = MaterialUploadRow["status"];
+export type MaterialKindValue = MaterialUploadRow["kind"];
+
+/** An upload belongs to exactly one of a topic course or a university module (the database enforces it too). */
+export type MaterialOwner = { courseId: string } | { moduleId: string };
+
+const ownerOfUpload = (owner: MaterialOwner) => ("courseId" in owner ? eq(materialUpload.courseId, owner.courseId) : eq(materialUpload.moduleId, owner.moduleId));
+const ownerOfChunk = (owner: MaterialOwner) => ("courseId" in owner ? eq(materialChunk.courseId, owner.courseId) : eq(materialChunk.moduleId, owner.moduleId));
+const ownerColumns = (owner: MaterialOwner) => ("courseId" in owner ? { courseId: owner.courseId, moduleId: null } : { courseId: null, moduleId: owner.moduleId });
+
+/** How many files the student has in each module (modules with none are absent). Counts own rows only. */
+export async function countModuleUploads(db: Db, userId: string): Promise<Map<string, number>> {
+  const rows = await db
+    .select({ moduleId: materialUpload.moduleId, n: sql<number>`count(*)::int` })
+    .from(materialUpload)
+    .where(and(eq(materialUpload.userId, userId), sql`${materialUpload.moduleId} is not null`))
+    .groupBy(materialUpload.moduleId);
+  const out = new Map<string, number>();
+  for (const r of rows) if (r.moduleId !== null) out.set(r.moduleId, r.n);
+  return out;
+}
+
+/** Adding to a module needs enrolment. Seeing and deleting one's own files needs only ownership. */
+export async function isEnrolledInModule(db: Db, userId: string, moduleId: string): Promise<boolean> {
+  const [row] = await db
+    .select({ id: moduleEnrolment.id })
+    .from(moduleEnrolment)
+    .where(and(eq(moduleEnrolment.userId, userId), eq(moduleEnrolment.moduleId, moduleId)));
+  return row !== undefined;
+}
 
 /** Every query here takes `userId` and filters on it: a row of another student is never returned, changed or deleted. */
 
@@ -40,22 +69,38 @@ export async function reserveMaterialUpload(
   });
 }
 
-export interface NewMaterialUpload {
+export type NewMaterialUpload = {
   id: string;
-  courseId: string;
+  kind: MaterialKindValue;
   fileName: string;
   mimeType: string;
   sizeBytes: number;
   storageKey: string;
-}
+} & MaterialOwner;
 
-/** Records a previously reserved upload. The course must belong to the user. */
+/** Records a previously reserved upload. A course must belong to the user; a module must be one they are enrolled in. */
 export async function createMaterialUpload(db: Db, userId: string, input: NewMaterialUpload, now: Date): Promise<MaterialUploadRow | null> {
-  const [owned] = await db.select({ id: course.id }).from(course).where(and(eq(course.id, input.courseId), eq(course.userId, userId)));
-  if (owned === undefined) return null;
+  if ("courseId" in input) {
+    const [owned] = await db.select({ id: course.id }).from(course).where(and(eq(course.id, input.courseId), eq(course.userId, userId)));
+    if (owned === undefined) return null;
+  } else if (!(await isEnrolledInModule(db, userId, input.moduleId))) {
+    return null;
+  }
   const [row] = await db
     .insert(materialUpload)
-    .values({ ...input, userId, status: "processing", createdAt: now, updatedAt: now })
+    .values({
+      id: input.id,
+      kind: input.kind,
+      fileName: input.fileName,
+      mimeType: input.mimeType,
+      sizeBytes: input.sizeBytes,
+      storageKey: input.storageKey,
+      ...ownerColumns(input),
+      userId,
+      status: "processing",
+      createdAt: now,
+      updatedAt: now,
+    })
     .returning();
   if (row === undefined) throw new Error("material upload insert returned no row");
   return row;
@@ -70,19 +115,19 @@ export async function getMaterialUpload(db: Db, userId: string, uploadId: string
 }
 
 /** Newest first. */
-export async function listMaterialUploads(db: Db, userId: string, courseId: string): Promise<MaterialUploadRow[]> {
+export async function listMaterialUploads(db: Db, userId: string, owner: MaterialOwner): Promise<MaterialUploadRow[]> {
   return db
     .select()
     .from(materialUpload)
-    .where(and(eq(materialUpload.userId, userId), eq(materialUpload.courseId, courseId)))
+    .where(and(eq(materialUpload.userId, userId), ownerOfUpload(owner)))
     .orderBy(desc(materialUpload.createdAt), desc(materialUpload.id));
 }
 
-export async function listMaterialStorageKeys(db: Db, userId: string, courseId?: string): Promise<string[]> {
+export async function listMaterialStorageKeys(db: Db, userId: string, owner?: MaterialOwner): Promise<string[]> {
   const rows = await db
     .select({ key: materialUpload.storageKey })
     .from(materialUpload)
-    .where(courseId === undefined ? eq(materialUpload.userId, userId) : and(eq(materialUpload.userId, userId), eq(materialUpload.courseId, courseId)));
+    .where(owner === undefined ? eq(materialUpload.userId, userId) : and(eq(materialUpload.userId, userId), ownerOfUpload(owner)));
   return rows.map((r) => r.key);
 }
 
@@ -112,11 +157,11 @@ export async function deleteMaterialUpload(db: Db, userId: string, uploadId: str
   return row?.key ?? null;
 }
 
-/** Deletes every upload of a user, or of one of their courses. Returns the storage keys of the removed files. */
-export async function deleteMaterialUploads(db: Db, userId: string, courseId?: string): Promise<string[]> {
+/** Deletes every upload of a user, or of one of their courses or modules. Returns the storage keys of the removed files. */
+export async function deleteMaterialUploads(db: Db, userId: string, owner?: MaterialOwner): Promise<string[]> {
   const rows = await db
     .delete(materialUpload)
-    .where(courseId === undefined ? eq(materialUpload.userId, userId) : and(eq(materialUpload.userId, userId), eq(materialUpload.courseId, courseId)))
+    .where(owner === undefined ? eq(materialUpload.userId, userId) : and(eq(materialUpload.userId, userId), ownerOfUpload(owner)))
     .returning({ key: materialUpload.storageKey });
   return rows.map((r) => r.key);
 }
@@ -127,9 +172,10 @@ export interface NewMaterialChunk {
   text: string;
 }
 
-export async function insertMaterialChunks(db: Db, userId: string, uploadId: string, courseId: string, chunks: readonly NewMaterialChunk[]): Promise<void> {
+export async function insertMaterialChunks(db: Db, userId: string, uploadId: string, owner: MaterialOwner, chunks: readonly NewMaterialChunk[]): Promise<void> {
+  const columns = ownerColumns(owner);
   for (let i = 0; i < chunks.length; i += 200) {
-    await db.insert(materialChunk).values(chunks.slice(i, i + 200).map((c) => ({ ...c, uploadId, userId, courseId })));
+    await db.insert(materialChunk).values(chunks.slice(i, i + 200).map((c) => ({ ...c, uploadId, userId, ...columns })));
   }
 }
 
@@ -196,16 +242,18 @@ export interface MaterialSearchHit {
   rank: number;
 }
 
-export interface MaterialSearchInput {
+export type MaterialSearchInput = {
   userId: string;
-  courseId: string;
   query: string;
+  /** Only chunks linked to this concept. Module uploads are unmapped until a module has a concept map (E-004). */
   conceptId?: string | undefined;
+  /** Restrict to one kind, for example only past papers. */
+  kind?: MaterialKindValue | undefined;
   limit: number;
-}
+} & MaterialOwner;
 
 /**
- * Full-text search over one student's chunks in one course. `websearch_to_tsquery` accepts any user text without
+ * Full-text search over one student's chunks in one course or module. `websearch_to_tsquery` accepts any user text without
  * raising syntax errors. The owner filter is part of the query itself, so there is no way to reach another student's rows.
  */
 export async function searchMaterialChunks(db: Db, input: MaterialSearchInput): Promise<MaterialSearchHit[]> {
@@ -230,7 +278,8 @@ export async function searchMaterialChunks(db: Db, input: MaterialSearchInput): 
       and(
         eq(materialChunk.userId, input.userId),
         eq(materialUpload.userId, input.userId),
-        eq(materialChunk.courseId, input.courseId),
+        ownerOfChunk(input),
+        input.kind === undefined ? undefined : eq(materialUpload.kind, input.kind),
         eq(materialUpload.status, "ready"),
         sql`${materialChunk.search} @@ ${tsquery}`,
         conceptFilter,

@@ -383,6 +383,7 @@ dl.facts dd { margin: 0; }
 .semester-total .num { font-size: var(--t-2xl); font-weight: 700; }
 .module-card h3 { margin: 0; overflow-wrap: anywhere; }
 .module-code { font-variant-numeric: tabular-nums; }
+.module-link { margin: var(--s-1) 0 0; }
 .module-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); margin: var(--s-1) 0 0; color: var(--ink-2); }
 .tag { display: inline-flex; align-items: center; border: 1px solid var(--line-strong); border-radius: var(--r-pill); padding: 0.05rem 0.6rem; font-size: 0.85rem; font-weight: 600; background: var(--surface-2); color: var(--ink); white-space: nowrap; }
 .tag.enrolled { background: var(--ok-wash); border-color: var(--ok-line); color: var(--ok); }
