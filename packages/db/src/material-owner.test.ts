@@ -3,6 +3,7 @@ import { unilagCs100FirstSemester } from "@tutorio/content";
 import { MATERIAL_KINDS } from "@tutorio/core";
 import { eq, sql } from "drizzle-orm";
 import {
+  countModuleUploads,
   course,
   createMaterialUpload,
   curriculum,
@@ -206,5 +207,18 @@ describe("module-scoped listing, search and delete", () => {
     await unenrolFromModule(db, "alice", mth);
     expect(await createMaterialUpload(db, "alice", { ...base(), moduleId: mth }, NOW)).toBeNull();
     expect(await listMaterialUploads(db, "alice", { moduleId: mth })).toHaveLength(1);
+  });
+
+  test("file counts per module are the student's own", async () => {
+    const { db, mth, phy } = await setup();
+    for (const u of ["alice", "bob"]) await enrolInModule(db, u, mth);
+    await enrolInModule(db, "alice", phy);
+    await createMaterialUpload(db, "alice", { ...base(), moduleId: mth }, NOW);
+    await createMaterialUpload(db, "alice", { ...base(), moduleId: mth }, NOW);
+    await createMaterialUpload(db, "alice", { ...base(), moduleId: phy }, NOW);
+    await createMaterialUpload(db, "alice", { ...base(), courseId: "course-alice" }, NOW);
+    await createMaterialUpload(db, "bob", { ...base(), moduleId: mth }, NOW);
+    expect(Object.fromEntries(await countModuleUploads(db, "alice"))).toEqual({ [mth]: 2, [phy]: 1 });
+    expect(Object.fromEntries(await countModuleUploads(db, "bob"))).toEqual({ [mth]: 1 });
   });
 });

@@ -8,13 +8,17 @@ import { getAuth, getDb, getMaterials } from "@/lib/server";
 import { UploadForm } from "../../_components/material-forms";
 import { MaterialItem } from "../../_components/material-item";
 import { Breadcrumbs } from "../../_components/page-chrome";
+import { EnrolToggleForm } from "../../_components/semester-forms";
 import { deleteModuleMaterialAction, uploadModuleMaterialAction } from "./actions";
 
 export const dynamic = "force-dynamic";
 // Uploads are read inside the request (extraction, then model calls for scans and photos).
 export const maxDuration = 120;
 
-/** A module's materials: only for students enrolled in it. Anyone else gets not-found, as if the page did not exist. */
+/**
+ * A module's materials. Enrolled students can add files; a student who left keeps read-only access to their own files
+ * (see, download, delete). Anyone else gets not-found, as if the page did not exist.
+ */
 export default async function ModuleMaterialsPage({ params }: { params: Promise<{ moduleId: string }> }) {
   const { moduleId } = await params;
   // Re-checked here: layouts don't re-render on every navigation, so the page must not rely on them.
@@ -23,6 +27,7 @@ export default async function ModuleMaterialsPage({ params }: { params: Promise<
   const uploads = await getMaterials().listModuleMaterials(session.user.id, moduleId);
   const mod = uploads === null ? null : await getModule(getDb(), moduleId);
   if (uploads === null || mod === null) notFound();
+  const enrolled = await getMaterials().isEnrolled(session.user.id, moduleId);
 
   const groups = MATERIAL_KINDS.map((kind) => ({ kind, items: uploads.filter((u: MaterialView) => u.kind === kind) })).filter((g) => g.items.length > 0);
 
@@ -49,9 +54,19 @@ export default async function ModuleMaterialsPage({ params }: { params: Promise<
         </details>
       )}
 
-      <h2>Add a file</h2>
-      <p>Upload lecture notes, the course outline, past papers, mark schemes, assignments or the timetable for {mod.code}. They stay private to you.</p>
-      <UploadForm action={uploadModuleMaterialAction.bind(null, moduleId)} notice={UPLOAD_NOTICE} accept={ALLOWED_MIME_TYPES.join(",")} />
+      {enrolled ? (
+        <>
+          <h2>Add a file</h2>
+          <p>Upload lecture notes, the course outline, past papers, mark schemes, assignments or the timetable for {mod.code}. They stay private to you.</p>
+          <UploadForm action={uploadModuleMaterialAction.bind(null, moduleId)} notice={UPLOAD_NOTICE} accept={ALLOWED_MIME_TYPES.join(",")} />
+        </>
+      ) : (
+        <section className="panel" aria-labelledby="not-enrolled">
+          <h2 id="not-enrolled">Not enrolled</h2>
+          <p>You&apos;re not enrolled in this course. Enrol again to add files.</p>
+          <EnrolToggleForm moduleId={moduleId} code={mod.code} enrolled={false} />
+        </section>
+      )}
 
       <h2>Your files</h2>
       {groups.length === 0 ? (

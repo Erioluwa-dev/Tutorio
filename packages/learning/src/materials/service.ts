@@ -6,6 +6,7 @@ import {
   deleteMaterialUploads,
   getMaterialUpload,
   insertMaterialChunkConcepts,
+  countModuleUploads,
   insertMaterialChunks,
   isEnrolledInModule,
   listChunkConceptIds,
@@ -372,14 +373,15 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
   const uploadModuleMaterial = (userId: string, moduleId: string, file: UploadFile, options: UploadOptions = {}): Promise<MaterialResult<MaterialView>> =>
     upload(userId, { moduleId }, file, options.kind ?? DEFAULT_MATERIAL_KIND);
 
+  /** Listing needs ownership, not enrolment: a student who left a module still sees (and can delete) their own files. */
   async function list(userId: string, owner: MaterialOwner): Promise<MaterialView[] | null> {
-    if (!(await canUse(userId, owner))) return null;
     const now = opts.now();
-    return (await listMaterialUploads(db, userId, owner)).map((r) => toView(r, now));
+    const rows = (await listMaterialUploads(db, userId, owner)).map((r) => toView(r, now));
+    return rows.length > 0 || (await canUse(userId, owner)) ? rows : null;
   }
 
   const listMaterials = (userId: string, courseId: string): Promise<MaterialView[] | null> => list(userId, { courseId });
-  /** Null unless the student is enrolled in the module. */
+  /** Null unless the student is enrolled in the module or has files in it. */
   const listModuleMaterials = (userId: string, moduleId: string): Promise<MaterialView[] | null> => list(userId, { moduleId });
 
   /** Deletes the file first, then the row (which takes its chunks and concept links with it). A file that cannot be deleted keeps its row, so it can be retried. */
@@ -411,6 +413,11 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
   const deleteAllMaterials = (userId: string, courseId?: string): Promise<number> => deleteAll(userId, courseId === undefined ? undefined : { courseId });
   /** The same for one module (for example when a student leaves it and asks for their files to go). */
   const deleteAllModuleMaterials = (userId: string, moduleId: string): Promise<number> => deleteAll(userId, { moduleId });
+
+  /** Whether the student is enrolled in the module (the only thing that lets them add files). */
+  const isEnrolled = (userId: string, moduleId: string): Promise<boolean> => isEnrolledInModule(db, userId, moduleId);
+  /** Files per module for this student, so the semester screen can say "N files saved" on a module they left. */
+  const moduleFileCounts = (userId: string): Promise<Map<string, number>> => countModuleUploads(db, userId);
 
   /** The original bytes, for the owner only (the route that serves them streams these; there is no public URL). */
   async function readMaterialFile(userId: string, uploadId: string): Promise<MaterialResult<{ bytes: Uint8Array; mimeType: MaterialMime; fileName: string }>> {
@@ -467,6 +474,8 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
     uploadModuleMaterial,
     listMaterials,
     listModuleMaterials,
+    isEnrolled,
+    moduleFileCounts,
     deleteMaterial,
     deleteAllMaterials,
     deleteAllModuleMaterials,

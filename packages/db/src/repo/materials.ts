@@ -15,7 +15,19 @@ const ownerOfUpload = (owner: MaterialOwner) => ("courseId" in owner ? eq(materi
 const ownerOfChunk = (owner: MaterialOwner) => ("courseId" in owner ? eq(materialChunk.courseId, owner.courseId) : eq(materialChunk.moduleId, owner.moduleId));
 const ownerColumns = (owner: MaterialOwner) => ("courseId" in owner ? { courseId: owner.courseId, moduleId: null } : { courseId: null, moduleId: owner.moduleId });
 
-/** A student may use a module only while enrolled in it. */
+/** How many files the student has in each module (modules with none are absent). Counts own rows only. */
+export async function countModuleUploads(db: Db, userId: string): Promise<Map<string, number>> {
+  const rows = await db
+    .select({ moduleId: materialUpload.moduleId, n: sql<number>`count(*)::int` })
+    .from(materialUpload)
+    .where(and(eq(materialUpload.userId, userId), sql`${materialUpload.moduleId} is not null`))
+    .groupBy(materialUpload.moduleId);
+  const out = new Map<string, number>();
+  for (const r of rows) if (r.moduleId !== null) out.set(r.moduleId, r.n);
+  return out;
+}
+
+/** Adding to a module needs enrolment. Seeing and deleting one's own files needs only ownership. */
 export async function isEnrolledInModule(db: Db, userId: string, moduleId: string): Promise<boolean> {
   const [row] = await db
     .select({ id: moduleEnrolment.id })

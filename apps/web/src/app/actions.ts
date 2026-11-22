@@ -130,7 +130,7 @@ export async function regenerateNotesAction(courseId: string, conceptId: string)
 // --- My semester (E-002) ---
 
 function refreshSemester(): void {
-  revalidatePath("/semester");
+  revalidatePath("/semester", "layout");
 }
 
 export async function enrolModuleAction(_prev: FormState, form: FormData): Promise<FormState> {

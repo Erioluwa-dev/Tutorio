@@ -607,13 +607,23 @@ describe("module uploads (E-003)", () => {
     expect(await h.db.select().from(materialChunk)).toHaveLength(1);
   });
 
-  test("after unenrolling, files are kept and can still be deleted, but the page cannot list or add", async () => {
+  test("after unenrolling, the owner can still list, download and delete their files but cannot add; others get not-found", async () => {
     const h = await moduleHarness();
     const up = expectOk(await h.svc.uploadModuleMaterial("alice", h.mth, { name: "pq.docx", bytes: makeDocx([PAPER]) }));
     await unenrolFromModule(h.db, "alice", h.mth);
-    expect(await h.svc.listModuleMaterials("alice", h.mth)).toBeNull();
+    expect(await h.svc.isEnrolled("alice", h.mth)).toBe(false);
+    expect((await h.svc.listModuleMaterials("alice", h.mth))?.map((v) => v.id)).toEqual([up.id]);
+    expect(Object.fromEntries(await h.svc.moduleFileCounts("alice"))).toEqual({ [h.mth]: 1 });
+    expect((await h.svc.readMaterialFile("alice", up.id)).ok).toBe(true);
     expect(expectCode(await h.svc.uploadModuleMaterial("alice", h.mth, { name: "x.docx", bytes: makeDocx([PAPER]) }))).toBe("not_found");
+    // Another student, enrolled or not, sees nothing of Alice's files.
+    expect(await h.svc.listModuleMaterials("bob", h.mth)).toBeNull();
+    expect((await h.svc.readMaterialFile("bob", up.id)).ok).toBe(false);
+    expect((await h.svc.deleteMaterial("bob", up.id)).ok).toBe(false);
     expect((await h.svc.deleteMaterial("alice", up.id)).ok).toBe(true);
+    // With nothing left and no enrolment, the page is not-found again.
+    expect(await h.svc.listModuleMaterials("alice", h.mth)).toBeNull();
+    expect((await h.svc.moduleFileCounts("alice")).size).toBe(0);
   });
 
   test("deleteAllModuleMaterials removes one module's files only", async () => {
