@@ -53,7 +53,7 @@ Live camera, open "ask anything" chat (the Socratic "Ask the tutor" panel, T-012
 
 ### Consolidated migrations and deployment
 
-Retain `0008_tricky_pete_wisdom` from the generation-quota fix. Input/output migrations follow as `0009_code_answer_type`, `0010_materials`, `0011_attempt_working`, and `0012_working_photo_reservations`. E-018 adds `question.language` (`python` default), `code_input` and `code_files` (migration `0016_question_language`; existing rows stay Python). Apply migrations before deploying the app. Migration 0012 backfills photo reservations once per existing transcription trace, including failed traces.
+Retain `0008_tricky_pete_wisdom` from the generation-quota fix. Input/output migrations follow as `0009_code_answer_type`, `0010_materials`, `0011_attempt_working`, and `0012_working_photo_reservations`. E-018 adds `question.language` (`python` default), `code_input` and `code_files` (migration `0017_question_language`; existing rows stay Python). Apply migrations before deploying the app. Migration 0012 backfills photo reservations once per existing transcription trace, including failed traces.
 
 Uploads reserve a file slot and the original byte count atomically under a user-row lock before storage or model work. Photos reserve a separate daily allowance before the gateway call. Reservations survive failures, file deletion and missing telemetry, and expire exactly 24 hours later. No database lock spans an external request.
 
