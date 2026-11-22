@@ -990,6 +990,46 @@
       "title": "C execution in the sandbox for LAG-CSC103"
     },
     {
+      "id": "E-019",
+      "owner": "builder",
+      "phase": 3.95,
+      "depends_on": [
+        "E-004"
+      ],
+      "status": "todo",
+      "title": "Prerequisites across modules"
+    },
+    {
+      "id": "E-020",
+      "owner": "builder",
+      "phase": 3.95,
+      "depends_on": [
+        "E-011"
+      ],
+      "status": "todo",
+      "title": "Semester plan: exam dates, credit units, priority"
+    },
+    {
+      "id": "E-021",
+      "owner": "builder",
+      "phase": 3.95,
+      "depends_on": [
+        "E-018"
+      ],
+      "status": "todo",
+      "title": "CSC106 in Python and C"
+    },
+    {
+      "id": "E-022",
+      "owner": "builder",
+      "phase": 3.95,
+      "depends_on": [
+        "T-003"
+      ],
+      "status": "todo",
+      "title": "CSC104 web: SQL and JavaScript in the sandbox"
+    },
+    {
       "id": "H-006",
       "owner": "scout",
       "phase": 4,

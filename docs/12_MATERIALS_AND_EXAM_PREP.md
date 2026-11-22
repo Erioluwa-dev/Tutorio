@@ -1,6 +1,6 @@
 # 12 — Study Materials, Past Questions and Exam Prep
 
-Planning doc. Tasks are E-001 to E-018 in `08_EXECUTION_PLAN.md` (Phase 3g) and `TASK_BOARD.json`. Decisions D-9 to D-11 are recorded in `02_SYSTEM_ARCHITECTURE.md`.
+Planning doc. Tasks are E-001 to E-022 in `08_EXECUTION_PLAN.md` (Phase 3g) and `TASK_BOARD.json`. Decisions D-9 to D-11 are recorded in `02_SYSTEM_ARCHITECTURE.md`.
 
 ## Why
 
@@ -10,30 +10,86 @@ The pieces exist already: uploads mapped to concepts (T-005), study notes (N-001
 
 ## First target: University of Lagos (UNILAG), Computer Science, 100 level
 
-Both semesters of 100 level. Topics below come from the first-semester course outlines shared in the class (NACOS) Drive. UNILAG 100-level exams are largely CBT (computer-based multiple choice), which suits keying by mark scheme and agreement between providers.
+Both semesters are planned. **First semester is running now, so it is built first.** Topics come from the course outlines in the class (NACOS) Drive. UNILAG 100-level exams are largely CBT (computer-based multiple choice), which suits keying by mark scheme, by grounding in course material and by agreement between providers.
 
-### First semester
+### How answers are checked
 
-| Code | Title | Units | Type | Topics (course outline) | How Tutorio handles it | Domain |
+The engineering for a course depends on how its answers can be checked. Each course belongs to one or more of these groups:
+
+| Group | How a key is verified | Courses |
+|---|---|---|
+| **A. Maths** | SymPy (T-002, T-010), with units for physics | MTH101, MTH102, STA111, PHY101, PHY102 |
+| **B. Code** | Run in the sandbox: Python (G-010, T-003), C (E-018), SQL in SQLite (E-022); algorithm traces checked against a reference implementation | LAG-CSC103, COS102, CSC106, CSC104 (SQL, JavaScript) |
+| **C. Factual CBT** | Grounded in the course material with a citation (fact cards and entailment review), then agreement between providers. The right answer is what the course material says, not general knowledge | COS101, CYB106, GST112, GST111 (library), CSC104 (HTML, CSS, PHP, web concepts) |
+| **D. Written** | Marking points from a mark scheme or a human reviewer; rubric grading must pass E-017 | GST111 (summary, essay), GST112 and CYB106 essay questions, lab write-ups |
+| **E. Practical, simulated** | The tool or lab is simulated (output tables, procedure order, readings); the numbers are checked in the sandbox | LAG-CYB105 (SPSS), PHY107, PHY108, CSC104 page building |
+
+Questions that ask for a drawing (curve sketching, charts, circuit diagrams) become "describe the features" questions with exact answers (turning points, intercepts, asymptotes).
+
+### First semester (now)
+
+| Code | Title | Units | Type | Topics | Groups | Domain |
 |---|---|---|---|---|---|---|
-| GST111 | Communication in English (Use of English and Library) | 2 | Compulsory | Listening; sounds of English; syllable, stress and intonation; reading strategies; comprehension and summary; study reading; the paragraph; essay writing; vocabulary; word classes and phrases; clauses and sentences; library: information retrieval tools, search strategy, style manuals | Grammar, sounds, library and vocabulary items are MCQ or exact answers; summary and essay questions use marking points | `communication` (new) |
-| MTH101 | Elementary Mathematics I (Algebra and Trigonometry) | 2 | Compulsory | Sets; real numbers; mathematical induction; quadratic equations; binomial theorem; complex numbers; De Moivre's theorem; circular measure; trigonometric functions | SymPy checks answers and working (T-002, T-010) | `math` |
-| PHY101 | General Physics I | 2 | Compulsory | To confirm. The outline in the folder is headed "General Physics III" and covers properties of matter, elasticity, fluids and Bernoulli, surface tension and viscosity, heat and temperature, gas laws, thermal conductivity, thermodynamics, kinetic theory, mean free path | Numeric answers with units through the maths checker; explain questions use marking points | `physics` |
-| PHY107 | General Practical Physics I | 1 | Compulsory | No outline yet | Readings, error and uncertainty calculations, graph gradients, write-up structure, viva-style questions. No physical lab | `physics` |
-| STA111 | Descriptive Statistics | 3 | Compulsory | Basic concepts; data presentation (graphs and charts); measures of location, dispersion and partition; skewness and kurtosis; rates and ratios; index numbers; errors and approximation | SymPy and the sandbox compute the answers | `math` (statistics) |
-| COS101 | Introduction to Computing Sciences | 3 | Compulsory | Introduction to computers; evolution of computers; components of a computer; software and programming languages; processing models and networks; information representation; introduction to programming; control structures in Visual Basic; the Internet | Number systems and representation are exact; history, hardware and networks are MCQ checked by agreement; Visual Basic snippets are read and traced, not run | `computing` (new) |
-| LAG-CSC103 | Fundamentals of Programming (**C**) | 3 | Compulsory | Introduction to computers and C; structured program development; program control; functions; arrays; pointers; characters and strings; formatted input/output; structures, unions, bit manipulation and enumerations; file processing; data structures; sorting algorithms and Big O; the preprocessor | Needs C execution in the sandbox (E-018). Until then, C output questions are verified by independent solves only and student C code is not run | `programming` |
-| LAG-CYB105 | Introduction to Data Analysis with Statistical Packages (**SPSS**) | 2 | Elective | Introduction to SPSS; navigating SPSS; data entry and management; data visualisation; correlation; regression; graphing relationships; comparing means; non-parametric tests; advanced analysis | SPSS cannot run in Tutorio. Questions cover menu procedures, choosing the right test and reading SPSS output tables; the statistics behind each output is recomputed in the sandbox (Python with SciPy) to verify keys | `math` (statistics) |
+| GST111 | Use of English and Library (Communication in English) | 2 | Compulsory | Listening skills; sounds of English; syllable, stress and intonation; effective reading strategies; comprehension and summary; study reading; paragraph writing; essay writing; vocabulary development; word classes and phrases; clauses and sentences; information retrieval tools; search strategy; style manuals | C, D | `communication` (new) |
+| MTH101 | Elementary Mathematics I (Algebra and Trigonometry) | 2 | Compulsory | Elementary set theory; real numbers; mathematical induction; quadratic equations; binomial theorem; complex numbers; De Moivre's theorem; circular measure; trigonometric functions of angles | A | `math` |
+| PHY101 | General Physics I (Mechanics) | 2 | Compulsory | Newton's laws of motion; work, energy and power; linear momentum and its conservation; centre of mass; circular motion; rigid body dynamics; gravitational forces and fields | A | `physics` |
+| PHY107 | General Practical Physics I | 1 | Compulsory | No outline yet | E | `physics` |
+| STA111 | Descriptive Statistics | 3 | Compulsory | Basic concepts; data presentation (graphs and charts); measures of location, dispersion and partition; skewness and kurtosis; rates and ratios; index numbers; errors and approximation | A | `math` (statistics) |
+| COS101 | Introduction to Computing Sciences | 3 | Compulsory | Introduction to computers; evolution of computers; computer components; software and programming languages; processing models and networks; information representation; introduction to programming; control structures in Visual Basic; the Internet | C (Visual Basic is read and traced, not run; number systems are exact) | `computing` (new) |
+| LAG-CSC103 | Fundamentals of Programming (**C**) | 3 | Compulsory | Introduction to computers and C; structured program development; program control; functions; arrays; pointers; characters and strings; formatted input/output; structures, unions, bit manipulation and enumerations; file processing; data structures; sorting algorithms and Big O; the preprocessor | B (needs E-018) | `programming` |
+| LAG-CYB105 | Introduction to Data Analysis with Statistical Packages (**SPSS**) | 2 | Elective | Introduction to SPSS; navigating the SPSS environment; data entry and management; data visualisation; correlation; regression; graphing relationships; comparing means; non-parametric tests; advanced statistical analysis | E (statistics recomputed with Python and SciPy) | `math` (statistics) |
 
-### Second semester
+### Second semester (planned, built after the first)
 
-Codes from the shared Drive: **GST112, MTH102, PHY102, PHY108, COS102, CSC104, CYB106, COS106** (one resource list says CSC106). Titles, units and topics come from the second-semester course-outline zip, which still has to be read. E-002 seeds these only once they're confirmed. Nothing is guessed.
+Units and compulsory or elective status are still to be confirmed.
+
+| Code | Title | Topics | Groups | Domain |
+|---|---|---|---|---|
+| GST112 | Nigerian Peoples and Culture | Culture and society; ethno-historical survey of Nigeria; historical foundations of culture; cultural heritage; Christianity, Islam and political culture; gender and culture; Western influence; political economy; diaspora and development; pre-colonial labour; inter-group relations; cities and urban culture; women's contribution to national development; culture of corruption | C, D | `social_studies` (new) |
+| MTH102 | Elementary Mathematics II (Calculus) | Functions and graphs; limits and continuity; derivatives; differentiation techniques; curve sketching and extrema; integration basics; methods of integration; definite integrals; area and volume | A | `math` |
+| PHY102 | General Physics II (Electricity and Magnetism) | Forces in nature; electrostatics; Coulomb's law; electric field and potential; Gauss's law; capacitance and dipoles; electric field energy; conductors and insulators; DC circuits and Ohm's law; circuit analysis; magnetic fields; Ampère's law; magnetic dipoles; dielectrics; magnetic energy; EMF; electromagnetic induction; self and mutual inductance; Faraday's and Lenz's laws; transformers; Maxwell's equations; electromagnetic waves; AC circuits | A | `physics` |
+| PHY108 | General Practical Physics II | No outline or materials yet | E | `physics` |
+| COS102 | Problem Solving (**Python**) | Introduction to computing; problems and problem solving; types of problems; algorithms; problem-solving techniques and process; flowcharts and pseudocode; decision tables and trees; implementation and evaluation; Python programming basics | B, C | `programming` |
+| CSC104 | Introduction to Web Design and Development | Computer, internet and web basics; browsers and servers; HTML and CSS; JavaScript basics, functions and the DOM; forms and user interaction; development tools; advanced HTML, CSS and JavaScript; Apache and PHP; SQL and phpMyAdmin; client-side and server-side; images and media; form submission; deployment; URLs and navigation; web security | B, C, E | `programming` (web) |
+| CSC106 | Introduction to Algorithms and Data Structures (**Python and C**) | Topics from the outline, partly truncated in the copy received: stack and queue implementations; binary trees and traversal; binary search trees; AVL and 2-3 trees; graphs; BFS and DFS; sorting; searching (the full list is to be confirmed) | B | `programming` |
+| CYB106 | Basic Theory and Principles of Computer Security | Security concepts; threats, attacks and assets; authentication and access control; database and cloud security; malware and DoS attacks; intrusion detection and firewalls; software and OS security; trusted and multilevel systems; security management and risk assessment; human, legal and ethical issues; cryptography; symmetric and public-key encryption; network and web security; internet security protocols; distributed system security; secure design principles; data security and privacy | C, D | `computing` (new) |
+
+CSC106 questions are offered in both Python and C. The student picks a language; trace questions ("the array after two passes of bubble sort") are language-neutral and checked against a reference implementation (E-021).
+
+### Links between courses (E-019)
+
+The prerequisite map spans modules, so a gap found in one course is taught from the course it belongs to:
+
+- MTH101 → MTH102 → PHY102 (for example, Gauss's law needs integration)
+- PHY101 → PHY102
+- STA111 → LAG-CYB105
+- COS101 → COS102; LAG-CSC103 and COS102 → CSC106
+- COS101 → CSC104 and CYB106
+
+### Semester plan (E-020)
+
+From timetables and exam schedules (uploaded as `timetable`), each module gets an exam date. Study priority combines the exam blueprint (E-011), the student's weakness, credit units (a 3-unit course weighs more in GPA) and how close the exam is. Example: "STA111 exam in 9 days, 3 units. Index numbers comes up often and you're weak on it. Start here." Priority is computed in code (D-5).
+
+### First-semester pilot
+
+One course per group first, then the rest of the first semester:
+
+| Group | Pilot | Why |
+|---|---|---|
+| A. Maths | MTH101 | The SymPy checker exists today |
+| B. Code | LAG-CSC103 | The first-semester code course. It needs C in the sandbox, so E-018 moves to wave 1 |
+| C. Factual CBT | COS101 | Tests grounding in the lecturer's material |
+| D. Written | GST111 | Tests rubric marking against human marks |
+
+STA111, PHY101, PHY107 and LAG-CYB105 follow once the pilots pass. The second semester follows the first.
 
 ### Sources and copyright
 
-Course outlines, timetables and past questions guide the module structure and the question bank. Textbooks and paid summaries are never redistributed. A student may upload a textbook for their own private retrieval, but it is never shared (section 5).
+- Past questions and CBT practice items can enter the shared bank under the sharing rules (section 5).
+- Lecture notes and slides are used only to ground teaching and keys, with short cited excerpts. They are never handed out as files.
+- Textbooks and paid summaries are never redistributed. A student may upload one for their own private retrieval.
 
-Open domains are gated by the generation benchmark (G-009). `communication` and `computing` are new domains and must each pass it. Rubric grading must also pass E-017 before any rubric-graded question counts toward mastery.
+Open domains are gated by the generation benchmark (G-009). `communication`, `computing` and `social_studies` are new domains and must each pass it. Rubric grading must also pass E-017 before any rubric-graded question counts toward mastery.
 
 ## 1. Modules: university courses as containers (E-002)
 
@@ -53,6 +109,7 @@ T-005 treats every upload the same. Each upload now gets a type. The student pic
 | Type | Used for |
 |---|---|
 | `syllabus` | The module's topic list and each topic's weight (E-004) |
+| `timetable` | Exam dates for the semester plan (E-020) |
 | `notes` | Grounding for teaching and notes, with page citations (E-012) |
 | `past_paper` | Extracted into questions (E-005) |
 | `mark_scheme` | Answer keys and marking points for a past paper (E-007) |
@@ -184,10 +241,13 @@ Timed and built to the blueprint from `verified` questions only. Marked to the k
 
 ## Order
 
-- **Wave 1:** E-001 (decisions), E-002 (modules plus the 8 seeded modules), E-003 (upload types), E-014 (AI notice and reports).
-- **Wave 2:** E-004, E-005, E-006, E-012, E-013.
-- **Wave 3:** E-007, E-008, E-009, E-010, E-016, E-017, E-018.
-- **Wave 4:** E-011, E-015.
+First semester first.
+
+- **Wave 1:** E-001 (decisions), E-002 (modules: first semester seeded with topics, second semester seeded once units are confirmed), E-003 (upload types), E-014 (AI notice and reports), E-018 (C in the sandbox, for the LAG-CSC103 pilot).
+- **Wave 2:** E-004, E-005, E-006, E-012, E-013, E-019. Pilots: MTH101, LAG-CSC103, COS101, GST111.
+- **Wave 3:** E-007, E-008, E-009, E-010, E-016, E-017, then the rest of the first semester (STA111, PHY101, PHY107, LAG-CYB105).
+- **Wave 4:** E-011, E-015, E-020.
+- **Second semester:** E-021 (CSC106 in Python and C), E-022 (SQL and JavaScript for CSC104), the `social_studies` domain for GST112, then the eight second-semester modules.
 
 ## Before building
 
@@ -195,6 +255,6 @@ Timed and built to the blueprint from `verified` questions only. Marked to the k
 
 ## Open questions
 
-- Second-semester titles, units and topics (from the course-outline zip).
-- PHY101: confirm that the "General Physics III" outline in the folder is PHY101's content.
-- PHY107: course outline.
+- Second-semester units, and which courses are compulsory or elective.
+- CSC106: the full topic list (the copy received was truncated).
+- PHY107 and PHY108: course outlines.
