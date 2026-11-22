@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   boolean,
+  check,
   customType,
   index,
   integer,
@@ -517,17 +518,24 @@ export const workingPhotoAttempt = pgTable(
 );
 
 export const materialStatusEnum = pgEnum("material_status", ["processing", "ready", "failed"]);
+/** What a file is for (E-003). Values mirror `MATERIAL_KINDS` in @tutorio/core. */
+export const materialKindEnum = pgEnum("material_kind", ["syllabus", "notes", "past_paper", "mark_scheme", "assignment", "timetable", "other"]);
 
 /** Postgres full-text vector. Only ever filled by a generated column, so there is no JS-side value. */
 const tsvector = customType<{ data: string }>({ dataType: () => "tsvector" });
 
-/** A file a student uploaded to a course. The bytes live in the object store under `storageKey`, never in the database. */
+/**
+ * A file a student uploaded, to a topic course or to a university module (exactly one of `courseId` and `moduleId`;
+ * the check constraint enforces it). The bytes live in the object store under `storageKey`, never in the database. */
 export const materialUpload = pgTable(
   "material_upload",
   {
     id: text("id").primaryKey(),
     userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
-    courseId: text("course_id").notNull().references(() => course.id, { onDelete: "cascade" }),
+    courseId: text("course_id").references(() => course.id, { onDelete: "cascade" }),
+    moduleId: text("module_id").references(() => module.id, { onDelete: "cascade" }),
+    /** What the student says it is. Existing T-005 uploads were study materials, so they are `notes`. */
+    kind: materialKindEnum("kind").notNull().default("notes"),
     /** Display name only (control characters stripped, length capped); never used as a path. */
     fileName: text("file_name").notNull(),
     /** Sniffed from the bytes, not taken from the client: one of the allowlisted mime types. */
@@ -545,7 +553,11 @@ export const materialUpload = pgTable(
     createdAt: createdAt(),
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },
-  (t) => [index("material_upload_user_course_idx").on(t.userId, t.courseId, t.createdAt)],
+  (t) => [
+    index("material_upload_user_course_idx").on(t.userId, t.courseId, t.createdAt),
+    index("material_upload_user_module_idx").on(t.userId, t.moduleId, t.createdAt),
+    check("material_upload_one_owner", sql`num_nonnulls(${t.courseId}, ${t.moduleId}) = 1`),
+  ],
 );
 
 /**
@@ -563,14 +575,15 @@ export const materialUploadLog = pgTable(
   (t) => [index("material_upload_log_user_idx").on(t.userId, t.createdAt)],
 );
 
-/** A passage of extracted text. `userId` and `courseId` are repeated here so every search can be scoped to the owner without a join. */
+/** A passage of extracted text. `userId` and the owner (`courseId` or `moduleId`, exactly one) are repeated here so every search can be scoped without a join. */
 export const materialChunk = pgTable(
   "material_chunk",
   {
     id: text("id").primaryKey(),
     uploadId: text("upload_id").notNull().references(() => materialUpload.id, { onDelete: "cascade" }),
     userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
-    courseId: text("course_id").notNull().references(() => course.id, { onDelete: "cascade" }),
+    courseId: text("course_id").references(() => course.id, { onDelete: "cascade" }),
+    moduleId: text("module_id").references(() => module.id, { onDelete: "cascade" }),
     position: integer("position").notNull(),
     text: text("text").notNull(),
     search: tsvector("search").generatedAlwaysAs(sql`to_tsvector('english', "text")`),
@@ -578,6 +591,8 @@ export const materialChunk = pgTable(
   (t) => [
     index("material_chunk_upload_idx").on(t.uploadId, t.position),
     index("material_chunk_owner_idx").on(t.userId, t.courseId),
+    index("material_chunk_module_idx").on(t.userId, t.moduleId),
+    check("material_chunk_one_owner", sql`num_nonnulls(${t.courseId}, ${t.moduleId}) = 1`),
     index("material_chunk_search_idx").using("gin", t.search),
   ],
 );
