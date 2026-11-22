@@ -1,16 +1,20 @@
 import {
   assembleCurriculum,
   draftProblems,
+  cPlatformProblems,
   generatedSlug,
   gradeDeterministic,
   isQuantitative,
   questionFromDraft,
   topicKey,
+  SANDBOX_UNAVAILABLE_ERROR,
   validateCurriculum,
+  type CodeLanguage,
   type Concept,
   type Curriculum,
   type Domain,
   type PlannedConcept,
+  type Program,
   type Question,
   type QuestionDraft,
   type TopicRequest,
@@ -65,6 +69,8 @@ export interface GenerationStats {
   solverAgreed: number;
   executed: number;
   executionAgreed: number;
+  /** C drafts dropped because their output depends on the platform or on undefined behaviour, so running them proves nothing (E-018). */
+  platformDependent: number;
   /** Prompts whose key was confirmed by running their program, so reviewers can focus on solver-only keys. */
   executedPrompts: string[];
   conceptsFailed: number;
@@ -90,6 +96,7 @@ const emptyStats = (): GenerationStats => ({
   solverAgreed: 0,
   executed: 0,
   executionAgreed: 0,
+  platformDependent: 0,
   executedPrompts: [],
   conceptsFailed: 0,
   templatesAuthored: 0,
@@ -307,21 +314,31 @@ async function verifiedQuestions(
       .map(withoutLeakingHints);
     stats.duplicateRejects += wellFormed.length - drafts.length;
 
-    const keyed = drafts.filter((d) => d.kind !== "free_text");
+    const withKey = drafts.filter((d) => d.kind !== "free_text");
+    // A C program whose output depends on the platform (sizeof long, char signedness, addresses, randomness) proves
+    // nothing about what a student's machine prints, and a model's solve cannot do better: such a draft is dropped.
+    const platformDependent = withKey.filter((d) => runLanguage(d) === "c" && d.run_code.trim() !== "" && cPlatformProblems(d.run_code).length > 0);
+    const keyed = withKey.filter((d) => !platformDependent.includes(d));
     // Running a shown program is ground truth for a programming output question. A maths solution program is
     // written by the same model as the key, so it can share its mistake (the benchmark found wrong keys that
     // their own programs confirmed): maths answers must also survive an independent solve by another model.
-    const runnable = env.codeRunner === null ? [] : keyed.filter((d) => d.run_code.trim() !== "");
-    const executed = await confirmedByRunning(env.codeRunner, runnable);
-    const needsSolve = (d: QuestionDraft): boolean => isQuantitative(ctx.domain) || !runnable.includes(d);
+    // A language the runner cannot run (no C toolchain here) is not run at all: its keys fall back to the solve.
+    const runnable = keyed.filter((d) => d.run_code.trim() !== "" && canRun(env.codeRunner, runLanguage(d)));
+    const run = await confirmedByRunning(env.codeRunner, runnable);
+    const executed = run.confirmed;
+    // The sandbox failing to start says nothing about the program, so those drafts fall back to the solve too.
+    const needsSolve = (d: QuestionDraft): boolean => isQuantitative(ctx.domain) || !runnable.includes(d) || run.unavailable.includes(d);
     const toSolve = keyed.filter(needsSolve);
     const agreed = await independentlySolved(env, scope, concept.key, toSolve);
-    stats.executed += runnable.length;
+    stats.executed += runnable.length - run.unavailable.length;
     stats.executionAgreed += executed.length;
+    stats.platformDependent += platformDependent.length + run.unsafe.length;
     stats.executedPrompts.push(...executed.map((d) => d.prompt));
     stats.solverChecked += toSolve.length;
     stats.solverAgreed += agreed.length;
-    for (const d of keyed.filter((d) => (!runnable.includes(d) || executed.includes(d)) && (!needsSolve(d) || agreed.includes(d)))) {
+    for (const d of keyed.filter(
+      (d) => (!runnable.includes(d) || run.unavailable.includes(d) || executed.includes(d)) && (!needsSolve(d) || agreed.includes(d)),
+    )) {
       d.verification_tier = executed.includes(d) ? "computed" : "model_agreed";
       kept.push(d);
     }
@@ -413,6 +430,7 @@ function toDraft(q: ExaminerOutput["result"]["questions"][number], misKeys: Read
       return key === undefined ? [] : [{ answer: w.answer.trim(), misconception_key: key }];
     }),
     run_code: q.run_code,
+    run_language: q.run_language,
   };
 }
 
@@ -438,16 +456,50 @@ function withoutLeakingHints(d: QuestionDraft): QuestionDraft {
   return { ...d, hints: d.hints.filter((h) => !leaksAnswer(q, h)) };
 }
 
-/** Keeps only drafts whose key is exactly what their program prints when run in the sandbox. */
-async function confirmedByRunning(runner: CodeRunner | null, drafts: QuestionDraft[]): Promise<QuestionDraft[]> {
-  if (runner === null || drafts.length === 0) return [];
-  const results = await runner.run(drafts.map((d) => d.run_code));
-  return drafts.filter((d, i) => {
+const runLanguage = (d: QuestionDraft): CodeLanguage => d.run_language ?? "python";
+
+/** Whether the runner can run this language at all; a runner that does not say is taken to run Python only. */
+const canRun = (runner: CodeRunner | null, language: CodeLanguage): boolean => runner !== null && (runner.supports?.(language) ?? language === "python");
+
+/** The program to run for a draft: bare Python source (the original form), or a C program with no input. */
+const programOf = (d: QuestionDraft): Program => (runLanguage(d) === "python" ? d.run_code : { language: "c", source: d.run_code });
+
+interface RunOutcome {
+  /** Drafts whose key is exactly what their program prints. */
+  confirmed: QuestionDraft[];
+  /** Drafts whose program could not be run because the sandbox was unavailable (not the program's fault). */
+  unavailable: QuestionDraft[];
+  /** C programs that ran but whose behaviour is undefined or implementation-defined (compiler warnings): no key. */
+  unsafe: QuestionDraft[];
+}
+
+/**
+ * Keeps only drafts whose key is exactly what their program prints when run in the sandbox. A C program must also
+ * compile without the warnings that mark undefined or platform-dependent behaviour, and exit with status 0 (E-018).
+ */
+async function confirmedByRunning(runner: CodeRunner | null, drafts: QuestionDraft[]): Promise<RunOutcome> {
+  const none: RunOutcome = { confirmed: [], unavailable: [], unsafe: [] };
+  if (runner === null || drafts.length === 0) return none;
+  const results = await runner.run(drafts.map(programOf));
+  const out: RunOutcome = { confirmed: [], unavailable: [], unsafe: [] };
+  drafts.forEach((d, i) => {
     const r = results[i];
-    if (r === undefined || !r.ok) return false;
+    if (r === undefined || (!r.ok && r.error === SANDBOX_UNAVAILABLE_ERROR)) {
+      out.unavailable.push(d);
+      return;
+    }
+    if (!r.ok) return;
+    if (runLanguage(d) === "c") {
+      if ((r.warnings ?? []).length > 0) {
+        out.unsafe.push(d);
+        return;
+      }
+      if (r.exitCode !== undefined && r.exitCode !== 0) return;
+    }
     const graded = gradeDeterministic(asQuestion(d), r.stdout);
-    return graded.kind === "graded" && graded.outcome === "correct";
+    if (graded.kind === "graded" && graded.outcome === "correct") out.confirmed.push(d);
   });
+  return out;
 }
 
 /** Keeps only drafts whose key matches an answer worked out by a separate call that never saw the keys. */

@@ -986,7 +986,7 @@
       "depends_on": [
         "T-003"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "C execution in the sandbox for LAG-CSC103"
     },
     {

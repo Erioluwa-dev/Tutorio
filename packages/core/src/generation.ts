@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { AnswerType, CompareRule, Concept, Curriculum, GenerationContext, MisconceptionType, Question, VerificationTier } from "./curriculum";
+import type { AnswerType, CodeLanguage, CompareRule, Concept, Curriculum, GenerationContext, MisconceptionType, Question, VerificationTier } from "./curriculum";
 import { rubricProblems, type Rubric } from "./rubric";
 
 // Open-topic courses (D-8): contracts shared by the generator, its verification and storage.
@@ -86,6 +86,8 @@ export interface QuestionDraft {
    * verify it (G-010). Empty when the question is not verified by execution.
    */
   run_code: string;
+  /** The language `run_code` is written in. Absent means Python. */
+  run_language?: CodeLanguage;
   /**
    * Set by verification (never by the Examiner): `computed` when the key was confirmed by running code,
    * `model_agreed` when an independent solve agreed. Unset means unverified.
@@ -115,7 +117,8 @@ export function draftProblems(d: QuestionDraft, domain: Domain): string[] {
   if (!Number.isInteger(d.difficulty) || d.difficulty < 1 || d.difficulty > 5) problems.push("difficulty out of range");
   if (d.hints.length < 1 || d.hints.length > 3 || d.hints.some((h) => h.trim() === "")) problems.push("needs 1-3 non-empty hints");
   if (d.run_code.trim() !== "") {
-    if (domain === "programming") {
+    if (d.run_language === "c" && domain !== "programming") problems.push("only programming questions can run C");
+    else if (domain === "programming") {
       if (d.kind !== "exact_value") problems.push("only programming exact-value questions can be run");
       // The student must see the program that was run, or the verified key would belong to different code.
       else if (!squash(d.prompt).includes(squash(d.run_code))) problems.push("the program that is run must appear in the prompt");

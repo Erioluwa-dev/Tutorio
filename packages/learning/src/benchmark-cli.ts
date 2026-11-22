@@ -9,7 +9,7 @@ import { createDefaultProviders, createGateway, defaultConfig, type RunRecord } 
 import { GENERATION_BENCHMARK, GENERATION_EQUIVALENT_PAIRS } from "@tutorio/content";
 import { createTestDb } from "@tutorio/db/testing";
 import { renderReport, reviewCsv, runGenerationBenchmark, scoreReview, summarize } from "./benchmark";
-import { createPyodideRunner } from "./sandbox";
+import { createCodeRunner } from "./code-runner";
 
 const repoRoot = resolve(dirname(fileURLToPath(import.meta.url)), "../../..");
 const [command, arg] = process.argv.slice(2);
@@ -28,7 +28,7 @@ if (command === "score") {
   if (!providers.some((p) => p.available)) throw new Error("No AI provider key found: set GEMINI_API_KEY or OPENROUTER_API_KEY in the repo-root .env.local");
   const when = new Date();
   const out = arg ?? join(repoRoot, "benchmark-results", when.toISOString().replaceAll(":", "-"));
-  const codeRunner = createPyodideRunner();
+  const codeRunner = createCodeRunner();
   // The report only counts calls; the provider error kinds explain why a run failed.
   const failedRuns: RunRecord[] = [];
   console.log(`code execution: ${codeRunner === null ? "unavailable (solver only)" : "available"}`);

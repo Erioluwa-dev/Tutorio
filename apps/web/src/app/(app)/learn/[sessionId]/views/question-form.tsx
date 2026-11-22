@@ -162,7 +162,7 @@ export function QuestionForm({
       <form action={action} aria-describedby={state.error ? errorId : helpId}>
         <input type="hidden" name="questionId" value={question.id} />
         <p id={helpId} className="help">
-          {ANSWER_HELP[question.answerType]}
+          {question.answerType === "code" && question.codeLanguage === "c" ? "Write a C program. Its printed output is checked against the expected output." : ANSWER_HELP[question.answerType]}
         </p>
         {question.answerType === "multiple_choice" && question.options ? (
           <fieldset>
@@ -175,7 +175,7 @@ export function QuestionForm({
             ))}
           </fieldset>
         ) : question.answerType === "code" ? (
-          <CodeEditor />
+          <CodeEditor language={question.codeLanguage ?? "python"} />
         ) : question.answerType === "exact_value" ? (
           <div className="field">
             <label htmlFor="response">Your answer</label>

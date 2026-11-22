@@ -18,6 +18,19 @@ const appRoot = path.join(repoRoot, "apps", "web");
 const pyodideRoot = path.dirname(createRequire(import.meta.url).resolve("pyodide/package.json"));
 const assetGlob = (dir: string, suffix: string): string => `${path.relative(appRoot, dir).replaceAll("\\", "/")}/${suffix}`;
 
+// C (E-018) is clang compiled to WebAssembly (about 100 MB) plus a pure-JS WASI shim. Their entry points sit one folder
+// below the package root (gen/bundle.js, dist/index.js); a package's `exports` may hide its package.json.
+const packageRootOf = (name: string): string => path.dirname(path.dirname(createRequire(import.meta.url).resolve(name)));
+const cToolchain = [
+  assetGlob(packageRootOf("@yowasp/clang"), "**/*"),
+  assetGlob(packageRootOf("@bjorn3/browser_wasi_shim"), "**/*"),
+  // Retain the package links used by Node's runtime resolver with Bun workspaces, as for Pyodide.
+  "./node_modules/@yowasp/clang/**/*",
+  "./node_modules/@bjorn3/browser_wasi_shim/**/*",
+];
+// Route keys are globs, so the brackets of a dynamic segment are escaped.
+const C_ROUTES = ["/learn/\\[sessionId\\]", "/courses/new", "/dashboard"];
+
 const config: NextConfig = {
   // The workspace db package ships TypeScript sources.
   transpilePackages: ["@tutorio/db", "@tutorio/core", "@tutorio/ai", "@tutorio/learning"],
@@ -35,6 +48,10 @@ const config: NextConfig = {
       "./node_modules/pyodide/**/*",
       "./node_modules/@tutorio/learning/package.json",
     ],
+    // The C toolchain is traced only into the routes that run code: answers are graded and generated questions are
+    // verified in the learning session and in course creation (the dashboard also starts courses). A page that starts
+    // running code must be added to C_ROUTES; `check:sandbox-package` fails when a route that needs C lacks it.
+    ...Object.fromEntries(C_ROUTES.map((route) => [route, cToolchain])),
   },
   // Uploads (T-005) arrive through a server action; files are capped at 10 MB, plus form overhead.
   experimental: { serverActions: { bodySizeLimit: "11mb" } },

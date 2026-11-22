@@ -1,17 +1,22 @@
 import { spawn } from "node:child_process";
 import { existsSync } from "node:fs";
-import { createRequire } from "node:module";
-import { delimiter, dirname, join } from "node:path";
+import { join } from "node:path";
 import { pathToFileURL } from "node:url";
-import { SANDBOX_TIMEOUT_ERROR, SANDBOX_UNAVAILABLE_ERROR } from "@tutorio/core";
+import { SANDBOX_TIMEOUT_ERROR, SANDBOX_UNAVAILABLE_ERROR, type CodeLanguage, type ExecutionResult, type Program } from "@tutorio/core";
 import { WHEELS } from "./pyodide-wheels";
+import { findNode, packageDir } from "./sandbox-host";
 
 /** Outcome of running one generated program. `stdout` is everything it printed. */
-export type RunResult = { ok: true; stdout: string } | { ok: false; error: string };
+export type RunResult = ExecutionResult;
 
-/** Runs generated Python programs in isolation (G-010). Injected so tests and hosts without Node can do without it. */
+/**
+ * Runs generated or student programs in isolation (G-010, T-003). Injected so tests and hosts without Node can do
+ * without it. A bare string is Python; `createCodeRunner` routes other languages to their own sandbox.
+ */
 export interface CodeRunner {
-  run(programs: readonly string[], options?: RunOptions): Promise<RunResult[]>;
+  run(programs: readonly Program[], options?: RunOptions): Promise<RunResult[]>;
+  /** Whether this runner can run the language at all (absent: Python only). A language it cannot run is verified another way. */
+  supports?(language: CodeLanguage): boolean;
 }
 
 export interface RunOptions {
@@ -89,30 +94,6 @@ const READY_MARK = "READY\n";
 
 /** A batch either finished, failed to start (infrastructure), or started and then did not finish (the program's doing). */
 type BatchOutcome = { kind: "done"; results: RunResult[] } | { kind: "infra" } | { kind: "program" };
-
-function findNode(): string | null {
-  if (/(^|[\\/])node(\.exe)?$/.test(process.execPath)) return process.execPath;
-  for (const dir of (process.env["PATH"] ?? "").split(delimiter)) {
-    for (const name of ["node", "node.exe"]) {
-      // Node is supplied by the runtime host; its PATH locations are not bundle assets.
-      const candidate = join(/* turbopackIgnore: true */ dir, name);
-      if (existsSync(/* turbopackIgnore: true */ candidate)) return candidate;
-    }
-  }
-  return null;
-}
-
-/** Resolve installed package locations at runtime; Next explicitly traces these assets in next.config.ts. */
-function packageDir(name: string): string | null {
-  for (const base of [import.meta.url, pathToFileURL(join(/* turbopackIgnore: true */ process.cwd(), "package.json")).href]) {
-    try {
-      return dirname(createRequire(base).resolve(name));
-    } catch {
-      // Not resolvable from this base; try the next one.
-    }
-  }
-  return null;
-}
 
 /** Resolve wheels from their owning package, without probing or tracing the application root. */
 function findWheelDir(): string | null {
@@ -253,9 +234,22 @@ export function createPyodideRunner(opts: PyodideRunnerOptions = {}): CodeRunner
   return {
     run(programs, options) {
       if (programs.length === 0) return Promise.resolve([]);
+      // Only Python runs here; another language's program is not this runner's to run (the router sends it elsewhere).
+      const python = programs.flatMap((p, i) => (typeof p === "string" ? [{ i, source: p }] : p.language === "python" ? [{ i, source: p.source }] : []));
+      if (python.length === 0) return Promise.resolve(programs.map(() => unavailable));
       return new Promise((resolve) => {
         if (pending.length === 0) queueMicrotask(flush);
-        pending.push({ programs, sympy: options?.sympy === true, resolve });
+        pending.push({
+          programs: python.map((p) => p.source),
+          sympy: options?.sympy === true,
+          resolve: (results) => {
+            const merged: RunResult[] = programs.map(() => unavailable);
+            python.forEach((p, k) => {
+              merged[p.i] = results[k] ?? unavailable;
+            });
+            resolve(merged);
+          },
+        });
       });
     },
   };

@@ -7,7 +7,7 @@ import {
   createObjectStore,
   type ObjectStore,
   type TelemetryErrorHandler,
-  createPyodideRunner,
+  createCodeRunner,
   createRunBuffer,
   createWorkingPhotoService,
   type LearningService,
@@ -19,6 +19,12 @@ import { createAuth, type Auth } from "./auth";
 import { e2eState, isE2E } from "./e2e-mode";
 
 const LEARNING_CURRICULUM = "recursion";
+
+/** A positive integer from the environment, or `fallback` when unset or not a positive number. */
+function positiveInt(name: string, fallback: number): number {
+  const n = Number(process.env[name]);
+  return Number.isInteger(n) && n > 0 ? n : fallback;
+}
 
 function requireEnv(name: string): string {
   const value = process.env[name];
@@ -121,7 +127,16 @@ export function getWorkingPhotos(): WorkingPhotoService {
 export function getLearning(): LearningService {
   if (learning === undefined) {
     const { runs, gateway } = getAi();
-    const runner = createPyodideRunner();
+    // Python (Pyodide) and C (clang in WebAssembly), each in its own child process; either may be absent. C children
+    // are capped (default 2) with a queue, so a burst of student runs cannot exhaust memory.
+    const runner = createCodeRunner({
+      c: {
+        concurrency: positiveInt("C_SANDBOX_CONCURRENCY", 2),
+        queueTimeoutMs: positiveInt("C_SANDBOX_QUEUE_TIMEOUT_MS", 20_000),
+        compileMs: positiveInt("C_SANDBOX_COMPILE_MS", 10_000),
+        runMs: positiveInt("C_SANDBOX_RUN_MS", 3_000),
+      },
+    });
     learning = createLearningService({
       db: getDb(),
       gateway,
@@ -129,7 +144,7 @@ export function getLearning(): LearningService {
       runs,
       onTelemetryError,
       curriculumSlug: LEARNING_CURRICULUM,
-      // Verifies generated code questions and runs student code; null (solver-only) where Node or Pyodide is missing.
+      // Verifies generated code questions and runs student code; null (solver-only) where Node and the runtimes are missing.
       codeRunner: runner,
       // Equivalent maths answers ("2(x+1)" for "2x+2"); off when the sandbox is unavailable.
       mathChecker: createMathChecker(runner),

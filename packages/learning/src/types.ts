@@ -2,6 +2,7 @@ import type { TelemetryErrorHandler } from "./run-telemetry";
 import type { Gateway } from "@tutorio/ai";
 import type {
   AnswerType,
+  CodeLanguage,
   DailyGoal,
   EvidenceSummary,
   LearningGoal,
@@ -113,6 +114,8 @@ export interface QuestionView {
   maxHintLevel: number;
   /** Show the optional "Show your working" field (exact-value maths questions). */
   acceptsWorking: boolean;
+  /** For code questions: the language the student writes in (E-018). Absent on other questions. */
+  codeLanguage?: CodeLanguage;
 }
 
 export interface AttemptEvidence {

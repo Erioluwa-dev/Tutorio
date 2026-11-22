@@ -2,8 +2,26 @@ import { z } from "zod";
 import { RubricSchema, rubricProblems } from "./rubric";
 
 export const AnswerTypeSchema = z.enum(["multiple_choice", "exact_value", "free_text", "code"]);
-/** `code`: the student writes a Python program; its printed output is compared with `expected_answer`. */
+/** `code`: the student writes a program (in the question's `language`); its printed output is compared with `expected_answer`. */
 export type AnswerType = z.infer<typeof AnswerTypeSchema>;
+
+/** Languages the sandbox can run (E-018). Python is the default wherever a language is not stated. */
+export const CodeLanguageSchema = z.enum(["python", "c"]);
+export type CodeLanguage = z.infer<typeof CodeLanguageSchema>;
+export const DEFAULT_CODE_LANGUAGE: CodeLanguage = "python";
+
+/** Caps on what a question may feed its program: stdin, and the virtual files visible to `fopen`. */
+export const CODE_INPUT_MAX_CHARS = 2_000;
+export const CODE_FILES_MAX_COUNT = 5;
+export const CODE_FILES_MAX_TOTAL_CHARS = 8_000;
+const CODE_FILE_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$/;
+
+/** Virtual files for a code question: flat names only (no directories), bounded count and size. */
+export const CodeFilesSchema = z
+  .record(z.string().regex(CODE_FILE_NAME), z.string())
+  .refine((f) => Object.keys(f).length <= CODE_FILES_MAX_COUNT, { message: "too many files" })
+  .refine((f) => Object.values(f).reduce((n, c) => n + c.length, 0) <= CODE_FILES_MAX_TOTAL_CHARS, { message: "files too large" });
+export type CodeFiles = z.infer<typeof CodeFilesSchema>;
 
 export const ConceptSchema = z.object({
   id: z.string().min(1),
@@ -62,6 +80,12 @@ export const QuestionSchema = z.object({
   grading: CompareRuleSchema.optional(),
   template_id: z.string().min(1).optional(),
   params: z.record(z.string(), z.unknown()).optional(),
+  /** For `code` answers: the language the student's program is written and run in. Absent means Python. */
+  language: CodeLanguageSchema.optional(),
+  /** For `code` answers: text fed to the program's standard input (scanf). */
+  code_input: z.string().max(CODE_INPUT_MAX_CHARS).optional(),
+  /** For `code` answers: files visible to the program in its in-memory file system (fopen). */
+  code_files: CodeFilesSchema.optional(),
 });
 export type Question = z.infer<typeof QuestionSchema>;
 
