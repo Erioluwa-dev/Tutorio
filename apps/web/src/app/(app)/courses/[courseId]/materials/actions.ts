@@ -14,7 +14,7 @@ async function authed<T>(run: (userId: string) => Promise<Outcome<T>>): Promise<
 }
 
 export async function uploadMaterialAction(courseId: string, _prev: FormState, form: FormData): Promise<FormState> {
-  const outcome = await authed((userId) => uploadMaterialFlow(getMaterials(), userId, { courseId, file: form.get("file") }));
+  const outcome = await authed((userId) => uploadMaterialFlow(getMaterials(), userId, { courseId, file: form.get("file"), kind: form.get("kind") }));
   // A failed read still leaves a row (so the student can see and delete it), hence the refresh either way.
   revalidatePath(`/courses/${courseId}/materials`);
   return { error: outcome.ok ? null : outcome.message };

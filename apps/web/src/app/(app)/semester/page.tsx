@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { listEnrolments, listModules, type ModuleRow } from "@tutorio/db";
@@ -21,6 +22,13 @@ function ModuleCard({ m, enrolled }: { m: ModuleRow; enrolled: boolean }) {
             {m.kind !== null && <span className="tag">{m.kind === "compulsory" ? "Compulsory" : "Elective"}</span>}
             {enrolled && <span className="tag enrolled">Enrolled</span>}
           </p>
+          {enrolled && (
+            <p className="module-link">
+              <Link href={`/semester/${m.id}`} aria-label={`Notes, past papers and files for ${m.code}`}>
+                Notes and files
+              </Link>
+            </p>
+          )}
         </div>
         <EnrolToggleForm moduleId={m.id} code={m.code} enrolled={enrolled} />
       </div>
