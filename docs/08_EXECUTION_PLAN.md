@@ -350,7 +350,7 @@ Extend N-001 notes to ground in the student's uploads with page citations, and a
 A per-assignment toggle, remembered, defaulting to Guided. Guided gives concepts, hints, working checks and draft feedback. Help gives a worked solution, recorded as assisted with no mastery increase, followed by a similar question to try alone.
 
 ### E-014
-An onboarding statement that Tutorio is an AI and can make mistakes; a short line under teaching, notes, feedback and tutor replies; a footer in exports; a stronger label on unverified questions and rubric grades. Report a mistake on questions, feedback, teaching and notes; question reports reuse Q-003 and mark the question `disputed`.
+An onboarding statement that Tutorio is an AI and can make mistakes; a short line under teaching, notes, feedback and tutor replies; a footer in exports; a stronger label on unverified questions and rubric grades. Report a mistake on questions, feedback, teaching and notes; question reports reuse Q-003 and mark the question `disputed`. Done: shared notice copy in `packages/core/src/ai-notice.ts` (with a `variant` map ready for E-006's unverified label); a sign-up sentence, a dismissible first-use notice on the dashboard, a quiet line under teaching, feedback, tutor replies and notes, a stronger label on AI-graded feedback, and a footer in exports and print. A `content_report` table (migration 0019) with one open report per student and target and a daily limit; reports appear in a new /admin section without the student's identity.
 
 ### E-015
 A timed mock built to the blueprint from `verified` questions only, with no hints or tutor. Marked to keys or marking points. Ends with readiness per topic and a study plan. Results count as transfer evidence under the existing mastery rules.

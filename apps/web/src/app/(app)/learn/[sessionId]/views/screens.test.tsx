@@ -6,6 +6,7 @@ import type {
   MasterySummaryView,
   PracticeQuestionView,
   PrerequisiteCheckView,
+  ReteachView,
   QuestionView,
   ReviewSummaryView,
   SessionContext,
@@ -18,7 +19,8 @@ import { Paused } from "./paused-completed";
 import { PracticeQuestion } from "./practice-question";
 import { PrerequisiteCheck } from "./prerequisite-check";
 import { ReviewSummary } from "./review-summary";
-import { Teaching } from "./teaching";
+import { Reteach, Teaching } from "./teaching";
+import { AiNotice } from "../../../_components/ai-notice";
 
 const context = (over: Partial<SessionContext> = {}): SessionContext => ({
   courseTitle: "Recursion",
@@ -239,6 +241,65 @@ describe("faded worked example", () => {
   });
 });
 
+describe("AI notice and report a mistake (E-014)", () => {
+  const QUIET = "Tutorio is an AI tutor and can make mistakes. Check important answers.";
+  const STRONG = "This grade was given by AI against a marking guide and may be wrong.";
+  const teaching = (): TeachingView => ({
+    kind: "teaching",
+    ...base({ stage: "Learning" }),
+    allowedActions: ["continue", "pause"],
+    explanation: "A base case answers directly.",
+    fallback: false,
+    pending: false,
+    worked: null,
+  });
+  const reteach = (): ReteachView => ({
+    kind: "reteach",
+    ...base({ stage: "Another way" }),
+    allowedActions: ["continue", "pause"],
+    explanation: "Think of a staircase with a last step.",
+    fallback: false,
+    pending: false,
+  });
+
+  test("teaching and re-teaching text carry the quiet notice and a report control", () => {
+    for (const html of [renderToStaticMarkup(<Teaching view={teaching()} />), renderToStaticMarkup(<Reteach view={reteach()} />)]) {
+      expect(html).toContain(QUIET);
+      expect(html).toContain("Report a mistake");
+      expect(html).toContain("What is the problem?");
+      expect(html).toContain("do not change your");
+    }
+  });
+
+  test("feedback from an exact check gets the quiet line; feedback marked by AI gets the stronger label instead", () => {
+    const exact = renderToStaticMarkup(<Feedback view={feedback()} />);
+    expect(exact).toContain(QUIET);
+    expect(exact).not.toContain(STRONG);
+    const graded = renderToStaticMarkup(<Feedback view={feedback({ gradedByAi: true })} />);
+    expect(graded).toContain(STRONG);
+    expect(graded).toContain('class="ai-notice grade"');
+    expect(graded).toContain("Report a mistake");
+  });
+
+  test("the report form is the same quiet details control, never a banner, and the reason is required", () => {
+    const html = renderToStaticMarkup(<AiNotice report={{ kind: "notes", courseId: "c1", conceptId: "k1" }} />);
+    expect(html).toContain('class="ai-notice"');
+    expect(html).toContain('class="report-mistake no-print"');
+    for (const reason of ["Something here is wrong", "It is confusing or hard to follow", "Something else"]) expect(html).toContain(reason);
+    expect(html).toContain("required");
+    expect(html).toContain('maxLength="500"');
+    expect(html).toContain("Which part? (optional)");
+    // A tutor reply is sent as it is, so there is no "which part" box.
+    expect(renderToStaticMarkup(<AiNotice report={{ kind: "tutor", sessionId: "s1", conceptId: "k1", reply: "Think about n = 0." }} />)).not.toContain("Which part?");
+  });
+
+  test("a notice without a report target is just the line", () => {
+    const html = renderToStaticMarkup(<AiNotice />);
+    expect(html).toContain(QUIET);
+    expect(html).not.toContain("Report a mistake");
+  });
+});
+
 describe("question report", () => {
   test("every question screen offers a report with reasons, an optional note and a promise that grades are unaffected", () => {
     const html = renderToStaticMarkup(<PracticeQuestion view={practice(question())} />);
@@ -264,6 +325,7 @@ const feedback = (over: Partial<FeedbackView> = {}): FeedbackView => ({
   misconception: null,
   nextStep: "reteach",
   strengthChange: { before: null, after: null },
+  gradedByAi: false,
   allowedActions: ["continue", "pause"],
   ...over,
 });

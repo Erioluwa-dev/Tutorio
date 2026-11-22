@@ -5,6 +5,7 @@ import type { ConceptMasteryView, StudyNoteView } from "@tutorio/learning";
 import { regenerateNotesAction, requestNotesAction } from "@/app/actions";
 import { getAuth, getLearning } from "@/lib/server";
 import { MasteryBadge } from "../../../../_components/mastery-badge";
+import { AiNotice } from "../../../../_components/ai-notice";
 import { Breadcrumbs } from "../../../../_components/page-chrome";
 import { StartReviewForm } from "../../../../_components/start-review-form";
 import { StartSessionForm } from "../../../../_components/start-session-form";
@@ -221,6 +222,7 @@ export default async function ConceptNotesPage({ params }: Params) {
             <h2 id="evidence-heading">How you earned this</h2>
             <Evidence view={view} />
           </section>
+          <AiNotice report={{ kind: "notes", courseId, conceptId }} />
           <p>
             <Link href={`${base}/notes.md`}>Download (.md)</Link> <PrintButton />
           </p>

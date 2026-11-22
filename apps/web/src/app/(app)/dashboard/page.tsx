@@ -3,6 +3,7 @@ import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import type { Dashboard, DashboardCourse, DashboardDueReview, DashboardMisconception } from "@tutorio/learning";
 import { getAuth, getLearning } from "@/lib/server";
+import { FirstUseNotice } from "../_components/first-use-notice";
 import { MasteryBadge } from "../_components/mastery-badge";
 import { ProgressMeter } from "../_components/page-chrome";
 import { FadingSoon, GoalStat, Milestones, StreakStat, StrengthMeter } from "../_components/progression";
@@ -188,6 +189,8 @@ export default async function DashboardPage() {
           </Link>
         </div>
       </div>
+
+      <FirstUseNotice />
 
       {dashboard === null ? (
         <LoadError />

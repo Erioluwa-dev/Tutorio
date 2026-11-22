@@ -70,6 +70,7 @@ export interface AttemptDetail {
   createdAt: Date;
   verificationTier: typeof question.$inferSelect.verificationTier;
   selfReportedConfidence: typeof attempt.$inferSelect.selfReportedConfidence;
+  gradedBy: typeof attempt.$inferSelect.gradedBy;
   difficulty: number;
 }
 
@@ -85,6 +86,7 @@ const attemptDetailColumns = {
   createdAt: attempt.createdAt,
   verificationTier: question.verificationTier,
   selfReportedConfidence: attempt.selfReportedConfidence,
+  gradedBy: attempt.gradedBy,
   difficulty: question.difficulty,
 };
 

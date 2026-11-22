@@ -15,3 +15,4 @@ export * from "./repo/learning";
 export * from "./repo/admin";
 export * from "./repo/question-reports";
 export * from "./repo/modules";
+export * from "./repo/content-reports";

@@ -102,7 +102,7 @@ import { courseForTopic, DEFAULT_GENERATION_LIMITS, topUpConcept, type Generatio
 import { buildNote, currentHash, refreshNoteEvidence } from "./notes/service";
 import { noteMarkdown } from "./notes/markdown";
 import { conceptMasteryView, courseDetailView, sessionSummaryView } from "./insight";
-import { fileQuestionReport } from "./reports";
+import { fileContentReport, fileQuestionReport } from "./reports";
 
 const DEFAULT_MAX_LLM_CALLS = 60;
 const MAX_RESPONSE_CHARS = 4000;
@@ -1085,7 +1085,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     if (concept === null) return fail("not_found", "concept not found");
     const hash = await currentHash(env, userId, ctx.value.curriculum, concept);
     const content = await refreshNoteEvidence(env, userId, ctx.value.curriculum, concept, stored.content);
-    return ok({ conceptName: concept.name, content, visual: stored.visual, outOfDate: stored.groundedHash !== hash, updatedAt: stored.updatedAt.toISOString() });
+    return ok({ id: stored.id, conceptName: concept.name, content, visual: stored.visual, outOfDate: stored.groundedHash !== hash, updatedAt: stored.updatedAt.toISOString() });
   }
 
   async function buildNoteView(userId: string, courseId: string, conceptId: string, force: boolean): Promise<Result<StudyNoteView>> {
@@ -1101,6 +1101,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     }
     const stored = await loadStudyNote(db, userId, conceptId);
     return ok({
+      id: stored?.id ?? "",
       conceptName: concept.name,
       content: built.note.content,
       visual: built.note.visual,
@@ -1322,6 +1323,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     getConceptMastery: (userId, courseId, conceptId) => conceptMasteryView(env, userId, courseId, conceptId),
     getSessionSummary: (userId, sessionId) => sessionSummaryView(env, userId, sessionId),
     reportQuestion: (userId, sessionId, input) => fileQuestionReport(env, userId, sessionId, input),
+    reportContent: (userId, input) => fileContentReport(env, userId, input),
     getStudyNote: getStudyNoteView,
     requestStudyNote: (userId, courseId, conceptId) => buildNoteView(userId, courseId, conceptId, false),
     regenerateStudyNote: (userId, courseId, conceptId) => buildNoteView(userId, courseId, conceptId, true),

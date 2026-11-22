@@ -91,7 +91,7 @@ export function ViewFrame({ view, children, rail }: { view: SessionView; childre
         <aside className="session-rail no-print" aria-label="Help for this step">
           <WhyThis stage={context.stage} learning={context.learning} why={context.why} next={context.next} />
           {rail}
-          {showTutor && <TutorChat key={tutorKey(view)} sessionId={view.sessionId} conceptName={view.conceptName} />}
+          {showTutor && <TutorChat key={tutorKey(view)} sessionId={view.sessionId} conceptId={view.conceptId} conceptName={view.conceptName} />}
         </aside>
       </div>
     </div>

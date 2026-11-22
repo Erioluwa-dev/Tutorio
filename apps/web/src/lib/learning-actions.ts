@@ -182,6 +182,17 @@ const reportSchema = z.object({
   note: z.string().trim().max(500).optional(),
 });
 
+const contentReportCommon = {
+  reason: z.enum(["incorrect", "unclear", "other"]),
+  note: z.string().trim().max(500).optional(),
+  // The service cuts this to its own cap; this only rejects an absurd payload.
+  excerpt: z.string().trim().max(4000).optional(),
+};
+const contentReportSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.enum(["teaching", "feedback", "tutor"]), sessionId: id, conceptId: id, ...contentReportCommon }),
+  z.object({ kind: z.literal("notes"), courseId: id, conceptId: id, ...contentReportCommon }),
+]);
+
 /** Empty form fields arrive as "" and mean "not provided". */
 export function formToObject(form: FormData): Record<string, unknown> {
   const out: Record<string, unknown> = {};
@@ -300,6 +311,19 @@ export async function reportQuestionFlow(
   if (!sid.success || !parsed.success) return invalid();
   const { questionId, reason, note } = parsed.data;
   return fromResult(await learning.reportQuestion(userId, sid.data, { questionId, reason, ...(note === undefined || note === "" ? {} : { note }) }), () => null);
+}
+
+/** A report of a mistake in teaching, feedback, a tutor reply or a study note. Only known fields reach the service. */
+export async function reportContentFlow(learning: LearningService, userId: string, raw: unknown): Promise<Outcome<null>> {
+  const parsed = contentReportSchema.safeParse(raw);
+  if (!parsed.success) return invalid();
+  const { note, excerpt, reason } = parsed.data;
+  const extras = { reason, ...(note === undefined || note === "" ? {} : { note }), ...(excerpt === undefined || excerpt === "" ? {} : { excerpt }) };
+  const input =
+    parsed.data.kind === "notes"
+      ? { kind: "notes" as const, courseId: parsed.data.courseId, conceptId: parsed.data.conceptId, ...extras }
+      : { kind: parsed.data.kind, sessionId: parsed.data.sessionId, conceptId: parsed.data.conceptId, ...extras };
+  return fromResult(await learning.reportContent(userId, input), () => null);
 }
 
 export type SessionStep = "continue" | "pause" | "resume";

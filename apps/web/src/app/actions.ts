@@ -7,6 +7,7 @@ import {
   askTutorFlow,
   formToObject,
   regenerateNotesFlow,
+  reportContentFlow,
   reportQuestionFlow,
   requestHintFlow,
   requestNotesFlow,
@@ -91,6 +92,20 @@ export async function reportQuestionAction(
   note: string,
 ): Promise<ActionResult<null>> {
   const outcome = await authed((userId) => reportQuestionFlow(getLearning(), userId, sessionId, { questionId, reason, note }));
+  return outcome.ok ? { ok: true, value: null } : { ok: false, message: outcome.message };
+}
+
+/** Reports a mistake in teaching text, feedback, a tutor reply or study notes. The fields are checked again in the flow. */
+export async function reportContentAction(request: {
+  kind: string;
+  sessionId?: string;
+  courseId?: string;
+  conceptId: string;
+  reason: string;
+  note: string;
+  excerpt: string;
+}): Promise<ActionResult<null>> {
+  const outcome = await authed((userId) => reportContentFlow(getLearning(), userId, request));
   return outcome.ok ? { ok: true, value: null } : { ok: false, message: outcome.message };
 }
 

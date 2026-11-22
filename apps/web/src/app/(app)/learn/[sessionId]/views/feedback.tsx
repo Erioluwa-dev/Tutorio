@@ -1,5 +1,6 @@
 import type { FeedbackNextStep, FeedbackView } from "@tutorio/learning";
 import { continueAction } from "@/app/actions";
+import { AiNotice } from "../../../_components/ai-notice";
 import { ReadAloudButton } from "../../../_components/read-aloud-button";
 import { RichText } from "../../../_components/rich-text";
 import { StepButton } from "../../../_components/step-button";
@@ -90,6 +91,10 @@ export function Feedback({ view }: { view: FeedbackView }) {
           <p>{view.misconception.description}</p>
         </section>
       )}
+      <AiNotice
+        variant={view.gradedByAi ? "grade" : "general"}
+        report={{ kind: "feedback", sessionId: view.sessionId, conceptId: view.conceptId }}
+      />
       <div className="actions action-bar">
         <StepButton action={continueAction.bind(null, view.sessionId)} label={NEXT[view.nextStep]} pendingLabel="Loading..." />
       </div>

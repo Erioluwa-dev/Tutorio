@@ -2,7 +2,7 @@
 
 import { headers } from "next/headers";
 import { revalidatePath } from "next/cache";
-import { decideQuestionFlag, decideQuestionReports, decideReview, retireQuestion } from "@tutorio/db";
+import { decideContentReport, decideQuestionFlag, decideQuestionReports, decideReview, retireQuestion } from "@tutorio/db";
 import { refreshQuestionFlags } from "@tutorio/learning";
 import { z } from "zod";
 import { isAdmin } from "@/lib/admin";
@@ -41,6 +41,19 @@ export async function decideReportsAction(questionId: string, status: "reviewed"
   const decided = await decideQuestionReports(getDb(), parsed.data.questionId, parsed.data.status, reviewer, new Date());
   revalidatePath("/admin");
   return decided > 0 ? { ok: true } : { ok: false, message: "Those reports were already decided." };
+}
+
+const contentDecisionSchema = z.object({ reportId: z.string().trim().min(1).max(200), status: z.enum(["reviewed", "dismissed"]) });
+
+/** Closes one student report about teaching, feedback, a tutor reply or a study note. Re-checks the admin allowlist. */
+export async function decideContentReportAction(reportId: string, status: "reviewed" | "dismissed"): Promise<{ ok: boolean; message?: string }> {
+  const reviewer = await adminEmail();
+  if (reviewer === null) return { ok: false, message: "Not allowed." };
+  const parsed = contentDecisionSchema.safeParse({ reportId, status });
+  if (!parsed.success) return { ok: false, message: "Invalid request." };
+  const decided = await decideContentReport(getDb(), parsed.data.reportId, parsed.data.status, reviewer, new Date());
+  revalidatePath("/admin");
+  return decided ? { ok: true } : { ok: false, message: "That report was already decided." };
 }
 
 /** Closes one automatic flag on a question. */

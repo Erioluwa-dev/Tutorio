@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { recursionCurriculum } from "@tutorio/content";
-import { createSession as newSessionState } from "@tutorio/core";
+import { AI_NOTICE_TEXT, createSession as newSessionState } from "@tutorio/core";
 import {
   createCourse,
   createSession,
@@ -224,6 +224,7 @@ describe("study notes service", () => {
     expect(cached.updatedAt).toBe(first.updatedAt);
     const exported = expectOk(await svc.exportStudyNote("alice", courseId, CONCEPT));
     expect(exported.markdown).toContain("1 attempts counted (1 correct, 1 independent");
+    expect(exported.markdown.trimEnd().endsWith(`_${AI_NOTICE_TEXT}_`)).toBe(true);
     expect(fake.callsFor("teacher.notes")).toHaveLength(1);
   });
 
