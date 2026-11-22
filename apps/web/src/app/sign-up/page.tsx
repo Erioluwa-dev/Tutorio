@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type SubmitEvent } from "react";
+import { AI_SIGNUP_TEXT } from "@tutorio/core";
 import { authClient } from "@/lib/auth-client";
 
 function field(form: FormData, name: string): string {
@@ -59,6 +60,7 @@ export default function SignUpPage() {
             {error}
           </p>
         )}
+        <p className="help">{AI_SIGNUP_TEXT}</p>
         <button type="submit" disabled={pending}>
           {pending ? "Creating..." : "Sign up"}
         </button>

@@ -2,6 +2,7 @@
 
 import { useState, type SubmitEvent } from "react";
 import { askTutorAction } from "@/app/actions";
+import { AiNotice } from "../../../_components/ai-notice";
 import { RichText } from "../../../_components/rich-text";
 
 interface Turn {
@@ -15,7 +16,7 @@ const MAX_CHARS = 1000;
  * "Ask the tutor": a Socratic helper tied to the current step. It answers with guiding questions, never the
  * answer. The conversation lives only in this component; reloading the page starts a new one.
  */
-export function TutorChat({ sessionId, conceptName }: { sessionId: string; conceptName: string }) {
+export function TutorChat({ sessionId, conceptId, conceptName }: { sessionId: string; conceptId: string; conceptName: string }) {
   const [open, setOpen] = useState(false);
   const [turns, setTurns] = useState<Turn[]>([]);
   const [draft, setDraft] = useState("");
@@ -68,6 +69,7 @@ export function TutorChat({ sessionId, conceptName }: { sessionId: string; conce
           <li key={i} className={t.from === "student" ? "tutor-student" : "tutor-reply"}>
             <strong>{t.from === "student" ? "You" : "Tutor"}:</strong>{" "}
             {t.from === "tutor" ? <RichText text={t.text} /> : <span className="prose">{t.text}</span>}
+            {t.from === "tutor" && <AiNotice report={{ kind: "tutor", sessionId, conceptId, reply: t.text }} />}
           </li>
         ))}
         {busy && <li className="muted">The tutor is thinking…</li>}

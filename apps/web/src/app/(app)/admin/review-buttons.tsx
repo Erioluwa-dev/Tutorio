@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { decideFlagAction, decideReportsAction, decideReviewAction, refreshFlagsAction, retireQuestionAction } from "./actions";
+import { decideContentReportAction, decideFlagAction, decideReportsAction, decideReviewAction, refreshFlagsAction, retireQuestionAction } from "./actions";
 
 export function ReviewButtons({ reviewId }: { reviewId: string }) {
   const [busy, setBusy] = useState(false);
@@ -28,6 +28,43 @@ export function ReviewButtons({ reviewId }: { reviewId: string }) {
         </button>
         <button type="button" className="secondary" disabled={busy} onClick={() => void decide("rejected")}>
           Reject
+        </button>
+      </div>
+      {error && (
+        <p role="alert" className="error">
+          {error}
+        </p>
+      )}
+    </>
+  );
+}
+
+/** Close one report about teaching, feedback, a tutor reply or a study note. */
+export function ContentReportButtons({ reportId }: { reportId: string }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function decide(status: "reviewed" | "dismissed") {
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await decideContentReportAction(reportId, status);
+      if (!result.ok) setError(result.message ?? "Could not save the decision.");
+    } catch {
+      setError("Network error. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <div className="links">
+        <button type="button" disabled={busy} onClick={() => void decide("reviewed")}>
+          Mark as handled
+        </button>
+        <button type="button" className="secondary" disabled={busy} onClick={() => void decide("dismissed")}>
+          Nothing wrong
         </button>
       </div>
       {error && (

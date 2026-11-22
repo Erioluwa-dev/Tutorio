@@ -1,14 +1,16 @@
 import Link from "next/link";
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
-import { adminOverview, listFlaggedQuestions, listPendingReviewItems, listReportedQuestions } from "@tutorio/db";
+import { adminOverview, listFlaggedQuestions, listOpenContentReports, listPendingReviewItems, listReportedQuestions } from "@tutorio/db";
 import { isAdmin } from "@/lib/admin";
 import { getAuth, getDb } from "@/lib/server";
-import { QuestionDecisionButtons, RefreshFlagsButton, ReviewButtons } from "./review-buttons";
+import { ContentReportButtons, QuestionDecisionButtons, RefreshFlagsButton, ReviewButtons } from "./review-buttons";
 
 export const dynamic = "force-dynamic";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
+
+const CONTENT_KIND = { teaching: "Teaching text", feedback: "Feedback", tutor: "Tutor reply", notes: "Study notes" } as const;
 
 export default async function AdminPage() {
   const session = await getAuth().api.getSession({ headers: await headers() });
@@ -16,11 +18,12 @@ export default async function AdminPage() {
   // Not-found rather than "forbidden", so the page does not advertise itself to students.
   if (!isAdmin(session.user.email, process.env)) notFound();
   const db = getDb();
-  const [overview, reviews, reported, flagged] = await Promise.all([
+  const [overview, reviews, reported, flagged, contentReports] = await Promise.all([
     adminOverview(db, new Date(Date.now() - DAY_MS)),
     listPendingReviewItems(db),
     listReportedQuestions(db),
     listFlaggedQuestions(db),
+    listOpenContentReports(db),
   ]);
   const { agentRuns } = overview;
 
@@ -42,6 +45,7 @@ export default async function AdminPage() {
           <li><strong>{overview.pendingReviews}</strong> reviews pending</li>
           <li><strong>{overview.reportedQuestions}</strong> questions reported</li>
           <li><strong>{overview.flaggedQuestions}</strong> questions flagged</li>
+          <li><strong>{overview.contentReports}</strong> text reports</li>
         </ul>
       </section>
 
@@ -91,6 +95,51 @@ export default async function AdminPage() {
                   )}
                   <p className="muted">First reported {r.firstReportedAt.toISOString().slice(0, 10)}</p>
                   <QuestionDecisionButtons questionId={r.questionId} />
+                </article>
+              </li>
+            ))}
+          </ol>
+        )}
+      </section>
+
+      <section aria-labelledby="content-heading">
+        <h2 id="content-heading">Mistakes reported in text</h2>
+        <p className="help">
+          Reports about teaching text, feedback, tutor replies and study notes. Oldest first. Excerpts and notes are written by students (a tutor
+          reply is the reply the student saw) and shown as plain text.
+        </p>
+        {contentReports.length === 0 ? (
+          <p>No open reports.</p>
+        ) : (
+          <ol className="plain">
+            {contentReports.map((r) => (
+              <li key={r.id}>
+                <article className="card">
+                  <h3>
+                    {CONTENT_KIND[r.kind]}
+                    {r.conceptName !== null && <>: {r.conceptName}</>}
+                  </h3>
+                  <p className="muted">Problem: {r.reason}</p>
+                  {r.excerpt !== null && (
+                    <p>
+                      <strong>{r.kind === "tutor" ? "Reply:" : "Reported part:"}</strong> {r.excerpt}
+                    </p>
+                  )}
+                  {r.noteSummary !== null && (
+                    <p>
+                      <strong>Note summary:</strong> {r.noteSummary}
+                    </p>
+                  )}
+                  {r.note !== null && (
+                    <p>
+                      <strong>Student wrote:</strong> {r.note}
+                    </p>
+                  )}
+                  <p className="muted">
+                    Reported {r.createdAt.toISOString().slice(0, 10)}
+                    {r.sessionId !== null && <> · session {r.sessionId}</>}
+                  </p>
+                  <ContentReportButtons reportId={r.id} />
                 </article>
               </li>
             ))}

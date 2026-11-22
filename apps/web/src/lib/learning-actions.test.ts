@@ -5,6 +5,7 @@ import {
   formToObject,
   friendlyMessage,
   regenerateNotesFlow,
+  reportContentFlow,
   reportQuestionFlow,
   requestNotesFlow,
   sessionStepFlow,
@@ -40,12 +41,14 @@ function fakeService(calls: Call[], failWith?: "conflict" | "not_found"): Learni
   const askTutor = record("askTutor");
   const startReview = record("startReview");
   const reportQuestion = record("reportQuestion");
+  const reportContent = record("reportContent");
   return {
     startReview: (u, i) => (startReview(u, i), reply("review-1")),
     getCourseDetail: () => Promise.reject(new Error("unused")),
     getConceptMastery: () => Promise.reject(new Error("unused")),
     getSessionSummary: () => Promise.reject(new Error("unused")),
     reportQuestion: (u, s, i) => (reportQuestion(u, s, i), reply({ created: true })),
+    reportContent: (u, i) => (reportContent(u, i), reply({ created: true })),
     startCourse: (u, i) => (startCourse(u, i), reply("course-1")),
     startTopicCourse: (u, i) => (startTopicCourse(u, i), reply({ courseId: "course-2", targetConceptId: "gen-x--target" })),
     startSession: (u, i) => (startSession(u, i), reply("session-1")),
@@ -290,5 +293,26 @@ describe("review and report flows", () => {
     expect((await reportQuestionFlow(svc, "u1", "s1", { questionId: "q1", reason: "other", note: "x".repeat(501) })).ok).toBe(false);
     expect(calls).toHaveLength(2);
     expect(friendlyMessage("report_limit")).toContain("reports");
+  });
+
+  test("a content report carries a known kind and reason, trimmed text, and only the fields for that kind", async () => {
+    const calls: Call[] = [];
+    const svc = fakeService(calls);
+    const tutor = { kind: "tutor", sessionId: "s1", conceptId: "k1", reason: "incorrect", note: "  wrong  ", excerpt: "  the reply  ", userId: "evil", courseId: "nope" };
+    expect(await reportContentFlow(svc, "u1", tutor)).toEqual({ ok: true, value: null });
+    expect(calls[0]).toMatchObject({ method: "reportContent", userId: "u1" });
+    expect(calls[0]?.args).toEqual([{ kind: "tutor", sessionId: "s1", conceptId: "k1", reason: "incorrect", note: "wrong", excerpt: "the reply" }]);
+    await reportContentFlow(svc, "u1", { kind: "notes", courseId: "c1", conceptId: "k1", reason: "other", note: "   ", excerpt: "", sessionId: "ignored" });
+    expect(calls[1]?.args).toEqual([{ kind: "notes", courseId: "c1", conceptId: "k1", reason: "other" }]);
+    for (const bad of [
+      { kind: "question", sessionId: "s1", conceptId: "k1", reason: "other" },
+      { kind: "teaching", sessionId: "s1", conceptId: "k1", reason: "wrong_answer" },
+      { kind: "teaching", conceptId: "k1", reason: "other" },
+      { kind: "notes", sessionId: "s1", conceptId: "k1", reason: "other" },
+      { kind: "teaching", sessionId: "s1", conceptId: "k1", reason: "other", note: "x".repeat(501) },
+    ]) {
+      expect((await reportContentFlow(svc, "u1", bad)).ok).toBe(false);
+    }
+    expect(calls).toHaveLength(2);
   });
 });

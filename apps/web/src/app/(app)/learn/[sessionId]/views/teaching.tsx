@@ -1,5 +1,6 @@
 import type { ReteachView, TeachingView } from "@tutorio/learning";
 import { continueAction } from "@/app/actions";
+import { AiNotice } from "../../../_components/ai-notice";
 import { ReadAloudButton } from "../../../_components/read-aloud-button";
 import { RichText } from "../../../_components/rich-text";
 import { StepButton } from "../../../_components/step-button";
@@ -19,6 +20,7 @@ export function Teaching({ view }: { view: TeachingView }) {
             <ReadAloudButton texts={[view.explanation]} />
             <RichText text={view.explanation} />
           </div>
+          <AiNotice report={{ kind: "teaching", sessionId: view.sessionId, conceptId: view.conceptId }} />
           {view.worked !== null && <WorkedExample worked={view.worked} />}
           <div className="actions action-bar">
             <StepButton action={continueAction.bind(null, view.sessionId)} label="Try a question" pendingLabel="Finding a question..." />
@@ -41,6 +43,7 @@ export function Reteach({ view }: { view: ReteachView }) {
             <ReadAloudButton texts={[view.explanation]} />
             <RichText text={view.explanation} />
           </div>
+          <AiNotice report={{ kind: "teaching", sessionId: view.sessionId, conceptId: view.conceptId }} />
           <div className="actions action-bar">
             <StepButton action={continueAction.bind(null, view.sessionId)} label="Try a fresh question" pendingLabel="Finding a question..." />
           </div>
