@@ -308,13 +308,13 @@ The tutor prompt lists the concept's catalogued mistakes and may name one the le
 ---
 
 ## Phase 3g — Study materials, past questions and exam prep
-Plan and rules in `12_MATERIALS_AND_EXAM_PREP.md`; decisions D-9 to D-11. First target: Computer Science 100 level, first semester. Run Q-001 and Q-002 before or alongside wave 1.
+Plan and rules in `12_MATERIALS_AND_EXAM_PREP.md`; decisions D-9 to D-11. First target: UNILAG Computer Science 100 level, both semesters. Run Q-001 and Q-002 before or alongside wave 1.
 
 ### E-001
 Record D-9 (modules grounded in materials), D-10 (answer status and re-grading) and D-11 (assignment modes) in `02_SYSTEM_ARCHITECTURE.md`, with the plan in `12_MATERIALS_AND_EXAM_PREP.md`. Done with this plan.
 
 ### E-002
-`module` (institution, programme, level, semester, code, title, units, compulsory or elective) and `module_enrolment`, plus a My semester screen. Seed the eight Computer Science 100 level first-semester modules (titles and units only; concept maps come from E-004). The topic-first flow is unchanged.
+`module` (institution, programme, level, semester, code, title, units, compulsory or elective) and `module_enrolment`, plus a My semester screen. Seed the UNILAG Computer Science 100 level modules: the eight first-semester modules now, and the second-semester modules once their titles and units are confirmed (titles, units and outline topics only; concept maps come from E-004). The topic-first flow is unchanged.
 
 ### E-003
 Extend T-005 uploads with a type (`syllabus`, `notes`, `past_paper`, `mark_scheme`, `assignment`, `other`), chosen by the student with a model suggestion, and attach uploads to a module.
@@ -356,10 +356,13 @@ An onboarding statement that Tutorio is an AI and can make mistakes; a short lin
 A timed mock built to the blueprint from `verified` questions only, with no hints or tutor. Marked to keys or marking points. Ends with readiness per topic and a study plan. Results count as transfer evidence under the existing mastery rules.
 
 ### E-016
-Add the `communication` and `computing` domains, and statistics under `math`. Each must pass the G-009 generation benchmark before it is enabled. Confirm the LAG-CSC103 language and the LAG-CYB105 package.
+Add the `communication` and `computing` domains, and statistics under `math`. Each must pass the G-009 generation benchmark before it is enabled. LAG-CSC103 is taught in C (E-018). LAG-CYB105 uses SPSS: SPSS questions are verified by recomputing the statistics in the sandbox.
 
 ### E-017
 Compare rubric grading on GST111 and other open questions with human marks before any rubric-graded question counts toward mastery. Results go in `EVAL_SUMMARY.md`.
+
+### E-018
+C in the sandbox for LAG-CSC103: a C compiler or interpreter running in WebAssembly under the same limits as G-010 (no network, no files, timeout, output cap), used to verify generated and extracted C predict-the-output questions and to run student C code (T-003). Until then, C questions rely on independent solves and student C code is not run.
 
 ## Phase 4 — Scout: focused implementation support
 

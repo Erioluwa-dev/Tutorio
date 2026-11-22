@@ -826,7 +826,7 @@
         "E-001"
       ],
       "status": "todo",
-      "title": "Modules and enrolment; seed CS 100L first semester"
+      "title": "Modules and enrolment; seed UNILAG CS 100L (both semesters)"
     },
     {
       "id": "E-003",
@@ -978,6 +978,16 @@
       ],
       "status": "todo",
       "title": "Rubric grading evaluation against human marks"
+    },
+    {
+      "id": "E-018",
+      "owner": "builder",
+      "phase": 3.95,
+      "depends_on": [
+        "T-003"
+      ],
+      "status": "todo",
+      "title": "C execution in the sandbox for LAG-CSC103"
     },
     {
       "id": "H-006",

@@ -1,6 +1,6 @@
 # 12 — Study Materials, Past Questions and Exam Prep
 
-Planning doc. Tasks are E-001 to E-017 in `08_EXECUTION_PLAN.md` (Phase 3g) and `TASK_BOARD.json`. Decisions D-9 to D-11 are recorded in `02_SYSTEM_ARCHITECTURE.md`.
+Planning doc. Tasks are E-001 to E-018 in `08_EXECUTION_PLAN.md` (Phase 3g) and `TASK_BOARD.json`. Decisions D-9 to D-11 are recorded in `02_SYSTEM_ARCHITECTURE.md`.
 
 ## Why
 
@@ -8,18 +8,30 @@ Students already have their materials: lecture notes, a course outline, past que
 
 The pieces exist already: uploads mapped to concepts (T-005), study notes (N-001), spaced review (G-012, G-013), the tutor chat (T-012), photos of working (T-004), the maths checker and sandbox (T-002, T-003), question reports and the admin review screen (Q-003), and generated courses (D-8). This phase connects them around the student's own materials.
 
-## First target: Computer Science, 100 level, first semester
+## First target: University of Lagos (UNILAG), Computer Science, 100 level
 
-| Code | Title | Units | Type | How Tutorio handles it | Domain |
-|---|---|---|---|---|---|
-| GST111 | Communication in English | 2 | Compulsory | Grammar and usage items have exact answers; comprehension, summary and essay questions are graded against marking points (rubric) | `communication` (new) |
-| MTH101 | Elementary Mathematics I | 2 | Compulsory | SymPy checks answers and working (T-002, T-010) | `math` |
-| PHY101 | General Physics I | 2 | Compulsory | Numeric answers with units through the maths checker; explain questions use rubrics | `physics` |
-| PHY107 | General Practical Physics I | 1 | Compulsory | No physical lab. Covers readings, error and uncertainty calculations, graph gradients, write-up structure, and viva-style questions | `physics` |
-| STA111 | Descriptive Statistics | 3 | Compulsory | Mean, variance, frequency tables and similar, checked by SymPy or the sandbox | `math` (statistics) |
-| COS101 | Introduction to Computing Sciences | 3 | Compulsory | Number systems and logic are exact; history, hardware and software concepts are MCQ or short answers checked by agreement between providers | `computing` (new) |
-| LAG-CSC103 | Fundamentals of Programming | 3 | Compulsory | Predict-the-output and code answers in the sandbox (G-010, T-003). The language must be confirmed, because the sandbox runs Python only | `programming` |
-| LAG-CYB105 | Introduction to Data Analysis with Statistical Packages | 2 | Elective | Interpreting output, choosing tests, and calculations; Python and pandas in the sandbox where useful. The package must be confirmed (SPSS, Excel, R or Python) | `math` (statistics) |
+Both semesters of 100 level. Topics below come from the first-semester course outlines shared in the class (NACOS) Drive. UNILAG 100-level exams are largely CBT (computer-based multiple choice), which suits keying by mark scheme and agreement between providers.
+
+### First semester
+
+| Code | Title | Units | Type | Topics (course outline) | How Tutorio handles it | Domain |
+|---|---|---|---|---|---|---|
+| GST111 | Communication in English (Use of English and Library) | 2 | Compulsory | Listening; sounds of English; syllable, stress and intonation; reading strategies; comprehension and summary; study reading; the paragraph; essay writing; vocabulary; word classes and phrases; clauses and sentences; library: information retrieval tools, search strategy, style manuals | Grammar, sounds, library and vocabulary items are MCQ or exact answers; summary and essay questions use marking points | `communication` (new) |
+| MTH101 | Elementary Mathematics I (Algebra and Trigonometry) | 2 | Compulsory | Sets; real numbers; mathematical induction; quadratic equations; binomial theorem; complex numbers; De Moivre's theorem; circular measure; trigonometric functions | SymPy checks answers and working (T-002, T-010) | `math` |
+| PHY101 | General Physics I | 2 | Compulsory | To confirm. The outline in the folder is headed "General Physics III" and covers properties of matter, elasticity, fluids and Bernoulli, surface tension and viscosity, heat and temperature, gas laws, thermal conductivity, thermodynamics, kinetic theory, mean free path | Numeric answers with units through the maths checker; explain questions use marking points | `physics` |
+| PHY107 | General Practical Physics I | 1 | Compulsory | No outline yet | Readings, error and uncertainty calculations, graph gradients, write-up structure, viva-style questions. No physical lab | `physics` |
+| STA111 | Descriptive Statistics | 3 | Compulsory | Basic concepts; data presentation (graphs and charts); measures of location, dispersion and partition; skewness and kurtosis; rates and ratios; index numbers; errors and approximation | SymPy and the sandbox compute the answers | `math` (statistics) |
+| COS101 | Introduction to Computing Sciences | 3 | Compulsory | Introduction to computers; evolution of computers; components of a computer; software and programming languages; processing models and networks; information representation; introduction to programming; control structures in Visual Basic; the Internet | Number systems and representation are exact; history, hardware and networks are MCQ checked by agreement; Visual Basic snippets are read and traced, not run | `computing` (new) |
+| LAG-CSC103 | Fundamentals of Programming (**C**) | 3 | Compulsory | Introduction to computers and C; structured program development; program control; functions; arrays; pointers; characters and strings; formatted input/output; structures, unions, bit manipulation and enumerations; file processing; data structures; sorting algorithms and Big O; the preprocessor | Needs C execution in the sandbox (E-018). Until then, C output questions are verified by independent solves only and student C code is not run | `programming` |
+| LAG-CYB105 | Introduction to Data Analysis with Statistical Packages (**SPSS**) | 2 | Elective | Introduction to SPSS; navigating SPSS; data entry and management; data visualisation; correlation; regression; graphing relationships; comparing means; non-parametric tests; advanced analysis | SPSS cannot run in Tutorio. Questions cover menu procedures, choosing the right test and reading SPSS output tables; the statistics behind each output is recomputed in the sandbox (Python with SciPy) to verify keys | `math` (statistics) |
+
+### Second semester
+
+Codes from the shared Drive: **GST112, MTH102, PHY102, PHY108, COS102, CSC104, CYB106, COS106** (one resource list says CSC106). Titles, units and topics come from the second-semester course-outline zip, which still has to be read. E-002 seeds these only once they're confirmed. Nothing is guessed.
+
+### Sources and copyright
+
+Course outlines, timetables and past questions guide the module structure and the question bank. Textbooks and paid summaries are never redistributed. A student may upload a textbook for their own private retrieval, but it is never shared (section 5).
 
 Open domains are gated by the generation benchmark (G-009). `communication` and `computing` are new domains and must each pass it. Rubric grading must also pass E-017 before any rubric-graded question counts toward mastery.
 
@@ -174,7 +186,7 @@ Timed and built to the blueprint from `verified` questions only. Marked to the k
 
 - **Wave 1:** E-001 (decisions), E-002 (modules plus the 8 seeded modules), E-003 (upload types), E-014 (AI notice and reports).
 - **Wave 2:** E-004, E-005, E-006, E-012, E-013.
-- **Wave 3:** E-007, E-008, E-009, E-010, E-016, E-017.
+- **Wave 3:** E-007, E-008, E-009, E-010, E-016, E-017, E-018.
 - **Wave 4:** E-011, E-015.
 
 ## Before building
@@ -183,6 +195,6 @@ Timed and built to the blueprint from `verified` questions only. Marked to the k
 
 ## Open questions
 
-- Institution name for the module records.
-- LAG-CSC103: which programming language? (The sandbox runs Python only.)
-- LAG-CYB105: which statistical package?
+- Second-semester titles, units and topics (from the course-outline zip).
+- PHY101: confirm that the "General Physics III" outline in the folder is PHY101's content.
+- PHY107: course outline.
