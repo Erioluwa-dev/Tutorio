@@ -1,4 +1,5 @@
 import type { Attachment } from "@tutorio/ai";
+import { DEFAULT_MATERIAL_KIND, type MaterialKind } from "@tutorio/core";
 import {
   createMaterialUpload,
   deleteMaterialUpload,
@@ -6,6 +7,7 @@ import {
   getMaterialUpload,
   insertMaterialChunkConcepts,
   insertMaterialChunks,
+  isEnrolledInModule,
   listChunkConceptIds,
   listMaterialStorageKeys,
   listMaterialUploads,
@@ -14,6 +16,7 @@ import {
   updateMaterialUpload,
   reserveMaterialUpload,
   type Db,
+  type MaterialOwner,
   type MaterialUploadRow,
 } from "@tutorio/db";
 import type { z } from "zod";
@@ -45,7 +48,10 @@ export type MaterialStatus = "processing" | "ready" | "failed";
 
 export interface MaterialView {
   id: string;
-  courseId: string;
+  /** Exactly one of `courseId` and `moduleId` is set. */
+  courseId: string | null;
+  moduleId: string | null;
+  kind: MaterialKind;
   fileName: string;
   mimeType: MaterialMime;
   sizeBytes: number;
@@ -77,6 +83,7 @@ export interface MaterialEvent {
   event: "material.upload" | "material.delete" | "material.search" | "material.read";
   mimeType?: string;
   sizeBytes?: number;
+  kind?: MaterialKind;
   outcome: "ready" | "failed" | "rejected" | "ok";
   code?: string;
   extraction?: "text" | "ai";
@@ -100,6 +107,11 @@ export interface MaterialsServiceOptions {
   onEvent?: (event: MaterialEvent) => void;
 }
 
+export interface UploadOptions {
+  /** What the student said the file is. Defaults to lecture notes. */
+  kind?: MaterialKind;
+}
+
 export interface UploadFile {
   /** Name as the client sent it; only ever shown back to the same student. */
   name: string;
@@ -117,6 +129,8 @@ function toView(row: MaterialUploadRow, now: Date): MaterialView {
   return {
     id: row.id,
     courseId: row.courseId,
+    moduleId: row.moduleId,
+    kind: row.kind,
     fileName: row.fileName,
     mimeType: row.mimeType as MaterialMime,
     sizeBytes: row.sizeBytes,
@@ -208,7 +222,7 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
   }
 
   /** Reads the file and fills the database. Never throws; the outcome is recorded on the upload. */
-  async function process(userId: string, row: MaterialUploadRow, mime: MaterialMime, bytes: Uint8Array, started: number): Promise<MaterialView> {
+  async function process(userId: string, row: MaterialUploadRow, owner: MaterialOwner, mime: MaterialMime, bytes: Uint8Array, started: number): Promise<MaterialView> {
     let calls = 0;
     const finish = async (
       patch: Parameters<typeof updateMaterialUpload>[3],
@@ -220,6 +234,7 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
           event: "material.upload",
           mimeType: mime,
           sizeBytes: row.sizeBytes,
+          kind: row.kind,
           outcome: patch.status === "ready" ? "ready" : "failed",
           ...(detail.code === undefined ? {} : { code: detail.code }),
           ...(detail.extraction === undefined ? {} : { extraction: detail.extraction }),
@@ -275,9 +290,10 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
       if (pieces.length >= CHUNK_LIMITS.maxChunks && text.length > CHUNK_LIMITS.maxChunks * CHUNK_LIMITS.targetChars) truncated = true;
 
       const chunks = pieces.map((t, position) => ({ id: newId(), position, text: t }));
-      await insertMaterialChunks(db, userId, row.id, row.courseId, chunks);
+      await insertMaterialChunks(db, userId, row.id, owner, chunks);
 
-      const concepts = (await listOwnedCourseConcepts(db, userId, row.courseId)) ?? [];
+      // A module has no concept map until E-004, so its chunks stay unmapped for now.
+      const concepts = "courseId" in owner ? ((await listOwnedCourseConcepts(db, userId, owner.courseId)) ?? []) : [];
       const mapping = await mapChunks(userId, row.id, chunks, concepts);
       calls += mapping.calls;
 
@@ -297,15 +313,19 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
     }
   }
 
-  async function uploadMaterial(userId: string, courseId: string, file: UploadFile): Promise<MaterialResult<MaterialView>> {
+  /** Whether the student may use this owner: their own course, or a module they are enrolled in. */
+  async function canUse(userId: string, owner: MaterialOwner): Promise<boolean> {
+    return "courseId" in owner ? (await listOwnedCourseConcepts(db, userId, owner.courseId)) !== null : isEnrolledInModule(db, userId, owner.moduleId);
+  }
+
+  async function upload(userId: string, owner: MaterialOwner, file: UploadFile, kind: MaterialKind): Promise<MaterialResult<MaterialView>> {
     const started = opts.now().getTime();
     const reject = (code: MaterialErrorCode, mimeType?: string): MaterialResult<MaterialView> => {
-      emit({ event: "material.upload", ...(mimeType === undefined ? {} : { mimeType }), sizeBytes: file.bytes.length, outcome: "rejected", code }, started);
+      emit({ event: "material.upload", ...(mimeType === undefined ? {} : { mimeType }), sizeBytes: file.bytes.length, kind, outcome: "rejected", code }, started);
       return fail(code);
     };
 
-    const concepts = await listOwnedCourseConcepts(db, userId, courseId);
-    if (concepts === null) return reject("not_found");
+    if (!(await canUse(userId, owner))) return reject("not_found");
     if (file.bytes.length === 0) return reject("empty_file");
     if (file.bytes.length > limits.maxFileBytes) return reject("too_large");
     const mime = sniffMime(file.bytes);
@@ -334,21 +354,33 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
     const row = await createMaterialUpload(
       db,
       userId,
-      { id, courseId, fileName: displayName(file.name), mimeType: mime, sizeBytes: stored.length, storageKey: key },
+      { id, kind, ...owner, fileName: displayName(file.name), mimeType: mime, sizeBytes: stored.length, storageKey: key },
       opts.now(),
     );
     if (row === null) {
       await store.delete(key);
       return reject("not_found", mime);
     }
-    return ok(await process(userId, row, mime, stored, started));
+    return ok(await process(userId, row, owner, mime, stored, started));
   }
 
-  async function listMaterials(userId: string, courseId: string): Promise<MaterialView[] | null> {
-    if ((await listOwnedCourseConcepts(db, userId, courseId)) === null) return null;
+  /** Upload to one of the student's topic courses. */
+  const uploadMaterial = (userId: string, courseId: string, file: UploadFile, options: UploadOptions = {}): Promise<MaterialResult<MaterialView>> =>
+    upload(userId, { courseId }, file, options.kind ?? DEFAULT_MATERIAL_KIND);
+
+  /** Upload to a university module; the student must be enrolled in it. Chunks are stored unmapped. */
+  const uploadModuleMaterial = (userId: string, moduleId: string, file: UploadFile, options: UploadOptions = {}): Promise<MaterialResult<MaterialView>> =>
+    upload(userId, { moduleId }, file, options.kind ?? DEFAULT_MATERIAL_KIND);
+
+  async function list(userId: string, owner: MaterialOwner): Promise<MaterialView[] | null> {
+    if (!(await canUse(userId, owner))) return null;
     const now = opts.now();
-    return (await listMaterialUploads(db, userId, courseId)).map((r) => toView(r, now));
+    return (await listMaterialUploads(db, userId, owner)).map((r) => toView(r, now));
   }
+
+  const listMaterials = (userId: string, courseId: string): Promise<MaterialView[] | null> => list(userId, { courseId });
+  /** Null unless the student is enrolled in the module. */
+  const listModuleMaterials = (userId: string, moduleId: string): Promise<MaterialView[] | null> => list(userId, { moduleId });
 
   /** Deletes the file first, then the row (which takes its chunks and concept links with it). A file that cannot be deleted keeps its row, so it can be retried. */
   async function deleteMaterial(userId: string, uploadId: string): Promise<MaterialResult<null>> {
@@ -370,12 +402,15 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
    * Deletes every file, chunk and link of a student, or of one of their courses. An account or course deletion path
    * must call this before the database rows go: foreign keys remove the rows on their own, but not the stored files.
    */
-  async function deleteAllMaterials(userId: string, courseId?: string): Promise<number> {
-    const keys = await listMaterialStorageKeys(db, userId, courseId);
+  async function deleteAll(userId: string, owner?: MaterialOwner): Promise<number> {
+    const keys = await listMaterialStorageKeys(db, userId, owner);
     for (const key of keys) await store.delete(key);
-    await deleteMaterialUploads(db, userId, courseId);
+    await deleteMaterialUploads(db, userId, owner);
     return keys.length;
   }
+  const deleteAllMaterials = (userId: string, courseId?: string): Promise<number> => deleteAll(userId, courseId === undefined ? undefined : { courseId });
+  /** The same for one module (for example when a student leaves it and asks for their files to go). */
+  const deleteAllModuleMaterials = (userId: string, moduleId: string): Promise<number> => deleteAll(userId, { moduleId });
 
   /** The original bytes, for the owner only (the route that serves them streams these; there is no public URL). */
   async function readMaterialFile(userId: string, uploadId: string): Promise<MaterialResult<{ bytes: Uint8Array; mimeType: MaterialMime; fileName: string }>> {
@@ -398,20 +433,22 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
    * Put the results in a prompt only through `fenceNotes`. Vector or hybrid search would slot in here: embed the
    * chunks when they are inserted, then rank by a blend of this rank and vector similarity inside `searchMaterialChunks`.
    */
-  async function searchMyNotes(
+  async function search(
     userId: string,
-    courseId: string,
+    owner: MaterialOwner,
     query: string,
-    options: { limit?: number; conceptId?: string } = {},
+    options: { limit?: number; conceptId?: string; kind?: MaterialKind },
   ): Promise<MaterialResult<NoteSearchHit[]>> {
     const started = opts.now().getTime();
     const q = query.replace(/\s+/g, " ").trim().slice(0, 200);
     if (q === "") return fail("invalid_query");
+    if ("moduleId" in owner && !(await isEnrolledInModule(db, userId, owner.moduleId))) return fail("not_found");
     const hits = await searchMaterialChunks(db, {
       userId,
-      courseId,
+      ...owner,
       query: q,
       conceptId: options.conceptId,
+      kind: options.kind,
       limit: Math.min(Math.max(options.limit ?? 5, 1), 20),
     });
     const concepts = await listChunkConceptIds(db, userId, hits.map((h) => h.chunkId));
@@ -419,7 +456,25 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
     return ok(hits.map((h) => ({ ...h, conceptIds: concepts.get(h.chunkId) ?? [] })));
   }
 
-  return { uploadMaterial, listMaterials, deleteMaterial, deleteAllMaterials, readMaterialFile, searchMyNotes, limits };
+  const searchMyNotes = (userId: string, courseId: string, query: string, options: { limit?: number; conceptId?: string; kind?: MaterialKind } = {}) =>
+    search(userId, { courseId }, query, options);
+  /** The same over one module's uploads (enrolled students only); `kind` narrows it, for example to past papers. */
+  const searchModuleNotes = (userId: string, moduleId: string, query: string, options: { limit?: number; kind?: MaterialKind } = {}) =>
+    search(userId, { moduleId }, query, options);
+
+  return {
+    uploadMaterial,
+    uploadModuleMaterial,
+    listMaterials,
+    listModuleMaterials,
+    deleteMaterial,
+    deleteAllMaterials,
+    deleteAllModuleMaterials,
+    readMaterialFile,
+    searchMyNotes,
+    searchModuleNotes,
+    limits,
+  };
 }
 
 export type MaterialsService = ReturnType<typeof createMaterialsService>;
