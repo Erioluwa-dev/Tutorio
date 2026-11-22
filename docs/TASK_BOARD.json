@@ -825,7 +825,7 @@
       "depends_on": [
         "E-001"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Modules and enrolment; seed UNILAG CS 100L (both semesters)"
     },
     {

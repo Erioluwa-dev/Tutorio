@@ -314,7 +314,7 @@ Plan and rules in `12_MATERIALS_AND_EXAM_PREP.md`; decisions D-9 to D-11. First 
 Record D-9 (modules grounded in materials), D-10 (answer status and re-grading) and D-11 (assignment modes) in `02_SYSTEM_ARCHITECTURE.md`, with the plan in `12_MATERIALS_AND_EXAM_PREP.md`. Done with this plan.
 
 ### E-002
-`module` (institution, programme, level, semester, code, title, units, compulsory or elective) and `module_enrolment`, plus a My semester screen. Seed the UNILAG Computer Science 100 level modules: the eight first-semester modules now, and the second-semester modules once their titles and units are confirmed (titles, units and outline topics only; concept maps come from E-004). The topic-first flow is unchanged.
+`module` (institution, programme, level, semester, code, title, units, compulsory or elective) and `module_enrolment`, plus a My semester screen. Seed the UNILAG Computer Science 100 level modules: the eight first-semester modules now, and the second-semester modules once their titles and units are confirmed (titles, units and outline topics only; concept maps come from E-004). Done: `module` and `module_enrolment` (migration 0016), the eight first-semester modules seeded idempotently from `packages/content/src/unilag-cs-100l.ts` by `db:seed`, and the /semester screen (enrol, unenrol, enrol in all compulsory courses, total units). PHY107 has no outline yet, so its topic list is empty. The topic-first flow is unchanged.
 
 ### E-003
 Extend T-005 uploads with a type (`syllabus`, `notes`, `past_paper`, `mark_scheme`, `assignment`, `other`), chosen by the student with a model suggestion, and attach uploads to a module.
