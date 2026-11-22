@@ -378,6 +378,19 @@ dl.facts { display: grid; grid-template-columns: max-content 1fr; gap: var(--s-1
 dl.facts dt { font-weight: 600; }
 dl.facts dd { margin: 0; }
 
+/* My semester */
+.semester-total { font-size: var(--t-lg); font-weight: 600; margin: var(--s-2) 0 0; }
+.semester-total .num { font-size: var(--t-2xl); font-weight: 700; }
+.module-card h3 { margin: 0; overflow-wrap: anywhere; }
+.module-code { font-variant-numeric: tabular-nums; }
+.module-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); margin: var(--s-1) 0 0; color: var(--ink-2); }
+.tag { display: inline-flex; align-items: center; border: 1px solid var(--line-strong); border-radius: var(--r-pill); padding: 0.05rem 0.6rem; font-size: 0.85rem; font-weight: 600; background: var(--surface-2); color: var(--ink); white-space: nowrap; }
+.tag.enrolled { background: var(--ok-wash); border-color: var(--ok-line); color: var(--ok); }
+.module-topics { margin-top: var(--s-3); border-top: 1px solid var(--line); }
+.module-topics > summary { cursor: pointer; font-weight: 600; min-height: 2.75rem; display: flex; align-items: center; gap: var(--s-2); }
+.module-topics > summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: var(--r-s); }
+.module-topics ul { margin: 0 0 var(--s-1); padding-left: var(--s-5); }
+
 /* Progress */
 .meter { height: 0.6rem; background: var(--surface-3); border: 1px solid var(--line-strong); border-radius: var(--r-pill); overflow: hidden; margin: 0.35rem 0; }
 .meter > span { display: block; height: 100%; background: var(--ink); transition: width 0.4s ease; }
@@ -529,6 +542,9 @@ img, svg { max-width: 100%; height: auto; }
   .actions > button, .actions > a.button, .actions > form, .actions .step { width: 100%; }
   .actions .step > button { width: 100%; }
   .app-nav a { padding: var(--s-2); }
+  /* Four links no longer fit beside the logo on a phone: the nav drops to its own row instead of scrolling sideways. */
+  .app-bar-inner { flex-wrap: wrap; row-gap: 0; }
+  .app-nav { order: 3; width: 100%; flex-wrap: wrap; margin: 0 calc(-1 * var(--s-2)); }
   .concept-node { grid-template-columns: auto 1fr; }
   .concept-node > :last-child { grid-column: 1 / -1; }
 }

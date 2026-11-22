@@ -1,6 +1,6 @@
 import path from "node:path";
-import { recursionCurriculum } from "@tutorio/content";
-import { seedCurriculum } from "@tutorio/db";
+import { recursionCurriculum, unilagCs100FirstSemester } from "@tutorio/content";
+import { seedCurriculum, seedModules } from "@tutorio/db";
 import { createTestDb } from "@tutorio/db/testing";
 import type { Provider, ProviderRequest } from "@tutorio/ai";
 import { createFakeProviders } from "@tutorio/learning/testing";
@@ -15,6 +15,7 @@ export async function bootstrapE2E(): Promise<void> {
   const migrations = path.resolve(process.cwd(), "../../packages/db/drizzle");
   const db = await createTestDb(migrations);
   await seedCurriculum(db, recursionCurriculum);
+  await seedModules(db, unilagCs100FirstSemester);
   setE2EState({ db, providers: e2eProviders() });
 }
 

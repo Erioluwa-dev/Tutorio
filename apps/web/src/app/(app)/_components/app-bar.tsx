@@ -12,6 +12,7 @@ export function AppBar({ showAdmin }: { showAdmin: boolean }) {
         </Link>
         <nav aria-label="App" className="app-nav">
           <Link href="/dashboard">Today</Link>
+          <Link href="/semester">My semester</Link>
           <Link href="/review">Review</Link>
           <Link href="/settings">Settings</Link>
           {showAdmin && <Link href="/admin">Admin</Link>}

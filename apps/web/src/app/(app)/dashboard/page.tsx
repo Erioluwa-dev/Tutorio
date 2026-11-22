@@ -179,9 +179,14 @@ export default async function DashboardPage() {
           <p className="eyebrow">Today</p>
           <h1>Welcome back, {session.user.name}</h1>
         </div>
-        <Link className="button secondary" href="/courses/new">
-          Start a new course
-        </Link>
+        <div className="links">
+          <Link className="button secondary" href="/semester">
+            My semester
+          </Link>
+          <Link className="button secondary" href="/courses/new">
+            Start a new course
+          </Link>
+        </div>
       </div>
 
       {dashboard === null ? (

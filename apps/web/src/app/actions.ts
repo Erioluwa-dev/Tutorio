@@ -21,7 +21,8 @@ import {
   type Outcome,
   type SessionStep,
 } from "@/lib/learning-actions";
-import { getAuth, getLearning } from "@/lib/server";
+import { enrolAllCompulsoryFlow, enrolFlow, unenrolFlow } from "@/lib/semester-actions";
+import { getAuth, getDb, getLearning } from "@/lib/server";
 
 async function authed<T>(run: (userId: string) => Promise<Outcome<T>>): Promise<Outcome<T>> {
   const result = await withUser(async () => getAuth().api.getSession({ headers: await headers() }), run);
@@ -124,5 +125,29 @@ export async function regenerateNotesAction(courseId: string, conceptId: string)
   const outcome = await authed((userId) => regenerateNotesFlow(getLearning(), userId, { courseId, conceptId }));
   if (outcome.ok) revalidatePath(notesPath(courseId, conceptId));
   return { error: outcome.ok ? null : outcome.message };
+}
+
+// --- My semester (E-002) ---
+
+function refreshSemester(): void {
+  revalidatePath("/semester");
+}
+
+export async function enrolModuleAction(_prev: FormState, form: FormData): Promise<FormState> {
+  const outcome = await authed((userId) => enrolFlow(getDb(), userId, formToObject(form)));
+  refreshSemester();
+  return toState(outcome);
+}
+
+export async function unenrolModuleAction(_prev: FormState, form: FormData): Promise<FormState> {
+  const outcome = await authed((userId) => unenrolFlow(getDb(), userId, formToObject(form)));
+  refreshSemester();
+  return toState(outcome);
+}
+
+export async function enrolAllCompulsoryAction(): Promise<FormState> {
+  const outcome = await authed((userId) => enrolAllCompulsoryFlow(getDb(), userId));
+  refreshSemester();
+  return toState(outcome);
 }
 
