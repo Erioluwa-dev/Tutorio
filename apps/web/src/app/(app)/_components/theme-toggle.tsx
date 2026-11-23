@@ -35,7 +35,7 @@ export function ThemeToggle() {
   if (theme === null) return <span className="theme-toggle-placeholder" aria-hidden="true" />;
   const label = theme === "dark" ? "Switch to light theme" : "Switch to dark theme";
   return (
-    <button type="button" className="secondary theme-toggle" onClick={onClick} aria-label={label} title={label}>
+    <button type="button" className="icon-btn theme-toggle" onClick={onClick} aria-label={label} title={label}>
       <span aria-hidden="true">{theme === "dark" ? "☀" : "☾"}</span>
     </button>
   );
