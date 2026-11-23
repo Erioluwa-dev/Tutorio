@@ -281,16 +281,23 @@ describe("AI notice and report a mistake (E-014)", () => {
     expect(graded).toContain("Report a mistake");
   });
 
-  test("the report form is the same quiet details control, never a banner, and the reason is required", () => {
+  test("the report form sits behind a quiet small button that opens a dialog, never a banner, and the reason is required", () => {
     const html = renderToStaticMarkup(<AiNotice report={{ kind: "notes", courseId: "c1", conceptId: "k1" }} />);
     expect(html).toContain('class="ai-notice"');
-    expect(html).toContain('class="report-mistake no-print"');
+    expect(html).toContain('class="report-sheet-root no-print report-mistake"');
+    expect(html).toMatch(/<button[^>]*class="btn btn-quiet btn-sm report-trigger"[^>]*aria-haspopup="dialog"[^>]*>Report a mistake<\/button>/);
+    expect(html).toMatch(/<dialog class="report-sheet" aria-labelledby="[^"]+-title"/);
     for (const reason of ["Something here is wrong", "It is confusing or hard to follow", "Something else"]) expect(html).toContain(reason);
     expect(html).toContain("required");
     expect(html).toContain('maxLength="500"');
     expect(html).toContain("Which part? (optional)");
     // A tutor reply is sent as it is, so there is no "which part" box.
     expect(renderToStaticMarkup(<AiNotice report={{ kind: "tutor", sessionId: "s1", conceptId: "k1", reply: "Think about n = 0." }} />)).not.toContain("Which part?");
+  });
+
+  test("under a tutor reply the trigger says just Report, and screen readers hear what it reports", () => {
+    const html = renderToStaticMarkup(<AiNotice reportLabel="Report" report={{ kind: "tutor", sessionId: "s1", conceptId: "k1", reply: "Think about n = 0." }} />);
+    expect(html).toMatch(/report-trigger"[^>]*>Report<span class="sr-only"> a mistake in this reply<\/span><\/button>/);
   });
 
   test("a notice without a report target is just the line", () => {
@@ -308,6 +315,71 @@ describe("question report", () => {
     expect(html).toContain("Tell us more (optional)");
     expect(html).toContain('maxLength="500"');
     expect(html).toContain("do not change your grade or progress");
+  });
+
+  test("the question report trigger is a quiet small button, not a text link, and opens a labelled dialog", () => {
+    const html = renderToStaticMarkup(<PracticeQuestion view={practice(question())} />);
+    expect(html).not.toContain("<summary>Report");
+    expect(html).toMatch(/<button[^>]*class="btn btn-quiet btn-sm report-trigger"[^>]*>Report a problem with this question<\/button>/);
+    expect(html).toMatch(/<fieldset role="radiogroup" aria-labelledby="([^"]+)"><legend id="\1">What is wrong\?<\/legend>/);
+    // The report has its own form, so it must sit outside the answer form.
+    expect(html.indexOf("report-sheet-root")).toBeGreaterThan(html.indexOf("</form>"));
+  });
+});
+
+describe("V-003 session layout", () => {
+  test("the top bar has a labelled leave button, a progress bar for the concept and the step count", () => {
+    const html = renderToStaticMarkup(<PracticeQuestion view={practice(question())} />);
+    expect(html).toContain('<a class="icon-btn session-leave" aria-label="Leave the session and go back to Recursion. Your place is saved." href="/courses/c1">');
+    expect(html).toContain('aria-label="Concepts in this course"');
+    expect(html).toContain('aria-valuenow="3"');
+    expect(html).toContain("Concept 3 of 6");
+  });
+
+  test("the session menu items are buttons", () => {
+    const html = renderToStaticMarkup(<Feedback view={feedback()} />);
+    expect(html).toContain('<summary class="icon-btn" aria-label="Session options">');
+    expect(html).toMatch(/class="btn btn-secondary btn-sm btn-block"[^>]*>Pause and come back later/);
+    expect(html).toMatch(/class="btn btn-secondary btn-sm btn-block" href="\/learn\/s1\/summary">Session summary/);
+    expect(html).toMatch(/class="btn btn-quiet btn-sm btn-block" href="\/dashboard">Back to today/);
+  });
+
+  test("the action bar uses the primary button for the main action and secondary for the rest", () => {
+    const html = renderToStaticMarkup(<PracticeQuestion view={practice(question())} />);
+    expect(html).toMatch(/class="actions action-bar"><button type="submit" class="btn btn-primary"[^>]*>Submit answer/);
+    expect(html).toMatch(/class="btn btn-secondary"[^>]*>I don&#x27;t know/);
+    expect(html).toContain('class="btn btn-secondary hints-jump" href="#hints"');
+    // The starting check has no hints, so no jump to them.
+    const diag: DiagnosticQuestionView = {
+      kind: "diagnostic_question",
+      ...base({ stage: "Checking where to start" }),
+      progress: { diagnostic: { current: 1, total: 3 }, review: null, masteryState: "UNKNOWN", concept: { position: 1, total: 6 } },
+      question: question(),
+    };
+    expect(renderToStaticMarkup(<DiagnosticQuestion view={diag} />)).not.toContain("hints-jump");
+  });
+
+  test("the next hint rung is the button, with its cost on it", () => {
+    const html = renderToStaticMarkup(<PracticeQuestion view={practice(question())} />);
+    expect(html).toMatch(/<button type="button" class="btn btn-secondary btn-block rung-btn">[\s\S]*?Show hint 1: A nudge about where to look<\/span><span class="cost">Your answer still counts as your own<\/span><\/span><\/button>/);
+  });
+
+  test("a question shows only the chip it has data for, never an invented source or answer status", () => {
+    const html = renderToStaticMarkup(<PracticeQuestion view={practice(question())} />);
+    expect(html).toContain('<li class="q-chip">Short answer</li>');
+    expect(html).not.toMatch(/past question|verified/i);
+  });
+
+  test("the feedback card is tinted by outcome and still says the outcome in words", () => {
+    for (const [outcome, label] of [["correct", "Correct"], ["partially_correct", "Partly correct"], ["incorrect", "Not quite"]] as const) {
+      const html = renderToStaticMarkup(<Feedback view={feedback({ outcome })} />);
+      expect(html).toContain(`class="feedback-card outcome-${outcome}"`);
+      expect(html).toContain(`</span> ${label}</span>`);
+    }
+  });
+
+  test("no working list appears while the feedback view carries no working", () => {
+    expect(renderToStaticMarkup(<Feedback view={feedback()} />)).not.toContain("working-steps");
   });
 });
 
