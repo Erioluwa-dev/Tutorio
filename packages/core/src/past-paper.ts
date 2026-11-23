@@ -1,4 +1,4 @@
-import type { PastItemType } from "./key-status";
+import type { KeyClass, KeyValue, PastItemType } from "./key-status";
 
 /**
  * Question numbers and fingerprints for past-paper items (E-005, D-21). Pure and deterministic: the same text always
@@ -156,4 +156,104 @@ export const SIMHASH_MAX_DISTANCE = 3;
 export function sameQuestion(a: QuestionPrint, b: QuestionPrint): boolean {
   if (a.exact === b.exact) return true;
   return a.itemType === b.itemType && a.numberTokens === b.numberTokens && hammingDistance(a.simhash, b.simhash) <= SIMHASH_MAX_DISTANCE;
+}
+
+// ---------- item fields ----------
+
+export const PAST_PROMPT_MAX_CHARS = 4000;
+export const PAST_OPTION_MAX_CHARS = 500;
+export const PAST_MIN_OPTIONS = 2;
+export const PAST_MAX_OPTIONS = 8;
+export const PAST_MAX_MARKS = 100;
+const OPTION_IDS = "abcdefgh";
+
+/** A program shown in the question is stored in the prompt as a fenced block. */
+export function programInPrompt(prompt: string): boolean {
+  return /```[\s\S]*?```/.test(prompt);
+}
+
+/** How an item is answered: a program to predict is answered with a value; a program to write is answered with code. */
+export function answerTypeFor(itemType: PastItemType, programInQuestion: boolean): "multiple_choice" | "exact_value" | "free_text" | "code" {
+  switch (itemType) {
+    case "mcq":
+      return "multiple_choice";
+    case "exact_value":
+    case "calculation":
+      return "exact_value";
+    case "short_answer":
+    case "essay":
+      return "free_text";
+    case "code":
+      return programInQuestion ? "exact_value" : "code";
+  }
+}
+
+/** Options with ids `a` to `h`, each once, in order, with text of 1 to 500 characters. Anything else is dropped. */
+export function cleanOptions(raw: readonly { id: string; text: string }[]): { id: string; text: string }[] {
+  const seen = new Set<string>();
+  const out: { id: string; text: string }[] = [];
+  for (const o of raw) {
+    const id = o.id.trim().toLowerCase().replace(/[().]/g, "");
+    const text = o.text.trim();
+    if (id.length !== 1 || !OPTION_IDS.includes(id) || seen.has(id) || text === "" || text.length > PAST_OPTION_MAX_CHARS) continue;
+    seen.add(id);
+    out.push({ id, text });
+  }
+  return out.slice(0, PAST_MAX_OPTIONS);
+}
+
+export type ItemFieldError = "empty_prompt" | "prompt_too_long" | "too_few_options";
+
+/** The code-level checks every extracted or edited item passes (E-005 acceptance 3). Marks outside (0, 100] become null. */
+export function checkItemFields(f: {
+  itemType: PastItemType;
+  prompt: string;
+  marks: number | null;
+  options: readonly { id: string; text: string }[];
+}): { ok: true; prompt: string; marks: number | null; options: { id: string; text: string }[] } | { ok: false; error: ItemFieldError } {
+  const prompt = f.prompt.replace(/\r\n?/g, "\n").trim();
+  if (prompt === "") return { ok: false, error: "empty_prompt" };
+  if (prompt.length > PAST_PROMPT_MAX_CHARS) return { ok: false, error: "prompt_too_long" };
+  const marks = f.marks !== null && Number.isFinite(f.marks) && f.marks > 0 && f.marks <= PAST_MAX_MARKS ? f.marks : null;
+  const options = f.itemType === "mcq" ? cleanOptions(f.options) : [];
+  if (f.itemType === "mcq" && options.length < PAST_MIN_OPTIONS) return { ok: false, error: "too_few_options" };
+  return { ok: true, prompt, marks, options };
+}
+
+/** The number of the item a sub-part belongs to: "1b(ii)" -> "1b", "1b" -> "1", "1" -> null. */
+export function parentNumber(normalized: string): string | null {
+  const paren = /^(.*)\([a-z]{1,6}\)$/.exec(normalized);
+  if (paren !== null) return paren[1] ?? null;
+  const letter = /^(\d{1,3}(?:\.\d{1,2})?)[a-z]$/.exec(normalized);
+  return letter?.[1] ?? null;
+}
+
+// ---------- printed answers ----------
+
+export const PRINTED_ANSWER_MAX_CHARS = 2000;
+/** AI and mark-scheme marking points are capped at 6 to fit `RubricSchema.must_include` (D-34). */
+export const MAX_MARKING_POINTS = 6;
+
+/**
+ * An answer printed on the paper itself, as the key it proposes: the text for a closed or computable item, marking
+ * points (one per line, at most 6) for an open item. Null when there is nothing usable.
+ */
+export function printedAnswerToKey(keyClass: KeyClass, text: string, marks: number | null): KeyValue | null {
+  const clean = text.replace(/\r\n?/g, "\n").trim();
+  if (clean === "") return null;
+  if (keyClass !== "open") return clean.length <= PRINTED_ANSWER_MAX_CHARS ? { kind: "answer", answer: clean } : null;
+  const lines = clean
+    .split(/\n+/)
+    .map((l) => l.replace(/^[\s\-*•\d.)]+/, "").trim())
+    .filter((l) => l !== "")
+    .slice(0, MAX_MARKING_POINTS);
+  if (lines.length === 0) return null;
+  const each = marks !== null && marks > 0 ? Math.round((marks / lines.length) * 100) / 100 : 1;
+  return {
+    kind: "marking",
+    scheme: {
+      points: lines.map((description, i) => ({ id: `p${String(i + 1)}`, description: description.slice(0, 300), marks: each })),
+      partial_min: Math.max(1, Math.floor(lines.length / 2)),
+    },
+  };
 }
