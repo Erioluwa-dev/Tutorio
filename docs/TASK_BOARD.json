@@ -1044,7 +1044,7 @@
       "depends_on": [
         "V-001"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Semester screens: Today, My semester, course page, upload"
     },
     {
