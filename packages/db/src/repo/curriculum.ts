@@ -1,4 +1,4 @@
-import { asc, eq, inArray, max } from "drizzle-orm";
+import { and, asc, eq, inArray, max, notInArray } from "drizzle-orm";
 import type { Concept, Curriculum, MisconceptionType, Question } from "@tutorio/core";
 import type { Db } from "../client";
 import { concept, conceptPrerequisite, curriculum, curriculumAlias, misconceptionType, question } from "../schema";
@@ -117,7 +117,8 @@ async function writeContent(tx: Db, c: Curriculum): Promise<void> {
   // Removed content is deleted last. Student rows reference it without cascade, so removing
   // a question or concept that has attempts fails loudly rather than orphaning evidence.
   const keepQuestions = new Set(c.questions.map((x) => x.id));
-  const staleQuestions = (await tx.select({ id: question.id }).from(question).where(eq(question.curriculumId, c.id)))
+  // Past and assignment items (D-14) are never part of the shared copy, so a re-seed must not treat them as removed.
+  const staleQuestions = (await tx.select({ id: question.id }).from(question).where(and(eq(question.curriculumId, c.id), notInArray(question.source, [...EXTRACTED_SOURCES]))))
     .map((x) => x.id)
     .filter((id) => !keepQuestions.has(id));
   if (staleQuestions.length > 0) await tx.delete(question).where(inArray(question.id, staleQuestions));
@@ -128,6 +129,40 @@ async function writeContent(tx: Db, c: Curriculum): Promise<void> {
   if (staleConcepts.length > 0) await tx.delete(concept).where(inArray(concept.id, staleConcepts));
 }
 
+/** Question sources that are extracted items (D-14): stored in a module curriculum, never loaded with it. */
+export const EXTRACTED_SOURCES = ["past_paper", "assignment"] as const;
+
+const SOURCES: readonly Question["source"][] = ["authored", "generated", "past_paper", "assignment"];
+
+/** A stored question in core shape. Key fields appear only when set, so legacy questions look exactly as before D-10. */
+export function toCoreQuestion(r: typeof question.$inferSelect, extra: { keyClass?: Question["key_class"]; stem?: string | null } = {}): Question {
+  const source = SOURCES.find((s) => s === r.source) ?? "authored";
+  return {
+    id: r.id,
+    concept_ids: r.conceptIds,
+    variant_group: r.variantGroup,
+    difficulty: r.difficulty,
+    answer_type: r.answerType,
+    prompt: extra.stem != null && extra.stem !== "" ? `${extra.stem}\n\n${r.prompt}` : r.prompt,
+    ...(r.options !== null && { options: r.options }),
+    ...(r.expectedAnswer !== null && { expected_answer: r.expectedAnswer }),
+    ...(r.rubric !== null && { rubric: r.rubric }),
+    ...(r.authoredHints !== null && { authored_hints: r.authoredHints }),
+    is_transfer: r.isTransfer,
+    source,
+    ...(r.verificationTier !== "unverified" && { verification_tier: r.verificationTier }),
+    ...(r.grading !== null && { grading: r.grading }),
+    ...(r.templateId !== null && { template_id: r.templateId }),
+    ...(r.params !== null && { params: r.params }),
+    ...(r.language !== "python" && { language: r.language }),
+    ...(r.codeInput !== null && { code_input: r.codeInput }),
+    ...(r.codeFiles !== null && { code_files: r.codeFiles }),
+    ...(r.keyStatus !== null && { key_status: r.keyStatus }),
+    ...(extra.keyClass !== undefined && { key_class: extra.keyClass }),
+  };
+}
+
+/** The shared copy of a curriculum: its concepts and its own questions, without past or assignment items (D-14). */
 export async function loadCurriculum(db: Db, slug: string): Promise<Curriculum | null> {
   const [cur] = await db.select().from(curriculum).where(eq(curriculum.slug, slug));
   if (cur === undefined) return null;
@@ -138,7 +173,11 @@ export async function loadCurriculum(db: Db, slug: string): Promise<Curriculum |
     conceptIds.length === 0
       ? []
       : await db.select().from(conceptPrerequisite).where(inArray(conceptPrerequisite.conceptId, conceptIds)).orderBy(asc(conceptPrerequisite.position));
-  const questionRows = await db.select().from(question).where(eq(question.curriculumId, cur.id)).orderBy(asc(question.position));
+  const questionRows = await db
+    .select()
+    .from(question)
+    .where(and(eq(question.curriculumId, cur.id), notInArray(question.source, [...EXTRACTED_SOURCES])))
+    .orderBy(asc(question.position));
   const misRows =
     conceptIds.length === 0
       ? []
@@ -152,27 +191,7 @@ export async function loadCurriculum(db: Db, slug: string): Promise<Curriculum |
     prerequisite_concept_ids: prereqRows.filter((p) => p.conceptId === r.id).map((p) => p.prerequisiteId),
     difficulty: r.difficulty,
   }));
-  const questions: Question[] = questionRows.map((r) => ({
-    id: r.id,
-    concept_ids: r.conceptIds,
-    variant_group: r.variantGroup,
-    difficulty: r.difficulty,
-    answer_type: r.answerType,
-    prompt: r.prompt,
-    ...(r.options !== null && { options: r.options }),
-    ...(r.expectedAnswer !== null && { expected_answer: r.expectedAnswer }),
-    ...(r.rubric !== null && { rubric: r.rubric }),
-    ...(r.authoredHints !== null && { authored_hints: r.authoredHints }),
-    is_transfer: r.isTransfer,
-    source: r.source === "generated" ? "generated" : "authored",
-    ...(r.verificationTier !== "unverified" && { verification_tier: r.verificationTier }),
-    ...(r.grading !== null && { grading: r.grading }),
-    ...(r.templateId !== null && { template_id: r.templateId }),
-    ...(r.params !== null && { params: r.params }),
-    ...(r.language !== "python" && { language: r.language }),
-    ...(r.codeInput !== null && { code_input: r.codeInput }),
-    ...(r.codeFiles !== null && { code_files: r.codeFiles }),
-  }));
+  const questions: Question[] = questionRows.map((r) => toCoreQuestion(r));
   const misconceptions: MisconceptionType[] = misRows.map((r) => ({
     id: r.id,
     concept_id: r.conceptId,
