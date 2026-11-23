@@ -3,9 +3,9 @@ import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { getAuth, getLearning } from "@/lib/server";
 import { MasteryBadge, masteryLabel } from "../../../_components/mastery-badge";
-import { Breadcrumbs } from "../../../_components/page-chrome";
 import { StartReviewForm } from "../../../_components/start-review-form";
 import { StartSessionForm } from "../../../_components/start-session-form";
+import "../learn.css";
 
 export const dynamic = "force-dynamic";
 
@@ -30,13 +30,14 @@ export default async function SessionSummaryPage({ params }: { params: Promise<{
 
   return (
     <>
-      <Breadcrumbs
-        items={[
-          { label: "Dashboard", href: "/dashboard" },
-          { label: sum.courseTitle, href: `/courses/${sum.courseId}` },
-          { label: review ? "Review summary" : "Session summary" },
-        ]}
-      />
+      <div className="summary-bar">
+        <Link className="icon-btn" href={`/courses/${sum.courseId}`} aria-label={`Back to ${sum.courseTitle}`}>
+          <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+            <path d="m15 6-6 6 6 6" />
+          </svg>
+        </Link>
+        <span className="summary-bar-title">{sum.courseTitle}</span>
+      </div>
       <h1>{review ? "Review summary" : "Session summary"}</h1>
       <p className="muted">
         {sum.courseTitle}, started {sum.startedAt.slice(0, 10)}
@@ -94,10 +95,13 @@ export default async function SessionSummaryPage({ params }: { params: Promise<{
             {sum.stillWeak.map((w) => (
               <li key={w.conceptId} className="card">
                 <div className="card-row">
-                  <Link href={`/courses/${sum.courseId}/concepts/${w.conceptId}`}>{w.name}</Link>
+                  <strong>{w.name}</strong>
                   <MasteryBadge state={w.state} />
                 </div>
                 <p>{w.why}</p>
+                <Link className="btn btn-secondary btn-sm" href={`/courses/${sum.courseId}/concepts/${w.conceptId}`}>
+                  Revise {w.name}
+                </Link>
               </li>
             ))}
           </ul>
@@ -115,7 +119,7 @@ export default async function SessionSummaryPage({ params }: { params: Promise<{
         <p>{sum.next.reason}</p>
         <div className="actions">
           {sum.resumable && (
-            <Link className="button" href={`/learn/${sum.sessionId}`}>
+            <Link className="btn btn-primary" href={`/learn/${sum.sessionId}`}>
               Continue this session
             </Link>
           )}
@@ -126,7 +130,7 @@ export default async function SessionSummaryPage({ params }: { params: Promise<{
               <StartSessionForm courseId={sum.courseId} conceptId={sum.next.conceptId} label={`Start on ${sum.next.conceptName}`} secondary={sum.resumable} />
             )
           )}
-          <Link className="button secondary" href={`/courses/${sum.courseId}`}>
+          <Link className="btn btn-secondary" href={`/courses/${sum.courseId}`}>
             Back to the course
           </Link>
         </div>

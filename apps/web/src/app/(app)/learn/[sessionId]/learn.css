@@ -145,3 +145,7 @@
 
 /* Worked example blank: keep the dashed field readable at 320px. */
 .session-shell .worked-steps { padding-left: 1.2rem; }
+
+/* ——— Session summary page (after a session; it keeps the tab bar) ——— */
+.summary-bar { display: flex; align-items: center; gap: var(--s-2); margin-bottom: var(--s-2); }
+.summary-bar-title { flex: 1; min-width: 0; font-size: var(--t-sm); font-weight: 600; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
