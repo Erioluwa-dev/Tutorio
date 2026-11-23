@@ -51,7 +51,7 @@
 
 .report-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin: var(--s-3) 0; }
 .session-shell .ai-notice { gap: var(--s-2) var(--s-3); }
-.session-shell .ai-notice p { flex: 1 1 12rem; }
+.session-shell .ai-notice > p { flex: 1 1 12rem; }
 
 /* ——— Pinned action bar: primary first, full width; secondaries share the next row on phones ——— */
 @media (max-width: 47.99rem) {

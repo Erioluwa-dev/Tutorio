@@ -2,7 +2,9 @@
 .report-sheet-root { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
 .report-sheet-root .report-sent { outline-offset: 2px; }
 
+/* The dialog sits in the DOM wherever its trigger is (a tutor reply, a notice line), so it resets the type it would inherit. */
 .report-sheet {
+  font-size: 1rem; font-weight: 400; line-height: 1.55; text-align: left;
   padding: 0; border: 0; color: var(--ink); background: var(--bg);
   width: 100%; max-width: 100%; max-height: 92dvh; margin: auto 0 0; inset-inline: 0;
   border-radius: 24px 24px 0 0; box-shadow: var(--shadow); overflow-y: auto; overscroll-behavior: contain;
