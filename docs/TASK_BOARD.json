@@ -1044,7 +1044,7 @@
       "depends_on": [
         "V-001"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Semester screens: Today, My semester, course page, upload"
     },
     {
@@ -1064,8 +1064,78 @@
       "depends_on": [
         "V-001"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Me and the admin review queue"
+    },
+    {
+      "id": "V-005",
+      "owner": "builder",
+      "phase": 3.97,
+      "depends_on": [
+        "E-005"
+      ],
+      "status": "todo",
+      "title": "Past paper screen: extracted questions with answer status, check-the-split, sharing switch"
+    },
+    {
+      "id": "V-006",
+      "owner": "builder",
+      "phase": 3.97,
+      "depends_on": [
+        "E-013"
+      ],
+      "status": "todo",
+      "title": "Assignment screen: Guided and Help modes"
+    },
+    {
+      "id": "V-007",
+      "owner": "builder",
+      "phase": 3.97,
+      "depends_on": [
+        "E-020"
+      ],
+      "status": "todo",
+      "title": "Exams hub: exam dates, readiness and mock entry"
+    },
+    {
+      "id": "V-008",
+      "owner": "builder",
+      "phase": 3.97,
+      "depends_on": [
+        "E-015"
+      ],
+      "status": "todo",
+      "title": "Mock CBT screen: timer, options, flags and question grid"
+    },
+    {
+      "id": "V-009",
+      "owner": "builder",
+      "phase": 3.97,
+      "depends_on": [
+        "E-015"
+      ],
+      "status": "todo",
+      "title": "Mock results screen: score, readiness by topic and plan"
+    },
+    {
+      "id": "V-010",
+      "owner": "builder",
+      "phase": 3.97,
+      "depends_on": [
+        "E-008"
+      ],
+      "status": "todo",
+      "title": "Reviewer evidence view in the admin review queue"
+    },
+    {
+      "id": "V-011",
+      "owner": "builder",
+      "phase": 3.97,
+      "depends_on": [
+        "E-011"
+      ],
+      "status": "todo",
+      "title": "Today \"Start here\" by exam priority, and the course page's most-tested list and readiness"
     },
     {
       "id": "H-006",

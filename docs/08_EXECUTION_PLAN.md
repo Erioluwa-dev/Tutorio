@@ -308,7 +308,7 @@ The tutor prompt lists the concept's catalogued mistakes and may name one the le
 ---
 
 ## Phase 3g — Study materials, past questions and exam prep
-Plan and rules in `12_MATERIALS_AND_EXAM_PREP.md`; decisions D-9 to D-11. First target: UNILAG Computer Science 100 level, both semesters, first semester built first. Pilots: MTH101, LAG-CSC103, COS101, GST111. Run Q-001 and Q-002 before or alongside wave 1.
+Plan and rules in `12_MATERIALS_AND_EXAM_PREP.md`; decisions D-9 to D-11. Build plan for the remaining tasks, with contracts, file ownership, waves and decisions D-12 to D-33: `14_PHASE_3G_BUILD_PLAN.md`. First target: UNILAG Computer Science 100 level, both semesters, first semester built first. Pilots: MTH101, LAG-CSC103, COS101, GST111. Run Q-001 and Q-002 before or alongside wave 1.
 
 ### E-001
 Record D-9 (modules grounded in materials), D-10 (answer status and re-grading) and D-11 (assignment modes) in `02_SYSTEM_ARCHITECTURE.md`, with the plan in `12_MATERIALS_AND_EXAM_PREP.md`. Done with this plan.
@@ -383,13 +383,34 @@ Plan and rules in `13_FRONTEND_REDESIGN.md`; reference screens in `docs/design/s
 Design system and app shell: the button system (primary, accent, secondary, quiet, row) and highlight card in `globals.css`, a phone bottom tab bar (Today, Semester, Review, Me) and top bar on wide screens, the landing page, sign-up and sign-in restyled to the design. No text links for actions. Done: button system (`.btn` with `-primary`, `-secondary`, `-quiet`, `-accent`; `.btn-sm`, `.btn-lg`, `.btn-block`; `.icon-btn`; `.row-link`; `.highlight-card`), forest and mint tokens with dark values, a bottom tab bar on phones that is hidden inside learn sessions, top-bar navigation on wide screens, and the landing and auth pages restyled with copy limited to what exists today.
 
 ### V-002
-Semester screens: Today (`/dashboard`) with a "Start here" card driven by the existing next action, today's due reviews and enrolled courses; first-visit semester picker; My semester; the course page; and materials upload with the type tiles. Page styles in their own CSS file.
+Semester screens: Today (`/dashboard`) with a "Start here" card driven by the existing next action, today's due reviews and enrolled courses; first-visit semester picker; My semester; the course page; and materials upload with the type tiles. Page styles in their own CSS file. Done: Today's "Start here" picks, in order, a due review, the stored recommendation, an open session, semester setup, or adding files to the first enrolled course without any; enrolled courses show as tiles with real file counts. /semester has a first-visit picker (only UNILAG CS 100L first semester is selectable) and compact rows with an Enrol/Enrolled toggle; the course page has outline topics, material tiles, the upload form and the backend-section registry; upload kinds are a native radio group drawn as tiles. Topic-course pages use the button system.
 
 ### V-003
 Learning screens: teaching, practice, feedback (working checked line by line), the tutor chat, "Report a mistake" as a bottom sheet, and study notes restyled to the design, with the AI notice placement from E-014. Page styles in their own CSS file.
 
 ### V-004
-Me and the admin review queue: `/settings` becomes "Me" (progress per course and settings); `/admin` becomes a desktop review queue over question reports, content reports and flags, with the existing decisions. Page styles in their own CSS file.
+Me and the admin review queue: `/settings` becomes "Me" (progress per course and settings); `/admin` becomes a desktop review queue over question reports, content reports and flags, with the existing decisions. Page styles in their own CSS file. Done: Me shows the session's name and email, the existing streak, progress per course and enrolled modules ("Not started" until E-004), an admin-only review-queue row with the real open count, and the existing settings as rows. /admin is a three-column queue (question reports, content reports, flagged questions, fact checks, retired questions) with selection in the URL, the existing decisions, and a reserved, empty answer-evidence area for E-006 to E-008. /review uses the button system.
+
+### V-005
+Past paper screen: extracted questions with answer status, check-the-split, sharing switch. Built by a frontend agent after E-005 merges, to the reference screen in `docs/design/semester-redesign/` and the rules in `13_FRONTEND_REDESIGN.md`.
+
+### V-006
+Assignment screen: Guided and Help modes. Built by a frontend agent after E-013 merges, to the reference screen in `docs/design/semester-redesign/` and the rules in `13_FRONTEND_REDESIGN.md`.
+
+### V-007
+Exams hub: exam dates, readiness and mock entry. Built by a frontend agent after E-020 merges, to the reference screen in `docs/design/semester-redesign/` and the rules in `13_FRONTEND_REDESIGN.md`.
+
+### V-008
+Mock CBT screen: timer, options, flags and question grid. Built by a frontend agent after E-015 merges, to the reference screen in `docs/design/semester-redesign/` and the rules in `13_FRONTEND_REDESIGN.md`.
+
+### V-009
+Mock results screen: score, readiness by topic and plan. Built by a frontend agent after E-015 merges, to the reference screen in `docs/design/semester-redesign/` and the rules in `13_FRONTEND_REDESIGN.md`.
+
+### V-010
+Reviewer evidence view in the admin review queue. Built by a frontend agent after E-008 merges, to the reference screen in `docs/design/semester-redesign/` and the rules in `13_FRONTEND_REDESIGN.md`.
+
+### V-011
+Today "Start here" by exam priority, and the course page's most-tested list and readiness. Built by a frontend agent after E-011 merges, to the reference screen in `docs/design/semester-redesign/` and the rules in `13_FRONTEND_REDESIGN.md`.
 
 ## Phase 4 — Scout: focused implementation support
 

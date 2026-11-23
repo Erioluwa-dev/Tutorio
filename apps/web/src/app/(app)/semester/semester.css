@@ -1,0 +1,53 @@
+/* My semester and its first-visit picker (V-002). Built on the tokens and button system in
+   globals.css; only page layout lives here. */
+
+.semester-page h1 { margin-bottom: var(--s-4); }
+.semester-page h1:focus { outline: none; }
+.semester-page h1:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+
+/* First visit: where do you study? */
+.setup { display: grid; gap: var(--s-2); max-width: 32rem; }
+.setup > * { margin: 0; }
+.setup-lede { color: var(--ink-2); margin-bottom: var(--s-3); }
+.setup-form { display: grid; gap: var(--s-1); }
+.setup-form .field { margin-bottom: var(--s-3); }
+.setup-form select { min-height: 3rem; border-radius: 12px; }
+.setup-semester { margin-bottom: var(--s-2); }
+.setup-semester .segmented-options label { padding: 0 var(--s-2); text-align: center; }
+.setup-semester .segmented-options label.is-disabled { cursor: not-allowed; color: var(--ink-3); background: var(--surface-2); flex-wrap: wrap; column-gap: var(--s-1); line-height: 1.2; }
+.setup-semester .segmented-options label.is-disabled input { cursor: not-allowed; }
+.setup-semester .soon { font-size: 0.75rem; font-weight: 600; }
+.setup-more { margin: 0 0 var(--s-2); }
+.setup-found { margin: 0 0 var(--s-3); padding: var(--s-3); border-radius: 12px; background: var(--surface-2); }
+
+/* Summary card */
+.semester-summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-3) var(--s-4); margin: 0 0 var(--s-4); padding: var(--s-4) var(--s-5); }
+.semester-summary-numbers { display: grid; gap: 2px; }
+.semester-summary .semester-total { margin: 0; font-size: var(--t-lg); font-weight: 600; color: var(--on-forest); }
+.semester-summary .semester-total .num { font-family: var(--font-display, Georgia, serif); font-size: var(--t-2xl); font-weight: 600; line-height: 1; }
+.semester-summary .semester-count, .semester-summary .semester-all-done { margin: 0; font-size: var(--t-sm); }
+
+/* Course rows: the course is a row link; the toggle sits beside it. */
+.sem-courses { list-style: none; padding: 0; margin: 0 0 var(--s-5); display: grid; gap: var(--s-2); }
+.sem-course { display: flex; align-items: center; gap: var(--s-2); max-width: none; padding-right: var(--s-3); border: 1px solid var(--line); border-radius: var(--r-l); background: var(--surface); }
+.sem-course:has(.row-link:hover) { border-color: var(--line-strong); }
+.sem-course-link { flex: 1; min-width: 0; display: flex; align-items: center; gap: var(--s-3); min-height: 4rem; padding: var(--s-3) var(--s-2) var(--s-3) var(--s-4); }
+.sem-course .row-link { border: none; background: transparent; }
+.sem-course .row-link:hover { background: transparent; }
+.sem-course .row-link:hover .row-link-title { text-decoration: underline; text-underline-offset: 0.15em; }
+.sem-course-code { display: block; font-size: var(--t-sm); font-weight: 700; color: var(--ink); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.sem-course-facts { font-weight: 500; color: var(--ink-2); }
+.sem-course .row-link-title { font-weight: 500; line-height: 1.3; }
+.sem-course .row-link-meta { margin-top: 2px; }
+.enrol-form { flex: none; }
+.enrol-form .error { max-width: 10rem; font-size: var(--t-sm); }
+.enrol-toggle { min-width: 6rem; }
+.enrol-toggle.is-on { background: var(--ok-wash); color: var(--ok); border-color: var(--ok-line); }
+.enrol-toggle.is-on:where(:not(:disabled)):hover { background: var(--ok-wash); color: var(--ok); border-color: var(--ok); }
+.semester-done { margin-top: var(--s-2); }
+
+@media (max-width: 22rem) {
+  .sem-course { flex-wrap: wrap; padding: 0 var(--s-3) var(--s-3) 0; }
+  .sem-course-link { flex-basis: 100%; padding-bottom: var(--s-1); }
+  .enrol-form { margin-left: var(--s-4); }
+}

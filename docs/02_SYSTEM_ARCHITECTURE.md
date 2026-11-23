@@ -83,6 +83,11 @@ Guided explains, gives hints and checks the student's own working. Help gives a 
 
 ---
 
+### D-12 to D-33 Phase 3g build decisions
+Recorded with their reasons in `14_PHASE_3G_BUILD_PLAN.md`, section 2 (schema files, module concept maps, past-paper items as questions, key-status rules, re-grading, attempts outside sessions, the job queue, sharing merges, priority and mock formulas, teacher scope, the E-017 pass bar, budgets).
+
+---
+
 ## High-level architecture
 
 ```text

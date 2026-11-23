@@ -59,7 +59,7 @@ export function ProfileForm({ name }: { name: string }) {
               setValue(e.target.value);
             }} required />
       </div>
-      <button type="submit" disabled={status.kind === "busy"}>
+      <button type="submit" className="btn btn-primary" disabled={status.kind === "busy"}>
         {status.kind === "busy" ? "Saving…" : "Save name"}
       </button>
       <StatusLine status={status} />
@@ -114,7 +114,7 @@ export function PasswordForm() {
         <label htmlFor="confirmPassword">Confirm new password</label>
         <input id="confirmPassword" name="confirmPassword" type="password" autoComplete="new-password" minLength={MIN_PASSWORD_LENGTH} required />
       </div>
-      <button type="submit" disabled={status.kind === "busy"}>
+      <button type="submit" className="btn btn-primary" disabled={status.kind === "busy"}>
         {status.kind === "busy" ? "Changing…" : "Change password"}
       </button>
       <StatusLine status={status} />
