@@ -235,7 +235,7 @@ export async function walkthrough(browser: Browser, base: string, outDir: string
     });
     await page.getByRole("button", { name: "Not yet" }).click();
     await step("Report a question: reason, note, and the promise that grades are unaffected", "report-question", async () => {
-      await page.getByText("Report a problem with this question").click();
+      await page.getByRole("button", { name: "Report a problem with this question" }).click();
       await page.getByLabel("The answer key looks wrong").check();
       await page.getByLabel("Tell us more (optional)").fill("I think the key is off by one.");
       await click("Send report", true);
