@@ -167,6 +167,17 @@ describe("key evidence and recomputation (C-4)", () => {
     expect(rows.map((r) => r.keyVersion)).toEqual([0, 1, 1, 2]);
   });
 
+  test("concurrent evidence on one question is applied one at a time (row lock)", async () => {
+    const db = await setup();
+    await addItem(db, { id: "q1", owner: "alice" });
+    await Promise.all([
+      addKeyEvidence(db, { questionId: "q1", source: "tool", verdict: "proposes", value: { kind: "answer", answer: "-1" }, provider: "openrouter" }, later(1)),
+      addKeyEvidence(db, { questionId: "q1", source: "solve", verdict: "proposes", value: { kind: "answer", answer: "-1" }, provider: "gemini" }, later(1)),
+    ]);
+    expect(await keyOf(db, "q1")).toMatchObject({ status: "verified", version: 2, expected: "-1" });
+    expect((await listKeyEvidence(db, "q1")).map((r) => r.keyVersion).sort()).toEqual([0, 1]);
+  });
+
   test("marking points become the question's rubric; reordered points are the same key", async () => {
     const db = await setup();
     await addItem(db, { id: "essay", owner: "alice", answerType: "free_text", keyClass: "open" });
