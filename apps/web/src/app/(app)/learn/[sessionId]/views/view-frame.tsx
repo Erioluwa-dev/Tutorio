@@ -61,7 +61,8 @@ export function ViewFrame({ view, children, rail }: { view: SessionView; childre
             <span className="stage-pill">{context.stage}</span>
             {learning && <MasteryBadge state={progress.masteryState} />}
           </div>
-          <SessionMenu>
+          {/* Keyed by screen so the menu starts closed on every new step (an open disclosure would otherwise carry over). */}
+          <SessionMenu key={view.kind}>
             {view.allowedActions.includes("pause") && (
               <StepButton className="btn btn-secondary btn-sm btn-block" action={pauseAction.bind(null, view.sessionId)} label="Pause and come back later" pendingLabel="Pausing..." />
             )}

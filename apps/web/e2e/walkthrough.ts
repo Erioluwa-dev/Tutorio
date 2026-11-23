@@ -100,7 +100,7 @@ export async function walkthrough(browser: Browser, base: string, outDir: string
   const questionText = async (): Promise<string> => page.locator(".question-box").first().innerText();
 
   /** Answers the question on screen. `how` picks a right answer, a wrong one, or "I don't know". */
-  async function answer(how: "right" | "wrong" | "dontknow", confidence: "Low" | "Medium" | "High" = "High"): Promise<Question> {
+  async function answer(how: "right" | "wrong" | "dontknow", confidence: "Guessing" | "Fairly sure" | "Certain" = "Certain"): Promise<Question> {
     const q = findQuestion(await questionText());
     if (how === "dontknow") {
       await page.getByRole("button", { name: /I don.t know/ }).click();
@@ -205,7 +205,7 @@ export async function walkthrough(browser: Browser, base: string, outDir: string
       const checking = async (): Promise<boolean> => (await page.locator(".session-top .stage-pill").first().innerText()).toLowerCase().includes("checking");
       for (let i = 0; i < 10 && (await checking()); i++) {
         const before = await questionText();
-        await answer("wrong", "Low");
+        await answer("wrong", "Guessing");
         // The screen is replaced after the server action: wait for a different question or for the lesson.
         for (let t = 0; t < 60; t++) {
           await page.waitForTimeout(250);
@@ -242,11 +242,14 @@ export async function walkthrough(browser: Browser, base: string, outDir: string
       await page.getByLabel("Tell us more (optional)").fill("I think the key is off by one.");
       await click("Send report", true);
       await page.waitForSelector("text=Thanks. We will check this question");
+      // The report opens in a sheet (V-003); its thanks state stays up until it is closed.
+      await click("Done", true);
+      await page.waitForSelector(".report-sent");
     });
 
     // ---- 5. feedback, reteach, retry, prerequisite check
     await step("Feedback: wrong answer, inline", "feedback-incorrect", async () => {
-      await answer("wrong", "High");
+      await answer("wrong", "Certain");
       await stage("Feedback");
     });
     await step("Reteach: another way to see it", "reteach", async () => {
@@ -294,7 +297,7 @@ export async function walkthrough(browser: Browser, base: string, outDir: string
 
     // ---- 6. correct answer, transfer, mastery
     await step("Feedback: correct answer", "feedback-correct", async () => {
-      await answer("right", "High");
+      await answer("right", "Certain");
       await stage("Feedback");
     });
     await step("Transfer: a question in a new situation", "transfer-question", async () => {
@@ -302,7 +305,7 @@ export async function walkthrough(browser: Browser, base: string, outDir: string
       await stage("A new situation");
     });
     await step("Mastery update: state, evidence, what is missing, what it unlocks", "mastery-update", async () => {
-      await answer("right", "High");
+      await answer("right", "Certain");
       await stage("Feedback");
       await click("See my progress", true);
       await stage("Mastery update");
@@ -370,7 +373,7 @@ export async function walkthrough(browser: Browser, base: string, outDir: string
       return { hintsOffered: await page.getByRole("button", { name: /Show hint 2/ }).count() };
     });
     await step("Review feedback", "review-feedback", async () => {
-      await answer("right", "High");
+      await answer("right", "Certain");
       await stage("Review feedback");
     });
     await step("Review results: MASTERED through the same mastery rules", "review-results", async () => {
