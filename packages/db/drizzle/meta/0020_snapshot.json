@@ -1,5 +1,5 @@
 {
-  "id": "4c758254-a500-4055-bb34-644f0381f1a3",
+  "id": "6efd249b-6ef4-4054-b0a5-b42a4ab12764",
   "prevId": "7210aa9e-4eee-48ac-8a59-2c424147de8a",
   "version": "7",
   "dialect": "postgresql",
@@ -300,7 +300,7 @@
           "name": "session_id",
           "type": "text",
           "primaryKey": false,
-          "notNull": true
+          "notNull": false
         },
         "question_id": {
           "name": "question_id",
@@ -372,6 +372,33 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "mode": {
+          "name": "mode",
+          "type": "attempt_mode",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'session'"
+        },
+        "regraded_outcome": {
+          "name": "regraded_outcome",
+          "type": "attempt_outcome",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "regraded_at": {
+          "name": "regraded_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "voided_at": {
+          "name": "voided_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -407,6 +434,27 @@
           "columns": [
             {
               "expression": "session_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "attempt_question_idx": {
+          "name": "attempt_question_idx",
+          "columns": [
+            {
+              "expression": "question_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -475,7 +523,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "attempt_session_mode": {
+          "name": "attempt_session_mode",
+          "value": "(\"attempt\".\"mode\" = 'session') = (\"attempt\".\"session_id\" IS NOT NULL)"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.concept": {
@@ -3194,6 +3247,32 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true
+        },
+        "key_status": {
+          "name": "key_status",
+          "type": "key_status",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "key_version": {
+          "name": "key_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "key_rule": {
+          "name": "key_rule",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "key_updated_at": {
+          "name": "key_updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -3238,6 +3317,22 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "question_key_status_idx": {
+          "name": "question_key_status_idx",
+          "columns": [
+            {
+              "expression": "key_status",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"question\".\"key_status\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -4267,8 +4362,8 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
-    "public.job": {
-      "name": "job",
+    "public.past_paper": {
+      "name": "past_paper",
       "schema": "",
       "columns": {
         "id": {
@@ -4277,75 +4372,339 @@
           "primaryKey": true,
           "notNull": true
         },
-        "kind": {
-          "name": "kind",
+        "upload_id": {
+          "name": "upload_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "dedupe_key": {
-          "name": "dedupe_key",
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "module_id": {
+          "name": "module_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "year": {
+          "name": "year",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "session": {
+          "name": "session",
           "type": "text",
           "primaryKey": false,
           "notNull": false
         },
-        "payload": {
-          "name": "payload",
-          "type": "jsonb",
+        "semester": {
+          "name": "semester",
+          "type": "module_semester",
+          "typeSchema": "public",
           "primaryKey": false,
-          "notNull": true,
-          "default": "'{}'::jsonb"
+          "notNull": false
         },
-        "user_id": {
-          "name": "user_id",
+        "label": {
+          "name": "label",
           "type": "text",
           "primaryKey": false,
           "notNull": false
         },
         "status": {
           "name": "status",
-          "type": "job_status",
+          "type": "past_paper_status",
           "typeSchema": "public",
           "primaryKey": false,
           "notNull": true,
-          "default": "'queued'"
+          "default": "'extracting'"
         },
-        "attempts": {
-          "name": "attempts",
+        "item_count": {
+          "name": "item_count",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
           "default": 0
         },
-        "max_attempts": {
-          "name": "max_attempts",
-          "type": "integer",
+        "share_requested": {
+          "name": "share_requested",
+          "type": "boolean",
           "primaryKey": false,
           "notNull": true,
-          "default": 3
+          "default": false
         },
-        "run_after": {
-          "name": "run_after",
+        "note_code": {
+          "name": "note_code",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
         },
-        "locked_until": {
-          "name": "locked_until",
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "confirmed_at": {
+          "name": "confirmed_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        }
+      },
+      "indexes": {
+        "past_paper_user_module_idx": {
+          "name": "past_paper_user_module_idx",
+          "columns": [
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "module_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "created_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "past_paper_upload_id_material_upload_id_fk": {
+          "name": "past_paper_upload_id_material_upload_id_fk",
+          "tableFrom": "past_paper",
+          "tableTo": "material_upload",
+          "columnsFrom": [
+            "upload_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
         },
-        "last_error": {
-          "name": "last_error",
+        "past_paper_user_id_user_id_fk": {
+          "name": "past_paper_user_id_user_id_fk",
+          "tableFrom": "past_paper",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "past_paper_module_id_module_id_fk": {
+          "name": "past_paper_module_id_module_id_fk",
+          "tableFrom": "past_paper",
+          "tableTo": "module",
+          "columnsFrom": [
+            "module_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "past_paper_upload_id_unique": {
+          "name": "past_paper_upload_id_unique",
+          "nullsNotDistinct": false,
+          "columns": [
+            "upload_id"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "past_paper_year_range": {
+          "name": "past_paper_year_range",
+          "value": "\"past_paper\".\"year\" IS NULL OR (\"past_paper\".\"year\" BETWEEN 1990 AND 2100)"
+        },
+        "past_paper_session_len": {
+          "name": "past_paper_session_len",
+          "value": "\"past_paper\".\"session\" IS NULL OR char_length(\"past_paper\".\"session\") <= 20"
+        },
+        "past_paper_label_len": {
+          "name": "past_paper_label_len",
+          "value": "\"past_paper\".\"label\" IS NULL OR char_length(\"past_paper\".\"label\") <= 80"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.past_question": {
+      "name": "past_question",
+      "schema": "",
+      "columns": {
+        "question_id": {
+          "name": "question_id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "module_id": {
+          "name": "module_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source_kind": {
+          "name": "source_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "item_type": {
+          "name": "item_type",
+          "type": "past_item_type",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "key_class": {
+          "name": "key_class",
+          "type": "key_class",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "number": {
+          "name": "number",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "parent_number": {
+          "name": "parent_number",
           "type": "text",
           "primaryKey": false,
           "notNull": false
         },
-        "result": {
-          "name": "result",
-          "type": "jsonb",
+        "stem_id": {
+          "name": "stem_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "marks": {
+          "name": "marks",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "year": {
+          "name": "year",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "session": {
+          "name": "session",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "paper_label": {
+          "name": "paper_label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "fingerprint": {
+          "name": "fingerprint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "simhash": {
+          "name": "simhash",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "number_tokens": {
+          "name": "number_tokens",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "needs_diagram": {
+          "name": "needs_diagram",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "diagram_note": {
+          "name": "diagram_note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "diagram_page": {
+          "name": "diagram_page",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "needs_tag": {
+          "name": "needs_tag",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "alias_of": {
+          "name": "alias_of",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pinned_shared": {
+          "name": "pinned_shared",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "confirmed_at": {
+          "name": "confirmed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "scrubbed_at": {
+          "name": "scrubbed_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         },
@@ -4365,39 +4724,17 @@
         }
       },
       "indexes": {
-        "job_live_dedupe_uq": {
-          "name": "job_live_dedupe_uq",
+        "past_question_module_fingerprint_idx": {
+          "name": "past_question_module_fingerprint_idx",
           "columns": [
             {
-              "expression": "kind",
+              "expression": "module_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
             },
             {
-              "expression": "dedupe_key",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "where": "\"job\".\"status\" in ('queued', 'running')",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "job_due_idx": {
-          "name": "job_due_idx",
-          "columns": [
-            {
-              "expression": "status",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "run_after",
+              "expression": "fingerprint",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -4408,11 +4745,399 @@
           "method": "btree",
           "with": {}
         },
-        "job_user_idx": {
-          "name": "job_user_idx",
+        "past_question_module_confirmed_idx": {
+          "name": "past_question_module_confirmed_idx",
+          "columns": [
+            {
+              "expression": "module_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "confirmed_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "past_question_question_id_question_id_fk": {
+          "name": "past_question_question_id_question_id_fk",
+          "tableFrom": "past_question",
+          "tableTo": "question",
+          "columnsFrom": [
+            "question_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "past_question_module_id_module_id_fk": {
+          "name": "past_question_module_id_module_id_fk",
+          "tableFrom": "past_question",
+          "tableTo": "module",
+          "columnsFrom": [
+            "module_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "past_question_stem_id_question_stem_id_fk": {
+          "name": "past_question_stem_id_question_stem_id_fk",
+          "tableFrom": "past_question",
+          "tableTo": "question_stem",
+          "columnsFrom": [
+            "stem_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "past_question_alias_of_question_id_fk": {
+          "name": "past_question_alias_of_question_id_fk",
+          "tableFrom": "past_question",
+          "tableTo": "question",
+          "columnsFrom": [
+            "alias_of"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "past_question_source_kind": {
+          "name": "past_question_source_kind",
+          "value": "\"past_question\".\"source_kind\" IN ('past_paper', 'assignment')"
+        },
+        "past_question_marks_positive": {
+          "name": "past_question_marks_positive",
+          "value": "\"past_question\".\"marks\" IS NULL OR \"past_question\".\"marks\" > 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.past_question_contribution": {
+      "name": "past_question_contribution",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "question_id": {
+          "name": "question_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "user_id": {
+          "name": "user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "paper_id": {
+          "name": "paper_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "upload_id": {
+          "name": "upload_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "number": {
+          "name": "number",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "shared_at": {
+          "name": "shared_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "withdrawn_at": {
+          "name": "withdrawn_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "past_question_contribution_question_user_uq": {
+          "name": "past_question_contribution_question_user_uq",
+          "columns": [
+            {
+              "expression": "question_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "past_question_contribution_user_idx": {
+          "name": "past_question_contribution_user_idx",
           "columns": [
             {
               "expression": "user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "question_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "past_question_contribution_active_idx": {
+          "name": "past_question_contribution_active_idx",
+          "columns": [
+            {
+              "expression": "question_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"past_question_contribution\".\"withdrawn_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "past_question_contribution_question_id_question_id_fk": {
+          "name": "past_question_contribution_question_id_question_id_fk",
+          "tableFrom": "past_question_contribution",
+          "tableTo": "question",
+          "columnsFrom": [
+            "question_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "past_question_contribution_user_id_user_id_fk": {
+          "name": "past_question_contribution_user_id_user_id_fk",
+          "tableFrom": "past_question_contribution",
+          "tableTo": "user",
+          "columnsFrom": [
+            "user_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "past_question_contribution_paper_id_past_paper_id_fk": {
+          "name": "past_question_contribution_paper_id_past_paper_id_fk",
+          "tableFrom": "past_question_contribution",
+          "tableTo": "past_paper",
+          "columnsFrom": [
+            "paper_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "past_question_contribution_upload_id_material_upload_id_fk": {
+          "name": "past_question_contribution_upload_id_material_upload_id_fk",
+          "tableFrom": "past_question_contribution",
+          "tableTo": "material_upload",
+          "columnsFrom": [
+            "upload_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.question_key_evidence": {
+      "name": "question_key_evidence",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "question_id": {
+          "name": "question_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "key_version": {
+          "name": "key_version",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "source": {
+          "name": "source",
+          "type": "key_evidence_source",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "verdict": {
+          "name": "verdict",
+          "type": "key_evidence_verdict",
+          "typeSchema": "public",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "answer": {
+          "name": "answer",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "marking": {
+          "name": "marking",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "target_key": {
+          "name": "target_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "provider": {
+          "name": "provider",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "model": {
+          "name": "model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "trace_id": {
+          "name": "trace_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "actor_id": {
+          "name": "actor_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "actor_role": {
+          "name": "actor_role",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "upload_id": {
+          "name": "upload_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "note": {
+          "name": "note",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "confidence": {
+          "name": "confidence",
+          "type": "real",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "withdrawn_at": {
+          "name": "withdrawn_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "question_key_evidence_question_idx": {
+          "name": "question_key_evidence_question_idx",
+          "columns": [
+            {
+              "expression": "question_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -4428,143 +5153,12 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
-        }
-      },
-      "foreignKeys": {
-        "job_user_id_user_id_fk": {
-          "name": "job_user_id_user_id_fk",
-          "tableFrom": "job",
-          "tableTo": "user",
-          "columnsFrom": [
-            "user_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.job_sweep_state": {
-      "name": "job_sweep_state",
-      "schema": "",
-      "columns": {
-        "name": {
-          "name": "name",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
         },
-        "last_run_at": {
-          "name": "last_run_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.concept_generation_state": {
-      "name": "concept_generation_state",
-      "schema": "",
-      "columns": {
-        "concept_id": {
-          "name": "concept_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "status": {
-          "name": "status",
-          "type": "concept_generation_status",
-          "typeSchema": "public",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "'pending'"
-        },
-        "attempts": {
-          "name": "attempts",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 0
-        },
-        "last_attempt_at": {
-          "name": "last_attempt_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "ready_at": {
-          "name": "ready_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "concept_generation_state_concept_id_concept_id_fk": {
-          "name": "concept_generation_state_concept_id_concept_id_fk",
-          "tableFrom": "concept_generation_state",
-          "tableTo": "concept",
-          "columnsFrom": [
-            "concept_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.module_concept": {
-      "name": "module_concept",
-      "schema": "",
-      "columns": {
-        "concept_id": {
-          "name": "concept_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "module_id": {
-          "name": "module_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "outline_topic": {
-          "name": "outline_topic",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {
-        "module_concept_module_idx": {
-          "name": "module_concept_module_idx",
+        "question_key_evidence_upload_idx": {
+          "name": "question_key_evidence_upload_idx",
           "columns": [
             {
-              "expression": "module_id",
+              "expression": "upload_id",
               "isExpression": false,
               "asc": true,
               "nulls": "last"
@@ -4577,12 +5171,12 @@
         }
       },
       "foreignKeys": {
-        "module_concept_concept_id_concept_id_fk": {
-          "name": "module_concept_concept_id_concept_id_fk",
-          "tableFrom": "module_concept",
-          "tableTo": "concept",
+        "question_key_evidence_question_id_question_id_fk": {
+          "name": "question_key_evidence_question_id_question_id_fk",
+          "tableFrom": "question_key_evidence",
+          "tableTo": "question",
           "columnsFrom": [
-            "concept_id"
+            "question_id"
           ],
           "columnsTo": [
             "id"
@@ -4590,144 +5184,71 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
-        "module_concept_module_id_module_id_fk": {
-          "name": "module_concept_module_id_module_id_fk",
-          "tableFrom": "module_concept",
-          "tableTo": "module",
-          "columnsFrom": [
-            "module_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.module_course": {
-      "name": "module_course",
-      "schema": "",
-      "columns": {
-        "course_id": {
-          "name": "course_id",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "module_id": {
-          "name": "module_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        }
-      },
-      "indexes": {
-        "module_course_user_module_uq": {
-          "name": "module_course_user_module_uq",
-          "columns": [
-            {
-              "expression": "user_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "module_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": true,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {
-        "module_course_course_id_course_id_fk": {
-          "name": "module_course_course_id_course_id_fk",
-          "tableFrom": "module_course",
-          "tableTo": "course",
-          "columnsFrom": [
-            "course_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "module_course_module_id_module_id_fk": {
-          "name": "module_course_module_id_module_id_fk",
-          "tableFrom": "module_course",
-          "tableTo": "module",
-          "columnsFrom": [
-            "module_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "module_course_user_id_user_id_fk": {
-          "name": "module_course_user_id_user_id_fk",
-          "tableFrom": "module_course",
+        "question_key_evidence_actor_id_user_id_fk": {
+          "name": "question_key_evidence_actor_id_user_id_fk",
+          "tableFrom": "question_key_evidence",
           "tableTo": "user",
           "columnsFrom": [
-            "user_id"
+            "actor_id"
           ],
           "columnsTo": [
             "id"
           ],
-          "onDelete": "cascade",
+          "onDelete": "set null",
+          "onUpdate": "no action"
+        },
+        "question_key_evidence_upload_id_material_upload_id_fk": {
+          "name": "question_key_evidence_upload_id_material_upload_id_fk",
+          "tableFrom": "question_key_evidence",
+          "tableTo": "material_upload",
+          "columnsFrom": [
+            "upload_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "set null",
           "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "question_key_evidence_answer_len": {
+          "name": "question_key_evidence_answer_len",
+          "value": "\"question_key_evidence\".\"answer\" IS NULL OR char_length(\"question_key_evidence\".\"answer\") <= 2000"
+        },
+        "question_key_evidence_note_len": {
+          "name": "question_key_evidence_note_len",
+          "value": "\"question_key_evidence\".\"note\" IS NULL OR char_length(\"question_key_evidence\".\"note\") <= 1000"
+        },
+        "question_key_evidence_actor_role": {
+          "name": "question_key_evidence_actor_role",
+          "value": "\"question_key_evidence\".\"actor_role\" IS NULL OR \"question_key_evidence\".\"actor_role\" IN ('admin', 'teacher')"
+        }
+      },
       "isRLSEnabled": false
     },
-    "public.module_curriculum": {
-      "name": "module_curriculum",
+    "public.question_stem": {
+      "name": "question_stem",
       "schema": "",
       "columns": {
-        "module_id": {
-          "name": "module_id",
+        "id": {
+          "name": "id",
           "type": "text",
           "primaryKey": true,
           "notNull": true
         },
-        "curriculum_id": {
-          "name": "curriculum_id",
+        "module_id": {
+          "name": "module_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true
         },
-        "built_by": {
-          "name": "built_by",
+        "text": {
+          "name": "text",
           "type": "text",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "built_from": {
-          "name": "built_from",
-          "type": "jsonb",
           "primaryKey": false,
           "notNull": true
         },
@@ -4741,9 +5262,9 @@
       },
       "indexes": {},
       "foreignKeys": {
-        "module_curriculum_module_id_module_id_fk": {
-          "name": "module_curriculum_module_id_module_id_fk",
-          "tableFrom": "module_curriculum",
+        "question_stem_module_id_module_id_fk": {
+          "name": "question_stem_module_id_module_id_fk",
+          "tableFrom": "question_stem",
           "tableTo": "module",
           "columnsFrom": [
             "module_id"
@@ -4753,46 +5274,17 @@
           ],
           "onDelete": "cascade",
           "onUpdate": "no action"
-        },
-        "module_curriculum_curriculum_id_curriculum_id_fk": {
-          "name": "module_curriculum_curriculum_id_curriculum_id_fk",
-          "tableFrom": "module_curriculum",
-          "tableTo": "curriculum",
-          "columnsFrom": [
-            "curriculum_id"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "module_curriculum_built_by_user_id_fk": {
-          "name": "module_curriculum_built_by_user_id_fk",
-          "tableFrom": "module_curriculum",
-          "tableTo": "user",
-          "columnsFrom": [
-            "built_by"
-          ],
-          "columnsTo": [
-            "id"
-          ],
-          "onDelete": "set null",
-          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "module_curriculum_curriculum_id_unique": {
-          "name": "module_curriculum_curriculum_id_unique",
-          "nullsNotDistinct": false,
-          "columns": [
-            "curriculum_id"
-          ]
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "question_stem_text_len": {
+          "name": "question_stem_text_len",
+          "value": "char_length(\"question_stem\".\"text\") <= 8000"
         }
       },
-      "policies": {},
-      "checkConstraints": {},
       "isRLSEnabled": false
     }
   },
@@ -4815,6 +5307,17 @@
         "exact_value",
         "free_text",
         "code"
+      ]
+    },
+    "public.attempt_mode": {
+      "name": "attempt_mode",
+      "schema": "public",
+      "values": [
+        "session",
+        "past_paper",
+        "mock",
+        "assignment_guided",
+        "assignment_help"
       ]
     },
     "public.code_language": {
@@ -4880,6 +5383,16 @@
       "values": [
         "deterministic",
         "llm"
+      ]
+    },
+    "public.key_status": {
+      "name": "key_status",
+      "schema": "public",
+      "values": [
+        "unkeyed",
+        "proposed",
+        "verified",
+        "disputed"
       ]
     },
     "public.mastery_state": {
@@ -4997,24 +5510,60 @@
         "unverified"
       ]
     },
-    "public.job_status": {
-      "name": "job_status",
+    "public.key_class": {
+      "name": "key_class",
       "schema": "public",
       "values": [
-        "queued",
-        "running",
-        "succeeded",
-        "failed",
-        "cancelled"
+        "computable",
+        "code",
+        "closed",
+        "open"
       ]
     },
-    "public.concept_generation_status": {
-      "name": "concept_generation_status",
+    "public.key_evidence_source": {
+      "name": "key_evidence_source",
       "schema": "public",
       "values": [
-        "pending",
-        "generating",
-        "ready",
+        "mark_scheme",
+        "tool",
+        "solve",
+        "ai_review",
+        "ai_marking_points",
+        "human"
+      ]
+    },
+    "public.key_evidence_verdict": {
+      "name": "key_evidence_verdict",
+      "schema": "public",
+      "values": [
+        "proposes",
+        "approves",
+        "rejects",
+        "unsure",
+        "verify",
+        "dispute"
+      ]
+    },
+    "public.past_item_type": {
+      "name": "past_item_type",
+      "schema": "public",
+      "values": [
+        "mcq",
+        "exact_value",
+        "calculation",
+        "short_answer",
+        "essay",
+        "code"
+      ]
+    },
+    "public.past_paper_status": {
+      "name": "past_paper_status",
+      "schema": "public",
+      "values": [
+        "awaiting_map",
+        "extracting",
+        "review",
+        "confirmed",
         "failed"
       ]
     }

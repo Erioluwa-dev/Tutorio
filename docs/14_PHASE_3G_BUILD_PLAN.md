@@ -57,6 +57,8 @@ Recorded here; the Architect copies them into `02_SYSTEM_ARCHITECTURE.md` at mer
 
 ---
 
+> **Architect update after E-006 (D-34):** AI marking points are capped at 6 to fit `RubricSchema.must_include`; past and assignment items are governed by key status, not `verification_tier`.
+
 ## 3. Shared contracts
 
 Defined once, by the owning task, and used unchanged by the others. Signatures are the contract; builders may add private helpers but not change these without the Architect.

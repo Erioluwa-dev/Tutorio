@@ -866,7 +866,7 @@
       "depends_on": [
         "E-005"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Answer status and key evidence"
     },
     {
@@ -1028,6 +1028,16 @@
       ],
       "status": "todo",
       "title": "CSC104 web: SQL and JavaScript in the sandbox"
+    },
+    {
+      "id": "E-023",
+      "owner": "builder",
+      "phase": 3.95,
+      "depends_on": [
+        "E-005"
+      ],
+      "status": "todo",
+      "title": "Past items in the start-of-session diagnostic, and keep human-verified keys on re-seed"
     },
     {
       "id": "V-001",

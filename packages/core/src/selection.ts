@@ -1,4 +1,5 @@
 import type { Curriculum, Question } from "./curriculum";
+import { keyCountsForMastery } from "./key-status";
 
 export type SelectionPurpose = "diagnostic" | "practice" | "retry" | "transfer";
 
@@ -26,8 +27,21 @@ function byDifficultyThenId(a: Question, b: Question): number {
   return a.difficulty - b.difficulty || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
 
+/**
+ * The adaptive loop serves only questions whose key counts for mastery (E-006): a disputed question, or a past item
+ * that is not verified, is never selected. Questions with no key status (authored, generated) are unaffected.
+ */
+export function keyServable(q: Question): boolean {
+  return keyCountsForMastery(q.key_status ?? null, q.key_class ?? null);
+}
+
+/** The curriculum with only `keyServable` questions, for selectors that take a whole curriculum. */
+export function servableCurriculum(curriculum: Curriculum): Curriculum {
+  return curriculum.questions.every(keyServable) ? curriculum : { ...curriculum, questions: curriculum.questions.filter(keyServable) };
+}
+
 function forConcept(curriculum: Curriculum, conceptId: string): Question[] {
-  return curriculum.questions.filter((q) => q.concept_ids.includes(conceptId)).sort(byDifficultyThenId);
+  return curriculum.questions.filter((q) => q.concept_ids.includes(conceptId) && keyServable(q)).sort(byDifficultyThenId);
 }
 
 function usable(q: Question, excluded: readonly string[] | undefined): boolean {

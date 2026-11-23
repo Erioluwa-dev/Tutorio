@@ -41,6 +41,7 @@ import {
   listSessions,
   listStudentMisconceptions,
   listUserAttempts,
+  listVisibleExtraQuestions,
   recordAttempt,
   recordErrorDiagnosis,
   recordHintEvent,
@@ -208,8 +209,12 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     if (stored === null) return fail("not_found", "session not found");
     const course = await getCourse(db, userId, stored.courseId);
     if (course === null) return fail("not_found", "course not found");
-    const curriculum = await env.curriculum(course.curriculumSlug);
-    if (curriculum === null) return fail("curriculum_not_found", "curriculum not found");
+    const shared = await env.curriculum(course.curriculumSlug);
+    if (shared === null) return fail("curriculum_not_found", "curriculum not found");
+    // This student's copy: the shared curriculum plus the past and assignment items they can see whose key counts
+    // (E-006, D-14). Merged per request, never into the shared cache, so other students' private items never appear.
+    const extras = await listVisibleExtraQuestions(db, userId, shared.id, { countingOnly: true });
+    const curriculum = extras.length === 0 ? shared : { ...shared, questions: [...shared.questions, ...extras] };
     return ok({ userId, stored, ext: readExt(stored.state), curriculum, retiredTemplateIds: new Set(await listExcludedIds(db)) });
   }
 

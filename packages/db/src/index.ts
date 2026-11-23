@@ -20,3 +20,6 @@ export * from "./schema/jobs";
 export * from "./schema/modules-map";
 export * from "./repo/jobs";
 export * from "./repo/module-map";
+export * from "./schema/past-questions";
+export * from "./repo/keys";
+export * from "./repo/past-questions";
