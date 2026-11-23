@@ -1,4 +1,5 @@
 import type { MasteryAttempt } from "./mastery";
+import { countsAsEvidence } from "./mastery";
 
 /**
  * A continuous estimate of each learner's grip on a concept, computed from the same attempt history as the mastery
@@ -44,7 +45,7 @@ export interface LearnerEstimate {
   evidence: number;
 }
 
-const counts = (a: MasteryAttempt): boolean => a.outcome !== "insufficient_evidence" && a.verification_tier !== "unverified";
+const counts = countsAsEvidence;
 const clamp = (x: number, lo: number, hi: number): number => Math.min(hi, Math.max(lo, x));
 
 /** How the attempt maps onto a recall grade: again, hard, good, easy. */

@@ -326,7 +326,7 @@ Run the D-8 planner on a module's syllabus and notes (fenced as untrusted data) 
 Split past papers into question items: sub-parts, shared stems, marks, type, MCQ options, cropped diagrams, source metadata, concept tags and a near-duplicate fingerprint. Items start private and `unkeyed`. The student checks the extraction on a review screen.
 
 ### E-006
-`key_status` (`unkeyed`, `proposed`, `verified`, `disputed`) and `question_key_evidence`. The verification rules from `12_MATERIALS_AND_EXAM_PREP.md` are implemented in code in `packages/core`. Selection and mastery use only `verified` items; others are practice, labelled unverified.
+`key_status` (`unkeyed`, `proposed`, `verified`, `disputed`) and `question_key_evidence`. The verification rules from `12_MATERIALS_AND_EXAM_PREP.md` are implemented in code in `packages/core`. Selection and mastery use only `verified` items; others are practice, labelled unverified. Done (migration 0020): `resolveKey` in `packages/core/src/key-status.ts` decides status in order (human, open report, legacy, mark schemes, then by key class); `key_status`/`key_class` on questions with key evidence in `repo/keys.ts`; five past-question tables in `schema/past-questions.ts`; `attempt.session_id` nullable with `mode`; a wrong-answer report disputes the question at once; only counting keys reach mastery, selection and progress (`countsAsEvidence`, `servableCurriculum`); `recordEvidenceAttempt` for attempts outside sessions; `KeyStatusBadge`. Past and assignment items are governed by key status, not `verification_tier`.
 
 ### E-007
 A background job that matches mark schemes to questions, runs SymPy and the sandbox, makes two independent solves on different gateway targets, generates marking points for open questions, and runs the AI `key_reviewer`. Each result is recorded as evidence. A per-module budget applies.
@@ -375,6 +375,9 @@ CSC106 in Python and C: the student chooses a language; code questions exist in 
 
 ### E-022
 CSC104 web: SQL questions run in SQLite inside the sandbox; JavaScript questions run in their own sandbox under the G-010 limits; HTML, CSS and PHP questions are keyed by grounding and agreement.
+
+### E-023
+Follow-ups from E-006: merge visible past items into the diagnostic chosen at session start and into the reload after a generated top-up (today only `loadCtx` merges them); and stop a re-seed of an authored curriculum from overwriting a human-verified `expected_answer`.
 
 ## Phase 3h — Frontend redesign (semester-first)
 Plan and rules in `13_FRONTEND_REDESIGN.md`; reference screens in `docs/design/semester-redesign/`. V-001 first, then V-002 to V-004 in parallel. Presentation only: grading, mastery, quotas and access rules do not change, and no screen shows data the backend does not provide.

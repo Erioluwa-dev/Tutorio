@@ -88,6 +88,15 @@ Recorded with their reasons in `14_PHASE_3G_BUILD_PLAN.md`, section 2 (schema fi
 
 ---
 
+### D-34 E-006 clarifications
+- Legacy means a question whose source is authored or generated; it stays legacy after a human decision. Legacy questions count with a null key class, so the open-key gate does not apply to them.
+- `verification_tier` applies only when key status is null. Past-paper and assignment items are governed by key status alone.
+- A provider that is unknown never counts as "different" for the two-provider rule.
+- A null key in a resolution keeps the stored key; nothing grades against a disputed or unkeyed key.
+- AI marking points are capped at 6 (the rubric's `must_include` limit); marks per point stay in the evidence row (E-007).
+
+---
+
 ## High-level architecture
 
 ```text
