@@ -877,10 +877,15 @@ export async function getPracticeItem(db: Db, userId: string, questionId: string
   };
 }
 
-/** Whether the student has answered the question at least once. */
-export async function hasAttemptOn(db: Db, userId: string, questionId: string): Promise<boolean> {
-  const [row] = await db.select({ id: attempt.id }).from(attempt).where(and(eq(attempt.userId, userId), eq(attempt.questionId, questionId))).limit(1);
-  return row !== undefined;
+/** What the student last answered on the question, or null when they have not answered it. */
+export async function latestAttemptResponse(db: Db, userId: string, questionId: string): Promise<string | null> {
+  const [row] = await db
+    .select({ response: attempt.response })
+    .from(attempt)
+    .where(and(eq(attempt.userId, userId), eq(attempt.questionId, questionId)))
+    .orderBy(sql`${attempt.createdAt} desc`)
+    .limit(1);
+  return row?.response ?? null;
 }
 
 /** Calls of one agent role by one student since a time (a call that failed over counts once). */
