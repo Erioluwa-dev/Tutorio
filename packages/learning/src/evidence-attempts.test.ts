@@ -166,7 +166,13 @@ describe("recordEvidenceAttempt (C-5)", () => {
         return T0;
       },
     };
-    await expect(recordEvidenceAttempt(failing, "alice", input("v1"))).rejects.toThrow("boom");
+    let error: unknown = null;
+    try {
+      await recordEvidenceAttempt(failing, "alice", input("v1"));
+    } catch (e) {
+      error = e;
+    }
+    expect(String(error)).toContain("boom");
     expect(await attemptsOf(db, "alice")).toEqual([]);
     expect(await getMasteryRecord(db, "alice", CONCEPT)).toBeNull();
   });
