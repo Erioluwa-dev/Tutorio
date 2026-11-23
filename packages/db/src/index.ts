@@ -16,3 +16,4 @@ export * from "./repo/admin";
 export * from "./repo/question-reports";
 export * from "./repo/modules";
 export * from "./repo/content-reports";
+export * from "./schema/past-questions";
