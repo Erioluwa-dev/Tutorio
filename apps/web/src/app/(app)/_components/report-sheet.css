@@ -1,0 +1,41 @@
+/* Report a mistake (V-003): quiet trigger, then a dialog. Bottom sheet below 48rem, centred sheet above. Tokens from globals.css. */
+.report-sheet-root { display: inline-flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.report-sheet-root .report-sent { outline-offset: 2px; }
+
+/* The dialog sits in the DOM wherever its trigger is (a tutor reply, a notice line), so it resets the type it would inherit. */
+.report-sheet {
+  font-size: 1rem; font-weight: 400; line-height: 1.55; text-align: left;
+  padding: 0; border: 0; color: var(--ink); background: var(--bg);
+  width: 100%; max-width: 100%; max-height: 92dvh; margin: auto 0 0; inset-inline: 0;
+  border-radius: 24px 24px 0 0; box-shadow: var(--shadow); overflow-y: auto; overscroll-behavior: contain;
+}
+.report-sheet::backdrop { background: rgb(22 19 13 / 0.55); }
+.report-sheet-body { display: grid; gap: var(--s-3); padding: var(--s-2) var(--s-4) calc(var(--s-5) + env(safe-area-inset-bottom)); }
+.report-sheet-body > * { margin: 0; }
+.report-sheet-handle { justify-self: center; width: 2.5rem; height: 0.3rem; border-radius: var(--r-pill); background: var(--line-strong); }
+.report-sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s-3); }
+.report-sheet-head h2 { margin: var(--s-1) 0 0; font-family: var(--font-display, Georgia, serif); font-weight: 500; font-size: var(--t-xl); line-height: 1.2; }
+.report-sheet-intro { color: var(--ink-2); font-size: var(--t-sm); }
+.report-sheet form { display: grid; gap: var(--s-3); }
+.report-sheet fieldset { border: 0; padding: 0; margin: 0; background: none; display: grid; gap: var(--s-2); }
+.report-sheet legend { font-size: var(--t-sm); padding: 0; margin-bottom: var(--s-2); }
+.report-sheet .choice { align-items: center; min-height: 3.25rem; padding: var(--s-2) var(--s-3); border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.report-sheet .choice input { margin-top: 0; }
+.report-sheet .choice:has(input:checked) { border-color: var(--ink); background: var(--accent-wash); }
+.report-sheet .choice:has(input:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
+.report-sheet .field { margin: 0; }
+.report-sheet .field textarea, .report-sheet .field input { border-radius: 12px; }
+.report-sheet-actions { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1.4fr); gap: var(--s-2); }
+.report-sheet-done { display: grid; gap: var(--s-3); justify-items: start; }
+.report-sheet-done p { margin: 0; color: var(--ink-2); }
+.report-sheet-tick { display: grid; place-items: center; width: 3rem; height: 3rem; border-radius: var(--r-pill); background: var(--ok-wash); color: var(--ok); font-size: 1.4rem; font-weight: 700; }
+
+@media (min-width: 48rem) {
+  .report-sheet { width: min(32rem, calc(100% - 2rem)); margin: auto; border-radius: 22px; max-height: calc(100dvh - 4rem); }
+  .report-sheet-handle { display: none; }
+  .report-sheet-body { padding: var(--s-5); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .report-sheet[open] { animation: sheet-up 0.18s ease-out; }
+  @keyframes sheet-up { from { transform: translateY(1.5rem); opacity: 0.6; } to { transform: none; opacity: 1; } }
+}

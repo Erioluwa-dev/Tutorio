@@ -16,7 +16,7 @@ export function SessionMenu({ children }: { children: ReactNode }) {
         el.querySelector("summary")?.focus();
       }}
     >
-      <summary aria-label="Session options">
+      <summary className="icon-btn" aria-label="Session options">
         <span aria-hidden="true">⋯</span>
       </summary>
       <div className="menu-items">{children}</div>

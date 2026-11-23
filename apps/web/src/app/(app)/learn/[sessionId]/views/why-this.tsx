@@ -41,7 +41,9 @@ export function WhyThis({ stage, learning, why, next }: { stage: string; learnin
       }}
     >
       <summary>
-        <span aria-hidden="true">?</span> Why this step
+        <span className="why-icon" aria-hidden="true">?</span>
+        <span className="why-label">Why this step</span>
+        <span className="why-chevron" aria-hidden="true">⌄</span>
       </summary>
       <dl>
         <div>

@@ -2,6 +2,7 @@
 
 import { useId, useState } from "react";
 import { reportContentAction } from "@/app/actions";
+import { ReportSheet } from "./report-sheet";
 
 /** What is being reported. A tutor reply carries its own text, because replies are not stored. */
 export type ReportTarget =
@@ -20,9 +21,10 @@ const MAX_PART = 300;
 
 /**
  * "Report a mistake" for text Tutorio wrote: a small form that goes to the people who review content (E-014).
- * It never changes grades, progress or what you see next, and the form says so.
+ * It never changes grades, progress or what you see next, and the form says so. It opens in a sheet (V-003).
+ * `label` shortens the trigger (a tutor reply says just "Report"); screen readers still hear what is reported.
  */
-export function ReportMistake({ target }: { target: ReportTarget }) {
+export function ReportMistake({ target, label }: { target: ReportTarget; label?: string }) {
   const id = useId();
   const [reason, setReason] = useState<string>("");
   const [part, setPart] = useState("");
@@ -54,74 +56,81 @@ export function ReportMistake({ target }: { target: ReportTarget }) {
     }
   }
 
-  if (sent) {
-    return (
-      <span role="status" className="report-sent no-print">
-        Thanks. We will take a look. Your progress is not affected.
-      </span>
-    );
-  }
   return (
-    <details className="report-mistake no-print">
-      <summary>Report a mistake</summary>
-      <form onSubmit={(e) => void submit(e)} aria-describedby={`${id}-help`}>
-        <fieldset>
-          <legend>What is the problem?</legend>
-          {REASONS.map((r) => (
-            <label key={r.value} className="choice">
+    <ReportSheet
+      className="report-mistake"
+      trigger={label ?? "Report a mistake"}
+      {...(label !== undefined && { triggerDetail: target.kind === "tutor" ? "a mistake in this reply" : "a mistake" })}
+      title="Report a mistake"
+      intro="A reviewer reads every report."
+      sent={sent}
+      sentNote="Thanks. We will take a look. Your progress is not affected."
+    >
+      {(close) => (
+        <form onSubmit={(e) => void submit(e)} aria-describedby={`${id}-help`}>
+          <fieldset role="radiogroup" aria-labelledby={`${id}-legend`}>
+            <legend id={`${id}-legend`}>What is the problem?</legend>
+            {REASONS.map((r) => (
+              <label key={r.value} className="choice">
+                <input
+                  type="radio"
+                  name={`${id}-reason`}
+                  value={r.value}
+                  required
+                  checked={reason === r.value}
+                  onChange={() => {
+                    setReason(r.value);
+                  }}
+                />
+                {r.label}
+              </label>
+            ))}
+          </fieldset>
+          {target.kind !== "tutor" && (
+            <div className="field">
+              <label htmlFor={`${id}-part`}>Which part? (optional)</label>
               <input
-                type="radio"
-                name={`${id}-reason`}
-                value={r.value}
-                required
-                checked={reason === r.value}
-                onChange={() => {
-                  setReason(r.value);
+                id={`${id}-part`}
+                value={part}
+                maxLength={MAX_PART}
+                onChange={(e) => {
+                  setPart(e.target.value);
                 }}
               />
-              {r.label}
-            </label>
-          ))}
-        </fieldset>
-        {target.kind !== "tutor" && (
+            </div>
+          )}
           <div className="field">
-            <label htmlFor={`${id}-part`}>Which part? (optional)</label>
-            <input
-              id={`${id}-part`}
-              value={part}
-              maxLength={MAX_PART}
+            <label htmlFor={`${id}-note`}>Tell us more (optional)</label>
+            <textarea
+              id={`${id}-note`}
+              value={note}
+              maxLength={MAX_NOTE}
+              rows={3}
               onChange={(e) => {
-                setPart(e.target.value);
+                setNote(e.target.value);
               }}
             />
+            <p id={`${id}-help`} className="help">
+              {note.length} of {MAX_NOTE} characters.
+              {target.kind === "tutor" ? " We will receive this reply and your message." : ""} Reports are read by our team only, and do not change your
+              grade or progress.
+            </p>
           </div>
-        )}
-        <div className="field">
-          <label htmlFor={`${id}-note`}>Tell us more (optional)</label>
-          <textarea
-            id={`${id}-note`}
-            value={note}
-            maxLength={MAX_NOTE}
-            rows={3}
-            onChange={(e) => {
-              setNote(e.target.value);
-            }}
-          />
-          <p id={`${id}-help`} className="help">
-            {note.length} of {MAX_NOTE} characters.
-            {target.kind === "tutor" ? " We will receive this reply and your message." : ""} Reports are read by our team only, and do not change your
-            grade or progress.
-          </p>
-        </div>
-        {error !== null && (
-          <p role="alert" className="error">
-            {error}
-          </p>
-        )}
-        <button type="submit" className="secondary small" disabled={busy || reason === ""}>
-          {busy ? "Sending..." : "Send report"}
-        </button>
-      </form>
-    </details>
+          {error !== null && (
+            <p role="alert" className="error">
+              {error}
+            </p>
+          )}
+          <div className="report-sheet-actions">
+            <button type="button" className="btn btn-secondary" onClick={close}>
+              Cancel
+            </button>
+            <button type="submit" className="btn btn-primary" disabled={busy || reason === ""}>
+              {busy ? "Sending..." : "Send report"}
+            </button>
+          </div>
+        </form>
+      )}
+    </ReportSheet>
   );
 }
