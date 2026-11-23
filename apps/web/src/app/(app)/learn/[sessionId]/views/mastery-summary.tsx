@@ -91,8 +91,8 @@ export function MasterySummary({ view }: { view: MasterySummaryView }) {
         <p>{view.nextAction.reason}</p>
       </section>
       <div className="actions action-bar">
-        <StepButton action={continueAction.bind(null, view.sessionId)} label="Go to the next step" pendingLabel="Loading..." />
-        <Link className="button secondary" href={`/courses/${view.courseId}/concepts/${view.conceptId}`}>
+        <StepButton className="btn btn-primary" action={continueAction.bind(null, view.sessionId)} label="Go to the next step" pendingLabel="Loading..." />
+        <Link className="btn btn-secondary" href={`/courses/${view.courseId}/concepts/${view.conceptId}`}>
           Evidence and notes for {view.conceptName}
         </Link>
       </div>

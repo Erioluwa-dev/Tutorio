@@ -1,0 +1,147 @@
+/* Learning session (V-003). Built on the tokens and button system in globals.css; only session layout lives here.
+   Selectors start at .session-shell so they win over the older session rules in globals.css without !important. */
+
+/* ——— Top bar: leave, where you are, stage, menu; then progress with a step count ——— */
+.session-shell .session-top { padding: var(--s-2) var(--s-4) var(--s-3); }
+.session-shell .session-top-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2) var(--s-3); }
+.session-shell .session-where { flex: 1; min-width: 0; display: grid; }
+.session-shell .session-course { font-size: 0.82rem; font-weight: 600; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.session-shell .session-where h1 { font-size: 1.05rem; line-height: 1.25; }
+.session-shell .session-chips { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); order: 4; flex-basis: 100%; }
+.session-shell .stage-pill { background: var(--surface-3); color: var(--ink); }
+.session-shell .menu > summary { border-color: var(--line-strong); background: var(--surface); }
+.session-shell .menu-items { min-width: min(16rem, calc(100vw - 2rem)); }
+.session-shell .menu-items .step, .session-shell .menu-items > a { width: 100%; }
+.session-shell .session-progress { flex-wrap: nowrap; margin-top: var(--s-2); }
+.session-shell .session-progress > div { flex: 1; min-width: 0; }
+.session-shell .session-progress .meter { height: 0.4rem; border: 0; background: var(--surface-3); margin: 0; }
+.session-shell .session-count { flex: none; font-weight: 600; color: var(--ink-2); font-variant-numeric: tabular-nums; }
+@media (min-width: 48rem) {
+  .session-shell .session-chips { order: 0; flex-basis: auto; }
+  .session-shell .session-where h1 { font-size: 1.15rem; }
+}
+
+/* ——— Stage ——— */
+.session-shell .session-stage > h2:first-child { font-family: var(--font-display, Georgia, serif); font-weight: 500; font-size: var(--t-xl); margin-bottom: var(--s-3); }
+.session-shell .stage-card { border-radius: 16px; }
+.teach-card { position: relative; }
+.teach-card-tools { float: right; margin: 0 0 var(--s-2) var(--s-3); }
+.teach-card-tools:empty { display: none; }
+
+/* Question: a meta row (the slot E-006 fills with source and answer-status chips), then the prompt as the headline. */
+.question-meta { display: flex; flex-wrap: wrap; gap: var(--s-2); list-style: none; padding: 0; margin: 0 0 var(--s-2); }
+.question-meta li { max-width: none; }
+.q-chip { display: inline-flex; align-items: center; border-radius: var(--r-pill); padding: 0.15rem 0.7rem; font-size: 0.8rem; font-weight: 600; background: var(--surface-2); color: var(--ink); border: 1px solid var(--line-strong); }
+.session-shell .question-box { border-radius: 16px; font-family: var(--font-display, Georgia, serif); font-size: 1.2rem; line-height: 1.4; padding: var(--s-4); overflow-wrap: anywhere; }
+.session-shell .question-box pre, .session-shell .question-box code { font-size: 0.9rem; }
+.session-shell .question-box .answer-echo, .session-shell .question-box .muted { font-family: var(--font-sans, system-ui, sans-serif); font-size: 0.95rem; }
+.session-shell .feedback-recap { font-size: 1.05rem; }
+.session-shell form fieldset:not(.segmented) { border-radius: 16px; }
+.session-shell .field textarea, .session-shell .field input { border-radius: 12px; }
+.session-shell .voice-input { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); }
+.session-shell .voice-input button { min-height: 2.75rem; padding: 0.4rem 1rem; font-size: 0.92rem; }
+/* The photo-of-working file picker: the native control, with its button drawn like .btn-secondary. */
+.session-shell .photo-of-working input[type="file"] { font: inherit; font-size: var(--t-sm); color: var(--ink-2); max-width: 100%; }
+.session-shell .photo-of-working input[type="file"]::file-selector-button {
+  font: inherit; font-weight: 600; min-height: 2.75rem; padding: 0.4rem 1rem; margin-right: var(--s-3); cursor: pointer;
+  border: 1px solid var(--line-strong); border-radius: var(--r-pill); background: var(--surface); color: var(--ink);
+}
+.session-shell .photo-of-working input[type="file"]::file-selector-button:hover { background: var(--surface-2); }
+.session-shell .photo-of-working .notice { font-size: var(--t-sm); }
+
+.report-row { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); margin: var(--s-3) 0; }
+.session-shell .ai-notice { gap: var(--s-2) var(--s-3); }
+.session-shell .ai-notice p { flex: 1 1 12rem; }
+
+/* ——— Pinned action bar: primary first, full width; secondaries share the next row on phones ——— */
+@media (max-width: 47.99rem) {
+  .session-shell .action-bar { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-2); }
+  .session-shell .action-bar > :first-child { grid-column: 1 / -1; }
+  .session-shell .action-bar > :only-child, .session-shell .action-bar > :last-child:nth-child(2) { grid-column: 1 / -1; }
+  .session-shell .action-bar > .btn, .session-shell .action-bar > .step, .session-shell .action-bar .step > button { width: 100%; }
+  /* Room so the end of the rail is never left under anything pinned. */
+  .session-shell .session-rail { padding-bottom: var(--s-4); }
+}
+@media (min-width: 48rem) {
+  .hints-jump { display: none; }
+}
+
+/* ——— Hints: every rung visible with its cost; the next rung is the button ——— */
+.session-shell .hints h2 { margin-top: 0; }
+.session-shell .ladder li.next { background: none; padding: 0; display: block; }
+.rung-btn { justify-content: flex-start; text-align: left; gap: var(--s-3); padding: var(--s-2) var(--s-3); min-height: 3.25rem; border-radius: 14px; }
+.rung-btn .rung-dot { flex: none; border-color: var(--ink); color: var(--ink); }
+.rung-text { display: grid; gap: 0.1rem; }
+.rung-label { font-weight: 600; }
+.rung-btn .cost { font-weight: 500; }
+.session-shell .ladder li.costly .rung-btn .cost { color: var(--danger); }
+
+/* ——— Why this step: a full-row disclosure button ——— */
+.session-shell .why > summary { list-style: none; border-radius: var(--r-l); }
+.session-shell .why > summary::-webkit-details-marker { display: none; }
+.session-shell .why > summary:hover { background: var(--surface-2); }
+.why-icon { display: grid; place-items: center; width: 1.6rem; height: 1.6rem; border-radius: 50%; background: var(--surface-3); font-size: 0.85rem; flex: none; }
+.why-label { flex: 1; }
+.why-chevron { flex: none; color: var(--ink-2); transition: transform 0.15s ease; }
+.why[open] .why-chevron { transform: rotate(180deg); }
+
+/* ——— Feedback: the card is tinted by outcome; the words and symbol carry the meaning ——— */
+.feedback-card { border: 1px solid var(--line); border-radius: 16px; padding: var(--s-4); margin: var(--s-3) 0; background: var(--surface); }
+.feedback-card > :first-child { margin-top: 0; }
+.feedback-card > :last-child { margin-bottom: 0; }
+.feedback-card h3 { margin: var(--s-3) 0 var(--s-1); font-size: 1rem; }
+.feedback-card.outcome-correct { background: var(--ok-wash); border-color: var(--ok-line); }
+.feedback-card.outcome-partially_correct { background: var(--warn-wash); border-color: var(--warn-line); }
+.feedback-card.outcome-incorrect { background: var(--danger-wash); border-color: var(--danger-line); }
+.feedback-card .verdict { background: var(--surface); }
+.feedback-card .strength-change { background: var(--surface); }
+.feedback-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s-2); }
+.feedback-card-head .chips { margin: 0; }
+
+/* Working, checked line by line (T-010): symbol + words per line, the first failing line highlighted. */
+.working-steps { border: 1px solid var(--line); border-radius: 16px; background: var(--surface); padding: var(--s-3) var(--s-4); margin: var(--s-3) 0; }
+.working-steps h3 { margin: 0 0 var(--s-2); font-size: var(--t-sm); color: var(--ink-2); }
+.working-steps ol { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--s-1); }
+.working-steps li { display: grid; grid-template-columns: 1.4rem minmax(0, 1fr); gap: 0.1rem var(--s-2); align-items: baseline; padding: var(--s-1) var(--s-2); border-radius: 8px; max-width: none; }
+.working-steps .step-mark { font-weight: 700; text-align: center; }
+.working-steps .step-valid .step-mark { color: var(--ok); }
+.working-steps .step-invalid .step-mark { color: var(--danger); }
+.working-steps .step-unchecked .step-mark { color: var(--ink-2); }
+.working-steps .step-line { display: flex; flex-wrap: wrap; gap: 0 var(--s-2); min-width: 0; }
+.working-steps .step-num { font-size: 0.8rem; font-weight: 600; color: var(--ink-2); }
+.working-steps code { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.95rem; }
+.working-steps .step-verdict { grid-column: 2; font-size: 0.8rem; font-weight: 600; color: var(--ink-2); }
+.working-steps .step-first-bad { background: var(--danger-wash); outline: 1px solid var(--danger-line); }
+.working-steps .step-first-bad .step-verdict { color: var(--danger); }
+.working-steps .step-note { margin: var(--s-2) 0 0; font-weight: 600; color: var(--danger); }
+
+/* ——— Ask the tutor: bubbles, a notice and quiet Report under each reply, suggestion chips, a composer ——— */
+.session-shell .tutor { border-radius: 16px; padding: var(--s-4); display: grid; gap: var(--s-3); }
+.session-shell .tutor > * { margin: 0; }
+.tutor-head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--s-2); }
+.tutor-head h2 { margin: 0; font-family: var(--font-display, Georgia, serif); font-weight: 500; font-size: var(--t-lg); }
+.tutor-head .help { margin: 0; }
+.session-shell .tutor-log { display: grid; gap: var(--s-3); margin: 0; }
+.session-shell .tutor-log li { padding: 0; max-width: none; }
+.tutor-turn { display: grid; gap: var(--s-1); }
+.tutor-turn .bubble { padding: var(--s-2) var(--s-3); line-height: 1.5; overflow-wrap: anywhere; }
+.tutor-turn .bubble > :first-child { margin-top: 0; }
+.tutor-turn .bubble > :last-child { margin-bottom: 0; }
+.tutor-student { justify-items: end; }
+.tutor-student .bubble { max-width: 85%; background: var(--ink); color: var(--on-ink); border-radius: 18px 18px 4px 18px; }
+.tutor-student .bubble .prose { margin: 0; }
+.tutor-reply { justify-items: start; }
+.tutor-reply .bubble { max-width: 92%; background: var(--surface-2); border: 1px solid var(--line); border-radius: 18px 18px 18px 4px; }
+.session-shell .tutor-reply .ai-notice { margin: 0; font-size: 0.8rem; color: var(--ink-2); }
+.tutor-suggestions { display: flex; flex-wrap: wrap; gap: var(--s-2); list-style: none; padding: 0; }
+.tutor-suggestions li { max-width: none; }
+.tutor-composer { display: flex; align-items: flex-end; gap: var(--s-2); }
+.tutor-composer textarea {
+  flex: 1; min-width: 0; font: inherit; min-height: 3rem; padding: 0.7rem 1rem; resize: vertical;
+  border: 1px solid var(--line-strong); border-radius: 22px; background: var(--surface); color: var(--ink);
+}
+.session-shell .tutor-send { width: 3rem; height: 3rem; background: var(--ink); border-color: var(--ink); color: var(--on-ink); }
+.session-shell .tutor-send:where(:not(:disabled)):hover { background: var(--ink-hover); border-color: var(--ink-hover); color: var(--on-ink); }
+
+/* Worked example blank: keep the dashed field readable at 320px. */
+.session-shell .worked-steps { padding-left: 1.2rem; }

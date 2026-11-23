@@ -16,6 +16,7 @@ export function SessionFailed({ message }: { message: string }) {
       <div className="actions">
         <button
           type="button"
+          className="btn btn-primary"
           disabled={pending}
           onClick={() => {
             start(() => {
@@ -25,7 +26,7 @@ export function SessionFailed({ message }: { message: string }) {
         >
           {pending ? "Trying again..." : "Try again"}
         </button>
-        <Link className="button secondary" href="/dashboard">
+        <Link className="btn btn-secondary" href="/dashboard">
           Back to your dashboard
         </Link>
       </div>

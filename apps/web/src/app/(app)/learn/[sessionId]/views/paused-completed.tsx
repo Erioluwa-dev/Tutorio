@@ -11,8 +11,8 @@ export function Paused({ view }: { view: PausedView }) {
       <h2>Session paused</h2>
       <p>Your place is saved. Nothing is lost if you close this page.</p>
       <div className="actions action-bar">
-        <StepButton action={resumeAction.bind(null, view.sessionId)} label="Resume where I stopped" pendingLabel="Resuming..." />
-        <Link className="button secondary" href="/dashboard">
+        <StepButton className="btn btn-primary" action={resumeAction.bind(null, view.sessionId)} label="Resume where I stopped" pendingLabel="Resuming..." />
+        <Link className="btn btn-secondary" href="/dashboard">
           Back to your dashboard
         </Link>
       </div>
@@ -38,13 +38,13 @@ export function Completed({ view }: { view: CompletedView }) {
         ))}
       </ul>
       <div className="actions action-bar">
-        <Link className="button" href={`/learn/${view.sessionId}/summary`}>
+        <Link className="btn btn-primary" href={`/learn/${view.sessionId}/summary`}>
           See what moved
         </Link>
-        <Link className="button secondary" href={`/courses/${view.courseId}`}>
+        <Link className="btn btn-secondary" href={`/courses/${view.courseId}`}>
           Back to the course
         </Link>
-        <Link className="button secondary" href="/dashboard">
+        <Link className="btn btn-secondary" href="/dashboard">
           Dashboard
         </Link>
       </div>

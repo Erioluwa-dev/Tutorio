@@ -63,7 +63,7 @@ export function WorkedExample({ worked }: { worked: WorkedExampleView }) {
           <div className="actions">
             <button
               type="button"
-              className="secondary"
+              className="btn btn-secondary"
               onClick={() => {
                 setRevealed(true);
               }}

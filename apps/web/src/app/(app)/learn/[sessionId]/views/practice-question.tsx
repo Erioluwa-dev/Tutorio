@@ -12,17 +12,15 @@ const PHASES: Record<PracticeQuestionView["phase"], string> = {
 };
 
 export function PracticeQuestion({ view }: { view: PracticeQuestionView }) {
+  const hints = view.allowedActions.includes("request_hint");
   return (
-    <ViewFrame
-      view={view}
-      rail={view.allowedActions.includes("request_hint") ? <Hints key={view.question.id} sessionId={view.sessionId} question={view.question} /> : undefined}
-    >
+    <ViewFrame view={view} rail={hints ? <Hints key={view.question.id} sessionId={view.sessionId} question={view.question} /> : undefined}>
       <h2>{PHASES[view.phase]}</h2>
       {view.ungradedNotice !== null && (
         <div className="panel warn" role="status">
           <p>{view.ungradedNotice}</p>
           {view.allowedActions.includes("continue") && (
-            <StepButton action={continueAction.bind(null, view.sessionId)} label="Continue with another question" pendingLabel="Continuing..." />
+            <StepButton className="btn btn-secondary btn-sm" action={continueAction.bind(null, view.sessionId)} label="Continue with another question" pendingLabel="Continuing..." />
           )}
         </div>
       )}
@@ -30,6 +28,7 @@ export function PracticeQuestion({ view }: { view: PracticeQuestionView }) {
         key={view.question.id}
         sessionId={view.sessionId}
         question={view.question}
+        hintsInRail={hints}
       />
     </ViewFrame>
   );
