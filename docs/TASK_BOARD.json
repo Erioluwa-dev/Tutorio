@@ -1064,7 +1064,7 @@
       "depends_on": [
         "V-001"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Me and the admin review queue"
     },
     {

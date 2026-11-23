@@ -386,7 +386,7 @@ export async function walkthrough(browser: Browser, base: string, outDir: string
       await page.goto(`${base}/admin`, { waitUntil: "networkidle" });
       await page.getByRole("button", { name: /Check recent answers/ }).click();
       await page.waitForSelector("text=questions meet a flag rule");
-      await page.waitForSelector("text=Reported by students");
+      await page.waitForSelector("#admin-list-heading:has-text(\"Question reports\")");
       return { reportListed: (await page.getByText("1 report").count()) > 0 };
     });
 
