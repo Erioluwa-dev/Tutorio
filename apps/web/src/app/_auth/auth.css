@@ -1,0 +1,17 @@
+/* Sign up and sign in. Built on the tokens and button system in globals.css; only page layout lives here. */
+main.auth { max-width: 28rem; display: flex; flex-direction: column; gap: var(--s-5); padding-top: var(--s-4); }
+.auth-head { display: flex; align-items: center; gap: var(--s-3); }
+.auth-brand { font-family: var(--font-display, Georgia, serif); font-size: 1.3rem; font-weight: 600; }
+.auth h1 { font-weight: 600; font-size: 1.9rem; line-height: 1.1; margin: 0; }
+.auth-lede { margin: var(--s-2) 0 0; color: var(--ink-2); }
+
+.auth-switch { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-1); padding: var(--s-1); border-radius: var(--r-pill); background: var(--surface-3); }
+.auth-switch a { display: flex; align-items: center; justify-content: center; min-height: 2.75rem; border-radius: var(--r-pill); font-weight: 600; color: var(--m-unknown-fg); text-decoration: none; }
+.auth-switch a:hover { color: var(--ink); background: var(--surface-2); }
+.auth-switch a[aria-current="page"] { background: var(--ink); color: var(--on-ink); }
+
+.auth form { display: flex; flex-direction: column; gap: var(--s-4); }
+.auth .field { margin: 0; }
+.auth .field input { min-height: 3rem; border-radius: 12px; font-size: 1rem; }
+.auth-notice { margin: 0; padding: var(--s-3); border-radius: 12px; background: var(--surface-2); font-size: var(--t-sm); line-height: 1.45; color: var(--ink); }
+.auth-actions { display: flex; flex-direction: column; gap: var(--s-2); }
