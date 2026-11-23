@@ -10,6 +10,7 @@ import { MaterialItem } from "../../_components/material-item";
 import { Breadcrumbs } from "../../_components/page-chrome";
 import { EnrolToggleForm } from "../../_components/semester-forms";
 import { deleteModuleMaterialAction, uploadModuleMaterialAction } from "./actions";
+import { ModuleSections } from "./_backend/module-sections";
 
 export const dynamic = "force-dynamic";
 // Uploads are read inside the request (extraction, then model calls for scans and photos).
@@ -53,6 +54,8 @@ export default async function ModuleMaterialsPage({ params }: { params: Promise<
           </ul>
         </details>
       )}
+
+      {enrolled && <ModuleSections moduleId={moduleId} userId={session.user.id} />}
 
       {enrolled ? (
         <>

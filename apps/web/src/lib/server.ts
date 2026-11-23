@@ -1,5 +1,5 @@
 import { createDefaultProviders, createGateway, defaultConfig, type Gateway } from "@tutorio/ai";
-import { createDb, type Db } from "@tutorio/db";
+import { createDb, enqueueJob, type Db } from "@tutorio/db";
 import {
   createLearningService,
   createMaterialsService,
@@ -8,15 +8,22 @@ import {
   type ObjectStore,
   type TelemetryErrorHandler,
   createCodeRunner,
+  createJobRunner,
+  createModuleJobHandlers,
+  createModuleService,
   createRunBuffer,
   createWorkingPhotoService,
+  type JobHandler,
   type LearningService,
   type MaterialsService,
+  type ModuleService,
   type RunBuffer,
   type WorkingPhotoService,
 } from "@tutorio/learning";
 import { createAuth, type Auth } from "./auth";
 import { e2eState, isE2E } from "./e2e-mode";
+import { jobHandlers, jobSweeps } from "./jobs";
+import { materialHandlers } from "./material-handlers";
 
 const LEARNING_CURRICULUM = "recursion";
 
@@ -99,6 +106,7 @@ export function getMaterials(): MaterialsService {
     store: lazyObjectStore(),
     now: () => new Date(),
     onTelemetryError,
+    handlers: materialHandlers,
     // Type, size, outcome and timing only; the service never puts content in an event.
     onEvent: (event) => {
       console.info(JSON.stringify(event));
@@ -124,19 +132,26 @@ export function getWorkingPhotos(): WorkingPhotoService {
   return workingPhotos;
 }
 
+let codeRunner: ReturnType<typeof createCodeRunner> | undefined;
+
+/** Python (Pyodide) and C (clang in WebAssembly), each in its own child process; either may be absent. One per process. */
+function getCodeRunner(): ReturnType<typeof createCodeRunner> {
+  // C children are capped (default 2) with a queue, so a burst of student runs cannot exhaust memory.
+  codeRunner ??= createCodeRunner({
+    c: {
+      concurrency: positiveInt("C_SANDBOX_CONCURRENCY", 2),
+      queueTimeoutMs: positiveInt("C_SANDBOX_QUEUE_TIMEOUT_MS", 20_000),
+      compileMs: positiveInt("C_SANDBOX_COMPILE_MS", 10_000),
+      runMs: positiveInt("C_SANDBOX_RUN_MS", 3_000),
+    },
+  });
+  return codeRunner;
+}
+
 export function getLearning(): LearningService {
   if (learning === undefined) {
     const { runs, gateway } = getAi();
-    // Python (Pyodide) and C (clang in WebAssembly), each in its own child process; either may be absent. C children
-    // are capped (default 2) with a queue, so a burst of student runs cannot exhaust memory.
-    const runner = createCodeRunner({
-      c: {
-        concurrency: positiveInt("C_SANDBOX_CONCURRENCY", 2),
-        queueTimeoutMs: positiveInt("C_SANDBOX_QUEUE_TIMEOUT_MS", 20_000),
-        compileMs: positiveInt("C_SANDBOX_COMPILE_MS", 10_000),
-        runMs: positiveInt("C_SANDBOX_RUN_MS", 3_000),
-      },
-    });
+    const runner = getCodeRunner();
     learning = createLearningService({
       db: getDb(),
       gateway,
@@ -151,4 +166,41 @@ export function getLearning(): LearningService {
     });
   }
   return learning;
+}
+
+let modules: { service: ModuleService; jobs: Record<string, JobHandler> } | undefined;
+
+/** Module concept maps and module courses (E-004), with the handlers of the jobs they enqueue. */
+function getModuleParts(): { service: ModuleService; jobs: Record<string, JobHandler> } {
+  if (modules === undefined) {
+    const options = {
+      db: getDb(),
+      gateway: getAi().gateway,
+      learning: getLearning(),
+      jobs: { enqueue: (input: Parameters<typeof enqueueJob>[1]) => enqueueJob(getDb(), input, new Date()) },
+      now: () => new Date(),
+      runs: getAi().runs,
+      onTelemetryError,
+      codeRunner: getCodeRunner(),
+      mathChecker: createMathChecker(getCodeRunner()),
+    };
+    modules = { service: createModuleService(options), jobs: createModuleJobHandlers({ ...options, materials: getMaterials() }) };
+  }
+  return modules;
+}
+
+export function getModules(): ModuleService {
+  return getModuleParts().service;
+}
+
+export function getModuleJobs(): Record<string, JobHandler> {
+  return getModuleParts().jobs;
+}
+
+let jobRunner: ReturnType<typeof createJobRunner> | undefined;
+
+/** The background job runner (D-19): hit by the cron route, and kicked right after work is enqueued. */
+export function getJobRunner(): ReturnType<typeof createJobRunner> {
+  jobRunner ??= createJobRunner({ db: getDb(), now: () => new Date(), handlers: jobHandlers, sweeps: jobSweeps });
+  return jobRunner;
 }
