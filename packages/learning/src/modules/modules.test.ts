@@ -9,7 +9,6 @@ import {
   getModuleCurriculum,
   listModules,
   listModuleConcepts,
-  materialChunk,
   materialChunkConcept,
   materialUpload,
   moduleOfCourse,
