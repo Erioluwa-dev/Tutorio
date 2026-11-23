@@ -201,3 +201,26 @@ export async function listEnrolledUploaders(db: Db, moduleId: string): Promise<s
     .where(and(eq(moduleEnrolment.moduleId, moduleId), eq(materialUpload.status, "ready")));
   return rows.map((r) => r.userId);
 }
+
+/** The student's uploads (all, or one course's or module's) as bare references, for handlers that must run before deletion. */
+export async function listUploadRefs(
+  db: Db,
+  userId: string,
+  owner?: { courseId: string } | { moduleId: string },
+): Promise<{ id: string; kind: MaterialKindName; courseId: string | null; moduleId: string | null }[]> {
+  const ownerFilter =
+    owner === undefined ? undefined : "courseId" in owner ? eq(materialUpload.courseId, owner.courseId) : eq(materialUpload.moduleId, owner.moduleId);
+  return db
+    .select({ id: materialUpload.id, kind: materialUpload.kind, courseId: materialUpload.courseId, moduleId: materialUpload.moduleId })
+    .from(materialUpload)
+    .where(and(eq(materialUpload.userId, userId), ownerFilter));
+}
+
+/** The student's course for a module, if they have one. */
+export async function getModuleCourseId(db: Db, userId: string, moduleId: string): Promise<string | null> {
+  const [row] = await db
+    .select({ courseId: moduleCourse.courseId })
+    .from(moduleCourse)
+    .where(and(eq(moduleCourse.userId, userId), eq(moduleCourse.moduleId, moduleId)));
+  return row?.courseId ?? null;
+}

@@ -13,6 +13,10 @@ import {
   listMaterialStorageKeys,
   listMaterialUploads,
   listOwnedCourseConcepts,
+  listModuleConceptTexts,
+  listUnmappedModuleChunks,
+  listUploadRefs,
+  refreshMappedChunkCounts,
   searchMaterialChunks,
   updateMaterialUpload,
   reserveMaterialUpload,
@@ -25,6 +29,7 @@ import type { RunBuffer } from "../env";
 import { attemptsOf, recordRuns, type TelemetryErrorHandler } from "../run-telemetry";
 import type { LlmGateway } from "../types";
 import { chunkText, CHUNK_LIMITS } from "./chunk";
+import type { MaterialKindHandler } from "./handlers";
 import { cleanText, extractDocx, extractPdf, EXTRACTION_LIMITS, type ExtractFailure } from "./extract";
 import { MAPPING, MATERIAL_LIMITS, STALE_PROCESSING_MS, type MaterialLimits } from "./limits";
 import { validMappings } from "./map";
@@ -81,7 +86,7 @@ export interface NoteSearchHit {
  * The app decides where these go.
  */
 export interface MaterialEvent {
-  event: "material.upload" | "material.delete" | "material.search" | "material.read";
+  event: "material.upload" | "material.delete" | "material.search" | "material.read" | "material.handler";
   mimeType?: string;
   sizeBytes?: number;
   kind?: MaterialKind;
@@ -105,6 +110,8 @@ export interface MaterialsServiceOptions {
   /** The buffer whose `onRun` is wired into the gateway, so failed provider attempts reach agent_run too. */
   runs?: RunBuffer;
   limits?: Partial<MaterialLimits>;
+  /** Per-kind handlers (C-3), called after an upload is ready and before it is deleted. Their failures never fail the upload. */
+  handlers?: readonly MaterialKindHandler[];
   onEvent?: (event: MaterialEvent) => void;
 }
 
@@ -222,6 +229,35 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
     return { mapped: mappedChunks.size, calls };
   }
 
+  const handlersFor = (kind: MaterialKind): readonly MaterialKindHandler[] => (opts.handlers ?? []).filter((h) => h.kinds.includes(kind));
+
+  /** Handlers run one after another; a handler that throws is recorded by code and never fails the upload or its siblings. */
+  async function runOnReady(ready: Parameters<MaterialKindHandler["onReady"]>[0]): Promise<void> {
+    for (const h of handlersFor(ready.upload.kind)) {
+      const started = opts.now().getTime();
+      try {
+        await h.onReady(ready);
+      } catch (error) {
+        emit({ event: "material.handler", kind: ready.upload.kind, outcome: "failed", code: error instanceof Error ? error.name : "error" }, started);
+      }
+    }
+  }
+
+  async function runOnDelete(userId: string, refs: readonly { id: string; kind: MaterialKind; courseId: string | null; moduleId: string | null }[]): Promise<void> {
+    for (const ref of refs) {
+      const owner: MaterialOwner = ref.moduleId !== null ? { moduleId: ref.moduleId } : { courseId: ref.courseId ?? "" };
+      for (const h of handlersFor(ref.kind)) {
+        if (h.onDelete === undefined) continue;
+        const started = opts.now().getTime();
+        try {
+          await h.onDelete({ userId, uploadId: ref.id, owner, kind: ref.kind });
+        } catch (error) {
+          emit({ event: "material.handler", kind: ref.kind, outcome: "failed", code: error instanceof Error ? error.name : "error" }, started);
+        }
+      }
+    }
+  }
+
   /** Reads the file and fills the database. Never throws; the outcome is recorded on the upload. */
   async function process(userId: string, row: MaterialUploadRow, owner: MaterialOwner, mime: MaterialMime, bytes: Uint8Array, started: number): Promise<MaterialView> {
     let calls = 0;
@@ -293,12 +329,12 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
       const chunks = pieces.map((t, position) => ({ id: newId(), position, text: t }));
       await insertMaterialChunks(db, userId, row.id, owner, chunks);
 
-      // A module has no concept map until E-004, so its chunks stay unmapped for now.
-      const concepts = "courseId" in owner ? ((await listOwnedCourseConcepts(db, userId, owner.courseId)) ?? []) : [];
+      // A module's chunks are mapped to its shared concept map when it has one; otherwise they stay unmapped until it is built.
+      const concepts = "courseId" in owner ? ((await listOwnedCourseConcepts(db, userId, owner.courseId)) ?? []) : await listModuleConceptTexts(db, owner.moduleId);
       const mapping = await mapChunks(userId, row.id, chunks, concepts);
       calls += mapping.calls;
 
-      return await finish(
+      const view = await finish(
         {
           status: "ready",
           extraction,
@@ -308,6 +344,8 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
         },
         { extraction, chunks: chunks.length, mapped: mapping.mapped },
       );
+      await runOnReady({ userId, owner, upload: view, chunks });
+      return view;
     } catch (error) {
       // Only the error's name: messages from parsers can quote the document.
       return await finish({ status: "failed", noteCode: "processing_failed" }, { code: error instanceof Error ? error.name : "error" });
@@ -395,6 +433,7 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
       emit({ event: "material.delete", mimeType: row.mimeType, sizeBytes: row.sizeBytes, outcome: "failed", code: "storage_unavailable" }, started);
       return fail("storage_unavailable");
     }
+    await runOnDelete(userId, [{ id: row.id, kind: row.kind, courseId: row.courseId, moduleId: row.moduleId }]);
     await deleteMaterialUpload(db, userId, uploadId);
     emit({ event: "material.delete", mimeType: row.mimeType, sizeBytes: row.sizeBytes, outcome: "ok" }, started);
     return ok(null);
@@ -407,12 +446,28 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
   async function deleteAll(userId: string, owner?: MaterialOwner): Promise<number> {
     const keys = await listMaterialStorageKeys(db, userId, owner);
     for (const key of keys) await store.delete(key);
+    await runOnDelete(userId, await listUploadRefs(db, userId, owner));
     await deleteMaterialUploads(db, userId, owner);
     return keys.length;
   }
   const deleteAllMaterials = (userId: string, courseId?: string): Promise<number> => deleteAll(userId, courseId === undefined ? undefined : { courseId });
   /** The same for one module (for example when a student leaves it and asks for their files to go). */
   const deleteAllModuleMaterials = (userId: string, moduleId: string): Promise<number> => deleteAll(userId, { moduleId });
+
+  /**
+   * Links the student's unlinked passages in a module to the module's concept map (the `module.map_chunks` job).
+   * Does nothing until the module has a map. Returns how many passages were linked.
+   */
+  async function mapModuleChunks(userId: string, moduleId: string): Promise<{ mapped: number; calls: number }> {
+    if (!(await isEnrolledInModule(db, userId, moduleId))) return { mapped: 0, calls: 0 };
+    const concepts = await listModuleConceptTexts(db, moduleId);
+    if (concepts.length === 0) return { mapped: 0, calls: 0 };
+    const chunks = await listUnmappedModuleChunks(db, userId, moduleId, MAPPING.maxCalls * MAPPING.chunksPerCall);
+    if (chunks.length === 0) return { mapped: 0, calls: 0 };
+    const result = await mapChunks(userId, `module:${moduleId}`, chunks, concepts);
+    await refreshMappedChunkCounts(db, userId, moduleId);
+    return result;
+  }
 
   /** Whether the student is enrolled in the module (the only thing that lets them add files). */
   const isEnrolled = (userId: string, moduleId: string): Promise<boolean> => isEnrolledInModule(db, userId, moduleId);
@@ -479,6 +534,7 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
     deleteMaterial,
     deleteAllMaterials,
     deleteAllModuleMaterials,
+    mapModuleChunks,
     readMaterialFile,
     searchMyNotes,
     searchModuleNotes,

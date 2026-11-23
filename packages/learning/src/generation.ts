@@ -241,7 +241,7 @@ function cleanConcepts(plan: PlannerOutput["result"]): PlannedConcept[] {
   return out.map((c) => ({ ...c, prerequisite_keys: c.prerequisite_keys.map((k) => renamed.get(k) ?? kebab(k)) }));
 }
 
-interface CourseContext {
+export interface CourseContext {
   domain: Taught;
   topic: string;
   goal: string;
@@ -262,6 +262,20 @@ const NEW_COURSE: Rounds = {
     kept.filter((q) => q.is_transfer && q.kind !== "free_text").length >= MIN_TRANSFER,
   existing: [],
 };
+
+/**
+ * Writes and verifies the first questions of one concept of a module's map (E-004): the examiner, template and solver
+ * path of a new course, with its thresholds (3 practice, 1 transfer). Null when the concept cannot reach them.
+ */
+export function generateConceptQuestions(
+  env: Env,
+  scope: Scope,
+  ctx: CourseContext,
+  all: readonly PlannedConcept[],
+  concept: PlannedConcept,
+): Promise<QuestionDraft[] | null> {
+  return verifiedQuestions(env, scope, ctx, all, concept, NEW_COURSE);
+}
 
 /**
  * Examiner rounds for one concept. Each draft must pass structural checks and, if it has a key, agree with an
