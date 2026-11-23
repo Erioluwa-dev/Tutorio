@@ -21,3 +21,4 @@ export * from "./progression";
 export * from "./material-kind";
 export * from "./ai-notice";
 export * from "./key-status";
+export * from "./past-paper";
