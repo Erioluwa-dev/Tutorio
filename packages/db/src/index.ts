@@ -23,3 +23,5 @@ export * from "./repo/module-map";
 export * from "./schema/past-questions";
 export * from "./repo/keys";
 export * from "./repo/past-questions";
+export * from "./schema/key-jobs";
+export * from "./repo/key-jobs";
