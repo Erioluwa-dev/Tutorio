@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Review queue</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&amp;family=Instrument+Sans:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#1530c4}a:hover{color:#16130d}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:8px;min-height:44px;padding:0 18px;border-radius:999px;font:inherit;font-weight:600;font-size:15px;text-decoration:none;box-sizing:border-box;cursor:pointer;border:1px solid transparent}
+.btn-primary{background:#16130d;color:#faf8f2}.btn-primary:hover{background:#2d2920;color:#faf8f2}
+.btn-secondary{background:#fff;color:#16130d;border-color:#8a8577}.btn-secondary:hover{background:#f2eee2;color:#16130d}
+.btn-danger{background:#fff;color:#a3001b;border-color:#e2a3a3}.btn-danger:hover{background:#fdecec;color:#a3001b}
+.nav-a{display:flex;align-items:center;min-height:44px;padding:0 12px;border-radius:12px;text-decoration:none;font-weight:600;font-size:14px;color:#3f3b33}
+.nav-a:hover{background:#f2eee2;color:#16130d}
+.ev{background:#fff;border:1px solid #e4ddcc;border-radius:14px;padding:12px 14px;display:flex;flex-direction:column;gap:4px}
+</style>
+</helmet>
+<div style="width: 100%; min-height: 900px; box-sizing: border-box; background: #faf8f2; color: #16130d; font-family: 'Instrument Sans', system-ui, sans-serif">
+
+  <header style="display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding: 16px 24px; border-bottom: 1px solid #e4ddcc; background: #fff">
+    <div style="display: flex; align-items: baseline; gap: 12px">
+      <span style="font-family: Fraunces, Georgia, serif; font-size: 22px; font-weight: 600">Tutorio</span>
+      <span style="font-size: 14px; font-weight: 600; color: #57534a">Reviewer</span>
+    </div>
+    <a href="Me.dc.html" class="btn btn-secondary">Back to student view</a>
+  </header>
+
+  <div style="display: flex; flex-wrap: wrap; gap: 24px; max-width: 1320px; margin: 0 auto; padding: 24px">
+
+    <nav aria-label="Review" style="flex: 1 1 200px; max-width: 240px; display: flex; flex-direction: column; gap: 4px">
+      <a href="ReviewQueue.dc.html" class="nav-a" aria-current="page" style="background: #12291c; color: #f5f1e6">Answers to check · 12</a>
+      <a href="ReviewQueue.dc.html" class="nav-a">Reported mistakes · 5</a>
+      <a href="ReviewQueue.dc.html" class="nav-a">Retired questions</a>
+      <a href="ReviewQueue.dc.html" class="nav-a">Teachers</a>
+    </nav>
+
+    <section aria-labelledby="queue" style="flex: 1 1 320px; max-width: 380px; display: flex; flex-direction: column; gap: 10px; min-width: 0">
+      <h1 id="queue" style="margin: 0; font-family: Fraunces, Georgia, serif; font-size: 26px; font-weight: 600">Answers to check</h1>
+      <p style="margin: 0; font-size: 14px; color: #57534a">Sorted by how many students each one affects.</p>
+      <ul style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px">
+        <sc-for list="{{items}}" as="it" hint-placeholder-count="3">
+          <li>
+            <button type="button" onClick="{{it.pick}}" aria-pressed="{{it.pressed}}" style="{{it.style}}">
+              <span style="display: flex; justify-content: space-between; gap: 8px; align-items: center">
+                <span style="font-size: 13px; font-weight: 600">{{it.source}}</span>
+                <span style="{{it.chip}}">{{it.statusLabel}}</span>
+              </span>
+              <span style="display: block; font-size: 14px; line-height: 1.4; margin-top: 4px">{{it.prompt}}</span>
+              <span style="display: block; font-size: 12px; color: #57534a; margin-top: 4px">{{it.affected}}</span>
+            </button>
+          </li>
+        </sc-for>
+      </ul>
+    </section>
+
+    <section aria-labelledby="detail" style="flex: 999 1 460px; min-width: 0; display: flex; flex-direction: column; gap: 14px">
+      <div style="background: #fff; border: 1px solid #e4ddcc; border-radius: 18px; padding: 18px; display: flex; flex-direction: column; gap: 8px">
+        <span style="font-size: 13px; font-weight: 600; color: #57534a">{{cur.source}}</span>
+        <h2 id="detail" style="margin: 0; font-family: Fraunces, Georgia, serif; font-size: 22px; line-height: 1.3; font-weight: 600">{{cur.prompt}}</h2>
+      </div>
+
+      <h3 style="margin: 0; font-size: 15px; font-weight: 600">Evidence</h3>
+      <div style="display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 10px">
+        <sc-for list="{{cur.evidence}}" as="e" hint-placeholder-count="3">
+          <div class="ev">
+            <span style="font-size: 12px; font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: #57534a">{{e.who}}</span>
+            <span style="font-size: 15px; font-weight: 600; white-space: pre-line">{{e.answer}}</span>
+            <span style="font-size: 13px; color: #57534a">{{e.note}}</span>
+          </div>
+        </sc-for>
+      </div>
+
+      <div style="background: #fff; border: 1px solid #e4ddcc; border-radius: 18px; padding: 16px 18px; display: flex; flex-direction: column; gap: 12px">
+        <div style="display: flex; flex-direction: column; gap: 6px">
+          <label for="key" style="font-size: 14px; font-weight: 600">Answer key or marking points</label>
+          <textarea id="key" rows="3" style="font: inherit; font-size: 15px; border: 1px solid #8a8577; border-radius: 12px; padding: 10px 12px; resize: vertical; background: #faf8f2; color: #16130d">{{cur.key}}</textarea>
+        </div>
+        <sc-if value="{{decided}}" hint-placeholder-val="{{ false }}">
+          <p role="status" style="margin: 0; font-size: 14px; font-weight: 600; color: #0f5a1c; background: #e6f4e4; border-radius: 12px; padding: 10px 12px">{{decision}} Affected students' attempts will be re-marked.</p>
+        </sc-if>
+        <div style="display: flex; gap: 8px; flex-wrap: wrap">
+          <button type="button" onClick="{{verify}}" class="btn btn-primary">Verify this answer</button>
+          <button type="button" onClick="{{dispute}}" class="btn btn-secondary">Keep as disputed</button>
+          <button type="button" onClick="{{retire}}" class="btn btn-danger">Retire question</button>
+        </div>
+      </div>
+    </section>
+  </div>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":1280,"height":900}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { sel: 0, decisions: {} };
+  }
+  renderVals() {
+    const data = [
+      {
+        source: 'MTH101 · 2022 Q4(a) · 3 marks', status: 'disputed', affected: '23 students attempted it',
+        prompt: 'If n(A) = 12, n(B) = 9 and n(A ∩ B) = 4, find n(A ∪ B).',
+        key: '17',
+        evidence: [
+          { who: 'Solve 1 (provider A)', answer: '17', note: '12 + 9 − 4' },
+          { who: 'Solve 2 (provider B)', answer: '21', note: 'Added without the overlap' },
+          { who: 'AI reviewer', answer: 'Supports 17', note: 'Matches the inclusion–exclusion rule in Week 1 notes' },
+        ],
+      },
+      {
+        source: 'MTH101 · 2022 Q2(b) · 6 marks', status: 'proposed', affected: '9 students attempted it',
+        prompt: 'Prove by induction that 1 + 3 + 5 + … + (2n − 1) = n².',
+        key: '1 mark: base case n = 1\n2 marks: assume true for n = k\n2 marks: show for k + 1\n1 mark: conclusion',
+        evidence: [
+          { who: 'AI reviewer', answer: '4 marking points', note: 'Drafted from the notes; needs a person' },
+          { who: 'Mark scheme', answer: 'None uploaded', note: 'Essay-type questions need a human or a mark scheme' },
+        ],
+      },
+      {
+        source: 'COS101 · 2021 Q12 · MCQ', status: 'proposed', affected: '41 students attempted it',
+        prompt: 'Which generation of computers introduced integrated circuits?',
+        key: 'C. Third generation',
+        evidence: [
+          { who: 'Solve 1 (provider A)', answer: 'C', note: 'Third generation' },
+          { who: 'Course material', answer: 'Lecture 2, slide 14', note: 'Cited passage agrees' },
+          { who: 'Student report', answer: '1 report', note: '“Our lecturer said second”' },
+        ],
+      },
+    ];
+    const chipFor = {
+      disputed: 'font-size: 11px; font-weight: 600; border-radius: 999px; padding: 2px 8px; white-space: nowrap; background: #fdecec; color: #a3001b; border: 1px solid #e2a3a3;',
+      proposed: 'font-size: 11px; font-weight: 600; border-radius: 999px; padding: 2px 8px; white-space: nowrap; background: #fff4d6; color: #6b4a00; border: 1px solid #e3c36a;',
+      verified: 'font-size: 11px; font-weight: 600; border-radius: 999px; padding: 2px 8px; white-space: nowrap; background: #e6f4e4; color: #0f5a1c; border: 1px solid #9bc79b;',
+      retired: 'font-size: 11px; font-weight: 600; border-radius: 999px; padding: 2px 8px; white-space: nowrap; background: #f2eee2; color: #3f3b33; border: 1px solid #8a8577;',
+    };
+    const labels = { disputed: 'Disputed', proposed: 'Proposed', verified: 'Verified', retired: 'Retired' };
+    const base = 'font: inherit; display: block; width: 100%; text-align: left; padding: 12px 14px; border-radius: 14px; cursor: pointer; box-sizing: border-box; color: #16130d;';
+    const d = this.state.decisions;
+    const items = data.map((x, i) => {
+      const status = d[i] || x.status;
+      const on = i === this.state.sel;
+      return {
+        ...x,
+        statusLabel: labels[status],
+        chip: chipFor[status],
+        pressed: on ? 'true' : 'false',
+        style: base + (on ? ' background: #ffffff; border: 2px solid #16130d;' : ' background: #ffffff; border: 1px solid #e4ddcc;'),
+        pick: () => this.setState({ sel: i }),
+      };
+    });
+    const sel = this.state.sel;
+    const set = (s) => () => this.setState({ decisions: { ...d, [sel]: s } });
+    const msg = { verified: 'Marked as verified.', disputed: 'Kept as disputed.', retired: 'Question retired.' };
+    return {
+      items,
+      cur: data[sel],
+      decided: !!d[sel],
+      decision: msg[d[sel]] || '',
+      verify: set('verified'),
+      dispute: set('disputed'),
+      retire: set('retired'),
+    };
+  }
+}
+</script>
+</body>
+</html>

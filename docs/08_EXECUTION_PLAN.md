@@ -376,6 +376,21 @@ CSC106 in Python and C: the student chooses a language; code questions exist in 
 ### E-022
 CSC104 web: SQL questions run in SQLite inside the sandbox; JavaScript questions run in their own sandbox under the G-010 limits; HTML, CSS and PHP questions are keyed by grounding and agreement.
 
+## Phase 3h — Frontend redesign (semester-first)
+Plan and rules in `13_FRONTEND_REDESIGN.md`; reference screens in `docs/design/semester-redesign/`. V-001 first, then V-002 to V-004 in parallel. Presentation only: grading, mastery, quotas and access rules do not change, and no screen shows data the backend does not provide.
+
+### V-001
+Design system and app shell: the button system (primary, accent, secondary, quiet, row) and highlight card in `globals.css`, a phone bottom tab bar (Today, Semester, Review, Me) and top bar on wide screens, the landing page, sign-up and sign-in restyled to the design. No text links for actions.
+
+### V-002
+Semester screens: Today (`/dashboard`) with a "Start here" card driven by the existing next action, today's due reviews and enrolled courses; first-visit semester picker; My semester; the course page; and materials upload with the type tiles. Page styles in their own CSS file.
+
+### V-003
+Learning screens: teaching, practice, feedback (working checked line by line), the tutor chat, "Report a mistake" as a bottom sheet, and study notes restyled to the design, with the AI notice placement from E-014. Page styles in their own CSS file.
+
+### V-004
+Me and the admin review queue: `/settings` becomes "Me" (progress per course and settings); `/admin` becomes a desktop review queue over question reports, content reports and flags, with the existing decisions. Page styles in their own CSS file.
+
 ## Phase 4 — Scout: focused implementation support
 
 ### H-006

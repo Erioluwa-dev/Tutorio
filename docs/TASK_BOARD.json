@@ -1030,6 +1030,44 @@
       "title": "CSC104 web: SQL and JavaScript in the sandbox"
     },
     {
+      "id": "V-001",
+      "owner": "builder",
+      "phase": 3.97,
+      "depends_on": [],
+      "status": "todo",
+      "title": "Design system and app shell (semester-first)"
+    },
+    {
+      "id": "V-002",
+      "owner": "builder",
+      "phase": 3.97,
+      "depends_on": [
+        "V-001"
+      ],
+      "status": "todo",
+      "title": "Semester screens: Today, My semester, course page, upload"
+    },
+    {
+      "id": "V-003",
+      "owner": "builder",
+      "phase": 3.97,
+      "depends_on": [
+        "V-001"
+      ],
+      "status": "todo",
+      "title": "Learning screens: teaching, practice, feedback, tutor, report, notes"
+    },
+    {
+      "id": "V-004",
+      "owner": "builder",
+      "phase": 3.97,
+      "depends_on": [
+        "V-001"
+      ],
+      "status": "todo",
+      "title": "Me and the admin review queue"
+    },
+    {
       "id": "H-006",
       "owner": "scout",
       "phase": 4,

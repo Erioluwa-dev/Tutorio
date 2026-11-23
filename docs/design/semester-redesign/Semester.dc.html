@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>My semester</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&amp;family=Instrument+Sans:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#1530c4}a:hover{color:#16130d}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 20px;border-radius:999px;font:inherit;font-weight:600;font-size:15px;text-decoration:none;box-sizing:border-box;cursor:pointer;border:1px solid transparent}
+.btn-primary{background:#16130d;color:#faf8f2}.btn-primary:hover{background:#2d2920;color:#faf8f2}
+.btn-sm{min-height:44px;padding:0 14px;font-size:14px}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #faf8f2; color: #16130d; font-family: 'Instrument Sans', system-ui, sans-serif; display: flex; flex-direction: column; overflow: hidden">
+
+  <main style="flex: 1; display: flex; flex-direction: column; gap: 12px; padding: 18px 20px 12px; overflow: hidden">
+    <div>
+      <p style="margin: 0; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #57534a">UNILAG · Computer Science · 100 level</p>
+      <h1 style="margin: 4px 0 0; font-family: Fraunces, Georgia, serif; font-size: 28px; line-height: 1.1; font-weight: 600">My semester</h1>
+    </div>
+
+    <section aria-label="Summary" style="background: #12291c; color: #f5f1e6; border-radius: 18px; padding: 12px 14px; display: flex; align-items: center; gap: 12px">
+      <div style="flex: 1">
+        <span aria-live="polite" style="display: block; font-family: Fraunces, Georgia, serif; font-size: 26px; font-weight: 600">{{units}} units</span>
+        <span style="display: block; font-size: 13px; color: #d9d4c6">{{count}} of 8 courses enrolled</span>
+      </div>
+      <button type="button" onClick="{{enrolAll}}" class="btn btn-sm" style="background: #c8f169; color: #12291c">Enrol in all compulsory</button>
+    </section>
+
+    <ul aria-label="First semester courses" style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px">
+      <sc-for list="{{courses}}" as="c" hint-placeholder-count="8">
+        <li style="background: #fff; border: 1px solid #e4ddcc; border-radius: 14px; padding: 8px 8px 8px 12px; display: flex; align-items: center; gap: 10px; min-height: 60px; box-sizing: border-box">
+          <span style="flex: 1; min-width: 0">
+            <span style="display: block; font-size: 14px; font-weight: 600">{{c.code}} <span style="font-weight: 500; color: #57534a">· {{c.units}} {{c.unitWord}} · {{c.kind}}</span></span>
+            <span style="display: block; font-size: 13px; color: #3f3b33; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{{c.title}}</span>
+          </span>
+          <button type="button" onClick="{{c.toggle}}" aria-pressed="{{c.pressed}}" aria-label="{{c.label}}" style="{{c.btnStyle}}">{{c.btnText}}</button>
+        </li>
+      </sc-for>
+    </ul>
+
+    <a href="Main.dc.html" class="btn btn-primary">See today's plan</a>
+  </main>
+
+  <dc-import name="TabBar" active="semester" hint-size="100%,72px"></dc-import>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { on: { GST111: true, MTH101: true, PHY101: true, STA111: true, COS101: true, 'LAG-CSC103': true } };
+  }
+  renderVals() {
+    const list = [
+      { code: 'GST111', title: 'Use of English and Library', units: 2, kind: 'Compulsory' },
+      { code: 'MTH101', title: 'Elementary Mathematics I', units: 2, kind: 'Compulsory' },
+      { code: 'PHY101', title: 'General Physics I (Mechanics)', units: 2, kind: 'Compulsory' },
+      { code: 'PHY107', title: 'General Practical Physics I', units: 1, kind: 'Compulsory' },
+      { code: 'STA111', title: 'Descriptive Statistics', units: 3, kind: 'Compulsory' },
+      { code: 'COS101', title: 'Introduction to Computing Sciences', units: 3, kind: 'Compulsory' },
+      { code: 'LAG-CSC103', title: 'Fundamentals of Programming (C)', units: 3, kind: 'Compulsory' },
+      { code: 'LAG-CYB105', title: 'Data Analysis with SPSS', units: 2, kind: 'Elective' },
+    ];
+    const on = this.state.on;
+    const base = 'font: inherit; font-size: 14px; font-weight: 600; border-radius: 999px; min-height: 44px; min-width: 96px; padding: 0 14px; cursor: pointer;';
+    const courses = list.map((c) => {
+      const enrolled = !!on[c.code];
+      return {
+        ...c,
+        unitWord: c.units === 1 ? 'unit' : 'units',
+        pressed: enrolled ? 'true' : 'false',
+        label: (enrolled ? 'Unenrol from ' : 'Enrol in ') + c.code,
+        btnText: enrolled ? 'Enrolled' : 'Enrol',
+        btnStyle: base + (enrolled ? ' background: #e6f4e4; color: #0f5a1c; border: 1px solid #9bc79b;' : ' background: #16130d; color: #faf8f2; border: 1px solid #16130d;'),
+        toggle: () => this.setState({ on: { ...on, [c.code]: !enrolled } }),
+      };
+    });
+    const chosen = list.filter((c) => on[c.code]);
+    return {
+      courses,
+      count: chosen.length,
+      units: chosen.reduce((n, c) => n + c.units, 0),
+      enrolAll: () => {
+        const next = { ...on };
+        list.forEach((c) => { if (c.kind === 'Compulsory') next[c.code] = true; });
+        this.setState({ on: next });
+      },
+    };
+  }
+}
+</script>
+</body>
+</html>
