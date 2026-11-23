@@ -149,8 +149,10 @@ export async function walkthrough(browser: Browser, base: string, outDir: string
       await click(/Create account|Sign up/);
       await page.waitForURL(/\/dashboard/, { timeout: 30_000 });
     });
-    await step("Dashboard, first run (empty state with the start-course form)", "dashboard-first-run", async () => {
-      await page.waitForSelector("text=Start learning something new");
+    await step("Today, first run (Start here points at the semester; a topic course is a secondary action)", "dashboard-first-run", async () => {
+      await page.waitForSelector("text=Set up your semester");
+      await page.getByRole("link", { name: "Start a new course" }).first().click();
+      await page.waitForURL(/\/courses\/new$/);
     });
 
     // ---- 2. start-course states: generating, refused, failed, limited
@@ -324,11 +326,11 @@ export async function walkthrough(browser: Browser, base: string, outDir: string
     });
     await step("Dashboard: next-best action, courses, weak areas, activity", "dashboard", async () => {
       await page.goto(`${base}/dashboard`, { waitUntil: "networkidle" });
-      await page.waitForSelector("text=Best next step");
+      await page.waitForSelector("text=Start here");
     });
     let courseHref = "";
     await step("Course detail: progress, queue, concepts", "course-detail", async () => {
-      await page.getByRole("link", { name: "Recursion", exact: true }).first().click();
+      await page.getByRole("link", { name: /^Recursion/ }).first().click();
       await page.waitForURL(/\/courses\/[^/]+$/);
       await page.waitForSelector("text=Your path");
       courseHref = new URL(page.url()).pathname;
@@ -354,7 +356,7 @@ export async function walkthrough(browser: Browser, base: string, outDir: string
       const status = await age(8);
       if (status !== 200) throw new Error(`could not age the history: HTTP ${String(status)}`);
       await page.goto(`${base}/dashboard`, { waitUntil: "networkidle" });
-      await page.waitForSelector("text=Reviews due");
+      await page.waitForSelector("text=/reviews? due/");
       await page.getByRole("button", { name: /Start review/ }).first().waitFor({ state: "visible" });
     });
     await step("Review hub", "review-hub", async () => {
@@ -384,7 +386,7 @@ export async function walkthrough(browser: Browser, base: string, outDir: string
       await page.goto(`${base}/admin`, { waitUntil: "networkidle" });
       await page.getByRole("button", { name: /Check recent answers/ }).click();
       await page.waitForSelector("text=questions meet a flag rule");
-      await page.waitForSelector("text=Reported by students");
+      await page.waitForSelector("#admin-list-heading:has-text(\"Question reports\")");
       return { reportListed: (await page.getByText("1 report").count()) > 0 };
     });
 

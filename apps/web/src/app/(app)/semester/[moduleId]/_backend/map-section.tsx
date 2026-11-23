@@ -13,7 +13,7 @@ export async function ModuleMapSection({ moduleId, userId, title }: { moduleId: 
   const map = result.value;
 
   return (
-    <section aria-labelledby="course-map-heading" data-testid="course-map">
+    <div data-testid="course-map">
       <h2 id="course-map-heading">Course map</h2>
       {map.status === "refused" && map.refusal !== null && (
         <p role="status" data-testid="map-refused">
@@ -59,6 +59,6 @@ export async function ModuleMapSection({ moduleId, userId, title }: { moduleId: 
           </ol>
         </>
       )}
-    </section>
+    </div>
   );
 }
