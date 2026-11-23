@@ -976,7 +976,7 @@
       "depends_on": [
         "E-007"
       ],
-      "status": "todo",
+      "status": "awaiting_human_review",
       "title": "Rubric grading evaluation against human marks"
     },
     {
