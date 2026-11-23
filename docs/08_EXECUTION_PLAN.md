@@ -308,7 +308,7 @@ The tutor prompt lists the concept's catalogued mistakes and may name one the le
 ---
 
 ## Phase 3g — Study materials, past questions and exam prep
-Plan and rules in `12_MATERIALS_AND_EXAM_PREP.md`; decisions D-9 to D-11. First target: UNILAG Computer Science 100 level, both semesters, first semester built first. Pilots: MTH101, LAG-CSC103, COS101, GST111. Run Q-001 and Q-002 before or alongside wave 1.
+Plan and rules in `12_MATERIALS_AND_EXAM_PREP.md`; decisions D-9 to D-11. Build plan for the remaining tasks, with contracts, file ownership, waves and decisions D-12 to D-33: `14_PHASE_3G_BUILD_PLAN.md`. First target: UNILAG Computer Science 100 level, both semesters, first semester built first. Pilots: MTH101, LAG-CSC103, COS101, GST111. Run Q-001 and Q-002 before or alongside wave 1.
 
 ### E-001
 Record D-9 (modules grounded in materials), D-10 (answer status and re-grading) and D-11 (assignment modes) in `02_SYSTEM_ARCHITECTURE.md`, with the plan in `12_MATERIALS_AND_EXAM_PREP.md`. Done with this plan.
@@ -390,6 +390,27 @@ Learning screens: teaching, practice, feedback (working checked line by line), t
 
 ### V-004
 Me and the admin review queue: `/settings` becomes "Me" (progress per course and settings); `/admin` becomes a desktop review queue over question reports, content reports and flags, with the existing decisions. Page styles in their own CSS file.
+
+### V-005
+Past paper screen: extracted questions with answer status, check-the-split, sharing switch. Built by a frontend agent after E-005 merges, to the reference screen in `docs/design/semester-redesign/` and the rules in `13_FRONTEND_REDESIGN.md`.
+
+### V-006
+Assignment screen: Guided and Help modes. Built by a frontend agent after E-013 merges, to the reference screen in `docs/design/semester-redesign/` and the rules in `13_FRONTEND_REDESIGN.md`.
+
+### V-007
+Exams hub: exam dates, readiness and mock entry. Built by a frontend agent after E-020 merges, to the reference screen in `docs/design/semester-redesign/` and the rules in `13_FRONTEND_REDESIGN.md`.
+
+### V-008
+Mock CBT screen: timer, options, flags and question grid. Built by a frontend agent after E-015 merges, to the reference screen in `docs/design/semester-redesign/` and the rules in `13_FRONTEND_REDESIGN.md`.
+
+### V-009
+Mock results screen: score, readiness by topic and plan. Built by a frontend agent after E-015 merges, to the reference screen in `docs/design/semester-redesign/` and the rules in `13_FRONTEND_REDESIGN.md`.
+
+### V-010
+Reviewer evidence view in the admin review queue. Built by a frontend agent after E-008 merges, to the reference screen in `docs/design/semester-redesign/` and the rules in `13_FRONTEND_REDESIGN.md`.
+
+### V-011
+Today "Start here" by exam priority, and the course page's most-tested list and readiness. Built by a frontend agent after E-011 merges, to the reference screen in `docs/design/semester-redesign/` and the rules in `13_FRONTEND_REDESIGN.md`.
 
 ## Phase 4 — Scout: focused implementation support
 
