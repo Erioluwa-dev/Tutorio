@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { isAdmin } from "@/lib/admin";
 import { getAuth } from "@/lib/server";
 import { AppBar } from "./_components/app-bar";
+import { TabBar } from "./_components/app-nav";
 
 export const dynamic = "force-dynamic";
 
@@ -17,6 +18,7 @@ export default async function AppLayout({ children }: { children: ReactNode }) {
       <main id="main" tabIndex={-1}>
         {children}
       </main>
+      <TabBar />
     </>
   );
 }
