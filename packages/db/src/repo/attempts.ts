@@ -3,6 +3,7 @@ import { keyCountsForMastery, type AttemptOutcome, type MasteryAttempt, type Wor
 import type { Db } from "../client";
 import { attempt, hintEvent, learningSession, question } from "../schema";
 import { pastQuestion } from "../schema/past-questions";
+import { EXTRACTED_SOURCES } from "./curriculum";
 import { newId } from "./ids";
 
 export interface AttemptInput {
@@ -53,6 +54,9 @@ export async function recordAttempt(db: Db, userId: string, input: AttemptInput)
  * Oldest first, shaped for core computeMastery (the evidence contract, E-006): the re-graded outcome replaces the
  * original when set; a mock attempt counts as a transfer item; `key_counts` is false when the question's current key
  * does not count for mastery or the attempt was voided. Legacy questions (no key status) are exactly as before.
+ *
+ * `verification_tier` describes how a generated question's key was checked (D-8); extracted past and assignment
+ * items are governed by their key status instead (D-15), so their tier (always `unverified`) is not passed on.
  */
 export async function listMasteryAttempts(db: Db, userId: string, conceptId: string): Promise<MasteryAttempt[]> {
   const rows = await db
@@ -66,6 +70,7 @@ export async function listMasteryAttempts(db: Db, userId: string, conceptId: str
       variantGroup: question.variantGroup,
       isTransfer: question.isTransfer,
       verificationTier: question.verificationTier,
+      source: question.source,
       keyStatus: question.keyStatus,
       keyClass: pastQuestion.keyClass,
       createdAt: attempt.createdAt,
@@ -80,13 +85,14 @@ export async function listMasteryAttempts(db: Db, userId: string, conceptId: str
     .orderBy(asc(attempt.createdAt), asc(attempt.id));
   return rows.map((r) => {
     const keyCounts = r.voidedAt === null && keyCountsForMastery(r.keyStatus, r.keyClass);
+    const extracted = (EXTRACTED_SOURCES as readonly string[]).includes(r.source);
     return {
       id: r.id,
       outcome: r.regradedOutcome ?? r.outcome,
       max_hint_level: r.maxHintLevel,
       variant_group: r.variantGroup,
       is_transfer: r.isTransfer || r.mode === "mock",
-      verification_tier: r.verificationTier,
+      ...(!extracted && { verification_tier: r.verificationTier }),
       created_at: r.createdAt.toISOString(),
       self_reported_confidence: r.confidence,
       difficulty: r.difficulty,
@@ -171,4 +177,10 @@ export async function attachHintsToAttempt(
     )
     .returning({ id: hintEvent.id });
   return rows.length;
+}
+
+/** The concepts a question is about, or null when it does not exist. */
+export async function getQuestionConceptIds(db: Db, questionId: string): Promise<string[] | null> {
+  const [row] = await db.select({ conceptIds: question.conceptIds }).from(question).where(eq(question.id, questionId));
+  return row?.conceptIds ?? null;
 }

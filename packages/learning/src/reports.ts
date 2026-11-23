@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { submitQuestionReport, submitContentReport, getStudyNote, listUserAttempts, getCourse, getSession } from "@tutorio/db";
+import { canSeeQuestion, submitQuestionReport, submitContentReport, getStudyNote, listUserAttempts, getCourse, getSession } from "@tutorio/db";
 import { readExt } from "./ext";
 import { fail, ok, type Env } from "./env";
 import type { ContentReportReasonCode, ReportContentInput, ReportQuestionInput, ReportReasonCode, Result } from "./types";
@@ -20,21 +20,31 @@ function cleanNote(note: string | undefined): string | null {
   return text === "" ? null : text;
 }
 
-/**
- * Files a report for a question the student has actually been shown: the current or just-answered question of
- * their own session, or one they have attempted. The report stores the question id, a reason and the optional note;
- * it does not change grading, mastery or what the student sees next.
- */
-export async function fileQuestionReport(env: Env, userId: string, sessionId: string, input: ReportQuestionInput): Promise<Result<{ created: boolean }>> {
+function checkReport(input: ReportQuestionInput): Result<string | null> {
   if (!REPORT_REASONS.includes(input.reason)) return fail("invalid_input", "unknown report reason");
   const note = cleanNote(input.note);
   if (note !== null && note.length > MAX_REPORT_NOTE_CHARS) return fail("invalid_input", "the note is too long");
+  return ok(note);
+}
+
+/**
+ * Files a report for a question the student has actually been shown: the current or just-answered question of
+ * their own session, or one they have attempted. The question may be one of the course's own or a past or
+ * assignment item the student can see (E-006). A `wrong_answer` report disputes the question at once (D-15), so
+ * selection stops serving it; other reasons change nothing about grading, mastery or what the student sees next.
+ */
+export async function fileQuestionReport(env: Env, userId: string, sessionId: string, input: ReportQuestionInput): Promise<Result<{ created: boolean }>> {
+  const checked = checkReport(input);
+  if (!checked.ok) return checked;
+  const note = checked.value;
 
   const stored = await getSession(env.db, userId, sessionId);
   if (stored === null) return fail("not_found", "session not found");
   const course = await getCourse(env.db, userId, stored.courseId);
   const curriculum = course === null ? null : await env.curriculum(course.curriculumSlug);
-  if (curriculum === null || !curriculum.questions.some((q) => q.id === input.questionId)) return fail("not_found", "question not found");
+  if (curriculum === null) return fail("not_found", "question not found");
+  const inCourse = curriculum.questions.some((q) => q.id === input.questionId) || (await canSeeQuestion(env.db, userId, input.questionId));
+  if (!inCourse) return fail("not_found", "question not found");
 
   const ext = readExt(stored.state);
   const shown = new Set<string>();
@@ -55,6 +65,12 @@ export async function fileQuestionReport(env: Env, userId: string, sessionId: st
     { perDay: REPORTS_PER_DAY, since: new Date(now.getTime() - DAY_MS) },
     now,
   );
+  // The dispute is stored; drop the cached copy so this course stops serving the question straight away.
+  if (outcome === "created" && input.reason === "wrong_answer" && course !== null) env.forgetCurriculum(course.curriculumSlug);
+  return questionOutcome(outcome);
+}
+
+const questionOutcome = (outcome: "created" | "duplicate" | "limit" | "not_found"): Result<{ created: boolean }> => {
   switch (outcome) {
     case "created":
       return ok({ created: true });
@@ -65,6 +81,25 @@ export async function fileQuestionReport(env: Env, userId: string, sessionId: st
     case "not_found":
       return fail("not_found", "question not found");
   }
+};
+
+/**
+ * Files a report for a question shown outside a session (past-paper and assignment practice, E-005 and E-013): any
+ * question the student can see. A `wrong_answer` report disputes it in the same transaction (D-15).
+ */
+export async function fileVisibleQuestionReport(env: Env, userId: string, input: ReportQuestionInput): Promise<Result<{ created: boolean }>> {
+  const checked = checkReport(input);
+  if (!checked.ok) return checked;
+  if (!(await canSeeQuestion(env.db, userId, input.questionId))) return fail("not_found", "question not found");
+  const now = env.now();
+  const outcome = await submitQuestionReport(
+    env.db,
+    userId,
+    { questionId: input.questionId, sessionId: null, reason: input.reason, note: checked.value },
+    { perDay: REPORTS_PER_DAY, since: new Date(now.getTime() - DAY_MS) },
+    now,
+  );
+  return questionOutcome(outcome);
 }
 
 const outcomeToResult = (outcome: "created" | "duplicate" | "limit" | "not_found"): Result<{ created: boolean }> => {

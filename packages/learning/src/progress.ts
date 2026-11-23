@@ -13,10 +13,12 @@ import {
 } from "@tutorio/db";
 import {
   computeMastery,
+  countsAsEvidence,
   nextReviewAt,
   recommendNextAction,
   selectQuestion,
   selectReviewQuestion,
+  servableCurriculum,
   type Curriculum,
   type MasteryAttempt,
   type MasteryResult,
@@ -63,7 +65,7 @@ export async function computeFor(
   });
   return {
     result,
-    counted: attempts.filter((a) => a.outcome !== "insufficient_evidence" && a.verification_tier !== "unverified").length,
+    counted: attempts.filter(countsAsEvidence).length,
     nextReviewAt: nextReviewAt(result.state, attempts),
   };
 }
@@ -94,7 +96,7 @@ export async function reviewableConcepts(
   );
 }
 
-/** The question a review of this concept would ask (G-013). */
+/** The question a review of this concept would ask (G-013). Never one whose key does not count (E-006). */
 export function pickReviewQuestion(
   curriculum: Curriculum,
   conceptId: string,
@@ -102,7 +104,7 @@ export function pickReviewQuestion(
   excludedTemplateIds: ReadonlySet<string> = new Set(),
 ): Question | null {
   return selectReviewQuestion({
-    curriculum,
+    curriculum: servableCurriculum(curriculum),
     conceptId,
     seenQuestionIds: seen.ids,
     seenVariantGroups: seen.groups,
