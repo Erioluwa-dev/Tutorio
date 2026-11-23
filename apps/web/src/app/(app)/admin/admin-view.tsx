@@ -1,6 +1,7 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import type { AdminOverview } from "@tutorio/db";
+import { RichText } from "../_components/rich-text";
 import { hrefFor, SECTIONS, type QueueData, type QueueItem, type SectionId, type Selection } from "./queue";
 import { ContentReportButtons, QuestionDecisionButtons, RefreshFlagsButton, ReviewButtons } from "./review-buttons";
 
@@ -23,6 +24,9 @@ const EMPTY: Record<SectionId, string> = {
   retired: "No questions have been retired.",
 };
 
+/** One line for the list preview: code fences dropped, whitespace collapsed (the detail shows the full prompt). */
+const preview = (text: string): string => text.replace(/```[\w-]*/g, " ").replace(/\s+/g, " ").trim();
+
 const date = (d: Date): string => d.toISOString().slice(0, 10);
 const plural = (n: number, word: string): string => `${String(n)} ${word}${n === 1 ? "" : "s"}`;
 
@@ -30,7 +34,7 @@ const plural = (n: number, word: string): string => `${String(n)} ${word}${n ===
 function summary(item: QueueItem): { kicker: string; title: string; meta: string } {
   switch (item.kind) {
     case "reports":
-      return { kicker: plural(item.data.reports, "report"), title: item.data.prompt, meta: `First reported ${date(item.data.firstReportedAt)}` };
+      return { kicker: plural(item.data.reports, "report"), title: preview(item.data.prompt), meta: `First reported ${date(item.data.firstReportedAt)}` };
     case "content":
       return {
         kicker: `${CONTENT_KIND[item.data.kind]}${item.data.conceptName !== null ? `: ${item.data.conceptName}` : ""}`,
@@ -38,9 +42,9 @@ function summary(item: QueueItem): { kicker: string; title: string; meta: string
         meta: `Reported ${date(item.data.createdAt)}`,
       };
     case "flags":
-      return { kicker: item.data.reason.replaceAll("_", " "), title: item.data.prompt, meta: `Flagged ${date(item.data.flaggedAt)}` };
+      return { kicker: item.data.reason.replaceAll("_", " "), title: preview(item.data.prompt), meta: `Flagged ${date(item.data.flaggedAt)}` };
     case "checks":
-      return { kicker: `${item.data.factCard.subject} · ${item.data.factCard.syllabusCode}`, title: item.data.question.prompt, meta: `Queued ${date(item.data.createdAt)}` };
+      return { kicker: `${item.data.factCard.subject} · ${item.data.factCard.syllabusCode}`, title: preview(item.data.question.prompt), meta: `Queued ${date(item.data.createdAt)}` };
     case "retired":
       return { kicker: "Retired", title: `Question ${item.data.questionId}`, meta: "Never served again" };
   }
@@ -127,7 +131,10 @@ function Detail({ item }: { item: QueueItem }) {
         <>
           <div className="admin-detail-head">
             <p className="admin-item-kicker">Question reports · {plural(r.reports, "report")}</p>
-            <h2 id="admin-detail-heading">{r.prompt}</h2>
+            <h2 id="admin-detail-heading">Reported question</h2>
+          </div>
+          <div className="admin-prompt">
+            <RichText text={r.prompt} />
           </div>
           <dl className="admin-fields">
             {r.expectedAnswer !== null && <Field label="Answer key">{r.expectedAnswer}</Field>}
@@ -184,7 +191,10 @@ function Detail({ item }: { item: QueueItem }) {
         <>
           <div className="admin-detail-head">
             <p className="admin-item-kicker">Flagged questions · {f.reason.replaceAll("_", " ")}</p>
-            <h2 id="admin-detail-heading">{f.prompt}</h2>
+            <h2 id="admin-detail-heading">Flagged question</h2>
+          </div>
+          <div className="admin-prompt">
+            <RichText text={f.prompt} />
           </div>
           <dl className="admin-fields">
             {f.expectedAnswer !== null && <Field label="Answer key">{f.expectedAnswer}</Field>}
@@ -206,7 +216,10 @@ function Detail({ item }: { item: QueueItem }) {
             <p className="admin-item-kicker">
               Fact checks · {r.factCard.subject} · {r.factCard.syllabusCode}
             </p>
-            <h2 id="admin-detail-heading">{r.question.prompt}</h2>
+            <h2 id="admin-detail-heading">Question to check</h2>
+          </div>
+          <div className="admin-prompt">
+            <RichText text={r.question.prompt} />
           </div>
           <dl className="admin-fields">
             {r.question.expectedAnswer !== null && <Field label="Answer key">{r.question.expectedAnswer}</Field>}

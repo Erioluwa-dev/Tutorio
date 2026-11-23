@@ -74,10 +74,18 @@ describe("selection by search param", () => {
 
   test("selects the item named in the URL and shows its context and decision buttons", () => {
     const html = render({ section: "reports", item: "q2" });
-    expect(html).toContain('<h2 id="admin-detail-heading">Trace f(3)</h2>');
+    expect(html).toContain('<h2 id="admin-detail-heading">Reported question</h2>');
+    expect(html).toMatch(/<div class="admin-prompt"><div><p class="prose">Trace f\(3\)<\/p>/);
     expect(html).toMatch(/aria-current="true" href="\/admin\?section=reports&amp;item=q2#admin-detail"/);
     expect(html).not.toMatch(/aria-current="true" href="[^"]*item=q1#admin-detail"/);
     for (const label of ["Mark as handled", "Nothing wrong", "Retire question"]) expect(html).toContain(`>${label}</button>`);
+  });
+
+  test("previews a prompt in the list without code fences and shows it in full in the detail", () => {
+    const fenced: QueueData = { ...data, reported: [{ ...(reported[0] as ReportedQuestion), prompt: "Run this:\n```python\nprint(1)\n```" }] };
+    const html = renderToStaticMarkup(<AdminView overview={overview} data={fenced} selection={select({}, fenced)} />);
+    expect(html).toContain('<span class="row-link-title admin-item-title">Run this: print(1)</span>');
+    expect(html).toContain("<pre tabindex=\"0\"><code>print(1)");
   });
 
   test("keeps list order as the repo returned it", () => {
