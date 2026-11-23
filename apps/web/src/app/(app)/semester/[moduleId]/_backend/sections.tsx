@@ -1,6 +1,4 @@
 import type { ReactNode } from "react";
-import { getDb } from "@/lib/server";
-import { getModule } from "@tutorio/db";
 import { ModuleMapSection } from "./map-section";
 
 /** A backend-owned section of the course page. Each task adds one entry (docs/14, rule 4). */
@@ -9,9 +7,9 @@ export interface ModuleSection {
   render: (moduleId: string, userId: string) => ReactNode | Promise<ReactNode>;
 }
 
-async function courseMap(moduleId: string, userId: string): Promise<ReactNode> {
-  const mod = await getModule(getDb(), moduleId);
-  return <ModuleMapSection moduleId={moduleId} userId={userId} title={mod === null ? "this course" : `${mod.code} ${mod.title}`} />;
+/** Only builds the element: the section loads its own data when React renders it, so the registry itself touches nothing. */
+function courseMap(moduleId: string, userId: string): ReactNode {
+  return <ModuleMapSection moduleId={moduleId} userId={userId} />;
 }
 
 export const moduleSections: ModuleSection[] = [{ id: "course-map", render: courseMap }];

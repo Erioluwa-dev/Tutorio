@@ -1,4 +1,5 @@
-import { getModules } from "@/lib/server";
+import { getModule } from "@tutorio/db";
+import { getDb, getModules } from "@/lib/server";
 import { MasteryBadge } from "../../../_components/mastery-badge";
 import { BuildMapButton, StudyButton } from "./map-controls";
 
@@ -7,10 +8,12 @@ const GENERATION_TEXT = { pending: "", generating: "Preparing questions", ready:
 const time = (iso: string): string => new Date(iso).toISOString().slice(11, 16);
 
 /** The module's concept map: build button, building status, refusal, or the concept list with "Study" buttons. Plain markup. */
-export async function ModuleMapSection({ moduleId, userId, title }: { moduleId: string; userId: string; title: string }) {
+export async function ModuleMapSection({ moduleId, userId }: { moduleId: string; userId: string }) {
   const result = await getModules().getModuleMap(userId, moduleId);
   if (!result.ok) return null;
   const map = result.value;
+  const mod = await getModule(getDb(), moduleId);
+  const title = mod === null ? "this course" : `${mod.code} ${mod.title}`;
 
   return (
     <div data-testid="course-map">
