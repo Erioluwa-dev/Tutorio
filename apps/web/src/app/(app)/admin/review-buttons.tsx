@@ -22,11 +22,11 @@ export function ReviewButtons({ reviewId }: { reviewId: string }) {
 
   return (
     <>
-      <div className="links">
-        <button type="button" disabled={busy} onClick={() => void decide("accepted")}>
+      <div className="admin-actions">
+        <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void decide("accepted")}>
           Accept
         </button>
-        <button type="button" className="secondary" disabled={busy} onClick={() => void decide("rejected")}>
+        <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void decide("rejected")}>
           Reject
         </button>
       </div>
@@ -59,11 +59,11 @@ export function ContentReportButtons({ reportId }: { reportId: string }) {
 
   return (
     <>
-      <div className="links">
-        <button type="button" disabled={busy} onClick={() => void decide("reviewed")}>
+      <div className="admin-actions">
+        <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void decide("reviewed")}>
           Mark as handled
         </button>
-        <button type="button" className="secondary" disabled={busy} onClick={() => void decide("dismissed")}>
+        <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void decide("dismissed")}>
           Nothing wrong
         </button>
       </div>
@@ -111,26 +111,26 @@ export function QuestionDecisionButtons({ questionId, flagReason }: { questionId
 
   return (
     <>
-      <div className="links">
-        <button type="button" disabled={busy} onClick={() => void decide("reviewed")}>
+      <div className="admin-actions">
+        <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void decide("reviewed")}>
           Mark as handled
         </button>
-        <button type="button" className="secondary" disabled={busy} onClick={() => void decide("dismissed")}>
+        <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void decide("dismissed")}>
           Nothing wrong
         </button>
         {confirmRetire ? (
           <>
-            <button type="button" disabled={busy} onClick={() => void retire()}>
+            <button type="button" className="btn admin-btn-danger" disabled={busy} onClick={() => void retire()}>
               Confirm: never serve this question again
             </button>
-            <button type="button" className="secondary" disabled={busy} onClick={() => {
+            <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => {
                 setConfirmRetire(false);
               }}>
               Cancel
             </button>
           </>
         ) : (
-          <button type="button" className="secondary" disabled={busy} onClick={() => {
+          <button type="button" className="btn admin-btn-danger" disabled={busy} onClick={() => {
               setConfirmRetire(true);
             }}>
             Retire question
@@ -164,7 +164,7 @@ export function RefreshFlagsButton() {
 
   return (
     <>
-      <button type="button" className="secondary" disabled={busy} onClick={() => void run()}>
+      <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void run()}>
         {busy ? "Checking..." : "Check recent answers for suspect questions"}
       </button>
       {message !== null && <p role="status">{message}</p>}
