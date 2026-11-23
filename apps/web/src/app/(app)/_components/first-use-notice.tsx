@@ -44,7 +44,7 @@ export function FirstUseNotice() {
       </p>
       <button
         type="button"
-        className="secondary small"
+        className="btn btn-secondary btn-sm"
         onClick={() => {
           writeDismissed(browserStorage());
           setVisible(false);

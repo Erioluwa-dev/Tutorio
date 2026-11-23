@@ -14,26 +14,44 @@ function FormError({ message }: { message: string | null }) {
   );
 }
 
-/** Enrol in, or leave, one course. The label names the course so screen readers can tell the buttons apart. */
-export function EnrolToggleForm({ moduleId, code, enrolled }: { moduleId: string; code: string; enrolled: boolean }) {
+/**
+ * Enrol in, or leave, one course.
+ * - In a course list (`toggle`): an Enrol / Enrolled toggle button. Its name stays "Enrolled in CODE" and `aria-pressed`
+ *   carries the state, so screen readers hear "Enrolled in MTH101, toggle button, pressed"; pressing it again unenrols.
+ * - Elsewhere (the not-enrolled course page): a plain "Enrol in CODE" button.
+ */
+export function EnrolToggleForm({ moduleId, code, enrolled, toggle = true }: { moduleId: string; code: string; enrolled: boolean; toggle?: boolean }) {
   const [state, action, pending] = useActionState(enrolled ? unenrolModuleAction : enrolModuleAction, initialFormState);
   return (
-    <form action={action}>
+    <form action={action} className="enrol-form">
       <input type="hidden" name="moduleId" value={moduleId} />
-      <button type="submit" className={enrolled ? "secondary small" : "small"} disabled={pending} aria-label={`${enrolled ? "Unenrol from" : "Enrol in"} ${code}`}>
-        {pending ? "Saving..." : enrolled ? "Unenrol" : "Enrol"}
-      </button>
+      {toggle ? (
+        <button
+          type="submit"
+          className={`btn btn-sm enrol-toggle ${enrolled ? "is-on" : "btn-primary"}`}
+          disabled={pending}
+          aria-pressed={enrolled}
+          aria-label={`Enrolled in ${code}`}
+        >
+          {pending ? "Saving..." : enrolled ? "Enrolled" : "Enrol"}
+        </button>
+      ) : (
+        <button type="submit" className="btn btn-primary" disabled={pending}>
+          {pending ? "Saving..." : enrolled ? `Unenrol from ${code}` : `Enrol in ${code}`}
+        </button>
+      )}
       <FormError message={state.error} />
     </form>
   );
 }
 
-export function EnrolAllForm() {
+/** `accent` inside the forest summary card, primary elsewhere. */
+export function EnrolAllForm({ accent = false }: { accent?: boolean }) {
   const [state, action, pending] = useActionState(enrolAllCompulsoryAction, initialFormState);
   return (
     <form action={action}>
-      <button type="submit" disabled={pending}>
-        {pending ? "Enrolling..." : "Enrol in all compulsory courses"}
+      <button type="submit" className={`btn ${accent ? "btn-accent" : "btn-primary"}`} disabled={pending}>
+        {pending ? "Enrolling..." : "Enrol in all compulsory"}
       </button>
       <FormError message={state.error} />
     </form>
