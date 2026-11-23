@@ -141,6 +141,13 @@
       "when": 1795384207714,
       "tag": "0019_content_reports",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1795450622388,
+      "tag": "0020_e004_module_map_jobs",
+      "breakpoints": true
     }
   ]
 }

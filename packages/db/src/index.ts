@@ -16,3 +16,7 @@ export * from "./repo/admin";
 export * from "./repo/question-reports";
 export * from "./repo/modules";
 export * from "./repo/content-reports";
+export * from "./schema/jobs";
+export * from "./schema/modules-map";
+export * from "./repo/jobs";
+export * from "./repo/module-map";
