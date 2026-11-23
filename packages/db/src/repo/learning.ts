@@ -60,7 +60,9 @@ export async function listSessions(db: Db, userId: string): Promise<StoredSessio
 
 export interface AttemptDetail {
   id: string;
-  sessionId: string;
+  /** Null for attempts made outside a session (past papers, mocks, assignments; D-18). */
+  sessionId: string | null;
+  mode: typeof attempt.$inferSelect.mode;
   questionId: string;
   conceptId: string;
   outcome: typeof attempt.$inferSelect.outcome;
@@ -77,6 +79,7 @@ export interface AttemptDetail {
 const attemptDetailColumns = {
   id: attempt.id,
   sessionId: attempt.sessionId,
+  mode: attempt.mode,
   questionId: attempt.questionId,
   conceptId: attempt.conceptId,
   outcome: attempt.outcome,

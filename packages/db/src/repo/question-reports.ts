@@ -3,13 +3,15 @@ import type { QuestionFlag } from "@tutorio/core";
 import type { Db } from "../client";
 import { attempt, learningSession, question, questionFlag, questionReport, retiredQuestion, user } from "../schema";
 import { newId } from "./ids";
+import { recomputeKeyStatusTx } from "./keys";
 
 export type ReportReason = (typeof questionReport.$inferInsert)["reason"];
 export type ReviewDecision = "reviewed" | "dismissed";
 
 export interface ReportInput {
   questionId: string;
-  sessionId: string;
+  /** The session the question was shown in; null for a question shown outside a session (past-paper practice). */
+  sessionId: string | null;
   reason: ReportReason;
   note: string | null;
 }
@@ -17,9 +19,10 @@ export interface ReportInput {
 export type ReportOutcome = "created" | "duplicate" | "limit" | "not_found";
 
 /**
- * Files a report for a question served in one of the student's own sessions. The student row is locked first so
- * concurrent reports cannot slip past the daily limit; a second report of the same question is a no-op.
- * Here the session is checked only for ownership; the caller checks that the question belongs to its course.
+ * Files a report for a question the student was shown. The student row is locked first so concurrent reports cannot
+ * slip past the daily limit; a second report of the same question is a no-op. Here a session is checked only for
+ * ownership; the caller checks that the student was shown the question. A `wrong_answer` report disputes the question
+ * in the same transaction (D-15), whatever its source; other reasons change nothing about its key.
  */
 export async function submitQuestionReport(
   db: Db,
@@ -31,12 +34,15 @@ export async function submitQuestionReport(
   return db.transaction(async (tx) => {
     const [owner] = await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for("update");
     if (owner === undefined) return "not_found";
-    const [session] = await tx
-      .select({ id: learningSession.id })
-      .from(learningSession)
-      .where(and(eq(learningSession.id, input.sessionId), eq(learningSession.userId, userId)));
+    if (input.sessionId !== null) {
+      const [session] = await tx
+        .select({ id: learningSession.id })
+        .from(learningSession)
+        .where(and(eq(learningSession.id, input.sessionId), eq(learningSession.userId, userId)));
+      if (session === undefined) return "not_found";
+    }
     const [q] = await tx.select({ id: question.id }).from(question).where(eq(question.id, input.questionId));
-    if (session === undefined || q === undefined) return "not_found";
+    if (q === undefined) return "not_found";
     const [existing] = await tx
       .select({ id: questionReport.id })
       .from(questionReport)
@@ -56,6 +62,7 @@ export async function submitQuestionReport(
       note: input.note,
       createdAt: now,
     });
+    if (input.reason === "wrong_answer") await recomputeKeyStatusTx(tx, input.questionId, now);
     return "created";
   });
 }
@@ -113,14 +120,21 @@ export async function listReportedQuestions(db: Db, limit = 50): Promise<Reporte
   });
 }
 
-/** Records a reviewer's decision on every open report of a question. Returns how many were decided. */
+/**
+ * Records a reviewer's decision on every open report of a question. Returns how many were decided. Closing the
+ * reports (reviewed or dismissed) recomputes the key in the same transaction, so a question disputed only by reports
+ * returns to the status its evidence gives (null for authored and generated questions).
+ */
 export async function decideQuestionReports(db: Db, questionId: string, status: ReviewDecision, reviewer: string, now: Date): Promise<number> {
-  const rows = await db
-    .update(questionReport)
-    .set({ status, reviewer, reviewedAt: now })
-    .where(and(eq(questionReport.questionId, questionId), eq(questionReport.status, "open")))
-    .returning({ id: questionReport.id });
-  return rows.length;
+  return db.transaction(async (tx) => {
+    const rows = await tx
+      .update(questionReport)
+      .set({ status, reviewer, reviewedAt: now })
+      .where(and(eq(questionReport.questionId, questionId), eq(questionReport.status, "open")))
+      .returning({ id: questionReport.id, reason: questionReport.reason });
+    if (rows.some((r) => r.reason === "wrong_answer")) await recomputeKeyStatusTx(tx, questionId, now);
+    return rows.length;
+  });
 }
 
 /**
@@ -228,10 +242,12 @@ export async function retireQuestion(db: Db, questionId: string, reviewer: strin
       .values({ questionId, retiredBy: reviewer, retiredAt: now })
       .onConflictDoNothing()
       .returning({ id: retiredQuestion.questionId });
-    await tx
+    const closed = await tx
       .update(questionReport)
       .set({ status: "reviewed", reviewer, reviewedAt: now })
-      .where(and(eq(questionReport.questionId, questionId), eq(questionReport.status, "open")));
+      .where(and(eq(questionReport.questionId, questionId), eq(questionReport.status, "open")))
+      .returning({ reason: questionReport.reason });
+    if (closed.some((r) => r.reason === "wrong_answer")) await recomputeKeyStatusTx(tx, questionId, now);
     await tx
       .update(questionFlag)
       .set({ status: "reviewed", reviewer, updatedAt: now })

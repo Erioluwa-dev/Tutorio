@@ -14,7 +14,7 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
-import type { AnswerType, CodeFiles, CodeLanguage, CompareRule, GenerationContext, MasteryEvent as CoreMasteryEvent, Rubric, SessionState, StudyNoteContent, VerificationTier, VisualSpec, WorkingRecord } from "@tutorio/core";
+import type { AnswerType, CodeFiles, CodeLanguage, CompareRule, GenerationContext, KeyStatus, MasteryEvent as CoreMasteryEvent, Rubric, SessionState, StudyNoteContent, VerificationTier, VisualSpec, WorkingRecord } from "@tutorio/core";
 
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 const createdAt = () => ts("created_at").notNull().defaultNow();
@@ -44,6 +44,10 @@ export const contentReportKindEnum = pgEnum("content_report_kind", ["teaching", 
 export const contentReportReasonEnum = pgEnum("content_report_reason", ["incorrect", "unclear", "other"]);
 /** Shared by student reports and automatic flags: `open` waits for a person, the other two record their decision. */
 export const questionReviewStatusEnum = pgEnum("question_review_status", ["open", "reviewed", "dismissed"]);
+/** D-10 key status (E-006); values mirror `KEY_STATUSES` in @tutorio/core. Null on a question means "not under D-10". */
+export const keyStatusEnum = pgEnum("key_status", ["unkeyed", "proposed", "verified", "disputed"]);
+/** Where an attempt was made (D-18). Only `session` attempts have a session. */
+export const attemptModeEnum = pgEnum("attempt_mode", ["session", "past_paper", "mock", "assignment_guided", "assignment_help"]);
 
 // ---------- auth (Better Auth core schema) ----------
 export const user = pgTable("user", {
@@ -191,8 +195,20 @@ export const question = pgTable(
     codeInput: text("code_input"),
     codeFiles: jsonb("code_files").$type<CodeFiles>(),
     position: integer("position").notNull(),
+    // D-10 key status (E-006), written only by `recomputeKeyStatus` from `question_key_evidence` and open reports.
+    keyStatus: keyStatusEnum("key_status").$type<KeyStatus>(),
+    /** Bumped whenever (status, key) changes; re-grading (E-009) compares against it. */
+    keyVersion: integer("key_version").notNull().default(0),
+    /** The `KeyRule` that decided the current status. */
+    keyRule: text("key_rule"),
+    keyUpdatedAt: ts("key_updated_at"),
   },
-  (t) => [index("question_curriculum_idx").on(t.curriculumId), index("question_variant_idx").on(t.variantGroup), index("question_template_idx").on(t.templateId)],
+  (t) => [
+    index("question_curriculum_idx").on(t.curriculumId),
+    index("question_variant_idx").on(t.variantGroup),
+    index("question_template_idx").on(t.templateId),
+    index("question_key_status_idx").on(t.keyStatus).where(sql`${t.keyStatus} IS NOT NULL`),
+  ],
 );
 
 export const misconceptionType = pgTable(
@@ -245,7 +261,8 @@ export const attempt = pgTable(
   "attempt",
   {
     id: text("id").primaryKey(),
-    sessionId: text("session_id").notNull().references(() => learningSession.id, { onDelete: "cascade" }),
+    // Null for attempts made outside a session (past papers, mocks, assignments; D-18). The check below ties it to `mode`.
+    sessionId: text("session_id").references(() => learningSession.id, { onDelete: "cascade" }),
     questionId: text("question_id").notNull().references(() => question.id),
     // Denormalised so every attempt query can filter by user without a join.
     userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
@@ -259,8 +276,19 @@ export const attempt = pgTable(
     working: jsonb("working").$type<WorkingRecord>(),
     gradedBy: gradedByEnum("graded_by").notNull(),
     createdAt: createdAt(),
+    mode: attemptModeEnum("mode").notNull().default("session"),
+    /** Set by re-grading (E-009) when a corrected key changes the outcome; `outcome` itself is never edited. */
+    regradedOutcome: outcomeEnum("regraded_outcome"),
+    regradedAt: ts("regraded_at"),
+    /** The question was retired: the attempt never counts again. */
+    voidedAt: ts("voided_at"),
   },
-  (t) => [index("attempt_user_concept_idx").on(t.userId, t.conceptId, t.createdAt), index("attempt_session_idx").on(t.sessionId)],
+  (t) => [
+    index("attempt_user_concept_idx").on(t.userId, t.conceptId, t.createdAt),
+    index("attempt_session_idx").on(t.sessionId),
+    index("attempt_question_idx").on(t.questionId, t.createdAt),
+    check("attempt_session_mode", sql`(${t.mode} = 'session') = (${t.sessionId} IS NOT NULL)`),
+  ],
 );
 
 export const hintEvent = pgTable(

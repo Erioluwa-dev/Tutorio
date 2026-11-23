@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { KeyClassSchema, KeyStatusSchema } from "./key-status";
 import { RubricSchema, rubricProblems } from "./rubric";
 
 export const AnswerTypeSchema = z.enum(["multiple_choice", "exact_value", "free_text", "code"]);
@@ -75,7 +76,8 @@ export const QuestionSchema = z.object({
   rubric: RubricSchema.optional(),
   authored_hints: z.array(z.string()).max(3).optional(),
   is_transfer: z.boolean(),
-  source: z.enum(["authored", "generated"]),
+  /** `past_paper` and `assignment` items (D-14) live in a module curriculum but are never part of the shared copy. */
+  source: z.enum(["authored", "generated", "past_paper", "assignment"]),
   verification_tier: VerificationTierSchema.optional(),
   grading: CompareRuleSchema.optional(),
   template_id: z.string().min(1).optional(),
@@ -86,6 +88,10 @@ export const QuestionSchema = z.object({
   code_input: z.string().max(CODE_INPUT_MAX_CHARS).optional(),
   /** For `code` answers: files visible to the program in its in-memory file system (fopen). */
   code_files: CodeFilesSchema.optional(),
+  /** D-10 key status (E-006). Absent or null: not under D-10, governed by `verification_tier` as before. */
+  key_status: KeyStatusSchema.nullable().optional(),
+  /** Which verification rules apply; set for past and assignment items only. */
+  key_class: KeyClassSchema.optional(),
 });
 export type Question = z.infer<typeof QuestionSchema>;
 
