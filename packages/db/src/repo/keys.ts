@@ -99,7 +99,7 @@ function stableJson(v: unknown): string {
       .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
     return `{${entries.map(([k, x]) => `${JSON.stringify(k)}:${stableJson(x)}`).join(",")}}`;
   }
-  return JSON.stringify(v) ?? "null";
+  return v === undefined ? "null" : JSON.stringify(v);
 }
 
 interface Recomputed extends KeyRecompute {

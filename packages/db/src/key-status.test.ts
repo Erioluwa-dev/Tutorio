@@ -124,6 +124,18 @@ async function addItem(db: Db, it: Item): Promise<void> {
   await db.insert(pastQuestionContribution).values({ id: `c-${it.id}-${it.owner}`, questionId: it.id, userId: it.owner, number: "1a", sharedAt: it.shared === true ? T0 : null });
 }
 
+/** Drizzle queries are thenables, not promises, so `expect().rejects` cannot take them directly. */
+async function refused(run: () => PromiseLike<unknown>, message?: string): Promise<void> {
+  let error: unknown = null;
+  try {
+    await run();
+  } catch (e) {
+    error = e;
+  }
+  expect(error).toBeInstanceOf(Error);
+  if (message !== undefined) expect(String(error)).toContain(message);
+}
+
 const keyOf = async (db: Db, id: string) => {
   const [r] = await db.select({ status: question.keyStatus, version: question.keyVersion, rule: question.keyRule, expected: question.expectedAnswer, rubric: question.rubric }).from(question).where(eq(question.id, id));
   return r;
@@ -190,10 +202,10 @@ describe("key evidence and recomputation (C-4)", () => {
     await addKeyEvidence(db, { questionId: "q1", source: "human", verdict: "verify", value: { kind: "answer", answer: "5" }, actorRole: "admin", actorId: "dave" }, later(1));
     await addKeyEvidence(db, { questionId: "q1", source: "human", verdict: "dispute", actorRole: "teacher", actorId: "carol" }, later(2));
     expect(await keyOf(db, "q1")).toMatchObject({ status: "verified", expected: "5", rule: "human.verify" });
-    await expect(addKeyEvidence(db, { questionId: "q1", source: "human", verdict: "verify", value: { kind: "answer", answer: "5" } }, later(3))).rejects.toThrow("role");
-    await expect(addKeyEvidence(db, { questionId: "q1", source: "solve", verdict: "verify", value: { kind: "answer", answer: "5" } }, later(3))).rejects.toThrow("cannot");
-    await expect(addKeyEvidence(db, { questionId: "q1", source: "ai_review", verdict: "approves" }, later(3))).rejects.toThrow("review");
-    await expect(addKeyEvidence(db, { questionId: "q1", source: "solve", verdict: "proposes" }, later(3))).rejects.toThrow("value");
+    await refused(() => addKeyEvidence(db, { questionId: "q1", source: "human", verdict: "verify", value: { kind: "answer", answer: "5" } }, later(3)), "role");
+    await refused(() => addKeyEvidence(db, { questionId: "q1", source: "solve", verdict: "verify", value: { kind: "answer", answer: "5" } }, later(3)), "cannot");
+    await refused(() => addKeyEvidence(db, { questionId: "q1", source: "ai_review", verdict: "approves" }, later(3)), "review");
+    await refused(() => addKeyEvidence(db, { questionId: "q1", source: "solve", verdict: "proposes" }, later(3)), "value");
   });
 
   test("an alias follows its target's evidence and reports", async () => {
@@ -343,8 +355,8 @@ describe("attempts outside sessions and the evidence contract (D-18)", () => {
     const db = await setup();
     await addItem(db, { id: "q1", owner: "alice", status: "verified", expected: "1" });
     const base = { questionId: "q1", userId: "alice", conceptId: CONCEPT, response: "1", outcome: "correct" as const, gradedBy: "deterministic" as const };
-    await expect(db.insert(attempt).values({ id: "bad1", ...base, mode: "past_paper", sessionId: "s-alice" }).execute()).rejects.toThrow();
-    await expect(db.insert(attempt).values({ id: "bad2", ...base, mode: "session", sessionId: null }).execute()).rejects.toThrow();
+    await refused(() => db.insert(attempt).values({ id: "bad1", ...base, mode: "past_paper", sessionId: "s-alice" }).execute());
+    await refused(() => db.insert(attempt).values({ id: "bad2", ...base, mode: "session", sessionId: null }).execute());
     const row = await recordStandaloneAttempt(db, "alice", { questionId: "q1", conceptId: CONCEPT, response: "1", outcome: "correct", gradedBy: "deterministic", mode: "past_paper" });
     expect(row).toMatchObject({ sessionId: null, mode: "past_paper" });
     const inSession = await recordAttempt(db, "alice", { sessionId: "s-alice", questionId: LEGACY.id, conceptId: "base-case", response: "x", outcome: "incorrect", gradedBy: "deterministic" });
