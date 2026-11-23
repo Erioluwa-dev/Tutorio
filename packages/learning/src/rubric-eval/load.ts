@@ -1,4 +1,4 @@
-import { RubricSchema, rubricProblems, type CriterionVerdict, type GradingMode, type Rubric } from "@tutorio/core";
+import { RubricSchema, rubricProblems, type GradingMode, type Rubric } from "@tutorio/core";
 import { z } from "zod";
 import { parseCsv } from "./csv";
 import { HUMAN_OUTCOMES, type CriteriaMarks, type EvalAnswer, type HumanOutcome, type RubricEvalRow } from "./types";
@@ -82,7 +82,7 @@ export function loadRubricEvalRows(csv: string, source = "input"): RubricEvalRow
         const parsed = CriteriaSchema.safeParse(JSON.parse(rawCriteria));
         if (!parsed.success) problems.push(`${where}: human_criteria_json must map criterion ids to met, partly_met or not_met`);
         else {
-          criteria = parsed.data as Record<string, CriterionVerdict>;
+          criteria = parsed.data;
           const known = new Set(rubric?.must_include.map((c) => c.id) ?? []);
           const stray = Object.keys(criteria).filter((id) => rubric !== null && !known.has(id));
           if (stray.length > 0) problems.push(`${where}: human_criteria_json names criteria not in the rubric (${stray.join(", ")})`);

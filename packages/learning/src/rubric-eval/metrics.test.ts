@@ -14,11 +14,11 @@ function pairsOf(matrix: number[][]): Pair[] {
 function answersOf(matrix: number[][], questions = 6): ComparedAnswer[] {
   const labels: AiOutcome[] = [I, P, C, "insufficient_evidence"];
   const out: ComparedAnswer[] = [];
-  matrix.forEach((row, i) =>
+  matrix.forEach((row, i) => {
     row.forEach((n, j) => {
       for (let k = 0; k < n; k++) out.push({ ref: out.length + 1, questionId: `q${String(out.length % questions)}`, reference: HUMAN_OUTCOMES[i] as HumanOutcome, referenceCriteria: {}, ai: labels[j] as AiOutcome, aiCriteria: null });
-    }),
-  );
+    });
+  });
   return out;
 }
 
