@@ -389,7 +389,7 @@ Semester screens: Today (`/dashboard`) with a "Start here" card driven by the ex
 Learning screens: teaching, practice, feedback (working checked line by line), the tutor chat, "Report a mistake" as a bottom sheet, and study notes restyled to the design, with the AI notice placement from E-014. Page styles in their own CSS file.
 
 ### V-004
-Me and the admin review queue: `/settings` becomes "Me" (progress per course and settings); `/admin` becomes a desktop review queue over question reports, content reports and flags, with the existing decisions. Page styles in their own CSS file.
+Me and the admin review queue: `/settings` becomes "Me" (progress per course and settings); `/admin` becomes a desktop review queue over question reports, content reports and flags, with the existing decisions. Page styles in their own CSS file. Done: Me shows the session's name and email, the existing streak, progress per course and enrolled modules ("Not started" until E-004), an admin-only review-queue row with the real open count, and the existing settings as rows. /admin is a three-column queue (question reports, content reports, flagged questions, fact checks, retired questions) with selection in the URL, the existing decisions, and a reserved, empty answer-evidence area for E-006 to E-008. /review uses the button system.
 
 ### V-005
 Past paper screen: extracted questions with answer status, check-the-split, sharing switch. Built by a frontend agent after E-005 merges, to the reference screen in `docs/design/semester-redesign/` and the rules in `13_FRONTEND_REDESIGN.md`.
