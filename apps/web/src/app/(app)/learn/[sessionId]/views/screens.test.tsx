@@ -381,6 +381,21 @@ describe("V-003 session layout", () => {
   test("no working list appears while the feedback view carries no working", () => {
     expect(renderToStaticMarkup(<Feedback view={feedback()} />)).not.toContain("working-steps");
   });
+
+  test("the working list shows each line's verdict once the view carries working", () => {
+    const html = renderToStaticMarkup(
+      <Feedback
+        view={feedback({
+          working: [
+            { line: 1, text: "x + 1 = 3", verdict: "valid" },
+            { line: 2, text: "x = 4", verdict: "invalid", from: 1 },
+          ],
+        })}
+      />,
+    );
+    expect(html).toContain("working-steps");
+    expect(html).toContain("Does not follow");
+  });
 });
 
 const feedback = (over: Partial<FeedbackView> = {}): FeedbackView => ({
@@ -398,6 +413,7 @@ const feedback = (over: Partial<FeedbackView> = {}): FeedbackView => ({
   nextStep: "reteach",
   strengthChange: { before: null, after: null },
   gradedByAi: false,
+  working: null,
   allowedActions: ["continue", "pause"],
   ...over,
 });

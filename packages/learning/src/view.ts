@@ -222,6 +222,7 @@ export async function buildView(env: Env, input: ViewInput): Promise<SessionView
           nextStep,
           strengthChange,
           gradedByAi: attempt?.gradedBy === "llm",
+          working: attempt?.working?.steps ?? null,
         };
       }
       break;

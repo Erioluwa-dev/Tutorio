@@ -55,8 +55,6 @@
 .admin-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
 
 /* Retire is permanent: an outlined danger button. Shared candidate for globals.css as .btn-danger. */
-.admin .admin-btn-danger { background: var(--surface); color: var(--danger); border-color: var(--danger-line); }
-.admin .admin-btn-danger:where(:not(:disabled)):hover { background: var(--danger-wash); border-color: var(--danger); color: var(--danger); }
 
 .admin-totals { display: grid; gap: var(--s-4); margin-top: var(--s-7); padding-top: var(--s-5); border-top: 1px solid var(--line); }
 .admin-totals h2 { font-size: 1rem; }

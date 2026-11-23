@@ -120,7 +120,7 @@ export function QuestionDecisionButtons({ questionId, flagReason }: { questionId
         </button>
         {confirmRetire ? (
           <>
-            <button type="button" className="btn admin-btn-danger" disabled={busy} onClick={() => void retire()}>
+            <button type="button" className="btn btn-danger" disabled={busy} onClick={() => void retire()}>
               Confirm: never serve this question again
             </button>
             <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => {
@@ -130,7 +130,7 @@ export function QuestionDecisionButtons({ questionId, flagReason }: { questionId
             </button>
           </>
         ) : (
-          <button type="button" className="btn admin-btn-danger" disabled={busy} onClick={() => {
+          <button type="button" className="btn btn-danger" disabled={busy} onClick={() => {
               setConfirmRetire(true);
             }}>
             Retire question

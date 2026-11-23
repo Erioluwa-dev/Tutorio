@@ -17,6 +17,7 @@ import type {
   VisualSpec,
 } from "@tutorio/core";
 import type { Db } from "@tutorio/db";
+import type { WorkingStep } from "@tutorio/core";
 import type { ProseSink, RunBuffer } from "./env";
 import type { GenerationLimits, GenerationStats } from "./generation";
 import type { CodeRunner } from "./sandbox";
@@ -220,6 +221,8 @@ export interface FeedbackView extends ViewBase {
   strengthChange: { before: number | null; after: number | null };
   /** True when the grade came from a model marking free text against a guide rather than from an exact check. */
   gradedByAi: boolean;
+  /** The student's working, one verdict per line (T-010); null when none was shown. */
+  working: WorkingStep[] | null;
 }
 
 export interface ReteachView extends ViewBase {

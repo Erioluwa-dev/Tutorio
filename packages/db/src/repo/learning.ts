@@ -74,6 +74,8 @@ export interface AttemptDetail {
   selfReportedConfidence: typeof attempt.$inferSelect.selfReportedConfidence;
   gradedBy: typeof attempt.$inferSelect.gradedBy;
   difficulty: number;
+  /** The student's working with a verdict per line (T-010); null when none was shown. */
+  working: typeof attempt.$inferSelect.working;
 }
 
 const attemptDetailColumns = {
@@ -91,6 +93,7 @@ const attemptDetailColumns = {
   selfReportedConfidence: attempt.selfReportedConfidence,
   gradedBy: attempt.gradedBy,
   difficulty: question.difficulty,
+  working: attempt.working,
 };
 
 /** Newest first. */
