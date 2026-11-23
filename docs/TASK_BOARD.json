@@ -1034,7 +1034,7 @@
       "owner": "builder",
       "phase": 3.97,
       "depends_on": [],
-      "status": "todo",
+      "status": "done",
       "title": "Design system and app shell (semester-first)"
     },
     {

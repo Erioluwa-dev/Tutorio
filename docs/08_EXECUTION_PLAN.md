@@ -380,7 +380,7 @@ CSC104 web: SQL questions run in SQLite inside the sandbox; JavaScript questions
 Plan and rules in `13_FRONTEND_REDESIGN.md`; reference screens in `docs/design/semester-redesign/`. V-001 first, then V-002 to V-004 in parallel. Presentation only: grading, mastery, quotas and access rules do not change, and no screen shows data the backend does not provide.
 
 ### V-001
-Design system and app shell: the button system (primary, accent, secondary, quiet, row) and highlight card in `globals.css`, a phone bottom tab bar (Today, Semester, Review, Me) and top bar on wide screens, the landing page, sign-up and sign-in restyled to the design. No text links for actions.
+Design system and app shell: the button system (primary, accent, secondary, quiet, row) and highlight card in `globals.css`, a phone bottom tab bar (Today, Semester, Review, Me) and top bar on wide screens, the landing page, sign-up and sign-in restyled to the design. No text links for actions. Done: button system (`.btn` with `-primary`, `-secondary`, `-quiet`, `-accent`; `.btn-sm`, `.btn-lg`, `.btn-block`; `.icon-btn`; `.row-link`; `.highlight-card`), forest and mint tokens with dark values, a bottom tab bar on phones that is hidden inside learn sessions, top-bar navigation on wide screens, and the landing and auth pages restyled with copy limited to what exists today.
 
 ### V-002
 Semester screens: Today (`/dashboard`) with a "Start here" card driven by the existing next action, today's due reviews and enrolled courses; first-visit semester picker; My semester; the course page; and materials upload with the type tiles. Page styles in their own CSS file.
