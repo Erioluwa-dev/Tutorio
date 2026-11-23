@@ -37,6 +37,12 @@ export interface CallInput<T extends z.ZodType> {
   attachments?: Attachment[];
   /** Extra capabilities this call needs on top of those implied by the attachments. */
   needs?: Capability[];
+  /**
+   * Targets this call must not use (C-6): every target of a listed provider, or only the listed model of it. Used to get
+   * an answer from a different provider than an earlier call. When every capable target is avoided the call fails with
+   * `no_targets` and no provider is called. Avoided targets are skipped before any health check, so their state is untouched.
+   */
+  avoid?: readonly { provider: string; model?: string }[];
 }
 
 export type GatewayErrorCode = "no_targets" | "all_failed" | "no_capable_target" | "stream_failed";
@@ -169,10 +175,14 @@ export function createGateway(opts: GatewayOptions) {
   type Candidate = { target: Target; provider: Provider };
 
   /** Capability filtering happens first and never touches circuit-breaker state. */
+  const avoided = (t: Target, avoid: CallInput<z.ZodType>["avoid"]): boolean =>
+    (avoid ?? []).some((a) => a.provider === t.provider && (a.model === undefined || a.model === t.model));
+
   function select(
     tier: Tier,
     caps: Capability[],
     streaming: boolean,
+    avoid?: CallInput<z.ZodType>["avoid"],
   ): { ok: true; candidates: Candidate[] } | { ok: false; error: GatewayError } {
     const tierCfg = config.tiers[tier];
     const capable = tierCfg.targets.filter(
@@ -191,7 +201,11 @@ export function createGateway(opts: GatewayOptions) {
         },
       };
     }
-    let candidates = capable.flatMap((target) => {
+    const allowed = capable.filter((t) => !avoided(t, avoid));
+    if (capable.length > 0 && allowed.length === 0) {
+      return { ok: false, error: { code: "no_targets", message: `every target for tier ${tier} is avoided` } };
+    }
+    let candidates = allowed.flatMap((target) => {
       const provider = providers.get(target.provider);
       return provider?.available && isHealthy(target) ? [{ target, provider }] : [];
     });
@@ -260,7 +274,7 @@ export function createGateway(opts: GatewayOptions) {
         : "failed";
 
   async function call<T extends z.ZodType>(input: CallInput<T>): Promise<CallResult<z.output<T>>> {
-    const sel = select(input.tier, needed(input, false), false);
+    const sel = select(input.tier, needed(input, false), false, input.avoid);
     const runs: RunRecord[] = [];
     if (!sel.ok) return { ok: false, error: sel.error, runs };
     const schema = jsonSchemaOf(input);
@@ -344,7 +358,7 @@ export function createGateway(opts: GatewayOptions) {
         settle(r);
       };
       try {
-        const sel = select(input.tier, needed(input, true), true);
+        const sel = select(input.tier, needed(input, true), true, input.avoid);
         if (!sel.ok) {
           finish({ ok: false, error: sel.error, runs });
           return;

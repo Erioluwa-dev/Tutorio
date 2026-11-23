@@ -111,6 +111,8 @@ export interface AgentCall<S extends z.ZodType<{ confidence: number }>> {
   schema: S;
   /** Opaque reference such as "question:<id>"; never prompt or answer text. */
   inputReference: string;
+  /** Targets the gateway must not use (C-6), so an answer comes from a different provider than an earlier one. */
+  avoid?: readonly { provider: string; model?: string }[];
 }
 
 /** True while the per-session and per-work budgets allow another model call; counts the call when it does. */
@@ -165,6 +167,7 @@ const gatewayInput = <S extends z.ZodType<{ confidence: number }>>(call: AgentCa
   user: call.user,
   schema: call.schema,
   traceId,
+  ...(call.avoid !== undefined && call.avoid.length > 0 && { avoid: call.avoid }),
 });
 
 /**
@@ -180,6 +183,31 @@ export async function runAgent<S extends z.ZodType<{ confidence: number }>>(
   const traceId = env.newId();
   const res = await env.gateway.call(gatewayInput(call, traceId));
   return settle(env, scope, call, traceId, res);
+}
+
+/** The target that actually answered a call (D-16c): read from the gateway's run record, never from the request. */
+export interface AnsweringRun {
+  provider: string;
+  model: string;
+  traceId: string;
+}
+
+/**
+ * Like `runAgent`, but also returns which provider and model answered (C-6), for evidence that must come from
+ * different providers. Null on budget exhaustion or any gateway failure (including `no_targets` when every target is
+ * avoided), exactly as `runAgent`.
+ */
+export async function runAgentWithRun<S extends z.ZodType<{ confidence: number }>>(
+  env: Env,
+  scope: Scope,
+  call: AgentCall<S>,
+): Promise<{ output: z.output<S>; run: AnsweringRun } | null> {
+  if (!(await reserve(env, scope))) return null;
+  const traceId = env.newId();
+  const res = await env.gateway.call(gatewayInput(call, traceId));
+  const output = await settle(env, scope, call, traceId, res);
+  if (output === null || !res.ok) return null;
+  return { output, run: { provider: res.run.provider, model: res.run.model, traceId } };
 }
 
 /** Where the prose of a streamed reply goes. `onText` receives only new text; `onDiscard` retracts all of it. */
