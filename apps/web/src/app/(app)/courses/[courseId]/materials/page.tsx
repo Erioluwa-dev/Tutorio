@@ -1,11 +1,12 @@
-import Link from "next/link";
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { ALLOWED_MIME_TYPES, UPLOAD_NOTICE } from "@tutorio/learning";
 import { getAuth, getLearning, getMaterials } from "@/lib/server";
 import { UploadForm } from "../../../_components/material-forms";
 import { MaterialItem } from "../../../_components/material-item";
+import { BackButton } from "../../../_components/row-icons";
 import { deleteMaterialAction, uploadMaterialAction } from "./actions";
+import "../course.css";
 
 // Uploads are read inside the request (extraction, then model calls for scans and photos).
 export const maxDuration = 120;
@@ -19,17 +20,25 @@ export default async function MaterialsPage({ params }: { params: Promise<{ cour
   if (course === null || uploads === null) notFound();
 
   return (
-    <div>
-      <p><Link href={`/courses/${courseId}`}>Back to {course.title}</Link></p>
+    <div className="materials-page">
+      <div className="course-head">
+        <BackButton href={`/courses/${courseId}`} label={`Back to ${course.title}`} />
+        <p className="course-kicker">{course.title} · Add materials</p>
+      </div>
       <h1>Your notes and materials</h1>
-      <p>Upload class notes, a syllabus or past papers for {course.title}. They stay private to you.</p>
-      <UploadForm action={uploadMaterialAction.bind(null, courseId)} notice={UPLOAD_NOTICE} accept={ALLOWED_MIME_TYPES.join(",")} />
+      <section className="materials-upload" aria-labelledby="upload-heading">
+        <h2 id="upload-heading" className="sr-only">
+          Upload a file
+        </h2>
+        <p className="help">Upload class notes, a syllabus or past papers for {course.title}. They stay private to you.</p>
+        <UploadForm action={uploadMaterialAction.bind(null, courseId)} notice={UPLOAD_NOTICE} accept={ALLOWED_MIME_TYPES.join(",")} />
+      </section>
 
       <h2>Uploaded files</h2>
       {uploads.length === 0 ? (
         <p>You haven&apos;t uploaded anything for this course yet.</p>
       ) : (
-        <ul className="plain">
+        <ul className="material-list">
           {uploads.map((u) => (
             <MaterialItem
               key={u.id}
