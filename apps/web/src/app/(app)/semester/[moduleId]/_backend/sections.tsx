@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { ModuleMapSection } from "./map-section";
 
 /** A backend-owned section of the course page. Each task adds one entry (docs/14, rule 4). */
 export interface ModuleSection {
@@ -6,4 +7,9 @@ export interface ModuleSection {
   render: (moduleId: string, userId: string) => ReactNode | Promise<ReactNode>;
 }
 
-export const moduleSections: ModuleSection[] = [];
+/** Only builds the element: the section loads its own data when React renders it, so the registry itself touches nothing. */
+function courseMap(moduleId: string, userId: string): ReactNode {
+  return <ModuleMapSection moduleId={moduleId} userId={userId} />;
+}
+
+export const moduleSections: ModuleSection[] = [{ id: "course-map", render: courseMap }];

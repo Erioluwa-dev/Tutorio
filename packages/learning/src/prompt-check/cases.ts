@@ -22,6 +22,7 @@ import { leaksAnswer } from "../checks";
 import { MAP_ROLE, TRANSCRIBE_ROLE } from "../materials/service";
 import { MappingSchema, mappingPrompt } from "../materials/prompts";
 import { WORKING_PHOTO_ROLE } from "../working-photo/service";
+import { MODULE_PLANNER_ROLE } from "../modules/agents";
 import {
   entailmentPrompt,
   errorAnalyzerPrompt,
@@ -41,6 +42,7 @@ import {
 } from "../prompts";
 import { NOTES_ROLE } from "../notes/service";
 import { computedQuestions, solverCorrect, wordCount } from "../model-eval/probes";
+import { MODULE_CASES } from "./cases-modules";
 
 /**
  * One representative prompt per runtime role, built by the product's own prompt builders from fixed inputs, with
@@ -391,6 +393,7 @@ export const PROMPT_CASES: PromptCase[] = [
       ]);
     },
   },
+  ...MODULE_CASES,
 ];
 
 /** Roles the check cannot exercise without a real image or document, listed so a gap is visible rather than silent. */
@@ -400,4 +403,4 @@ export const NOT_EXERCISED: { role: string; reason: string }[] = [
 ];
 
 /** Every runtime role string the product sends to the gateway. Adding a role without a case or a reason fails a test. */
-export const ALL_RUNTIME_ROLES: readonly string[] = [...Object.values(ROLES), WORKING_PHOTO_ROLE, TRANSCRIBE_ROLE, MAP_ROLE];
+export const ALL_RUNTIME_ROLES: readonly string[] = [...Object.values(ROLES), WORKING_PHOTO_ROLE, TRANSCRIBE_ROLE, MAP_ROLE, MODULE_PLANNER_ROLE];

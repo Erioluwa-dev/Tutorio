@@ -124,6 +124,26 @@ function respond(req: ProviderRequest): Json {
         what_was_wrong: "",
       });
     }
+    case "module_planner": {
+      // One concept per outline topic (padded to the minimum of six), each building on the one before.
+      const listed = (field(user, "course-outline") ?? "").split("\n").flatMap((l) => /^(\d+)\. (.+)$/.exec(l)?.slice(1, 3) ?? []);
+      const topics = Array.from({ length: listed.length / 2 }, (_, i) => ({ n: Number(listed[i * 2]), name: listed[i * 2 + 1] ?? "" }));
+      const names = topics.length > 0 ? topics.map((t) => t.name) : ["Foundations"];
+      while (names.length < 6) names.push(`Applying ${names[0] ?? "the basics"} (part ${String(names.length)})`);
+      const key = (i: number): string => `part-${String(i + 1)}`;
+      return contract({
+        refusal: "",
+        concepts: names.map((name, i) => ({
+          key: key(i),
+          name,
+          description: `What a student needs to understand about ${name.toLowerCase()}.`,
+          outline_topic: topics[i]?.n ?? 0,
+          prerequisite_keys: i === 0 ? [] : [key(i - 1)],
+          difficulty: 2,
+          misconceptions: [],
+        })),
+      });
+    }
     default:
       return sampleFromSchema(req.jsonSchema) as Json;
   }

@@ -5,3 +5,4 @@ export { materialMessage, UPLOAD_NOTICE, type MaterialErrorCode, type MaterialNo
 export { MATERIAL_LIMITS, type MaterialLimits } from "./limits";
 export { ALLOWED_MIME_TYPES, type MaterialMime } from "./sniff";
 export { createObjectStore, ObjectStoreNotConfiguredError, type ObjectStore, type StorageEnv } from "./storage";
+export type { MaterialKindHandler, ReadyUpload } from "./handlers";
