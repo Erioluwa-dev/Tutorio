@@ -9,7 +9,7 @@ function size(bytes: number): string {
   return bytes >= 1024 * 1024 ? `${(bytes / (1024 * 1024)).toFixed(1)} MB` : `${String(Math.max(1, Math.round(bytes / 1024)))} KB`;
 }
 
-/** One uploaded file with its status, notes, download link and delete button. Shared by course and module pages. */
+/** One uploaded file with its status, notes, download button and delete button. Shared by course and module pages. */
 export function MaterialItem({
   upload: u,
   downloadHref,
@@ -30,27 +30,29 @@ export function MaterialItem({
 }) {
   const Heading = headingLevel === 3 ? "h3" : "h4";
   return (
-    <li>
-      <Heading>{u.fileName}</Heading>
-      <p>
-        <strong>{STATUS_LABEL[u.status]}</strong>
+    <li className="material-item" data-status={u.status}>
+      <Heading className="material-name">{u.fileName}</Heading>
+      <p className="material-meta">
+        <strong className="material-status">{STATUS_LABEL[u.status]}</strong>
         {showKind && <> &middot; <span className="tag">{MATERIAL_KIND_LABELS[u.kind]}</span></>} &middot; {size(u.sizeBytes)} &middot; {new Date(u.createdAt).toLocaleDateString("en-GB")}
       </p>
       {u.status === "ready" && (
-        <p>
+        <p className="material-note">
           {u.chunkCount} {u.chunkCount === 1 ? "section" : "sections"} read
           {showConceptLinks ? `, ${String(u.mappedChunkCount)} linked to course concepts.` : "."}
           {u.noteCode !== null && ` ${materialMessage(u.noteCode)}`}
         </p>
       )}
       {u.status === "failed" && <p className="error">{materialMessage(u.noteCode ?? "processing_failed")}</p>}
-      {u.status === "processing" && <p>Still reading this file. Refresh in a moment.</p>}
-      {u.status === "ready" && (
-        <p>
-          <a href={downloadHref}>Download your original</a>
-        </p>
-      )}
-      <DeleteButton action={deleteAction} fileName={u.fileName} />
+      {u.status === "processing" && <p className="material-note">Still reading this file. Refresh in a moment.</p>}
+      <div className="material-actions">
+        {u.status === "ready" && (
+          <a className="btn btn-secondary btn-sm" href={downloadHref} aria-label={`Download your original, ${u.fileName}`}>
+            Download
+          </a>
+        )}
+        <DeleteButton action={deleteAction} fileName={u.fileName} />
+      </div>
     </li>
   );
 }
