@@ -1,6 +1,7 @@
 import type { ProviderRequest } from "@tutorio/ai";
 import { computedQuestions } from "../model-eval/probes";
 import { MODULE_PLANNER_ORACLE } from "./cases-modules";
+import { PAPER_EXTRACT_ORACLE } from "./cases-past-papers";
 
 const contract = (result: unknown): unknown => ({ result, evidence: [], confidence: 0.9, identified_uncertainties: [], recommended_next_action: null });
 
@@ -43,6 +44,8 @@ export function oracleReplies(req: ProviderRequest): unknown {
     }
     case "module_planner":
       return contract(MODULE_PLANNER_ORACLE);
+    case "past_paper_extract":
+      return contract(PAPER_EXTRACT_ORACLE);
     case "examiner":
       return contract({
         questions: [

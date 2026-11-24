@@ -144,6 +144,25 @@ function respond(req: ProviderRequest): Json {
         })),
       });
     }
+    case "past_paper_extract": {
+      // One item per numbered line of the paper text, each tagged with the first concept label.
+      const lines = (field(user, "paper-text") ?? "").split("\n").flatMap((l) => /^\s*(\d+)[.)]\s+(.+)$/.exec(l)?.slice(1, 3) ?? []);
+      const items = Array.from({ length: lines.length / 2 }, (_, i) => ({
+        number: lines[i * 2] ?? "",
+        parent: "",
+        stem_key: "",
+        prompt: lines[i * 2 + 1] ?? "",
+        item_type: "short_answer",
+        marks: "2",
+        options: [],
+        code: "",
+        code_language: "",
+        diagram_note: "",
+        concept_labels: ["c1"],
+        printed_answer: "",
+      }));
+      return contract({ paper: { year: "2022", session: "", semester: "first", label: "Past paper 2022" }, stems: [], items });
+    }
     default:
       return sampleFromSchema(req.jsonSchema) as Json;
   }
