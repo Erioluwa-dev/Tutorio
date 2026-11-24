@@ -146,7 +146,9 @@ function respond(req: ProviderRequest): Json {
     }
     case "past_paper_extract": {
       // One item per numbered line of the paper text, each tagged with the first concept label.
-      const lines = (field(user, "paper-text") ?? "").split("\n").flatMap((l) => /^\s*(\d+)[.)]\s+(.+)$/.exec(l)?.slice(1, 3) ?? []);
+      // Numbered questions may arrive on one line (text taken from a PDF), so split on "1. ", "2) " and so on.
+      const text = field(user, "paper-text") ?? "";
+      const lines = [...text.matchAll(/(?:^|\s)(\d{1,2})[.)]\s+(.+?)(?=\s+\d{1,2}[.)]\s|$)/gs)].flatMap((m) => [m[1] ?? "", (m[2] ?? "").replace(/\s+/g, " ").trim()]);
       const items = Array.from({ length: lines.length / 2 }, (_, i) => ({
         number: lines[i * 2] ?? "",
         parent: "",
