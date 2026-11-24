@@ -217,7 +217,7 @@ export async function storePaperExtraction(db: Db, input: PaperExtractionInput, 
       await tx.insert(questionStem).values({ id, moduleId: paper.moduleId, text: s.text, createdAt: now });
     }
     const [top] = await tx.select({ max: sql<number>`coalesce(max(${question.position}), 0)` }).from(question).where(eq(question.curriculumId, input.curriculumId));
-    let position = Number(top?.max ?? 0);
+    let position = top?.max ?? 0;
 
     for (const item of input.items) {
       position += 1;
@@ -891,7 +891,7 @@ export async function latestAttemptResponse(db: Db, userId: string, questionId: 
 /** Calls of one agent role by one student since a time (a call that failed over counts once). */
 export async function countRoleCallsSince(db: Db, userId: string, role: string, since: Date): Promise<number> {
   const [row] = await db
-    .select({ n: sql<number>`count(distinct ${agentRun.traceId})` })
+    .select({ n: sql<string>`count(distinct ${agentRun.traceId})` })
     .from(agentRun)
     .where(and(eq(agentRun.userId, userId), eq(agentRun.role, role), sql`${agentRun.createdAt} >= ${since}`));
   return Number(row?.n ?? 0);

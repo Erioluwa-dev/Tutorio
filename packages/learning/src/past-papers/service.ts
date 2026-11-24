@@ -172,7 +172,7 @@ function cleanPatch(raw: ItemPatch): { ok: true; patch: ItemPatch } | { ok: fals
   }
   if (raw.options !== undefined) {
     if (!Array.isArray(raw.options) || raw.options.length > PAST_MAX_OPTIONS) return { ok: false, message: DETAIL_MESSAGES["too_few_options"] ?? "" };
-    patch.options = raw.options.map((o) => ({ id: String(o.id), text: String(o.text) }));
+    patch.options = raw.options.map((o) => ({ id: o.id, text: o.text }));
   }
   if (raw.conceptIds !== undefined) {
     if (!Array.isArray(raw.conceptIds) || raw.conceptIds.length > 5) return { ok: false, message: "Choose up to 5 topics." };

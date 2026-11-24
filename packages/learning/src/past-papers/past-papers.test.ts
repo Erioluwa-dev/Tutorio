@@ -274,7 +274,6 @@ describe("deleting the upload (C-3 onDelete)", () => {
     const h = await harness();
     const { uploadId, ids } = await confirmed(h);
     expect((await listKeyEvidence(h.db, ids[0] ?? "")).map((e) => [e.answer, e.uploadId, e.withdrawnAt])).toEqual([["-1", uploadId, null]]);
-    ok({ ok: true, value: null } as Result<null>);
     const deleted = await h.materials.deleteMaterial("alice", uploadId);
     expect(deleted.ok).toBe(true);
     expect(await h.db.select().from(materialUpload)).toEqual([]);
