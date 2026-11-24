@@ -1,4 +1,4 @@
-import type { Concept, GradingMode, MisconceptionType, Question, Rubric, RubricProfile, WorkingRecord } from "@tutorio/core";
+import { courseIsC, isFactual, type Concept, type GradingMode, type MisconceptionType, type Question, type Rubric, type RubricProfile, type TaughtDomain, type WorkingRecord } from "@tutorio/core";
 import type { NotesBundle } from "./notes/bundle";
 
 export interface Prompt {
@@ -308,7 +308,12 @@ export function plannerPrompt(r: PlanRequest): Prompt {
   return {
     system: [
       "You are the course Planner in an adaptive tutoring system. A student has named a topic they want to learn.",
-      "domain: programming (writing or understanding code in any language), math (arithmetic through university mathematics), physics (secondary-school physics, with calculations), chemistry (secondary-school chemistry, with calculations), or other. Use other for biology and every other subject.",
+      "domain: programming (writing or understanding code in any language), math (arithmetic through university mathematics, including statistics: descriptive statistics, probability, and data analysis with statistical packages such as SPSS), physics (secondary-school physics, with calculations), chemistry (secondary-school chemistry, with calculations),",
+      "communication (English language and communication skills at university level: grammar, vocabulary, comprehension, summary and essay writing, study skills, using a library),",
+      "computing (how computers and the internet work, taught in words rather than by writing code: hardware, software types, information representation, networks, information systems, and computer and information security concepts),",
+      "social_studies (Nigerian and African peoples, culture, history, government and civics at university general-studies level),",
+      "or other. Use other for biology and every other subject, including history and politics outside Nigeria and Africa.",
+      "A topic about writing or running code belongs to programming even when it is about security or the internet. A calculation topic belongs to math, physics or chemistry. Choose the one domain that fits best.",
       "refusal: a short reason if the request is not something that can be learned and practised with questions, or must not be taught; otherwise an empty string.",
       "canonical_topic: the short, standard name of the topic (for example 'for loops in Python'), so that equivalent requests map to the same course.",
       "title: a short course title.",
@@ -324,7 +329,7 @@ export function plannerPrompt(r: PlanRequest): Prompt {
 }
 
 export interface ExamContext {
-  domain: "programming" | "math" | "physics" | "chemistry";
+  domain: TaughtDomain;
   topic: string;
   goal: string;
   level: string;
@@ -335,6 +340,69 @@ export interface ExamContext {
   avoid: string[];
 }
 
+/** Topics that call for statistics guidance: descriptive statistics and the SPSS-style outputs of LAG-CYB105. */
+export function isStatisticsTopic(text: string): boolean {
+  return /statistic|spss|\b(mean|median|mode|variance|quartile|decile|percentile|dispersion|skewness|kurtosis|correlation|regression|index numbers?)\b|standard deviation|frequency (table|distribution)|data (entry|analysis)/i.test(text);
+}
+
+/**
+ * Statistics questions (STA111 descriptive statistics, LAG-CYB105 SPSS). Their keys are recomputed in the sandbox with
+ * Python's `statistics` module and `mpmath` (D-26): there is no SciPy, so nothing that needs a distribution table.
+ */
+const STATISTICS_GUIDANCE = [
+  "Statistics topic. Cover location (mean, median, mode), dispersion (range, variance, standard deviation, coefficient of variation), partition values (quartiles, deciles, percentiles), skewness, kurtosis, index numbers and rates.",
+  "Every question that needs data puts the whole dataset in the prompt (5 to 15 values, or a small frequency table), so the student can work from the prompt alone. SPSS-style questions describe the dataset and ask for one number a statistics package would report.",
+  "Say which convention the answer uses and how to round it: sample (n-1) or population standard deviation and variance, and the number of decimal places.",
+  "Quartiles and percentiles follow SPSS (the weighted average at (n+1)p): statistics.quantiles(data, n=4, method='exclusive'). Skewness and excess kurtosis are the SPSS sample statistics: G1 = n/((n-1)(n-2)) * sum(((x-m)/s)^3) and G2 = n(n+1)/((n-1)(n-2)(n-3)) * sum(((x-m)/s)^4) - 3(n-1)^2/((n-2)(n-3)), with m the mean and s the sample standard deviation.",
+  "Index numbers and rates: simple and aggregate price indices, Laspeyres and Paasche, percentage change, rate per 1000. Give every price and quantity in the prompt.",
+  "Avoid p-values, critical values and any distribution that needs a table: they cannot be recomputed here. A test statistic that follows from the data (a correlation coefficient, a t value computed from a formula) is fine.",
+  "run_code for a statistics question is a complete Python program that repeats the same dataset as the prompt and recomputes the answer with the statistics module (mean, median, mode, stdev, pstdev, variance, quantiles, correlation, linear_regression) and, when more precision or a power or root helps, mpmath (from mpmath import mp, mpf). No SciPy, NumPy or pandas. It prints only the final rounded number, formatted as the prompt asks.",
+];
+
+/** Domain-specific part of the examiner's instructions: what to write and what run_code means there. */
+function examinerDomainGuidance(c: ExamContext): string[] {
+  if (c.domain === "programming") {
+    return [
+      [
+        "Put code in fenced code blocks, in Python unless the topic names another language. Output-prediction questions must be fully deterministic.",
+        "run_code: for an exact_value question asking what a Python program prints, the complete program exactly as shown in the prompt, using only the standard library and no input(); it is run to check your answer, which must be its whole printed output. Otherwise an empty string.",
+        "run_language: the language of run_code, python or c. Use c when the topic is C (for example UNILAG CSC103 or CSC106), python otherwise.",
+        "For a C question, run_code is the complete program as shown in the prompt: every #include, int main(void), standard library only, no scanf or other input, no files, no time or rand. It must be fully deterministic and well defined, and must not depend on the platform: never print sizeof of long, size_t or a pointer, never print an address (%p), never rely on plain char being signed, and never read an uninitialised variable, go out of bounds or overflow a signed integer. The code is compiled with clang -Wall -std=gnu17 on a 32-bit target, and any warning about undefined behaviour rejects the question.",
+      ].join("\n"),
+      ...(courseIsC(c.topic)
+        ? ["This course is taught in C. Every program in a question is C: set run_language to c, show the C source in a ```c block, and never write a Python program for it."]
+        : []),
+    ];
+  }
+  if (isFactual(c.domain)) {
+    return [
+      [
+        "This is a descriptive subject: questions test what the course material says, so every key must be a fact that standard university course material states the same way. Avoid opinion, contested claims, exact dates and figures that change, and trick wording.",
+        "Prefer multiple_choice. Use exact_value only when the answer is one short word or acronym with no spaces (for example RAM or ARP), and tell the student the exact form in the prompt; it need not be a number. free_text is for the one explain-it question.",
+        "Transfer questions apply a concept to an unfamiliar situation described in the prompt. Write plain text only.",
+        c.domain === "communication"
+          ? "Use standard British spelling and the usage taught in Nigerian universities. Grammar and usage questions must have one defensible answer."
+          : c.domain === "social_studies"
+            ? "Stay neutral and factual about peoples, religions and politics: never rank groups, never endorse a view, and test what the material records."
+            : "Test concepts and definitions only. Never write instructions for attacking a system, and never include working exploit code.",
+        "run_code stays an empty string and run_language python: nothing here is run.",
+      ].join("\n"),
+    ];
+  }
+  const statistics = c.domain === "math" && isStatisticsTopic(`${c.topic} ${c.concept.name} ${c.concept.description}`);
+  return [
+    [
+      c.domain === "math"
+        ? "Write maths in plain text a student can read without rendering (for example 3x^2 + 2)."
+        : `Write ${c.domain} in plain text a student can read without rendering (for example v^2 = u^2 + 2as, H2SO4). State units in the question. For exact_value, ask for the number only and name the unit in the prompt. ${SCIENCE_CONSTANTS}`,
+      "run_code: a short Python program that recomputes the answer from the numbers in the question, using only the standard library (use fractions.Fraction for exact arithmetic) and no input(). It is run to check your key, so it must do the work: never just print the answer.",
+      "run_language: python.",
+      "For an exact_value question it prints the answer. For a multiple_choice question it works out each option's value or claim and prints only the id of the one correct option. Leave it empty only for a question that cannot be computed.",
+    ].join("\n"),
+    ...(statistics ? [STATISTICS_GUIDANCE.join("\n")] : []),
+  ];
+}
+
 export function examinerPrompt(c: ExamContext): Prompt {
   return {
     system: [
@@ -342,22 +410,8 @@ export function examinerPrompt(c: ExamContext): Prompt {
       "Write 6 practice questions and 2 transfer questions (is_transfer true: the concept applied in an unfamiliar situation), plus at most 1 explain-it question (kind free_text).",
       "Every multiple_choice and exact_value question must have exactly one correct answer that a careful expert would agree with. Avoid ambiguity, trick wording, opinion, and facts that change over time.",
       "multiple_choice: 3 or 4 options with ids a, b, c, d; answer is the id of the single correct option; distractors reflect real misconceptions.",
-      "exact_value: answer is a single token with no spaces. For math it is a plain number (integer or decimal, no units, no fractions). Tell the student the exact format in the prompt.",
-      c.domain === "programming"
-        ? [
-            "Put code in fenced code blocks, in Python unless the topic names another language. Output-prediction questions must be fully deterministic.",
-            "run_code: for an exact_value question asking what a Python program prints, the complete program exactly as shown in the prompt, using only the standard library and no input(); it is run to check your answer, which must be its whole printed output. Otherwise an empty string.",
-            "run_language: the language of run_code, python or c. Use c when the topic is C (for example UNILAG CSC103 or CSC106), python otherwise.",
-            "For a C question, run_code is the complete program as shown in the prompt: every #include, int main(void), standard library only, no scanf or other input, no files, no time or rand. It must be fully deterministic and well defined, and must not depend on the platform: never print sizeof of long, size_t or a pointer, never print an address (%p), never rely on plain char being signed, and never read an uninitialised variable, go out of bounds or overflow a signed integer. The code is compiled with clang -Wall -std=gnu17 on a 32-bit target, and any warning about undefined behaviour rejects the question.",
-          ].join("\n")
-        : [
-            c.domain === "math"
-              ? "Write maths in plain text a student can read without rendering (for example 3x^2 + 2)."
-              : `Write ${c.domain} in plain text a student can read without rendering (for example v^2 = u^2 + 2as, H2SO4). State units in the question. For exact_value, ask for the number only and name the unit in the prompt. ${SCIENCE_CONSTANTS}`,
-            "run_code: a short Python program that recomputes the answer from the numbers in the question, using only the standard library (use fractions.Fraction for exact arithmetic) and no input(). It is run to check your key, so it must do the work: never just print the answer.",
-            "run_language: python.",
-            "For an exact_value question it prints the answer. For a multiple_choice question it works out each option's value or claim and prints only the id of the one correct option. Leave it empty only for a question that cannot be computed.",
-          ].join("\n"),
+      "exact_value: answer is a single token with no spaces. For math, physics and chemistry it is a plain number (integer or decimal, no units, no fractions). Tell the student the exact format in the prompt.",
+      ...examinerDomainGuidance(c),
       "free_text: fill rubric_criteria with 2 to 4 key ideas (id, description), rubric_mistakes (id, description, misconception_key from the list or empty), rubric_no_credit examples and rubric_partial_min. For other kinds leave every rubric field empty and rubric_partial_min 0.",
       "hints: exactly 3 graded hints that never state or give away the answer.",
       "difficulty: 1 to 5 relative to the student's level.",
@@ -409,6 +463,14 @@ const TEMPLATE_EXAMPLE = JSON.stringify({
   hints: ["Which quantity is squared in the energy formula?", "Write the formula before you substitute.", "Check the unit of your answer."],
 });
 
+/**
+ * Statistics templates can only use what the expression language has (no sorting, no loops): a small dataset is a set of
+ * parameters, so means, ranges, variances and index numbers fit and medians, quartiles and skewness are left to the examiner.
+ */
+const TEMPLATE_STATISTICS =
+  "Statistics concept. Give the dataset as parameters (x1, x2, ... with 4 to 6 values) and show every value in the prompt. Write only questions whose answer is an expression of the values: mean, range, midrange, population or sample variance and standard deviation built from derived sums, coefficient of variation, percentage change, simple and aggregate index numbers (Laspeyres, Paasche), rates per 1000. " +
+  "Do not write median, mode, quartile, skewness or kurtosis templates: the expressions cannot sort. Say in the prompt whether the variance or standard deviation is for a sample (n-1) or a population, and give answer_decimals to match.";
+
 export interface TemplateContext {
   domain: "math" | "physics" | "chemistry";
   topic: string;
@@ -438,7 +500,7 @@ export function templateAuthorPrompt(c: TemplateContext): Prompt {
       "distractors: 4 expressions, each the wrong answer a student gets by one specific mistake, with misconception_key (use a key from the list when one fits). They must differ from the answer and from each other.",
       "tolerance_rel: 0 for exact answers, 0.01 for rounded decimals. hints: exactly 3 graded hints with no numbers from the answer; never give the answer away.",
       c.domain === "math"
-        ? "Write maths in plain text."
+        ? ["Write maths in plain text.", ...(isStatisticsTopic(`${c.topic} ${c.concept.name} ${c.concept.description}`) ? [TEMPLATE_STATISTICS] : [])].join("\n")
         : `Quantities must be realistic for ${c.domain} at secondary-school level (positive lengths, sensible masses and temperatures). Put the unit of every given quantity in the prompt and the unit of the answer in answer_unit. ${SCIENCE_CONSTANTS}`,
       `Example of one template (for a different concept): ${TEMPLATE_EXAMPLE}`,
       DATA_RULE,

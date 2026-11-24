@@ -105,7 +105,7 @@ export type MisconceptionType = z.infer<typeof MisconceptionTypeSchema>;
 
 /** How a generated course was requested, so more questions can be written for it later in the same context. */
 export const GenerationContextSchema = z.object({
-  domain: z.enum(["programming", "math", "physics", "chemistry"]),
+  domain: z.enum(["programming", "math", "physics", "chemistry", "communication", "computing", "social_studies"]),
   topic: z.string().min(1),
   goal: z.string().min(1),
   level: z.string().min(1),
