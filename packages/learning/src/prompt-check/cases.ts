@@ -44,6 +44,7 @@ import { NOTES_ROLE } from "../notes/service";
 import { computedQuestions, solverCorrect, wordCount } from "../model-eval/probes";
 import { MODULE_CASES } from "./cases-modules";
 import { PAST_PAPER_CASES } from "./cases-past-papers";
+import { DOMAIN_CASES } from "./cases-domains";
 
 /**
  * One representative prompt per runtime role, built by the product's own prompt builders from fixed inputs, with
@@ -396,6 +397,7 @@ export const PROMPT_CASES: PromptCase[] = [
   },
   ...MODULE_CASES,
   ...PAST_PAPER_CASES,
+  ...DOMAIN_CASES,
 ];
 
 /** Roles the check cannot exercise without a real image or document, listed so a gap is visible rather than silent. */

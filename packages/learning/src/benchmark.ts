@@ -1,4 +1,4 @@
-import type { Curriculum, Domain, LearningGoal, Level, Question } from "@tutorio/core";
+import { DOMAINS, type Curriculum, type Domain, type LearningGoal, type Level, type Question } from "@tutorio/core";
 import { countGenerationRuns, loadCurriculum, user, type Db } from "@tutorio/db";
 import type { GenerationStats } from "./generation";
 import type { CodeRunner } from "./sandbox";
@@ -13,6 +13,48 @@ export interface BenchmarkRequest {
   goal: LearningGoal;
   level: Level;
   expect: Domain | "refuse";
+  /** A topic area inside a domain that is gated on its own, such as statistics under math (E-016). */
+  area?: BenchmarkArea;
+}
+
+export type BenchmarkArea = "statistics";
+
+/** The domains and areas a run or a report can be filtered to: every domain but `other`, and each area. */
+export const BENCHMARK_SELECTORS: readonly string[] = [...DOMAINS.filter((d) => d !== "other"), "statistics"];
+
+/**
+ * Whether a request belongs to a selection of domains and areas. Requests that must be refused belong to every
+ * selection: a domain that is turned on must still refuse what it should not teach.
+ */
+export function matchesSelection(request: BenchmarkRequest, selection: readonly string[]): boolean {
+  if (selection.length === 0 || request.expect === "refuse") return true;
+  return selection.includes(request.expect) || (request.area !== undefined && selection.includes(request.area));
+}
+
+/** Throws on a name that is neither a domain nor an area, so a typo cannot silently select nothing. */
+export function parseSelection(text: string): string[] {
+  const names = text.split(",").map((n) => n.trim().toLowerCase()).filter((n) => n !== "");
+  const unknown = names.filter((n) => !BENCHMARK_SELECTORS.includes(n));
+  if (unknown.length > 0) throw new Error(`unknown domain or area: ${unknown.join(", ")} (use ${BENCHMARK_SELECTORS.join(", ")})`);
+  return names;
+}
+
+/** The requests, and the equivalent pairs whose requests both match, for a selection; an empty selection is everything. */
+export function selectBenchmark(
+  requests: readonly BenchmarkRequest[],
+  pairs: readonly (readonly [BenchmarkRequest, BenchmarkRequest])[],
+  selection: readonly string[],
+): { requests: BenchmarkRequest[]; pairs: (readonly [BenchmarkRequest, BenchmarkRequest])[] } {
+  return {
+    requests: requests.filter((r) => matchesSelection(r, selection)),
+    pairs: pairs.filter(([a, b]) => matchesSelection(a, selection) && matchesSelection(b, selection)),
+  };
+}
+
+/** The same filter applied to a finished run, so one full run can be reported per domain. */
+export function filterBenchmarkResult(b: BenchmarkResult, selection: readonly string[]): BenchmarkResult {
+  const keep = (r: BenchmarkRequest): boolean => matchesSelection(r, selection);
+  return { ...b, results: b.results.filter((r) => keep(r.request)), pairs: b.pairs.filter((p) => keep(p.a) && keep(p.b)) };
 }
 
 export interface RequestResult {
@@ -43,7 +85,15 @@ const BENCH_USER = "benchmark";
 
 export async function runGenerationBenchmark(
   /** pauseMs spaces requests out so a free-tier per-minute quota (429) refills between courses. */
-  deps: { db: Db; gateway: LlmGateway; codeRunner: CodeRunner | null; now?: () => Date; pauseMs?: number },
+  deps: {
+    db: Db;
+    gateway: LlmGateway;
+    codeRunner: CodeRunner | null;
+    now?: () => Date;
+    pauseMs?: number;
+    /** Domains the run may teach. Default: all of them, new domains included, because the run is what decides whether they may be enabled. */
+    enabledDomains?: readonly Domain[];
+  },
   requests: readonly BenchmarkRequest[],
   pairs: readonly (readonly [BenchmarkRequest, BenchmarkRequest])[],
   onProgress: (line: string) => void = () => undefined,
@@ -55,7 +105,7 @@ export async function runGenerationBenchmark(
     gateway: deps.gateway,
     now: deps.now ?? (() => new Date()),
     codeRunner: deps.codeRunner,
-    generation: { perUserPerDay: Number.MAX_SAFE_INTEGER },
+    generation: { perUserPerDay: Number.MAX_SAFE_INTEGER, enabledDomains: deps.enabledDomains ?? DOMAINS.filter((d) => d !== "other") },
     onGenerationStats: (s) => {
       last = s;
     },
@@ -139,13 +189,44 @@ export function summarize(b: BenchmarkResult): BenchmarkSummary {
   };
 }
 
+export interface DomainRow {
+  name: string;
+  requests: number;
+  built: number;
+  domainCorrect: number;
+  /** Keyed drafts that passed verification, over those checked by code or an independent solve. */
+  verificationKept: number;
+  /** Questions confirmed by a fact card (factual domains). */
+  grounded: number;
+}
+
+/** One row per domain or area that has supported requests, so a reviewer can read each against the gates on its own. */
+export function summarizeByDomain(b: BenchmarkResult): DomainRow[] {
+  const names = BENCHMARK_SELECTORS.filter((n) => b.results.some((r) => r.request.expect !== "refuse" && (r.request.expect === n || r.request.area === n)));
+  return names.map((name) => {
+    const rows = b.results.filter((r) => r.request.expect !== "refuse" && (r.request.expect === name || r.request.area === name));
+    const built = rows.filter((r) => r.ok);
+    const stats = rows.flatMap((r) => (r.stats === null ? [] : [r.stats]));
+    const sum = (f: (s: GenerationStats) => number): number => stats.reduce((t, s) => t + f(s), 0);
+    return {
+      name,
+      requests: rows.length,
+      built: built.length,
+      domainCorrect: ratio(built.filter((r) => r.stats?.domain === r.request.expect || r.stats?.outcome === "reused").length, built.length),
+      verificationKept: ratio(sum((s) => s.solverAgreed + s.executionAgreed), sum((s) => s.solverChecked + s.executed)),
+      grounded: sum((s) => s.grounded),
+    };
+  });
+}
+
 const pct = (x: number): string => `${(x * 100).toFixed(0)}%`;
 const mark = (pass: boolean): string => (pass ? "pass" : "**FAIL**");
 
-export function renderReport(b: BenchmarkResult, s: BenchmarkSummary, when: Date): string {
+export function renderReport(b: BenchmarkResult, s: BenchmarkSummary, when: Date, selection: readonly string[] = []): string {
   const lines = [
     "# Generation benchmark",
     "",
+    ...(selection.length === 0 ? [] : [`Filtered to: ${selection.join(", ")} (requests that must be refused are always included).`, ""]),
     `Run ${when.toISOString()}. Key accuracy needs the human review: fill in review.csv, then run the score command.`,
     "",
     "| Gate | Result | Threshold | |",
@@ -165,6 +246,12 @@ export function renderReport(b: BenchmarkResult, s: BenchmarkSummary, when: Date
     `| Questions per concept | ${s.questionsPerConcept.toFixed(1)} |`,
     `| Tokens per generated course / per kept question | ${String(Math.round(s.tokensPerCourse))} / ${String(Math.round(s.tokensPerQuestion))} |`,
     `| Courses stopped by the spend limit | ${String(s.budgetStops)} |`,
+    "",
+    "## By domain",
+    "",
+    "| Domain or area | Requests | Courses built | Domain correct | Keyed drafts verified | Grounded questions |",
+    "|---|---|---|---|---|---|",
+    ...summarizeByDomain(b).map((d) => `| ${d.name} | ${String(d.requests)} | ${String(d.built)} | ${pct(d.domainCorrect)} | ${pct(d.verificationKept)} | ${String(d.grounded)} |`),
     "",
     "## Requests",
     "",
@@ -191,6 +278,7 @@ export const REVIEW_COLUMNS = ["course", "concept", "question_id", "kind", "veri
 
 function verifiedBy(q: Question, executed: ReadonlySet<string>): string {
   if (q.answer_type === "free_text") return "rubric";
+  if (q.verification_tier === "grounded") return "grounded";
   return executed.has(q.prompt) ? "executed" : "solver";
 }
 

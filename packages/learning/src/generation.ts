@@ -2,8 +2,11 @@ import {
   assembleCurriculum,
   draftProblems,
   cPlatformProblems,
+  courseIsC,
+  DOMAINS,
   generatedSlug,
   gradeDeterministic,
+  isFactual,
   isQuantitative,
   questionFromDraft,
   topicKey,
@@ -13,10 +16,12 @@ import {
   type Concept,
   type Curriculum,
   type Domain,
+  type FactCard,
   type PlannedConcept,
   type Program,
   type Question,
   type QuestionDraft,
+  type TaughtDomain,
   type TopicRequest,
 } from "@tutorio/core";
 import {
@@ -32,7 +37,8 @@ import {
 import { ExaminerSchema, PlannerSchema, ROLES, SolverSchema, TemplateAuthorSchema, type ExaminerOutput, type PlannerOutput } from "./agents";
 import { leaksAnswer } from "./checks";
 import { fail, ok, runAgent, type Env, type Scope } from "./env";
-import type { CodeRunner } from "./sandbox";
+import { groundedQuestions } from "./grounded";
+import type { CodeRunner, RunResult } from "./sandbox";
 import { examinerPrompt, plannerPrompt, solverPrompt, templateAuthorPrompt } from "./prompts";
 import { templatedDrafts } from "./templates";
 import type { Result } from "./types";
@@ -49,9 +55,31 @@ export interface GenerationLimits {
   budget: { maxTokensPerCourse: number; maxCallsPerCourse: number };
 }
 
+/** Domains enabled in production: the new ones (communication, computing, social_studies) wait for their G-009 rows (D-25). */
+export const PRODUCTION_DOMAINS: readonly Domain[] = ["programming", "math", "physics", "chemistry"];
+
+/**
+ * The domains pilots may add with `GENERATION_EXTRA_DOMAINS` (a comma list). Names are checked against `DOMAINS` and
+ * anything else, including `other`, is ignored. The override is ignored altogether when `NODE_ENV` is `production`.
+ */
+export function extraDomainsFromEnv(env: Readonly<Record<string, string | undefined>> = process.env): Domain[] {
+  if (env["NODE_ENV"] === "production") return [];
+  const known = new Set<string>(DOMAINS.filter((d) => d !== "other"));
+  const named = (env["GENERATION_EXTRA_DOMAINS"] ?? "").split(",").map((d) => d.trim().toLowerCase());
+  return [...new Set(named.filter((d) => known.has(d)))] as Domain[];
+}
+
+/** The production domains plus any pilot extras (outside production only). */
+export function enabledDomainsFor(env: Readonly<Record<string, string | undefined>> = process.env): readonly Domain[] {
+  return [...new Set([...PRODUCTION_DOMAINS, ...extraDomainsFromEnv(env)])];
+}
+
 export const DEFAULT_GENERATION_LIMITS: GenerationLimits = {
   perUserPerDay: 5,
-  enabledDomains: ["programming", "math", "physics", "chemistry"],
+  // A getter, so the environment is read when a service is built (`{ ...DEFAULT_GENERATION_LIMITS }` evaluates it once).
+  get enabledDomains() {
+    return enabledDomainsFor();
+  },
   budget: { maxTokensPerCourse: 250_000, maxCallsPerCourse: 40 },
 };
 
@@ -71,6 +99,9 @@ export interface GenerationStats {
   executionAgreed: number;
   /** C drafts dropped because their output depends on the platform or on undefined behaviour, so running them proves nothing (E-018). */
   platformDependent: number;
+  /** Factual domains: questions confirmed by a fact card (grounded), and ones the card did not confirm, which no student sees. */
+  grounded: number;
+  groundedUnconfirmed: number;
   /** Prompts whose key was confirmed by running their program, so reviewers can focus on solver-only keys. */
   executedPrompts: string[];
   conceptsFailed: number;
@@ -97,6 +128,8 @@ const emptyStats = (): GenerationStats => ({
   executed: 0,
   executionAgreed: 0,
   platformDependent: 0,
+  grounded: 0,
+  groundedUnconfirmed: 0,
   executedPrompts: [],
   conceptsFailed: 0,
   templatesAuthored: 0,
@@ -116,7 +149,6 @@ const MIN_TRANSFER = 1;
 const MAX_FREE_TEXT = 1;
 const ROUNDS = 2;
 
-type Taught = Exclude<Domain, "other">;
 
 /** Finds or builds the course for a topic request; returns its curriculum slug. */
 export async function courseForTopic(
@@ -242,7 +274,7 @@ function cleanConcepts(plan: PlannerOutput["result"]): PlannedConcept[] {
 }
 
 export interface CourseContext {
-  domain: Taught;
+  domain: TaughtDomain;
   topic: string;
   goal: string;
   level: string;
@@ -273,8 +305,26 @@ export function generateConceptQuestions(
   ctx: CourseContext,
   all: readonly PlannedConcept[],
   concept: PlannedConcept,
+  /**
+   * The module's fact cards (`fact_card.syllabus_code = "<INSTITUTION>:<CODE>"`). A factual concept that some card speaks
+   * to is written from those cards through the grounded path (D-25); without cards it is examiner plus independent solve.
+   */
+  factCards: readonly FactCard[] = [],
 ): Promise<QuestionDraft[] | null> {
-  return verifiedQuestions(env, scope, ctx, all, concept, NEW_COURSE);
+  return verifiedQuestions(env, scope, ctx, all, concept, NEW_COURSE, emptyStats(), factCards);
+}
+
+const WORD = /[a-z0-9]{4,}/g;
+
+/** Cards that share words with a concept's name and description, best first, at most `limit`; none when nothing matches. */
+export function cardsForConcept(cards: readonly FactCard[], concept: Pick<PlannedConcept, "name" | "description">, limit = 8): FactCard[] {
+  const wanted = new Set(`${concept.name} ${concept.description}`.toLowerCase().match(WORD) ?? []);
+  return cards
+    .map((card) => ({ card, hits: new Set((card.text.toLowerCase().match(WORD) ?? []).filter((w) => wanted.has(w))).size }))
+    .filter((c) => c.hits > 0)
+    .sort((a, b) => b.hits - a.hits)
+    .slice(0, limit)
+    .map((c) => c.card);
 }
 
 /**
@@ -289,6 +339,7 @@ async function verifiedQuestions(
   concept: PlannedConcept,
   plan: Rounds,
   stats: GenerationStats = emptyStats(),
+  factCards: readonly FactCard[] = [],
 ): Promise<QuestionDraft[] | null> {
   const kept: QuestionDraft[] = [];
   const misKeys = new Map(concept.misconceptions.map((m) => [m.key, m.key]));
@@ -297,6 +348,7 @@ async function verifiedQuestions(
   if (isQuantitative(ctx.domain)) {
     kept.push(...(await templatedQuestions(env, scope, ctx, ctx.domain, concept, plan, stats)));
   }
+  if (isFactual(ctx.domain)) kept.push(...(await groundedPractice(env, scope, ctx, concept, plan, stats, factCards)));
 
   for (let round = 0; round < plan.rounds && !enough(); round++) {
     const out = await runAgent(env, scope, {
@@ -316,7 +368,11 @@ async function verifiedQuestions(
     if (out === null) continue;
     stats.drafts += out.result.questions.length;
     const seenPrompts = new Set([...plan.existing, ...kept.map((q) => q.prompt)].map(normalizedPrompt));
-    const wellFormed = out.result.questions.map((q) => toDraft(q, misKeys)).filter((d) => draftProblems(d, ctx.domain).length === 0);
+    // A course taught in C has C programs only: a Python program would be run, and its key trusted, as the wrong language.
+    const wrongLanguage = (d: QuestionDraft): boolean => courseIsC(ctx.topic) && d.run_code.trim() !== "" && runLanguage(d) !== "c";
+    const wellFormed = out.result.questions
+      .map((q) => toDraft(q, misKeys))
+      .filter((d) => draftProblems(d, ctx.domain).length === 0 && !wrongLanguage(d));
     stats.structuralRejects += out.result.questions.length - wellFormed.length;
     const drafts = wellFormed
       .filter((d) => {
@@ -361,6 +417,35 @@ async function verifiedQuestions(
     kept.push(...freeText.slice(0, Math.max(0, room)));
   }
   return enough() ? kept : null;
+}
+
+/**
+ * Factual concepts with fact cards: questions written from the cards and confirmed against them (D-25). The cards' own
+ * fact examiner writes practice questions only, so the transfer question and any shortfall come from the ordinary
+ * examiner round that follows, whose keys must survive an independent solve. Cards no one has reviewed are not students'
+ * business: a draft the cards do not confirm is counted and dropped, never stored.
+ */
+async function groundedPractice(
+  env: Env,
+  scope: Scope,
+  ctx: CourseContext,
+  concept: PlannedConcept,
+  plan: Rounds,
+  stats: GenerationStats,
+  factCards: readonly FactCard[],
+): Promise<QuestionDraft[]> {
+  const cards = cardsForConcept(factCards, concept);
+  const kept: QuestionDraft[] = [];
+  if (cards.length === 0) return kept;
+  for (let round = 0; round < ROUNDS && kept.length < MIN_PRACTICE; round++) {
+    const batch = await groundedQuestions(env, scope, { subject: ctx.topic, level: ctx.level }, cards, [...plan.existing, ...kept.map((d) => d.prompt)]);
+    stats.drafts += batch.kept.length + batch.review.length + batch.rejected;
+    stats.structuralRejects += batch.rejected;
+    stats.grounded += batch.kept.length;
+    stats.groundedUnconfirmed += batch.review.length;
+    kept.push(...batch.kept.map((g) => g.draft));
+  }
+  return kept;
 }
 
 /** Instances drawn from each template that an independent solver must reproduce before the template is trusted. */
@@ -487,6 +572,22 @@ interface RunOutcome {
   unsafe: QuestionDraft[];
 }
 
+/** A Python program that imports mpmath (statistics) needs the sandbox's wheels loaded; the rest run without them. */
+const usesMpmath = (d: QuestionDraft): boolean => runLanguage(d) === "python" && /^\s*(import|from)\s+(mpmath|sympy)\b/m.test(d.run_code);
+
+async function runPrograms(runner: CodeRunner, drafts: readonly QuestionDraft[]): Promise<RunResult[]> {
+  const results: (RunResult | undefined)[] = [];
+  for (const wheels of [false, true]) {
+    const group = drafts.flatMap((d, i) => (usesMpmath(d) === wheels ? [i] : []));
+    if (group.length === 0) continue;
+    const ran = await runner.run(group.map((i) => programOf(drafts[i] as QuestionDraft)), wheels ? { sympy: true } : undefined);
+    group.forEach((i, k) => {
+      results[i] = ran[k];
+    });
+  }
+  return drafts.map((_, i) => results[i] ?? { ok: false, error: SANDBOX_UNAVAILABLE_ERROR });
+}
+
 /**
  * Keeps only drafts whose key is exactly what their program prints when run in the sandbox. A C program must also
  * compile without the warnings that mark undefined or platform-dependent behaviour, and exit with status 0 (E-018).
@@ -494,7 +595,7 @@ interface RunOutcome {
 async function confirmedByRunning(runner: CodeRunner | null, drafts: QuestionDraft[]): Promise<RunOutcome> {
   const none: RunOutcome = { confirmed: [], unavailable: [], unsafe: [] };
   if (runner === null || drafts.length === 0) return none;
-  const results = await runner.run(drafts.map(programOf));
+  const results = await runPrograms(runner, drafts);
   const out: RunOutcome = { confirmed: [], unavailable: [], unsafe: [] };
   drafts.forEach((d, i) => {
     const r = results[i];

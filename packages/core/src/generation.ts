@@ -8,12 +8,34 @@ export const LEARNING_GOALS = ["exam", "class", "work", "curiosity"] as const;
 export type LearningGoal = (typeof LEARNING_GOALS)[number];
 export const LEVELS = ["beginner", "intermediate", "advanced"] as const;
 export type Level = (typeof LEVELS)[number];
-export const DOMAINS = ["programming", "math", "physics", "chemistry", "other"] as const;
+export const DOMAINS = ["programming", "math", "physics", "chemistry", "communication", "computing", "social_studies", "other"] as const;
 export type Domain = (typeof DOMAINS)[number];
+
+/** Domains the planner may classify a request into and a course may be taught in; every domain but `other`. */
+export type TaughtDomain = Exclude<Domain, "other">;
+
+/** Domains that stay disabled in production until their G-009 benchmark rows pass with human review (D-25). */
+export const NEW_DOMAINS = ["communication", "computing", "social_studies"] as const satisfies readonly Domain[];
 
 /** Domains whose answers are numbers that code can recompute, so keys come from computation and not from a model. */
 export function isQuantitative(domain: Domain): domain is "math" | "physics" | "chemistry" {
   return domain === "math" || domain === "physics" || domain === "chemistry";
+}
+
+/**
+ * Descriptive domains whose answers are what the course material says, not something code can recompute: questions are
+ * multiple choice, short exact answers or free text, with no numeric-only rule and nothing to run.
+ */
+export function isFactual(domain: Domain): domain is "communication" | "computing" | "social_studies" {
+  return domain === "communication" || domain === "computing" || domain === "social_studies";
+}
+
+/**
+ * Whether a course topic is taught in C (LAG-CSC103 "Fundamentals of Programming (C)"): its code questions are C
+ * programs, run by the C sandbox. A course taught in Python and C (CSC106) is deliberately not matched here.
+ */
+export function courseIsC(topic: string): boolean {
+  return /\(C\)|\bC programming\b|\bin C\b|\bCSC103\b/i.test(topic);
 }
 
 export const TopicRequestSchema = z.object({
