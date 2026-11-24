@@ -109,7 +109,7 @@ export async function listKeyCandidates(db: Db, opts: { now: Date; maxRuns: numb
   const contributor = sql<string | null>`(select ${pastQuestionContribution.userId} from ${pastQuestionContribution} where ${pastQuestionContribution.questionId} = ${pastQuestion.questionId} and ${pastQuestionContribution.withdrawnAt} is null order by ${pastQuestionContribution.createdAt}, ${pastQuestionContribution.id} limit 1)`;
   const newMarkScheme = sql`exists (select 1 from ${questionKeyEvidence} where ${questionKeyEvidence.questionId} = ${pastQuestion.questionId} and ${questionKeyEvidence.source} = 'mark_scheme' and ${questionKeyEvidence.withdrawnAt} is null and ${questionKeyEvidence.createdAt} > ${keyJobState.lastRunAt})`;
   const closedReport = sql`exists (select 1 from ${questionReport} where ${questionReport.questionId} = ${pastQuestion.questionId} and ${questionReport.reason} = 'wrong_answer' and ${questionReport.status} <> 'open' and ${questionReport.reviewedAt} > ${keyJobState.lastRunAt})`;
-  const fresh = sql<boolean>`(${keyJobState.questionId} is not null and ${keyJobState.lastRunAt} is not null and (${keyJobState.runs} >= ${opts.maxRuns} or ${newMarkScheme} or ${closedReport}))`;
+  const fresh = sql<boolean>`(${keyJobState.questionId} is not null and ${keyJobState.lastRunAt} is not null and (${keyJobState.runs} >= ${opts.maxRuns} or ${newMarkScheme} or ${closedReport}))`.mapWith((v: unknown) => v === true || v === "t" || v === "true");
   const eligible = sql`(${keyJobState.questionId} is null
     or (${keyJobState.nextEligibleAt} <= ${opts.now} and ${keyJobState.runs} < ${opts.maxRuns})
     or (${keyJobState.runs} >= ${opts.maxRuns} and ${keyJobState.nextEligibleAt} <= ${opts.now} and (${keyJobState.lastRunAt} is null or ${keyJobState.lastRunAt} <= ${windowStart}))
@@ -132,7 +132,7 @@ export async function listKeyCandidates(db: Db, opts: { now: Date; maxRuns: numb
     )
     .orderBy(sql`${keyJobState.lastRunAt} asc nulls first`, asc(pastQuestion.questionId))
     .limit(opts.limit);
-  return rows.flatMap((r) => (r.userId === null ? [] : [{ questionId: r.questionId, moduleId: r.moduleId, userId: r.userId, freshWindow: r.fresh === true }]));
+  return rows.flatMap((r) => (r.userId === null ? [] : [{ questionId: r.questionId, moduleId: r.moduleId, userId: r.userId, freshWindow: r.fresh }]));
 }
 
 /** Everything a key run needs to know about one extracted item, or null when it is not one. */
