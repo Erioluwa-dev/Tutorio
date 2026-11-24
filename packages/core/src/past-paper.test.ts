@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { fingerprintQuestion, hammingDistance, normalizeItemNumber, normalizeQuestionText, sameQuestion, type QuestionPrint } from "./past-paper";
+import { answerTypeFor, checkItemFields, cleanOptions, fingerprintQuestion, hammingDistance, normalizeItemNumber, normalizeQuestionText, parentNumber, printedAnswerToKey, programInPrompt, sameQuestion, type QuestionPrint } from "./past-paper";
 
 describe("normalizeItemNumber", () => {
   const table: [string, string | null][] = [
@@ -81,5 +81,47 @@ describe("fingerprints", () => {
   test("fingerprints are stable", () => {
     expect(fingerprintQuestion("What is 2 + 2?")).toEqual(fingerprintQuestion("What is 2 + 2?"));
     expect(fingerprintQuestion("What is 2 + 2?").simhash).toMatch(/^[0-9a-f]{16}$/);
+  });
+});
+
+describe("item fields", () => {
+  test("options keep ids a to h once, in order", () => {
+    expect(cleanOptions([{ id: "A", text: " one " }, { id: "(b)", text: "two" }, { id: "b", text: "dup" }, { id: "z", text: "x" }, { id: "c", text: "" }])).toEqual([
+      { id: "a", text: "one" },
+      { id: "b", text: "two" },
+    ]);
+  });
+
+  test("checks: prompt 1 to 4,000 characters, marks in (0, 100], mcq needs 2 to 8 options", () => {
+    const base = { itemType: "short_answer" as const, prompt: "Why?", marks: 5, options: [] };
+    expect(checkItemFields(base)).toEqual({ ok: true, prompt: "Why?", marks: 5, options: [] });
+    expect(checkItemFields({ ...base, prompt: " " })).toEqual({ ok: false, error: "empty_prompt" });
+    expect(checkItemFields({ ...base, prompt: "x".repeat(4001) })).toEqual({ ok: false, error: "prompt_too_long" });
+    expect(checkItemFields({ ...base, prompt: "x".repeat(4000) }).ok).toBe(true);
+    for (const marks of [0, -1, 100.5, Number.NaN]) expect(checkItemFields({ ...base, marks })).toMatchObject({ ok: true, marks: null });
+    expect(checkItemFields({ ...base, marks: 100 })).toMatchObject({ marks: 100 });
+    expect(checkItemFields({ ...base, itemType: "mcq", options: [{ id: "a", text: "only" }] })).toEqual({ ok: false, error: "too_few_options" });
+    expect(checkItemFields({ ...base, options: [{ id: "a", text: "ignored for a written answer" }] })).toMatchObject({ options: [] });
+  });
+
+  test("answer types and parents", () => {
+    expect(answerTypeFor("mcq", false)).toBe("multiple_choice");
+    expect(answerTypeFor("calculation", false)).toBe("exact_value");
+    expect(answerTypeFor("essay", false)).toBe("free_text");
+    expect(answerTypeFor("code", false)).toBe("code");
+    expect(answerTypeFor("code", true)).toBe("exact_value");
+    expect(programInPrompt("What prints?\n\n```python\nprint(1)\n```")).toBe(true);
+    expect(programInPrompt("Write a program")).toBe(false);
+    expect(parentNumber("1b(ii)")).toBe("1b");
+    expect(parentNumber("1b")).toBe("1");
+    expect(parentNumber("1")).toBeNull();
+  });
+
+  test("a printed answer is one proposed answer, or up to 6 marking points for an open item", () => {
+    expect(printedAnswerToKey("closed", " 42 ", 2)).toEqual({ kind: "answer", answer: "42" });
+    expect(printedAnswerToKey("closed", "  ", 2)).toBeNull();
+    const open = printedAnswerToKey("open", "1. a collection\n2. of distinct objects\n- third\n\n4 four\n5 five\n6 six\n7 seven", 6);
+    expect(open?.kind === "marking" && open.scheme.points.map((p) => p.id)).toEqual(["p1", "p2", "p3", "p4", "p5", "p6"]);
+    expect(open?.kind === "marking" && open.scheme.points[0]).toEqual({ id: "p1", description: "a collection", marks: 1 });
   });
 });
