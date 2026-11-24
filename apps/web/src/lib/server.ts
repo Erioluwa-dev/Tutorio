@@ -9,7 +9,11 @@ import {
   type TelemetryErrorHandler,
   createCodeRunner,
   createJobRunner,
+  createKeyJobHandlers,
+  createMarkSchemeHandler,
   createModuleJobHandlers,
+  type KeyDeps,
+  type MaterialKindHandler,
   createModuleService,
   createRunBuffer,
   createWorkingPhotoService,
@@ -196,6 +200,29 @@ export function getModules(): ModuleService {
 export function getModuleJobs(): Record<string, JobHandler> {
   return getModuleParts().jobs;
 }
+
+let keys: { deps: KeyDeps; jobs: Record<string, JobHandler>; markScheme: MaterialKindHandler } | undefined;
+
+/** Background key resolution and mark-scheme matching (E-007), sharing the gateway and the sandbox. */
+function getKeyParts(): { deps: KeyDeps; jobs: Record<string, JobHandler>; markScheme: MaterialKindHandler } {
+  if (keys === undefined) {
+    const deps: KeyDeps = {
+      db: getDb(),
+      gateway: getAi().gateway,
+      now: () => new Date(),
+      jobs: { enqueue: (input) => enqueueJob(getDb(), input, new Date()) },
+      codeRunner: getCodeRunner(),
+      runs: getAi().runs,
+      onTelemetryError,
+    };
+    keys = { deps, jobs: createKeyJobHandlers(deps), markScheme: createMarkSchemeHandler(deps) };
+  }
+  return keys;
+}
+
+export const getKeyDeps = (): KeyDeps => getKeyParts().deps;
+export const getKeyJobs = (): Record<string, JobHandler> => getKeyParts().jobs;
+export const getKeyMarkSchemeHandler = (): MaterialKindHandler => getKeyParts().markScheme;
 
 let jobRunner: ReturnType<typeof createJobRunner> | undefined;
 

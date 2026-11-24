@@ -1,5 +1,5 @@
-import { JOB_BUILD_MAP, JOB_GENERATE_CONCEPT, JOB_MAP_CHUNKS, type JobHandler, type JobSweep } from "@tutorio/learning";
-import { getModuleJobs } from "./server";
+import { JOB_BUILD_MAP, JOB_GENERATE_CONCEPT, JOB_KEYS_MARK_SCHEME, JOB_KEYS_RESOLVE, JOB_MAP_CHUNKS, createKeySweep, type JobHandler, type JobSweep } from "@tutorio/learning";
+import { getKeyJobs, getModuleJobs } from "./server";
 
 /**
  * Registry of background job handlers and sweeps (contract C-2 in docs/14_PHASE_3G_BUILD_PLAN.md).
@@ -9,8 +9,10 @@ export const jobHandlers: Record<string, JobHandler> = {
   [JOB_BUILD_MAP]: (job, ctx) => lazy(getModuleJobs, JOB_BUILD_MAP)(job, ctx),
   [JOB_GENERATE_CONCEPT]: (job, ctx) => lazy(getModuleJobs, JOB_GENERATE_CONCEPT)(job, ctx),
   [JOB_MAP_CHUNKS]: (job, ctx) => lazy(getModuleJobs, JOB_MAP_CHUNKS)(job, ctx),
+  [JOB_KEYS_RESOLVE]: (job, ctx) => lazy(getKeyJobs, JOB_KEYS_RESOLVE)(job, ctx),
+  [JOB_KEYS_MARK_SCHEME]: (job, ctx) => lazy(getKeyJobs, JOB_KEYS_MARK_SCHEME)(job, ctx),
 };
-export const jobSweeps: JobSweep[] = [];
+export const jobSweeps: JobSweep[] = [createKeySweep({})];
 
 /** One handler of a lazily created set, or a non-retried failure when the set has none for the kind. */
 function lazy(handlers: () => Readonly<Record<string, JobHandler>>, kind: string): JobHandler {

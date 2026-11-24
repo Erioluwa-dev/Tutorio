@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { ModuleMapSection } from "./map-section";
+import { MarkSchemeLinkSection } from "./mark-scheme-link";
 
 /** A backend-owned section of the course page. Each task adds one entry (docs/14, rule 4). */
 export interface ModuleSection {
@@ -12,4 +13,7 @@ function courseMap(moduleId: string, userId: string): ReactNode {
   return <ModuleMapSection moduleId={moduleId} userId={userId} />;
 }
 
-export const moduleSections: ModuleSection[] = [{ id: "course-map", render: courseMap }];
+export const moduleSections: ModuleSection[] = [
+  { id: "course-map", render: courseMap },
+  { id: "mark-schemes", render: (moduleId, userId) => <MarkSchemeLinkSection moduleId={moduleId} userId={userId} /> },
+];
