@@ -1,6 +1,6 @@
 import type { MaterialKindHandler } from "@tutorio/learning";
 import { after } from "next/server";
-import { getJobRunner, getPastPaperUploadHandler } from "./server";
+import { getJobRunner, getKeyMarkSchemeHandler, getPastPaperUploadHandler } from "./server";
 
 /**
  * Registry of per-kind upload handlers (contract C-3 in docs/14_PHASE_3G_BUILD_PLAN.md).
@@ -27,4 +27,14 @@ const pastPapers: MaterialKindHandler = {
   onDelete: (input) => getPastPaperUploadHandler().onDelete?.(input) ?? Promise.resolve(),
 };
 
-export const materialHandlers: MaterialKindHandler[] = [pastPapers];
+/** E-007: mark schemes. A link chosen before the upload was ready is matched once it is; deleting it withdraws its evidence. */
+const markSchemes: MaterialKindHandler = {
+  kinds: ["mark_scheme"],
+  async onReady(upload) {
+    await getKeyMarkSchemeHandler().onReady(upload);
+    kickJobs();
+  },
+  onDelete: (input) => getKeyMarkSchemeHandler().onDelete?.(input) ?? Promise.resolve(),
+};
+
+export const materialHandlers: MaterialKindHandler[] = [pastPapers, markSchemes];

@@ -143,6 +143,63 @@ describe("gateway", () => {
     if (!r2.ok) expect(r2.error.code).toBe("no_targets");
   });
 
+  test("avoid skips a provider and falls through to the next target", async () => {
+    const { gw, calls, runs } = setup({ [OPENROUTER_URL]: GOOD, [GEMINI_URL]: GOOD });
+    const r = await gw.call({ ...input, avoid: [{ provider: "openrouter" }] });
+    expect(r.ok && r.run.provider).toBe("gemini");
+    expect(calls.map((c) => c.url)).toEqual([GEMINI_URL]);
+    expect(runs.map((x) => x.provider)).toEqual(["gemini"]);
+  });
+
+  test("avoid with a model skips only that model of the provider", async () => {
+    const base = cfg();
+    const two: GatewayConfig = {
+      ...base,
+      tiers: {
+        ...base.tiers,
+        fast: { targets: [{ provider: "gemini", model: "g-a", timeoutMs: 20 }, { provider: "gemini", model: "g-b", timeoutMs: 20 }] },
+      },
+    };
+    const { gw, calls } = setup({ [GEMINI_URL]: GOOD }, two);
+    const r = await gw.call({ ...input, avoid: [{ provider: "gemini", model: "g-a" }] });
+    expect(r.ok && r.run.model).toBe("g-b");
+    expect(calls.map((c) => c.body.model)).toEqual(["g-b"]);
+  });
+
+  test("avoiding every target fails with no_targets and calls nothing", async () => {
+    const { gw, calls, runs } = setup({ [OPENROUTER_URL]: GOOD, [GEMINI_URL]: GOOD });
+    const r = await gw.call({ ...input, avoid: [{ provider: "openrouter" }, { provider: "gemini" }] });
+    expect(r.ok).toBe(false);
+    if (!r.ok) {
+      expect(r.error.code).toBe("no_targets");
+      expect(r.runs).toEqual([]);
+    }
+    expect(calls).toHaveLength(0);
+    expect(runs).toHaveLength(0);
+  });
+
+  test("avoid leaves health tracking unchanged", async () => {
+    const { gw, calls, clock } = setup({ [OPENROUTER_URL]: status(400), [GEMINI_URL]: GOOD }, cfg({ failureThreshold: 2, cooldownMs: 1000 }));
+    await gw.call(input);
+    await gw.call(input); // openrouter is now down
+    const orCalls = () => calls.filter((c) => c.url === OPENROUTER_URL).length;
+    const gemCalls = () => calls.filter((c) => c.url === GEMINI_URL).length;
+    expect(orCalls()).toBe(2);
+    // Avoiding gemini leaves only openrouter, still cooling down: nothing is called and nothing is claimed.
+    const r = await gw.call({ ...input, avoid: [{ provider: "gemini" }] });
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error.code).toBe("no_targets");
+    expect(orCalls()).toBe(2);
+    // Calls that avoid openrouter neither count against it nor end its cooldown early.
+    for (let i = 0; i < 3; i++) await gw.call({ ...input, avoid: [{ provider: "openrouter" }] });
+    expect(orCalls()).toBe(2);
+    expect(gemCalls()).toBe(5);
+    clock.advance(1001);
+    const trial = await gw.call(input); // the half-open trial still happens on schedule, fails, and gemini answers
+    expect(orCalls()).toBe(3);
+    expect(trial.ok && trial.run.provider).toBe("gemini");
+  });
+
   test("circuit opens after threshold, skipped in cooldown, half-open recovery", async () => {
     const orState: { fail: boolean } = { fail: true };
     const { gw, calls, clock } = setup(
@@ -245,6 +302,19 @@ const capCfg = (orCaps?: object, gemCaps?: object): GatewayConfig => {
     },
   };
 };
+
+describe("gateway avoid while streaming", () => {
+  test("a stream that avoids every streaming target calls nothing", async () => {
+    const { gw, calls } = setup({ [OPENROUTER_URL]: GOOD, [GEMINI_URL]: GOOD }, capCfg(CAPS, CAPS));
+    const s = gw.stream({ ...input, avoid: [{ provider: "openrouter" }, { provider: "gemini" }] });
+    for await (const delta of s.deltas) expect(delta).toBe("never");
+    const r = await s.result;
+    expect(r.ok).toBe(false);
+    if (!r.ok) expect(r.error.code).toBe("no_targets");
+    expect(calls).toHaveLength(0);
+  });
+});
+
 const IMG = { kind: "image", mimeType: "image/png", data: "QUJD" } as const;
 const DOC = { kind: "document", mimeType: "application/pdf", data: "QUJDRA==", name: "n.pdf" } as const;
 const rawBody = (c: { init: RequestInit }) =>
