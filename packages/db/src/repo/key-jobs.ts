@@ -146,6 +146,7 @@ export interface KeyItem {
   language: typeof question.$inferSelect.language;
   codeInput: string | null;
   codeFiles: typeof question.$inferSelect.codeFiles;
+  grading: typeof question.$inferSelect.grading;
   conceptIds: string[];
   keyStatus: KeyStatus | null;
   keyRule: string | null;
@@ -179,6 +180,7 @@ export async function getKeyItem(db: Db, questionId: string): Promise<KeyItem | 
     language: r.q.language,
     codeInput: r.q.codeInput,
     codeFiles: r.q.codeFiles,
+    grading: r.q.grading,
     conceptIds: r.q.conceptIds,
     keyStatus: r.q.keyStatus,
     keyRule: r.q.keyRule,
@@ -192,6 +194,17 @@ export async function getKeyItem(db: Db, questionId: string): Promise<KeyItem | 
     scrubbed: r.pq.scrubbedAt !== null,
     aliasOf: r.pq.aliasOf,
   };
+}
+
+/** The earliest active contributor of an item: background work on it runs on their behalf. */
+export async function firstActiveContributor(db: Db, questionId: string): Promise<string | null> {
+  const [row] = await db
+    .select({ userId: pastQuestionContribution.userId })
+    .from(pastQuestionContribution)
+    .where(and(eq(pastQuestionContribution.questionId, questionId), isNull(pastQuestionContribution.withdrawnAt)))
+    .orderBy(asc(pastQuestionContribution.createdAt), asc(pastQuestionContribution.id))
+    .limit(1);
+  return row?.userId ?? null;
 }
 
 /**
