@@ -103,6 +103,7 @@ Recorded with their reasons in `14_PHASE_3G_BUILD_PLAN.md`, section 2 (schema fi
 - A code item's program is the last fenced block of its prompt.
 - Marking points are capped at 6 for AI drafts and for mark schemes; a mark scheme's `partial_min` is `max(1, ceil(n/2))`.
 - A closed item with a mark scheme gets one independent solve; key resolution runs at most 3 times per item per 24 hours.
+- E-016: factual concepts with fact cards use grounded practice questions plus an examiner-and-solver transfer item; `GENERATION_EXTRA_DOMAINS` is ignored when `NODE_ENV=production` (so it does not work on a staging deployment built with `next build`); programs importing `mpmath` or `sympy` run with the maths stack loaded.
 
 ---
 

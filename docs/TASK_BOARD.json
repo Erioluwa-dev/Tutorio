@@ -966,7 +966,7 @@
       "depends_on": [
         "E-004"
       ],
-      "status": "todo",
+      "status": "awaiting_human_review",
       "title": "Open domains for the CS 100L modules"
     },
     {

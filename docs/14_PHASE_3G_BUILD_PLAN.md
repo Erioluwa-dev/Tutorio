@@ -57,6 +57,8 @@ Recorded here; the Architect copies them into `02_SYSTEM_ARCHITECTURE.md` at mer
 
 ---
 
+> **Architect update after E-016:** fact cards import with `bun run --cwd packages/learning facts:import <file>` (header `# UNILAG:COS101 | Subject`, one card per paragraph); the domain benchmark is `bun run bench:generation -- --domain communication,computing,social_studies,statistics`; `modules/jobs.ts` passes the module's fact cards to concept generation.
+>
 > **Architect update after E-017:** the evaluation CSV may carry an optional `grading_mode` (learning or exam); a marker id starting with `synthetic-` makes a run synthetic, and a synthetic run can never open the gate.
 >
 > **Architect update after E-004:** `ModuleServiceOptions` also takes optional `codeRunner`, `mathChecker`, `onTelemetryError` and `newId`; the module page renders the sections registry with V-002's `renderModuleSections`; sections load their own data at render time (the registry test renders with no database); `/api/jobs/tick` needs `JOBS_SECRET` and a platform cron every minute.

@@ -1,10 +1,12 @@
 import {
   assembleCurriculum,
+  isFactual,
   questionFromDraft,
   validateCurriculum,
   type Concept,
   type Curriculum,
   type Domain,
+  type FactCard,
   type PlannedConcept,
 } from "@tutorio/core";
 import {
@@ -15,6 +17,7 @@ import {
   getModule,
   getModuleCurriculum,
   listEnrolledUploaders,
+  listFactCardsBySyllabus,
   listModuleUploadText,
   finishConceptGeneration,
   storeModuleMap,
@@ -168,7 +171,19 @@ export function createModuleJobHandlers(opts: ModuleServiceOptions & { materials
       spend: { tokens: 0, calls: 0, maxTokens: CONCEPT_BUDGET.maxTokens, maxCalls: CONCEPT_BUDGET.maxCalls },
     };
     const planned = curriculum.concepts.map((c) => plannedFromCurriculum(curriculum, c));
-    const drafts = await generateConceptQuestions(env, scope, curriculum.generation, planned, plannedFromCurriculum(curriculum, stored));
+    // Factual domains are written from the module's fact cards when it has any (D-25); others use examiner plus solve.
+    const cardModule = isFactual(curriculum.generation.domain) ? await getModule(db, moduleId) : null;
+    const factCards: FactCard[] =
+      cardModule === null
+        ? []
+        : (await listFactCardsBySyllabus(db, `${cardModule.institution}:${cardModule.code}`)).map((c) => ({
+            id: c.id,
+            syllabus_code: c.syllabusCode,
+            subject: c.subject,
+            text: c.text,
+            version: c.version,
+          }));
+    const drafts = await generateConceptQuestions(env, scope, curriculum.generation, planned, plannedFromCurriculum(curriculum, stored), factCards);
     if (drafts === null) {
       await finishConceptGeneration(db, conceptId, "failed", opts.now());
       return { ok: false, code: "concept_failed", retry: false };
