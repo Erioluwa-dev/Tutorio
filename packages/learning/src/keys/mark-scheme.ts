@@ -6,16 +6,17 @@ import {
   getMaterialUpload,
   getOwnPaper,
   listMaterialChunks,
-  listPaperItems,
+  listKeyPaperItems,
   makeKeysEligible,
   upsertMarkSchemeLink,
   withdrawKeyEvidence,
-  type PaperItem,
+  type KeyPaperItem,
 } from "@tutorio/db";
 import { fail, ok } from "../env";
 import type { Result } from "../types";
 import { KEY_ROLES, MarkSchemeExtractSchema, type MarkSchemeExtractOutput } from "./agents";
-import { normalizeNumber, normalizeOptionId } from "./numbers";
+import { normalizeItemNumber } from "@tutorio/core";
+import { normalizeOptionId } from "./numbers";
 import { budgetedCall, JOB_KEYS_MARK_SCHEME, JOB_KEYS_RESOLVE, keyLimits, MAX_KEY_ANSWER_CHARS, startWork, type KeyDeps } from "./pipeline";
 import { markSchemeExtractPrompt } from "./prompts";
 
@@ -62,7 +63,7 @@ export function windows(text: string, size: number): string[] {
 type Entry = MarkSchemeExtractOutput["result"]["items"][number];
 
 /** The evidence value a mark-scheme entry gives an item, or null when it cannot key it (D-34 cap, MCQ letter not an option). */
-export function markSchemeValue(item: PaperItem, entry: Entry, maxPoints: number): KeyValue | null {
+export function markSchemeValue(item: KeyPaperItem, entry: Entry, maxPoints: number): KeyValue | null {
   const answer = entry.answer.trim();
   const points = entry.marking_points
     .map((p, i) => ({ id: `p${String(i + 1)}`, description: p.description.trim(), marks: p.marks }))
@@ -100,10 +101,10 @@ export async function matchMarkScheme(deps: KeyDeps, uploadId: string): Promise<
   if (upload === null || paper === null || upload.moduleId === null) return { status: "not_found" };
   if (upload.status !== "ready" || paper.status !== "confirmed") return { status: "waiting" };
 
-  const items = await listPaperItems(db, link.userId, link.paperId);
-  const byNumber = new Map<string, PaperItem>();
+  const items = await listKeyPaperItems(db, link.userId, link.paperId);
+  const byNumber = new Map<string, KeyPaperItem>();
   for (const it of items) {
-    const n = normalizeNumber(it.number) ?? it.number;
+    const n = normalizeItemNumber(it.number) ?? it.number;
     if (!byNumber.has(n)) byNumber.set(n, it);
   }
   const text = (await listMaterialChunks(db, link.userId, uploadId)).map((c) => c.text).join("\n");
@@ -124,7 +125,7 @@ export async function matchMarkScheme(deps: KeyDeps, uploadId: string): Promise<
     }
     if (out === null) return { status: "failed", reason: w.budget ? "budget" : "ai_unavailable" };
     for (const e of out.output.result.items) {
-      const n = normalizeNumber(e.number);
+      const n = normalizeItemNumber(e.number);
       if (n === null) continue;
       if (!entries.has(n)) entries.set(n, e);
     }

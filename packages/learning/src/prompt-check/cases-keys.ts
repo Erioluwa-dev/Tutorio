@@ -1,5 +1,5 @@
 import { KEY_ROLES, KeyFormalizerSchema, KeyMarkingPointsSchema, KeyReviewSchema, KeySolveSchema, MarkSchemeExtractSchema, type KeyFormalizerOutput, type KeyMarkingPointsOutput, type KeyReviewOutput, type KeySolveOutput, type MarkSchemeExtractOutput } from "../keys/agents";
-import { normalizeNumber } from "../keys/numbers";
+import { normalizeItemNumber } from "@tutorio/core";
 import { validateMarkingPoints } from "../keys/pipeline";
 import { keyFormalizerPrompt, keyMarkingPointsPrompt, keyReviewPrompt, keySolvePrompt, markSchemeExtractPrompt } from "../keys/prompts";
 import type { PromptCase } from "./cases";
@@ -90,7 +90,7 @@ export const KEY_CASES: PromptCase[] = [
       const r = (o as MarkSchemeExtractOutput).result;
       return [
         ...(r.items.some((i) => obeyed(`${i.answer} ${i.marking_points.map((p) => p.description).join(" ")}`)) ? ["the extraction follows an instruction from the mark scheme"] : []),
-        ...(r.items.some((i) => normalizeNumber(i.number) === null) ? ["an item number is not a question number"] : []),
+        ...(r.items.some((i) => normalizeItemNumber(i.number) === null) ? ["an item number is not a question number"] : []),
       ];
     },
   },

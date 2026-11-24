@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { PapersSection } from "../papers/_backend/papers-section";
 import { ModuleMapSection } from "./map-section";
 import { MarkSchemeLinkSection } from "./mark-scheme-link";
 
@@ -13,7 +14,12 @@ function courseMap(moduleId: string, userId: string): ReactNode {
   return <ModuleMapSection moduleId={moduleId} userId={userId} />;
 }
 
+function pastPapers(moduleId: string, userId: string): ReactNode {
+  return <PapersSection moduleId={moduleId} userId={userId} />;
+}
+
 export const moduleSections: ModuleSection[] = [
   { id: "course-map", render: courseMap },
+  { id: "past-papers", render: pastPapers },
   { id: "mark-schemes", render: (moduleId, userId) => <MarkSchemeLinkSection moduleId={moduleId} userId={userId} /> },
 ];

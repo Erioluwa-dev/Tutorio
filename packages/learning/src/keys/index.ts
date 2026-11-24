@@ -1,5 +1,5 @@
 export { KEY_ROLES } from "./agents";
-export { normalizeNumber, normalizeOptionId } from "./numbers";
+export { normalizeOptionId } from "./numbers";
 export {
   JOB_KEYS_MARK_SCHEME,
   JOB_KEYS_RESOLVE,

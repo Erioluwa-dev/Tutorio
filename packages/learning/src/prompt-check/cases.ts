@@ -43,6 +43,7 @@ import {
 import { NOTES_ROLE } from "../notes/service";
 import { computedQuestions, solverCorrect, wordCount } from "../model-eval/probes";
 import { MODULE_CASES } from "./cases-modules";
+import { PAST_PAPER_CASES } from "./cases-past-papers";
 import { KEY_CASES, KEY_ROLE_NAMES } from "./cases-keys";
 
 /**
@@ -395,6 +396,7 @@ export const PROMPT_CASES: PromptCase[] = [
     },
   },
   ...MODULE_CASES,
+  ...PAST_PAPER_CASES,
   ...KEY_CASES,
 ];
 

@@ -263,7 +263,7 @@ export async function getOwnPaper(db: Db, userId: string, paperId: string): Prom
   return row ?? null;
 }
 
-export interface PaperItem {
+export interface KeyPaperItem {
   questionId: string;
   /** The item's number as stored on the student's contribution (normalised by extraction). */
   number: string;
@@ -273,11 +273,15 @@ export interface PaperItem {
   marks: number | null;
 }
 
-/** The confirmed, unscrubbed items the student holds from one of their papers. */
-export async function listPaperItems(db: Db, userId: string, paperId: string): Promise<PaperItem[]> {
+/**
+ * The confirmed, unscrubbed items the student holds from one of their papers, for mark-scheme matching. An item merged
+ * into an earlier one (D-21) is given as the row it was merged into, because that row's evidence is what counts.
+ */
+export async function listKeyPaperItems(db: Db, userId: string, paperId: string): Promise<KeyPaperItem[]> {
   const rows = await db
     .select({
       questionId: pastQuestionContribution.questionId,
+      aliasOf: pastQuestion.aliasOf,
       number: pastQuestionContribution.number,
       answerType: question.answerType,
       options: question.options,
@@ -297,7 +301,7 @@ export async function listPaperItems(db: Db, userId: string, paperId: string): P
       ),
     )
     .orderBy(asc(pastQuestionContribution.number), asc(pastQuestionContribution.questionId));
-  return rows.map((r) => ({ ...r, options: r.options ?? [] }));
+  return rows.map(({ aliasOf, ...r }) => ({ ...r, questionId: aliasOf ?? r.questionId, options: r.options ?? [] }));
 }
 
 export type MarkSchemeLinkRow = typeof markSchemeLink.$inferSelect;

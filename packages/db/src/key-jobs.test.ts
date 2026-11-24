@@ -12,7 +12,7 @@ import {
   listConceptNotePassages,
   listKeyCandidates,
   listMarkSchemeUploads,
-  listPaperItems,
+  listKeyPaperItems,
   listReadyPendingLinks,
   makeKeysEligible,
   materialChunk,
@@ -227,8 +227,8 @@ describe("mark-scheme links and paper items", () => {
     await addItem(db, "q2", { number: "2a" });
     await addItem(db, "q3", { number: "3", confirmed: false });
     await addItem(db, "q4", { number: "4", owner: "bob" });
-    expect((await listPaperItems(db, "alice", "paper-1")).map((i) => i.number)).toEqual(["1", "2a"]);
-    expect(await listPaperItems(db, "bob", "paper-1")).toHaveLength(1);
+    expect((await listKeyPaperItems(db, "alice", "paper-1")).map((i) => i.number)).toEqual(["1", "2a"]);
+    expect(await listKeyPaperItems(db, "bob", "paper-1")).toHaveLength(1);
 
     await upsertMarkSchemeLink(db, { uploadId: "up-ms", paperId: "paper-1", userId: "alice" }, T0);
     expect(await listReadyPendingLinks(db, 10)).toEqual([{ uploadId: "up-ms", userId: "alice", paperId: "paper-1" }]);
@@ -244,6 +244,17 @@ describe("mark-scheme links and paper items", () => {
     // Deleting the upload deletes the link.
     await db.delete(materialUpload).where(eq(materialUpload.id, "up-ms"));
     expect(await getMarkSchemeLink(db, "up-ms")).toBeNull();
+  });
+
+  test("an item merged into an earlier one is matched as the row it was merged into", async () => {
+    const db = await setup();
+    await addItem(db, "q-old", { number: "1" });
+    await addItem(db, "q-new", { number: "2" });
+    await db.update(pastQuestion).set({ aliasOf: "q-old" }).where(eq(pastQuestion.questionId, "q-new"));
+    expect((await listKeyPaperItems(db, "alice", "paper-1")).map((i) => [i.number, i.questionId])).toEqual([
+      ["1", "q-old"],
+      ["2", "q-old"],
+    ]);
   });
 
   test("a pending link waits while its paper is not confirmed", async () => {

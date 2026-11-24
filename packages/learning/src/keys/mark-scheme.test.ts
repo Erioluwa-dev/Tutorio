@@ -1,11 +1,12 @@
 import { describe, expect, test } from "bun:test";
-import { getMarkSchemeLink, job, listKeyEvidence, materialChunk, materialUpload, pastPaper, type JobRow } from "@tutorio/db";
+import { addKeyEvidence, getMarkSchemeLink, job, listKeyEvidence, materialChunk, materialUpload, pastPaper, type JobRow } from "@tutorio/db";
 import { eq } from "drizzle-orm";
 import type { MaterialView } from "../materials/service";
 import { KEY_ROLES } from "./agents";
 import { createKeyJobHandlers, createKeySweep, createMarkSchemeHandler } from "./jobs";
 import { linkMarkScheme, markSchemeValue, matchMarkScheme, windows } from "./mark-scheme";
-import { normalizeNumber, normalizeOptionId } from "./numbers";
+import { normalizeItemNumber } from "@tutorio/core";
+import { normalizeOptionId } from "./numbers";
 import { JOB_KEYS_MARK_SCHEME, JOB_KEYS_RESOLVE } from "./pipeline";
 import { contractOf, createKeyGateway } from "./test-gateway";
 import { addItem, fixture, keyOf, makeDeps, type Fixture } from "./test-fixtures";
@@ -39,11 +40,11 @@ const extraction = contractOf({
 
 describe("numbers and option ids", () => {
   test("mark-scheme numbers normalise to the stored form", () => {
-    expect(normalizeNumber("Q1 (b)(ii)")).toBe("1b(ii)");
-    expect(normalizeNumber("2(a)")).toBe("2a");
-    expect(normalizeNumber("Question 3")).toBe("3");
-    expect(normalizeNumber("1.b.ii")).toBe("1b(ii)");
-    expect(normalizeNumber("Section A")).toBeNull();
+    expect(normalizeItemNumber("Q1 (b)(ii)")).toBe("1b(ii)");
+    expect(normalizeItemNumber("2(a)")).toBe("2a");
+    expect(normalizeItemNumber("Question 3")).toBe("3");
+    expect(normalizeItemNumber("1.b.ii")).toBe("1b(ii)");
+    expect(normalizeItemNumber("Section A")).toBeNull();
     expect(normalizeOptionId("(B)")).toBe("b");
     expect(normalizeOptionId("Option c.")).toBe("c");
     expect(normalizeOptionId("because")).toBeNull();
@@ -112,6 +113,32 @@ describe("matching a mark scheme", () => {
     await createMarkSchemeHandler(deps).onDelete?.({ userId: "alice", uploadId: "up-ms", owner: { moduleId: "m1" }, kind: "mark_scheme" });
     expect(await keyOf(f.db, "q2")).toMatchObject({ status: "unkeyed" });
     expect(await keyOf(f.db, "q3")).toMatchObject({ status: "unkeyed" });
+  });
+
+  test("a printed answer from the paper and the linked mark scheme are separate rows that never add up to more than one source", async () => {
+    const f = await setup();
+    // E-005 writes the answer printed on the paper as mark_scheme evidence tagged with the paper's upload.
+    await addKeyEvidence(f.db, { questionId: "q2", source: "mark_scheme", verdict: "proposes", value: { kind: "answer", answer: "42" }, uploadId: "up-paper" }, f.now());
+    await addItem(f.db, "q5", { number: "5" });
+    await addKeyEvidence(f.db, { questionId: "q5", source: "mark_scheme", verdict: "proposes", value: { kind: "answer", answer: "7" }, uploadId: "up-paper" }, f.now());
+    const gw = createKeyGateway();
+    gw.script(KEY_ROLES.markSchemeExtract, {
+      out: contractOf({ items: [{ number: "2a", answer: "42", marking_points: [] }, { number: "5", answer: "8", marking_points: [] }] }),
+      provider: "gemini",
+    });
+    const deps = makeDeps(f, gw);
+    await linkMarkScheme(deps, "alice", "up-ms", "paper-1");
+    await matchMarkScheme(deps, "up-ms");
+    // Agreeing: still one source (proposed, not verified: a mark scheme needs an independent solve).
+    expect(await keyOf(f.db, "q2")).toMatchObject({ status: "proposed", rule: "proposed.single_source" });
+    // Disagreeing: the two mark schemes dispute it.
+    expect(await keyOf(f.db, "q5")).toMatchObject({ status: "disputed", rule: "mark_schemes.disagree" });
+    // Deleting the mark scheme withdraws only its own rows; the printed answers stay.
+    await createMarkSchemeHandler(deps).onDelete?.({ userId: "alice", uploadId: "up-ms", owner: { moduleId: "m1" }, kind: "mark_scheme" });
+    const active = async (q: string) => (await listKeyEvidence(f.db, q)).filter((e) => e.withdrawnAt === null).map((e) => e.uploadId);
+    expect(await active("q2")).toEqual(["up-paper"]);
+    expect(await active("q5")).toEqual(["up-paper"]);
+    expect(await keyOf(f.db, "q5")).toMatchObject({ status: "proposed" });
   });
 
   test("matching again (a retry) does not duplicate evidence", async () => {
