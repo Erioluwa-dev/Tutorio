@@ -97,6 +97,15 @@ Recorded with their reasons in `14_PHASE_3G_BUILD_PLAN.md`, section 2 (schema fi
 
 ---
 
+### D-35 E-005 and E-007 decisions
+- Past-paper model calls record runs without their output, so nothing about a student's file outlives its deletion (D-21).
+- A duplicate merged at confirm becomes a hidden alias of the earlier item and counts as a holder; confirming requires every item to have a topic.
+- A code item's program is the last fenced block of its prompt.
+- Marking points are capped at 6 for AI drafts and for mark schemes; a mark scheme's `partial_min` is `max(1, ceil(n/2))`.
+- A closed item with a mark scheme gets one independent solve; key resolution runs at most 3 times per item per 24 hours.
+
+---
+
 ## High-level architecture
 
 ```text
