@@ -11,6 +11,15 @@ import {
   createJobRunner,
   createModuleJobHandlers,
   createModuleService,
+  createPastPaperJobHandlers,
+  createPastPaperService,
+  createPastPaperSweep,
+  createPastPaperUploadHandler,
+  createQuestionPracticeService,
+  type MaterialKindHandler,
+  type PastPaperService,
+  type QuestionPracticeService,
+  type JobSweep,
   createRunBuffer,
   createWorkingPhotoService,
   type JobHandler,
@@ -204,3 +213,37 @@ export function getJobRunner(): ReturnType<typeof createJobRunner> {
   jobRunner ??= createJobRunner({ db: getDb(), now: () => new Date(), handlers: jobHandlers, sweeps: jobSweeps });
   return jobRunner;
 }
+
+let pastPapers:
+  | { service: PastPaperService; practice: QuestionPracticeService; upload: MaterialKindHandler; jobs: Record<string, JobHandler>; sweep: JobSweep }
+  | undefined;
+
+/** Past-paper extraction, review and practice (E-005), with its upload handler, job handler and sweep. */
+function getPastPaperParts(): NonNullable<typeof pastPapers> {
+  if (pastPapers === undefined) {
+    const options = {
+      db: getDb(),
+      gateway: getAi().gateway,
+      jobs: { enqueue: (input: Parameters<typeof enqueueJob>[1]) => enqueueJob(getDb(), input, new Date()) },
+      now: () => new Date(),
+      runs: getAi().runs,
+      onTelemetryError,
+      codeRunner: getCodeRunner(),
+      mathChecker: createMathChecker(getCodeRunner()),
+    };
+    pastPapers = {
+      service: createPastPaperService(options),
+      practice: createQuestionPracticeService(options),
+      upload: createPastPaperUploadHandler(options),
+      jobs: createPastPaperJobHandlers(options),
+      sweep: createPastPaperSweep(options),
+    };
+  }
+  return pastPapers;
+}
+
+export const getPastPapers = (): PastPaperService => getPastPaperParts().service;
+export const getQuestionPractice = (): QuestionPracticeService => getPastPaperParts().practice;
+export const getPastPaperUploadHandler = (): MaterialKindHandler => getPastPaperParts().upload;
+export const getPastPaperJobs = (): Record<string, JobHandler> => getPastPaperParts().jobs;
+export const getPastPaperSweep = (): JobSweep => getPastPaperParts().sweep;
