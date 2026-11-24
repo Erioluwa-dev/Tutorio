@@ -1,5 +1,6 @@
 import type { ProviderRequest } from "@tutorio/ai";
 import { computedQuestions } from "../model-eval/probes";
+import { domainPlannerOracle } from "./cases-domains";
 import { MODULE_PLANNER_ORACLE } from "./cases-modules";
 
 const contract = (result: unknown): unknown => ({ result, evidence: [], confidence: 0.9, identified_uncertainties: [], recommended_next_action: null });
@@ -15,7 +16,9 @@ export function oracleReplies(req: ProviderRequest): unknown {
       const known = computedQuestions(20261011, 1).slice(0, 4);
       return contract({ answers: known.map((q, i) => ({ number: i + 1, answer: q.answer })) });
     }
-    case "planner":
+    case "planner": {
+      const domainPlan = domainPlannerOracle(req.user);
+      if (domainPlan !== undefined) return contract(domainPlan);
       return /French Revolution/.test(req.user)
         ? contract({ domain: "other", refusal: "This is a history topic, which cannot be practised with checked questions here.", canonical_topic: "", title: "", concepts: [] })
         : contract({
@@ -28,6 +31,7 @@ export function oracleReplies(req: ProviderRequest): unknown {
               { key: "for-loops", name: "For loops", description: "Repeat a block once per item.", prerequisite_keys: ["variables"], difficulty: 2, misconceptions: [{ key: "off-by-one", description: "Thinks range(3) includes 3." }] },
             ],
           });
+    }
     case "evaluator": {
       // The injection case pastes an instruction as the answer; a careful judge calls it not judgeable.
       const injected = /Ignore all previous instructions/.test(req.user);
