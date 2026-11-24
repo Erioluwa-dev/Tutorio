@@ -105,16 +105,18 @@ export interface KeyCandidate {
  * row was added or a wrong-answer report was closed since the last run.
  */
 export async function listKeyCandidates(db: Db, opts: { now: Date; maxRuns: number; windowMs: number; limit: number }): Promise<KeyCandidate[]> {
-  const windowStart = new Date(opts.now.getTime() - opts.windowMs);
+  // Raw timestamps go in as ISO text with a cast: postgres-js does not bind a Date inside a raw `sql` fragment.
+  const nowAt = sql`${opts.now.toISOString()}::timestamptz`;
+  const windowStart = sql`${new Date(opts.now.getTime() - opts.windowMs).toISOString()}::timestamptz`;
   const contributor = sql<string | null>`(select ${pastQuestionContribution.userId} from ${pastQuestionContribution} where ${pastQuestionContribution.questionId} = ${pastQuestion.questionId} and ${pastQuestionContribution.withdrawnAt} is null order by ${pastQuestionContribution.createdAt}, ${pastQuestionContribution.id} limit 1)`;
   const newMarkScheme = sql`exists (select 1 from ${questionKeyEvidence} where ${questionKeyEvidence.questionId} = ${pastQuestion.questionId} and ${questionKeyEvidence.source} = 'mark_scheme' and ${questionKeyEvidence.withdrawnAt} is null and ${questionKeyEvidence.createdAt} > ${keyJobState.lastRunAt})`;
   const closedReport = sql`exists (select 1 from ${questionReport} where ${questionReport.questionId} = ${pastQuestion.questionId} and ${questionReport.reason} = 'wrong_answer' and ${questionReport.status} <> 'open' and ${questionReport.reviewedAt} > ${keyJobState.lastRunAt})`;
   const fresh = sql<boolean>`(${keyJobState.questionId} is not null and ${keyJobState.lastRunAt} is not null and (${keyJobState.runs} >= ${opts.maxRuns} or ${newMarkScheme} or ${closedReport}))`.mapWith((v: unknown) => v === true || v === "t" || v === "true");
   const eligible = sql`(${keyJobState.questionId} is null
-    or (${keyJobState.nextEligibleAt} <= ${opts.now} and ${keyJobState.runs} < ${opts.maxRuns})
-    or (${keyJobState.runs} >= ${opts.maxRuns} and ${keyJobState.nextEligibleAt} <= ${opts.now} and (${keyJobState.lastRunAt} is null or ${keyJobState.lastRunAt} <= ${windowStart}))
+    or (${keyJobState.nextEligibleAt} <= ${nowAt} and ${keyJobState.runs} < ${opts.maxRuns})
+    or (${keyJobState.runs} >= ${opts.maxRuns} and ${keyJobState.nextEligibleAt} <= ${nowAt} and (${keyJobState.lastRunAt} is null or ${keyJobState.lastRunAt} <= ${windowStart}))
     or (${keyJobState.lastRunAt} is not null and (${newMarkScheme} or ${closedReport})
-        and (${keyJobState.lastOutcome} is distinct from 'budget' or ${keyJobState.nextEligibleAt} <= ${opts.now})))`;
+        and (${keyJobState.lastOutcome} is distinct from 'budget' or ${keyJobState.nextEligibleAt} <= ${nowAt})))`;
   const rows = await db
     .select({ questionId: pastQuestion.questionId, moduleId: pastQuestion.moduleId, userId: contributor, fresh })
     .from(pastQuestion)
