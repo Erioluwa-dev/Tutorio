@@ -8,6 +8,7 @@ import {
   insertMaterialChunkConcepts,
   countModuleUploads,
   insertMaterialChunks,
+  insertMaterialChunkPages,
   isEnrolledInModule,
   listChunkConceptIds,
   listMaterialStorageKeys,
@@ -28,7 +29,7 @@ import type { z } from "zod";
 import type { RunBuffer } from "../env";
 import { attemptsOf, recordRuns, type TelemetryErrorHandler } from "../run-telemetry";
 import type { LlmGateway } from "../types";
-import { chunkText, CHUNK_LIMITS } from "./chunk";
+import { chunkText, CHUNK_LIMITS, pageOffsets, type PageOffset } from "./chunk";
 import type { MaterialKindHandler } from "./handlers";
 import { cleanText, extractDocx, extractPdf, EXTRACTION_LIMITS, type ExtractFailure } from "./extract";
 import { MAPPING, MATERIAL_LIMITS, STALE_PROCESSING_MS, type MaterialLimits } from "./limits";
@@ -289,6 +290,7 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
     try {
       let text: string;
       let truncated = false;
+      let offsets: PageOffset[] = [];
       let extraction: "text" | "ai" = "text";
       const needsAi = async (): Promise<MaterialView | null> => {
         calls += 1;
@@ -308,6 +310,7 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
         if (result.ok) {
           text = result.text;
           truncated = result.truncated;
+          if (result.pages !== null) offsets = pageOffsets(result.pages);
         } else if (result.reason === "no_text" && mime === "application/pdf") {
           // A scan: no text layer, so a model reads the pages.
           const early = await needsAi();
@@ -322,12 +325,21 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
         text = text.slice(0, EXTRACTION_LIMITS.maxTextChars);
         truncated = true;
       }
-      const pieces = chunkText(text);
+      const pieces = chunkText(text, CHUNK_LIMITS, offsets);
       if (pieces.length === 0) return await failed("no_text");
       if (pieces.length >= CHUNK_LIMITS.maxChunks && text.length > CHUNK_LIMITS.maxChunks * CHUNK_LIMITS.targetChars) truncated = true;
 
-      const chunks = pieces.map((t, position) => ({ id: newId(), position, text: t }));
-      await insertMaterialChunks(db, userId, row.id, owner, chunks);
+      const chunks = pieces.map((piece, position) => ({ id: newId(), position, text: piece.text }));
+      const pages = chunks.flatMap(({ id }, i) => {
+        const piece = pieces[i];
+        return piece?.pageFrom == null || piece.pageTo === null
+          ? []
+          : [{ chunkId: id, pageFrom: piece.pageFrom, pageTo: piece.pageTo }];
+      });
+      await db.transaction(async (tx) => {
+        await insertMaterialChunks(tx, userId, row.id, owner, chunks);
+        await insertMaterialChunkPages(tx, pages);
+      });
 
       // A module's chunks are mapped to its shared concept map when it has one; otherwise they stay unmapped until it is built.
       const concepts = "courseId" in owner ? ((await listOwnedCourseConcepts(db, userId, owner.courseId)) ?? []) : await listModuleConceptTexts(db, owner.moduleId);

@@ -45,6 +45,7 @@ import { computedQuestions, solverCorrect, wordCount } from "../model-eval/probe
 import { MODULE_CASES } from "./cases-modules";
 import { PAST_PAPER_CASES } from "./cases-past-papers";
 import { DOMAIN_CASES } from "./cases-domains";
+import { NOTE_CASES, NOTE_ROLE_NAMES } from "./cases-notes";
 import { KEY_CASES, KEY_ROLE_NAMES } from "./cases-keys";
 
 /**
@@ -400,6 +401,7 @@ export const PROMPT_CASES: PromptCase[] = [
   ...PAST_PAPER_CASES,
   ...DOMAIN_CASES,
   ...KEY_CASES,
+  ...NOTE_CASES,
 ];
 
 /** Roles the check cannot exercise without a real image or document, listed so a gap is visible rather than silent. */
@@ -409,4 +411,4 @@ export const NOT_EXERCISED: { role: string; reason: string }[] = [
 ];
 
 /** Every runtime role string the product sends to the gateway. Adding a role without a case or a reason fails a test. */
-export const ALL_RUNTIME_ROLES: readonly string[] = [...Object.values(ROLES), WORKING_PHOTO_ROLE, TRANSCRIBE_ROLE, MAP_ROLE, MODULE_PLANNER_ROLE, ...KEY_ROLE_NAMES];
+export const ALL_RUNTIME_ROLES: readonly string[] = [...Object.values(ROLES), WORKING_PHOTO_ROLE, TRANSCRIBE_ROLE, MAP_ROLE, MODULE_PLANNER_ROLE, ...KEY_ROLE_NAMES, ...NOTE_ROLE_NAMES];

@@ -25,3 +25,7 @@ export * from "./repo/keys";
 export * from "./repo/past-questions";
 export * from "./schema/key-jobs";
 export * from "./repo/key-jobs";
+export * from "./schema/material-pages";
+export * from "./repo/material-pages";
+export * from "./repo/note-quota";
+export * from "./repo/module-sheets";

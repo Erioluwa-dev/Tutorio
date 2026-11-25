@@ -1,4 +1,4 @@
-import { AI_NOTICE_TEXT, type StudyNoteContent, type VisualSpec } from "@tutorio/core";
+import { AI_NOTICE_TEXT, citationLabel, type Citation, type StudyNoteContent, type VisualSpec } from "@tutorio/core";
 
 const cell = (s: string): string => s.replaceAll("|", "\\|");
 
@@ -20,6 +20,19 @@ export function visualTextLines(spec: VisualSpec): string[] {
   }
 }
 
+export function citationLines(citations: readonly Citation[]): string[] {
+  if (citations.length === 0) return [];
+  return [
+    "## Uploaded sources",
+    "",
+    ...citations.map((c) => {
+      const label = citationLabel(c).replace(/[\\*_<>!\[\]`]/g, "\\$&");
+      return `- [${String(c.n)}] ${label}`;
+    }),
+    "",
+  ];
+}
+
 export function noteMarkdown(conceptName: string, content: StudyNoteContent, visual: VisualSpec | null): string {
   const lines: string[] = [`# ${conceptName} — study notes`, "", content.tldr, ""];
   if (content.keyIdeas.length > 0) {
@@ -39,6 +52,7 @@ export function noteMarkdown(conceptName: string, content: StudyNoteContent, vis
   }
   const e = content.evidence;
   lines.push(
+    ...(content.schemaVersion === 2 ? citationLines(content.citations) : []),
     "## How you earned this",
     "",
     `${e.masteryState}: ${String(e.attemptsCounted)} attempts counted (${String(e.correct)} correct, ${String(e.independentCorrect)} independent, ${String(e.transferCorrect)} transfer).`,

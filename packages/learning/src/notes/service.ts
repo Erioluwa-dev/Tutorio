@@ -12,33 +12,44 @@ import {
   type VisualSpec,
 } from "@tutorio/core";
 import {
-  countUserAgentTraces,
   getStudyNote,
   listMasteryAttempts,
   listStudentMisconceptions,
+  listVisibleExtraQuestions,
+  pruneStudyNoteCitations,
   upsertStudyNote,
   type StudyNoteRow,
 } from "@tutorio/db";
-import { NotesSchema, ROLES } from "../agents";
+import { NotesSchema } from "../agents";
 import { runAgent, type Env, type Scope } from "../env";
-import { notesPrompt } from "../prompts";
 import { masteryMap, seenQuestions } from "../progress";
 import { notesBundle } from "./bundle";
+import { applyNoteCitations, stripNoteMarkers } from "./citations";
+import { conceptGrounding, liveCitations, type Grounding } from "./grounding";
 import { leakTargets, scrubNote } from "./leak";
+import { groundedNotesPrompt } from "./prompts";
+import { NOTES_ROLE, reserveNotesCall } from "./quota";
 import { traceVisual } from "./trace";
 import { workedExample } from "./worked-example";
 
-export const NOTES_ROLE = ROLES.notes;
-export const NOTES_DAILY_LIMIT = 10;
+export { NOTES_ROLE } from "./quota";
+
 export const NOTES_ACCESS_STATES = ["DEVELOPING", "PROFICIENT", "MASTERED", "REGRESSED"] as const;
 
-export function groundedHash(curriculumVersion: string, conceptId: string, questionIds: readonly string[], misconceptionIds: readonly string[]): string {
+export function groundedHash(
+  curriculumVersion: string,
+  conceptId: string,
+  questionIds: readonly string[],
+  misconceptionIds: readonly string[],
+  excerpts: string | null,
+): string {
+  const inputs = [curriculumVersion, conceptId, [...questionIds].sort(), [...misconceptionIds].sort()];
   return createHash("sha256")
-    .update(JSON.stringify([curriculumVersion, conceptId, [...questionIds].sort(), [...misconceptionIds].sort()]), "utf8")
+    .update(JSON.stringify(excerpts === null ? inputs : [...inputs, excerpts]), "utf8")
     .digest("hex");
 }
 
-async function evidenceFor(env: Env, userId: string, curriculum: Curriculum, concept: Concept, now: Date): Promise<StudyNoteContent["evidence"]> {
+async function evidenceFor(env: Env, userId: string, concept: Concept, now: Date): Promise<StudyNoteContent["evidence"]> {
   const attempts = await listMasteryAttempts(env.db, userId, concept.id);
   const counted = attempts.filter(countsAsEvidence);
   const correct = counted.filter((a) => a.outcome === "correct");
@@ -64,7 +75,8 @@ function fallbackContent(
   pitfalls: StudyNoteContent["pitfalls"],
 ): StudyNoteContent {
   return {
-    schemaVersion: 1,
+    schemaVersion: 2,
+    citations: [],
     tldr: concept.description.slice(0, NOTE_CAPS.tldr),
     keyIdeas: [],
     workedExample: null,
@@ -87,18 +99,41 @@ export interface BuiltNote {
   outOfDate: boolean;
 }
 
-/** Refresh learning evidence without changing generated content or spending model quota. */
+type NoteBuildResult =
+  | { ok: true; note: BuiltNote }
+  | { ok: false; code: "notes_locked" | "notes_limit" | "generation_failed" };
+
+async function refreshNoteCitations(env: Env, stored: StudyNoteRow): Promise<StudyNoteContent> {
+  const content = stored.content;
+  if (content.schemaVersion === 1 || content.citations.length === 0) return content;
+  const live = await liveCitations(env, stored.userId, content.citations);
+  if (live === content.citations) return content;
+  const cleaned = applyNoteCitations(content, live);
+  await pruneStudyNoteCitations(env.db, stored, cleaned);
+  return cleaned;
+}
+
+/** Refresh evidence and remove deleted sources from every cached read, without spending model quota. */
 export async function refreshNoteEvidence(
+  env: Env,
+  stored: StudyNoteRow,
+  concept: Concept,
+  hash: string,
+  now = env.now(),
+): Promise<Pick<BuiltNote, "content" | "outOfDate">> {
+  const content = await refreshNoteCitations(env, stored);
+  const evidence = await evidenceFor(env, stored.userId, concept, now);
+  return { content: { ...content, evidence }, outOfDate: stored.groundedHash !== hash || content !== stored.content };
+}
+
+export async function currentHash(
   env: Env,
   userId: string,
   curriculum: Curriculum,
   concept: Concept,
-  content: StudyNoteContent,
-): Promise<StudyNoteContent> {
-  return { ...content, evidence: await evidenceFor(env, userId, curriculum, concept, env.now()) };
-}
-
-export async function currentHash(env: Env, userId: string, curriculum: Curriculum, concept: Concept): Promise<string> {
+  courseId: string,
+  grounding?: Grounding,
+): Promise<string> {
   const verifiedIds = curriculum.questions
     .filter(
       (q) =>
@@ -111,7 +146,8 @@ export async function currentHash(env: Env, userId: string, curriculum: Curricul
   const activeIds = (await listStudentMisconceptions(env.db, userId))
     .filter((m) => m.status === "active" && m.conceptId === concept.id)
     .map((m) => m.misconceptionTypeId);
-  return groundedHash(curriculum.version, concept.id, verifiedIds, [...catalogIds, ...activeIds]);
+  const source = grounding ?? await conceptGrounding(env, userId, courseId, concept);
+  return groundedHash(curriculum.version, concept.id, verifiedIds, [...catalogIds, ...activeIds], source.fingerprint);
 }
 
 export async function buildNote(
@@ -119,8 +155,9 @@ export async function buildNote(
   scope: Scope,
   curriculum: Curriculum,
   concept: Concept,
+  courseId: string,
   force: boolean,
-): Promise<{ ok: true; note: BuiltNote } | { ok: false; code: "notes_locked" | "notes_limit" }> {
+): Promise<NoteBuildResult> {
   const now = env.now();
   const bundle = await notesBundle(env, scope, curriculum, concept);
   if (!NOTES_ACCESS_STATES.includes(bundle.masteryState as (typeof NOTES_ACCESS_STATES)[number])) {
@@ -128,27 +165,29 @@ export async function buildNote(
   }
   const questionIds = bundle.examples.map((e) => e.id);
   const catalogIds = bundle.misconceptions.map((m) => m.id);
-  const hash = await currentHash(env, scope.userId, curriculum, concept);
+  const grounding = await conceptGrounding(env, scope.userId, courseId, concept);
+  const hash = await currentHash(env, scope.userId, curriculum, concept, courseId, grounding);
   const stored: StudyNoteRow | null = await getStudyNote(env.db, scope.userId, concept.id);
   const cachedNote = async (row: StudyNoteRow): Promise<BuiltNote> => {
-    const evidence = await evidenceFor(env, scope.userId, curriculum, concept, now);
-    return { content: { ...row.content, evidence }, visual: row.visual, cached: true, outOfDate: row.groundedHash !== hash };
+    const refreshed = await refreshNoteEvidence(env, row, concept, hash, now);
+    return { ...refreshed, visual: row.visual, cached: true };
   };
   if (stored !== null && !force && !stored.content.fallback) {
     return { ok: true, note: await cachedNote(stored) };
   }
-  const dayAgo = new Date(now.getTime() - 24 * 60 * 60 * 1000);
-  if ((await countUserAgentTraces(env.db, scope.userId, NOTES_ROLE, dayAgo)) >= NOTES_DAILY_LIMIT) {
+  const traceId = await reserveNotesCall(env, scope.userId, now);
+  if (traceId === null) {
     if (stored !== null && !force) return { ok: true, note: await cachedNote(stored) };
     return { ok: false, code: "notes_limit" };
   }
 
-  const evidence = await evidenceFor(env, scope.userId, curriculum, concept, now);
+  const evidence = await evidenceFor(env, scope.userId, concept, now);
   const catalogPitfalls = bundle.misconceptions.map((m) => ({
     misconceptionId: m.id,
     text: m.description.slice(0, NOTE_CAPS.pitfall),
   }));
-  const saveFallback = async (): Promise<BuiltNote> => {
+  const saveFallback = async (): Promise<NoteBuildResult> => {
+    if (stored !== null && !stored.content.fallback) return { ok: false, code: "generation_failed" };
     const content = fallbackContent(curriculum, concept, evidence, catalogPitfalls);
     const saved = await upsertStudyNote(
       env.db,
@@ -156,23 +195,25 @@ export async function buildNote(
       { conceptId: concept.id, content, visual: null, groundedHash: hash, model: null, traceId: null },
       now,
     );
-    return { content: saved.content, visual: saved.visual, cached: false, outOfDate: false };
+    if (!saved.content.fallback) return { ok: false, code: "generation_failed" };
+    return { ok: true, note: { content: saved.content, visual: saved.visual, cached: false, outOfDate: false } };
   };
-  const out = await runAgent(env, scope, {
+  const out = await runAgent({ ...env, newId: () => traceId }, scope, {
     tier: "standard",
     role: NOTES_ROLE,
-    ...notesPrompt(bundle),
+    ...groundedNotesPrompt(bundle, grounding.hits),
     schema: NotesSchema,
     inputReference: `concept:${concept.id}`,
   });
   if (out === null) {
-    return { ok: true, note: await saveFallback() };
+    return saveFallback();
   }
 
+  const withoutCitation = grounding.refs.length === 0 ? (s: string) => s : stripNoteMarkers;
   const example = await workedExample(env, scope, bundle, {
     source_question_id: out.result.source_question_id,
-    worked_example_prompt: out.result.worked_example_prompt,
-    worked_example_answer: out.result.worked_example_answer,
+    worked_example_prompt: withoutCitation(out.result.worked_example_prompt),
+    worked_example_answer: withoutCitation(out.result.worked_example_answer),
     worked_example_steps: out.result.worked_example_steps,
   });
 
@@ -193,8 +234,9 @@ export async function buildNote(
     if (problems.length > 0) visual = null;
   }
 
-  const draft: StudyNoteContent = {
-    schemaVersion: 1,
+  const draft: Extract<StudyNoteContent, { schemaVersion: 2 }> = {
+    schemaVersion: 2,
+    citations: [],
     tldr: out.result.tldr.slice(0, NOTE_CAPS.tldr),
     keyIdeas: out.result.key_ideas.map((s) => s.slice(0, NOTE_CAPS.keyIdea)).slice(0, NOTE_CAPS.keyIdeasMax),
     workedExample:
@@ -221,19 +263,31 @@ export async function buildNote(
   };
 
   const seen = new Set((await seenQuestions(env.db, scope.userId)).ids);
-  const unseen = curriculum.questions.filter((q) => !seen.has(q.id));
-  const targets = leakTargets(unseen);
-  const transfer = targets.filter((_, i) => unseen[i]?.is_transfer === true);
-  const scrubbed = scrubNote(draft, visual, { transfer, unseen: targets, fallbackTldr: concept.description.slice(0, NOTE_CAPS.tldr) });
-  const parsed = StudyNoteContentSchema.safeParse(scrubbed.content);
+  const hasUploads = grounding.refs.length > 0;
+  const extra = hasUploads ? await listVisibleExtraQuestions(env.db, scope.userId, curriculum.id) : [];
+  const unseen = [...curriculum.questions, ...extra].filter((q) => !seen.has(q.id));
+  const targets = leakTargets(unseen, { includeRubrics: hasUploads });
+  const transfer = hasUploads ? targets : targets.filter((_, i) => unseen[i]?.is_transfer === true);
+  const cited = applyNoteCitations(hasUploads ? {
+    ...draft,
+    tldr: stripNoteMarkers(draft.tldr).trim(),
+    pitfalls: draft.pitfalls.map((p) => ({ ...p, text: stripNoteMarkers(p.text).trim() })).filter((p) => p.text !== ""),
+    tryNext: draft.tryNext === null ? null : stripNoteMarkers(draft.tryNext).trim() || null,
+  } : draft, grounding.refs);
+  const scrubbed = scrubNote(cited, visual, { transfer, unseen: targets, fallbackTldr: concept.description.slice(0, NOTE_CAPS.tldr) });
+  const content = scrubbed.content.schemaVersion === 2 && cited.citations.length > 0
+    ? applyNoteCitations(scrubbed.content, cited.citations)
+    : scrubbed.content;
+  const parsed = StudyNoteContentSchema.safeParse(content);
   if (!parsed.success || parsed.data.tldr.trim() === "") {
-    return { ok: true, note: await saveFallback() };
+    return saveFallback();
   }
   const saved = await upsertStudyNote(
     env.db,
     scope.userId,
-    { conceptId: concept.id, content: parsed.data, visual: scrubbed.visual, groundedHash: hash, model: null, traceId: null },
+    { conceptId: concept.id, content: parsed.data, visual: scrubbed.visual, groundedHash: hash, model: null, traceId },
     now,
   );
-  return { ok: true, note: { content: saved.content, visual: saved.visual, cached: false, outOfDate: false } };
+  const live = await refreshNoteCitations(env, saved);
+  return { ok: true, note: { content: live, visual: saved.visual, cached: false, outOfDate: live !== saved.content } };
 }

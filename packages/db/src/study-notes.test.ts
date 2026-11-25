@@ -67,6 +67,18 @@ describe("study notes", () => {
     expect(await listStudyNotes(db, "alice")).toHaveLength(1);
   });
 
+  test("a late fallback cannot replace a successful saved note", async () => {
+    const db = await setup();
+    const conceptId = "base-case";
+    const written = await upsertStudyNote(db, "alice", { conceptId, content: content(), groundedHash: "h1" }, NOW);
+    const later = new Date(NOW.getTime() + 1000);
+    const retained = await upsertStudyNote(db, "alice", {
+      conceptId, content: { ...content(), fallback: true, keyIdeas: [] }, groundedHash: "h2",
+    }, later);
+    expect(retained).toEqual(written);
+    expect(await getStudyNote(db, "alice", conceptId)).toEqual(written);
+  });
+
   test("notes are isolated per user", async () => {
     const db = await setup();
     await upsertStudyNote(db, "alice", { conceptId: "base-case", content: content(), groundedHash: "h1" }, NOW);

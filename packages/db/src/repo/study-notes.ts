@@ -1,4 +1,4 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import type { Db } from "../client";
 import { studyNote } from "../schema";
 import { newId } from "./ids";
@@ -24,6 +24,8 @@ export async function upsertStudyNote(db: Db, userId: string, input: Omit<NewStu
     .values({ ...input, id: newId(), userId })
     .onConflictDoUpdate({
       target: [studyNote.userId, studyNote.conceptId],
+      // A concurrent successful generation always wins over a fallback.
+      ...(input.content.fallback && { setWhere: sql`${studyNote.content}->>'fallback' = 'true'` }),
       set: {
         content: input.content,
         visual: input.visual ?? null,
@@ -34,6 +36,20 @@ export async function upsertStudyNote(db: Db, userId: string, input: Omit<NewStu
       },
     })
     .returning();
-  if (row === undefined) throw new Error("study note upsert returned no row");
-  return row;
+  if (row !== undefined) return row;
+  if (input.content.fallback) {
+    const retained = await getStudyNote(db, userId, input.conceptId);
+    if (retained !== null) return retained;
+  }
+  throw new Error("study note upsert returned no row");
+}
+
+/** A read can remove stale citations without changing generation time or overwriting a concurrent rebuild. */
+export async function pruneStudyNoteCitations(db: Db, stored: StudyNoteRow, content: StudyNoteRow["content"]): Promise<void> {
+  await db.update(studyNote).set({ content }).where(and(
+    eq(studyNote.id, stored.id),
+    eq(studyNote.userId, stored.userId),
+    eq(studyNote.groundedHash, stored.groundedHash),
+    eq(studyNote.content, stored.content),
+  ));
 }

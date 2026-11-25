@@ -27,7 +27,9 @@ export interface ModuleServiceOptions {
 }
 
 /** The environment the generation pipeline runs in, built from the module service's options. */
-export function moduleEnv(opts: ModuleServiceOptions): Env {
+export type ModuleEnvOptions = Omit<ModuleServiceOptions, "learning" | "jobs" | "generation">;
+
+export function moduleEnv(opts: ModuleEnvOptions): Env {
   const courses = curriculumLoader(opts.db, opts.now);
   return {
     db: opts.db,

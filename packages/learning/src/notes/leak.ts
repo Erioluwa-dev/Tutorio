@@ -1,4 +1,5 @@
 import type { Question, StudyNoteContent, VisualSpec } from "@tutorio/core";
+import { stripNoteMarkers } from "./citations";
 
 export interface LeakTarget {
   id: string;
@@ -48,11 +49,13 @@ function identifiersOf(prompt: string): string[] {
   return [...found];
 }
 
-export function leakTargets(questions: readonly Question[]): LeakTarget[] {
+export function leakTargets(questions: readonly Question[], options: { includeRubrics?: boolean } = {}): LeakTarget[] {
   return questions.map((q) => ({
     id: q.id,
     prompt: q.prompt,
-    answers: answersOf(q),
+    answers: options.includeRubrics === true && q.rubric !== undefined
+      ? [...answersOf(q), ...q.rubric.must_include.map((item) => item.description)]
+      : answersOf(q),
     identifiers: identifiersOf(q.prompt),
   }));
 }
@@ -115,7 +118,8 @@ export function scrubNote(
   ctx: ScrubContext,
 ): { content: StudyNoteContent; visual: VisualSpec | null; dropped: string[] } {
   const dropped: string[] = [];
-  const leaks = (text: string): boolean => leakingTargets(text, ctx.transfer, "standard").length > 0;
+  const hasRefs = content.schemaVersion === 2 && content.citations.length > 0;
+  const leaks = (text: string): boolean => leakingTargets(hasRefs ? stripNoteMarkers(text) : text, ctx.transfer, "standard").length > 0;
 
   const tldr = leaks(content.tldr) ? ctx.fallbackTldr : content.tldr;
   if (tldr !== content.tldr) dropped.push("tldr");

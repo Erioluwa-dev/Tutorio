@@ -14,7 +14,11 @@ export const EXTRACTION_LIMITS = {
 } as const;
 
 export type ExtractFailure = "unreadable" | "too_long" | "no_text";
-export type Extraction = { ok: true; text: string; truncated: boolean; pages: number | null } | { ok: false; reason: ExtractFailure };
+interface PdfPage { page: number; text: string }
+
+export type Extraction =
+  | { ok: true; text: string; truncated: boolean; pages: PdfPage[] | null }
+  | { ok: false; reason: ExtractFailure };
 
 /** Removes control characters, normalises line endings and blank lines. */
 export function cleanText(raw: string): string {
@@ -40,12 +44,29 @@ export async function extractPdf(bytes: Uint8Array): Promise<Extraction> {
   try {
     // pdf.js takes ownership of the buffer it is given.
     const pdf = await getDocumentProxy(bytes.slice());
-    if (pdf.numPages > EXTRACTION_LIMITS.maxPdfPages) return { ok: false, reason: "too_long" };
-    const { text } = await extractText(pdf, { mergePages: true });
-    const cleaned = cleanText(text);
-    const sparse = cleaned.replace(/\s/g, "").length < EXTRACTION_LIMITS.scannedCharsPerPage * pdf.numPages;
-    if (sparse) return { ok: false, reason: "no_text" };
-    return { ok: true, ...capText(cleaned), pages: pdf.numPages };
+    try {
+      if (pdf.numPages > EXTRACTION_LIMITS.maxPdfPages) return { ok: false, reason: "too_long" };
+      const { text } = await extractText(pdf);
+      const cleaned = text.map(cleanText);
+      const nonSpaceChars = cleaned.reduce((count, page) => count + page.replace(/\s/g, "").length, 0);
+      if (nonSpaceChars < EXTRACTION_LIMITS.scannedCharsPerPage * pdf.numPages) {
+        return { ok: false, reason: "no_text" };
+      }
+
+      let used = 0;
+      let truncated = false;
+      const pages = cleaned.map((pageText, i): PdfPage => {
+        const separator = used === 0 ? 0 : 2;
+        const available = Math.max(0, EXTRACTION_LIMITS.maxTextChars - used - separator);
+        const kept = pageText.slice(0, available);
+        if (kept.length > 0) used += separator + kept.length;
+        if (kept.length < pageText.length) truncated = true;
+        return { page: i + 1, text: kept };
+      });
+      return { ok: true, text: pages.map((page) => page.text).filter(Boolean).join("\n\n"), truncated, pages };
+    } finally {
+      await pdf.loadingTask.destroy();
+    }
   } catch {
     return { ok: false, reason: "unreadable" };
   }

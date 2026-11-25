@@ -345,7 +345,11 @@ export async function regenerateNotesFlow(
 ): Promise<Outcome<null>> {
   const parsed = notesSchema.safeParse(raw);
   if (!parsed.success) return invalid();
-  return fromResult(await learning.regenerateStudyNote(userId, parsed.data.courseId, parsed.data.conceptId), () => null);
+  const result = await learning.regenerateStudyNote(userId, parsed.data.courseId, parsed.data.conceptId);
+  if (!result.ok && result.error.code === "generation_failed") {
+    return { ok: false, message: "The rebuild failed. Your saved notes are still available." };
+  }
+  return fromResult(result, () => null);
 }
 
 export async function sessionStepFlow(

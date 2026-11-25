@@ -101,8 +101,20 @@ describe("text extraction", () => {
     expect(result.ok).toBe(true);
     if (result.ok) {
       expect(result.text).toContain("base case");
-      expect(result.pages).toBe(1);
+      expect(result.pages).toEqual([{ page: 1, text: result.text }]);
     }
+  });
+
+  test("a PDF chunk spans the real page numbers, including a blank page", async () => {
+    const first = "Recursion keeps solving smaller versions of the same problem.";
+    const last = "A base case stops those calls once the problem is small enough.";
+    const result = await extractPdf(makePdf([first, "", last]));
+    if (!result.ok) throw new Error(result.reason);
+    expect(result.pages).toEqual([{ page: 1, text: first }, { page: 2, text: "" }, { page: 3, text: last }]);
+    expect(chunkText(result.text, CHUNK_LIMITS, [
+      { page: 1, start: 0, end: first.length },
+      { page: 3, start: first.length + 2, end: result.text.length },
+    ])).toEqual([{ text: first + "\n\n" + last, pageFrom: 1, pageTo: 3 }]);
   });
 
   test("a PDF with no text layer (a scan) is reported as no_text so a model can read it", async () => {
@@ -152,17 +164,17 @@ describe("chunking", () => {
     const paragraphs = Array.from({ length: 10 }, (_, i) => `Paragraph ${String(i)}. ${"word ".repeat(100)}`.trim());
     const chunks = chunkText(paragraphs.join("\n\n"));
     expect(chunks.length).toBeGreaterThan(1);
-    for (const c of chunks) expect(c.length).toBeLessThanOrEqual(CHUNK_LIMITS.maxChars);
-    expect(chunks.join("\n\n")).toBe(paragraphs.join("\n\n"));
+    for (const c of chunks) expect(c.text.length).toBeLessThanOrEqual(CHUNK_LIMITS.maxChars);
+    expect(chunks.map((c) => c.text).join("\n\n")).toBe(paragraphs.join("\n\n"));
   });
 
   test("a huge paragraph is split at sentences, and a run with no spaces is hard-split", () => {
     const sentences = chunkText(Array.from({ length: 80 }, (_, i) => `This is sentence number ${String(i)} of the long paragraph.`).join(" "));
     expect(sentences.length).toBeGreaterThan(1);
-    for (const c of sentences) expect(c.length).toBeLessThanOrEqual(CHUNK_LIMITS.maxChars);
+    for (const c of sentences) expect(c.text.length).toBeLessThanOrEqual(CHUNK_LIMITS.maxChars);
     const run = chunkText("x".repeat(5000));
     expect(run.length).toBeGreaterThan(2);
-    for (const c of run) expect(c.length).toBeLessThanOrEqual(CHUNK_LIMITS.maxChars);
+    for (const c of run) expect(c.text.length).toBeLessThanOrEqual(CHUNK_LIMITS.maxChars);
   });
 
   test("the number of chunks is capped, and empty text gives none", () => {

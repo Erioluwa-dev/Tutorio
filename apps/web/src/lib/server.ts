@@ -15,6 +15,8 @@ import {
   type KeyDeps,
   type MaterialKindHandler,
   createModuleService,
+  createModuleSheetService,
+  type ModuleSheetService,
   createPastPaperJobHandlers,
   createPastPaperService,
   createPastPaperSweep,
@@ -199,6 +201,13 @@ function getModuleParts(): { service: ModuleService; jobs: Record<string, JobHan
     modules = { service: createModuleService(options), jobs: createModuleJobHandlers({ ...options, materials: getMaterials() }) };
   }
   return modules;
+}
+
+let moduleSheets: ModuleSheetService | undefined;
+
+export function getModuleSheets(): ModuleSheetService {
+  moduleSheets ??= createModuleSheetService({ db: getDb(), ...getAi(), now: () => new Date(), onTelemetryError });
+  return moduleSheets;
 }
 
 export function getModules(): ModuleService {
