@@ -35,7 +35,9 @@ macro_rules! id_type {
         }
     )*};
 }
-id_type!(CourseId, ConceptId, LessonId, ExerciseId, ExamId, AttemptId, EventId);
+id_type!(
+    CourseId, ConceptId, LessonId, ExerciseId, ExamId, AttemptId, EventId
+);
 
 // ───────────────────────── courses ─────────────────────────
 
@@ -196,8 +198,13 @@ pub struct ExamItem {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "status", rename_all = "snake_case")]
 pub enum Verification {
-    Passed { checks: Vec<CheckRecord> },
-    Failed { checks: Vec<CheckRecord>, reason: String },
+    Passed {
+        checks: Vec<CheckRecord>,
+    },
+    Failed {
+        checks: Vec<CheckRecord>,
+        reason: String,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -342,13 +349,26 @@ pub struct LearnerState {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum NextAction {
-    Teach { concept: ConceptId },
-    Reteach { concept: ConceptId, misconception: String },
-    Practice { concept: ConceptId },
-    Transfer { concept: ConceptId },
-    Review { concept: ConceptId },
+    Teach {
+        concept: ConceptId,
+    },
+    Reteach {
+        concept: ConceptId,
+        misconception: String,
+    },
+    Practice {
+        concept: ConceptId,
+    },
+    Transfer {
+        concept: ConceptId,
+    },
+    Review {
+        concept: ConceptId,
+    },
     /// Every concept is at least PROFICIENT.
-    Exam { course: CourseId },
+    Exam {
+        course: CourseId,
+    },
     Complete,
 }
 
@@ -365,15 +385,37 @@ pub struct Event {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum EventBody {
-    CourseCreated { course: Box<Course> },
-    LessonWritten { lesson: Box<Lesson> },
-    ExerciseCreated { exercise: Box<Exercise> },
-    ExerciseRejected { concept: ConceptId, reason: String },
-    ExamCreated { exam: Box<Exam> },
-    HintShown { exercise: ExerciseId, level: u8 },
-    AttemptGraded { attempt: Box<Attempt> },
-    MisconceptionRecorded { concept: ConceptId, misconception: String },
-    MisconceptionResolved { concept: ConceptId, misconception: String },
+    CourseCreated {
+        course: Box<Course>,
+    },
+    LessonWritten {
+        lesson: Box<Lesson>,
+    },
+    ExerciseCreated {
+        exercise: Box<Exercise>,
+    },
+    ExerciseRejected {
+        concept: ConceptId,
+        reason: String,
+    },
+    ExamCreated {
+        exam: Box<Exam>,
+    },
+    HintShown {
+        exercise: ExerciseId,
+        level: u8,
+    },
+    AttemptGraded {
+        attempt: Box<Attempt>,
+    },
+    MisconceptionRecorded {
+        concept: ConceptId,
+        misconception: String,
+    },
+    MisconceptionResolved {
+        concept: ConceptId,
+        misconception: String,
+    },
 }
 
 // ───────────────────────── read API for the TUI ─────────────────────────
@@ -453,12 +495,27 @@ pub struct McpEndpoint {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum AgentEvent {
-    Started { session_id: String },
-    Text { delta: String },
-    Thought { delta: String },
-    ToolCall { id: String, title: String, status: ToolStatus },
-    TurnEnded { stop_reason: String, cost_usd: Option<f64> },
-    Failed { message: String },
+    Started {
+        session_id: String,
+    },
+    Text {
+        delta: String,
+    },
+    Thought {
+        delta: String,
+    },
+    ToolCall {
+        id: String,
+        title: String,
+        status: ToolStatus,
+    },
+    TurnEnded {
+        stop_reason: String,
+        cost_usd: Option<f64>,
+    },
+    Failed {
+        message: String,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -507,20 +564,46 @@ pub trait Solver: Send + Sync {
 /// What the tool server tells the shell. Sent on an unbounded channel the shell drains.
 #[derive(Debug)]
 pub enum ToUi {
-    CourseReady { course: CourseId },
-    LessonReady { lesson: LessonId },
+    CourseReady {
+        course: CourseId,
+    },
+    LessonReady {
+        lesson: LessonId,
+    },
     /// The exercise's starter files were written to `workspace`; the learner edits them there.
-    ExerciseReady { exercise: ExerciseId, workspace: PathBuf },
-    ExamReady { exam: ExamId, workspace: PathBuf },
+    ExerciseReady {
+        exercise: ExerciseId,
+        workspace: PathBuf,
+    },
+    ExamReady {
+        exam: ExamId,
+        workspace: PathBuf,
+    },
     /// Generated content failed verification; the agent was told and may retry.
-    Rejected { what: String, reason: String },
+    Rejected {
+        what: String,
+        reason: String,
+    },
     /// A submission was snapshotted and its hidden tests ran. The shell then tells the agent to
     /// review it and call `grade_submission`.
-    Submitted { target: AttemptTarget, tests: Option<TestRun> },
-    Graded { attempt: AttemptId },
-    Hint { exercise: ExerciseId, level: u8, text: String },
+    Submitted {
+        target: AttemptTarget,
+        tests: Option<TestRun>,
+    },
+    Graded {
+        attempt: AttemptId,
+    },
+    Hint {
+        exercise: ExerciseId,
+        level: u8,
+        text: String,
+    },
     /// The agent is waiting for the learner. The tool call stays open until `reply` is answered.
-    Ask { question: String, options: Vec<String>, reply: tokio::sync::oneshot::Sender<String> },
+    Ask {
+        question: String,
+        options: Vec<String>,
+        reply: tokio::sync::oneshot::Sender<String>,
+    },
 }
 
 /// Shell → tool server, e.g. when the learner presses "submit" in the TUI.
@@ -537,7 +620,9 @@ mod tests {
 
     #[test]
     fn next_action_round_trips_as_tagged_json() {
-        let a = NextAction::Practice { concept: ConceptId::new() };
+        let a = NextAction::Practice {
+            concept: ConceptId::new(),
+        };
         let s = serde_json::to_string(&a).unwrap_or_default();
         assert!(s.contains("\"kind\":\"practice\""));
         let back: Result<NextAction, _> = serde_json::from_str(&s);
