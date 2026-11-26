@@ -247,7 +247,7 @@ export async function gradeFreeText(env: Env, scope: Scope, q: Question, respons
   const rubric = q.rubric;
   if (rubric === undefined) return insufficient;
   const prompt = evaluatorPrompt(q, rubric, response, mode);
-  const base = { role: ROLES.evaluator, ...prompt, schema: EvaluatorSchema, inputReference: `question:${q.id}` };
+  const base = { role: ROLES.evaluator, ...prompt, schema: EvaluatorSchema, inputReference: `question:${q.id}`, recordOutput: q.source !== "assignment" };
   const judge = async (tier: "standard" | "reasoning") => {
     const out = await runAgent(env, scope, { tier, ...base });
     if (out === null || out.confidence < EVALUATOR_MIN_CONFIDENCE || !out.result.judgeable) return null;
