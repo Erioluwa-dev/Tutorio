@@ -10,7 +10,8 @@ export interface LeakTarget {
 }
 
 const WINDOW = { standard: 6, strict: 4 } as const;
-const ANSWER_DISCLOSURE = /\b(?:answer(?:\s+key)?|solution|correct\s+(?:choice|option)|(?:final|expected)\s+(?:output|result))\s*(?:is\b|was\b|equals\b|[:=])\s*(?:exactly\s+)?/gi;
+const ANSWER_DISCLOSURE = /\b(?:answer(?:\s+key)?|solution|correct\s+(?:choice|option)|output|(?:final|expected)\s+result)\s*(?:is\b|was\b|equals\b|[:=])\s*(?:exactly\s+)?/gi;
+const ANSWER_END = /[.!?,;](?=\s|$)|\r?\n/;
 // Keys this common appear in any explanation, so on their own they say nothing about a specific question.
 const GENERIC_KEYS = new Set(["none", "true", "false", "yes", "no", "0", "1"]);
 const IDENTIFIER_STOPWORDS = new Set(["what", "which", "this", "that", "when", "does", "print", "return", "returns", "python", "code", "program", "function", "value", "number"]);
@@ -66,6 +67,11 @@ function isGenericKey(answerTokens: readonly string[]): boolean {
   return joined.length <= 2 || GENERIC_KEYS.has(joined);
 }
 
+function normalizeAnswer(text: string): string {
+  const value = text.trim().replace(/^["'`*]+|["'`*]+$/g, "").trim().toLowerCase().replace(/\s+/g, " ");
+  return /^[+-]?\d+(?:\.\d+)?$/.test(value) ? String(Number(value)) : value;
+}
+
 /**
  * Ids of targets the text gives away: a run of the target's prompt, or its key as whole tokens.
  * Fails closed, so a false positive only removes content. In standard mode a generic key ("5", "None")
@@ -81,8 +87,11 @@ export function leakingTargets(
   const words = tokens(text);
   if (words.length === 0) return [];
   const declarations = options.explicitShortKeys === true
-    ? [...text.matchAll(ANSWER_DISCLOSURE)].map((cue) => tokens(text.slice(cue.index + cue[0].length)))
-    : [];
+    ? new Set([...text.matchAll(ANSWER_DISCLOSURE)].map((cue) => {
+        const clause = text.slice(cue.index + cue[0].length).split(ANSWER_END, 1)[0] ?? "";
+        return normalizeAnswer(clause);
+      }))
+    : null;
   const leaked: string[] = [];
   for (const t of targets) {
     const promptWords = tokens(t.prompt);
@@ -97,7 +106,7 @@ export function leakingTargets(
         const key = tokens(a);
         if (!containsSequence(words, key)) return false;
         return strictness === "strict" || !isGenericKey(key) || identifierSeen ||
-          declarations.some((words) => key.every((token, i) => token === words[i]));
+          declarations?.has(normalizeAnswer(a)) === true;
       });
     }
     if (hit) leaked.push(t.id);

@@ -202,7 +202,7 @@ export async function buildNote(
   const saveFallback = async (): Promise<NoteBuildResult> => {
     if (stored !== null && !stored.content.fallback) {
       const current = await getStudyNote(env.db, scope.userId, concept.id, courseId);
-      return current !== null && current.buildOrder > buildOrder
+      return current !== null && !current.content.fallback && current.buildOrder > buildOrder
         ? completed(current)
         : { ok: false, code: "generation_failed" };
     }
@@ -213,6 +213,7 @@ export async function buildNote(
       { conceptId: concept.id, courseId, content, visual: null, groundedHash: hash, model: null, traceId, buildOrder },
       now,
     );
+    if (!saved.content.fallback && saved.buildOrder <= buildOrder) return { ok: false, code: "generation_failed" };
     return completed(saved);
   };
   const out = await runAgent({ ...env, newId: () => traceId }, scope, {
@@ -285,12 +286,12 @@ export async function buildNote(
   const unseen = [...curriculum.questions, ...extra].filter((q) => !seen.has(q.id));
   const targets = leakTargets(unseen, { includeRubrics: hasUploads });
   const transfer = hasUploads ? targets : targets.filter((_, i) => unseen[i]?.is_transfer === true);
-  const cited = applyNoteCitations(hasUploads ? {
+  const cited = hasUploads ? applyNoteCitations({
     ...draft,
     tldr: stripNoteMarkers(draft.tldr).trim(),
     pitfalls: draft.pitfalls.map((p) => ({ ...p, text: stripNoteMarkers(p.text).trim() })).filter((p) => p.text !== ""),
     tryNext: draft.tryNext === null ? null : stripNoteMarkers(draft.tryNext).trim() || null,
-  } : draft, grounding.refs);
+  }, grounding.refs) : draft;
   const scrubbed = scrubNote(cited, visual, { transfer, unseen: targets, fallbackTldr: concept.description.slice(0, NOTE_CAPS.tldr) });
   const content = scrubbed.content.schemaVersion === 2 && cited.citations.length > 0
     ? applyNoteCitations(scrubbed.content, cited.citations)

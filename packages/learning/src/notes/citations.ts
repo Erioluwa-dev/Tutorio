@@ -2,17 +2,12 @@ import type { Citation, StudyNoteContent } from "@tutorio/core";
 
 type CitedNote = Extract<StudyNoteContent, { schemaVersion: 2 }>;
 
-const codeOrCitation = /(`+)[\s\S]*?\1|([ \t]*)\[(\d+)\]/g;
-// Bare indexing such as values[0] shares the same brackets as a citation.
-const plainIndex = /(?:\b[a-z_$][\w$]*|\b[\w$]+(?:\.[\w$]+)+|\b[\w$]+\([^()\n]*\))(?:\[[^\]\n]+\])*$/;
+// Match delimited code before plain bracketed references, including attached ones.
+const codeOrCitation = /(`+)[\s\S]*?\1|([ \t]*)\\?\[(\d+)\]/g;
 
 function editMarkers(text: string, replace: (space: string, n: number) => string): string {
-  return text.replace(codeOrCitation, (match: string, _code: string | undefined, space: string | undefined, digits: string | undefined, offset: number) => {
-    if (digits === undefined) return match;
-    const before = text.slice(0, offset);
-    if (space === "" && (before.endsWith("\\") || plainIndex.test(before))) return match;
-    return replace(space ?? "", Number(digits));
-  });
+  return text.replace(codeOrCitation, (match: string, _code: string | undefined, space: string | undefined, digits: string | undefined) =>
+    digits === undefined ? match : replace(space ?? "", Number(digits)));
 }
 
 export const stripNoteMarkers = (text: string): string => editMarkers(text, () => "");

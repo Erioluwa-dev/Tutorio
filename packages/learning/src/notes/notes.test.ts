@@ -136,13 +136,14 @@ describe("study notes service", () => {
     expect(mine.value.status).toBe("ready");
     expect(other.value.status).toBe("ready");
 
-    fake.script("teacher.notes", noteOut({ key_ideas: ["Stop at a base case [1][99].", "Explanation[99].", "Inspect values[0] and `a[99]`.", "Use ```py\nvalues[99]\n```."] }));
+    fake.script("teacher.notes", noteOut({ key_ideas: ["Stop at a base case [1][99].", "Review the base case[99].", "Inspect `values[0]`.", "Use ```py\nVALUES[0]\n```."] }));
     const note = expectOk(await svc.requestStudyNote("alice", aliceCourse, CONCEPT));
     if (note.content.schemaVersion !== 2) throw new Error("expected a note with citation metadata");
     const prompt = fake.callsFor("teacher.notes")[0]?.user ?? "";
     expect(prompt).toContain('<<<DATA uploaded-notes>>>\n[1]');
     expect(prompt).not.toContain("Private.pdf");
-    expect(note.content.keyIdeas).toEqual(["Stop at a base case [1].", "Explanation.", "Inspect values[0] and `a[99]`.", "Use ```py\nvalues[99]\n```."]);
+    expect(fake.callsFor("teacher.notes")[0]?.system).toContain("backticks");
+    expect(note.content.keyIdeas).toEqual(["Stop at a base case [1].", "Review the base case.", "Inspect `values[0]`.", "Use ```py\nVALUES[0]\n```."]);
     expect(note.content.citations).toMatchObject([{
       n: 1, uploadId: mine.value.id, fileName: "Week 4 notes.pdf", pageFrom: 1, pageTo: 2,
     }]);
@@ -246,6 +247,52 @@ describe("study notes service", () => {
       expect(saved?.content.keyIdeas).toEqual(latest.content.keyIdeas);
     } finally {
       unblock();
+    }
+  });
+
+  test("a failed newer rebuild preserves an overlapping successful build and reports the failure", async () => {
+    const { db, now, fake, develop, courseFor } = await harness();
+    await develop("alice");
+    const courseId = await courseFor("alice");
+    const gate = () => {
+      let signal = (): void => undefined;
+      let release = (): void => undefined;
+      const entered = new Promise<void>((resolve) => { signal = resolve; });
+      const blocked = new Promise<void>((resolve) => { release = resolve; });
+      return { signal, release, entered, blocked };
+    };
+    const gates = [gate(), gate()];
+    const gateway: LlmGateway = {
+      async call(input) {
+        const reply = await fake.gateway.call(input);
+        const current = gates[fake.callsFor("teacher.notes").length - 1];
+        if (current !== undefined) {
+          current.signal();
+          await current.blocked;
+        }
+        return reply;
+      },
+    };
+    const service = createLearningService({ db, gateway, now });
+    fake.script("teacher.notes", noteOut({ key_ideas: ["The saved explanation."] }), "fail");
+    const [first, second] = gates;
+    if (first === undefined || second === undefined) throw new Error("missing build gate");
+    const older = service.regenerateStudyNote("alice", courseId, CONCEPT);
+    try {
+      await first.entered;
+      const newer = service.regenerateStudyNote("alice", courseId, CONCEPT);
+      await second.entered;
+      first.release();
+      const written = expectOk(await older);
+      second.release();
+      expect(await newer).toMatchObject({ ok: false, error: { code: "generation_failed" } });
+      const saved = expectOk(await service.getStudyNote("alice", courseId, CONCEPT));
+      expect(saved?.id).toBe(written.id);
+      expect(saved?.content.keyIdeas).toEqual(["The saved explanation."]);
+      expect(saved?.content.fallback).toBe(false);
+    } finally {
+      first.release();
+      second.release();
     }
   });
 
@@ -477,9 +524,9 @@ describe("study notes service", () => {
     const { db, svc, fake, develop, courseFor } = await harness();
     await develop("alice");
     const courseId = await courseFor("alice");
-    fake.script("teacher.notes", noteOut({ key_ideas: ["Use a one-element list like `[1]` for a small example [99]."] }));
+    fake.script("teacher.notes", noteOut({ key_ideas: ["Use values[0] to read the first entry in [1]."] }));
     const built = expectOk(await svc.requestStudyNote("alice", courseId, CONCEPT));
-    expect(built.content.keyIdeas).toEqual(["Use a one-element list like `[1]` for a small example."]);
+    expect(built.content.keyIdeas).toEqual(["Use values[0] to read the first entry in [1]."]);
     const stored = await getStudyNote(db, "alice", CONCEPT, courseId);
     if (stored?.content.schemaVersion !== 2) throw new Error("test setup failed");
     const { citations: _citations, ...body } = stored.content;
