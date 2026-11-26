@@ -53,6 +53,40 @@ describe("recommendNextAction", () => {
     expect(blocked.action).toBe("complete");
   });
 
+  test("advance selects the strongest ready priority and can later reach an earlier lower-priority concept", () => {
+    const ordered = {
+      ...curriculum,
+      concepts: curriculum.concepts.map((c) => ({ ...c, prerequisite_concept_ids: [] })),
+    };
+    const first = recommendNextAction({
+      curriculum: ordered,
+      targetConceptId: "functions",
+      mastery: { functions: "PROFICIENT" },
+      priorities: { "call-stack": 0.5, "base-case": 0.2, "recursive-case": 0.9 },
+    });
+    expect(first).toMatchObject({ action: "advance", concept_id: "recursive-case" });
+
+    const later = recommendNextAction({
+      curriculum: ordered,
+      targetConceptId: "recursive-case",
+      mastery: { functions: "PROFICIENT", "recursive-case": "PROFICIENT" },
+      priorities: { "call-stack": 0.5, "base-case": 0.2, "recursive-case": 0.9 },
+    });
+    expect(later).toMatchObject({ action: "advance", concept_id: "call-stack" });
+  });
+
+  test("priority ties preserve curriculum order and cannot preempt reviews or prerequisite checks", () => {
+    const ordered = { ...curriculum, concepts: curriculum.concepts.map((c) => ({ ...c, prerequisite_concept_ids: [] })) };
+    const priorities = { "call-stack": 1, "base-case": 1, "recursive-case": 1 };
+    expect(recommendNextAction({ curriculum: ordered, targetConceptId: "functions", mastery: { functions: "PROFICIENT" }, priorities }))
+      .toMatchObject({ action: "advance", concept_id: "call-stack" });
+    const linked = { ...curriculum, concepts: curriculum.concepts.map((c) => c.id === "base-case" ? { ...c, prerequisite_concept_ids: ["call-stack"] } : c) };
+    expect(recommendNextAction({ curriculum: linked, targetConceptId: "base-case", mastery: {}, priorities }))
+      .toMatchObject({ action: "prerequisite_check", concept_id: "call-stack" });
+    expect(recommendNextAction({ curriculum: ordered, targetConceptId: "functions", mastery: { functions: "PROFICIENT" }, dueForReview: ["functions"], priorities }))
+      .toMatchObject({ action: "review", concept_id: "functions" });
+  });
+
   test("unknown target throws", () => {
     expect(() => rec("ghost", {})).toThrow();
   });

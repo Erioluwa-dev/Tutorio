@@ -13,6 +13,7 @@ import {
   listPaperItems,
   listPapersReadyToExtract,
   listVisibleExtraQuestions,
+  listVisibleBlueprintItems,
   materialUpload,
   mergePaperItems,
   module,
@@ -137,6 +138,38 @@ describe("storing an extraction", () => {
     await db.insert(materialUpload).values({ id: "up-o", userId: "alice", moduleId: "m-other", kind: "past_paper", fileName: "o.pdf", mimeType: "application/pdf", sizeBytes: 1, storageKey: "k", status: "ready" });
     await createPastPaper(db, { uploadId: "up-o", userId: "alice", moduleId: "m-other", status: "awaiting_map" }, T0);
     expect((await listPapersReadyToExtract(db, 10)).map((p) => p.uploadId)).toEqual(["up1"]);
+  });
+});
+
+describe("visible blueprint inputs", () => {
+  test("counts only a learner's confirmed visible past papers, excluding assignments and retired questions", async () => {
+    const db = await setup();
+    const validPaper = await paperWith(db, "bp-valid", [item("1", "Find i squared for blueprint.", { marks: 4 })]);
+    const aliasPaper = await paperWith(db, "bp-alias", [item("1", "Find i squared for blueprint.", { marks: 6 })]);
+    const assignmentPaper = await paperWith(db, "bp-assignment", [item("1", "Find i cubed for blueprint.", { marks: 3 })]);
+    const retiredPaper = await paperWith(db, "bp-retired", [item("1", "Find i to the fourth for blueprint.", { marks: 2 })]);
+    expect((await confirmPaper(db, "alice", validPaper, at(5))).ok).toBe(true);
+    expect(await confirmPaper(db, "alice", aliasPaper, at(6))).toMatchObject({ ok: true, merged: 1 });
+    for (const paperId of [assignmentPaper, retiredPaper]) expect((await confirmPaper(db, "alice", paperId, at(7))).ok).toBe(true);
+    const [valid] = await itemsOf(db, validPaper);
+    const [aliasItem] = await itemsOf(db, aliasPaper);
+    const [assignment] = await itemsOf(db, assignmentPaper);
+    const [retired] = await itemsOf(db, retiredPaper);
+    await db.update(pastQuestion).set({ sourceKind: "assignment" }).where(eq(pastQuestion.questionId, assignment?.questionId ?? ""));
+    await db.insert(retiredQuestion).values({ questionId: retired?.questionId ?? "", retiredBy: "reviewer" });
+
+    const own = await listVisibleBlueprintItems(db, "alice", "m-mth101");
+    const appearances: [string, string][] = [
+      [validPaper, valid?.questionId ?? ""],
+      [aliasPaper, valid?.questionId ?? ""],
+    ];
+    expect(own.map((row) => [row.paperKey, row.questionId] as [string, string]).sort(([a], [b]) => a.localeCompare(b)))
+      .toEqual(appearances.sort(([a], [b]) => a.localeCompare(b)));
+    expect(await listVisibleBlueprintItems(db, "bob", "m-mth101")).toEqual([]);
+
+    await db.update(pastQuestionContribution).set({ sharedAt: at(8) }).where(eq(pastQuestionContribution.questionId, valid?.questionId ?? ""));
+    expect((await listVisibleBlueprintItems(db, "bob", "m-mth101")).map((row) => row.paperKey)).toEqual([validPaper]);
+    expect(aliasItem?.practiceId).toBe(valid?.questionId);
   });
 });
 

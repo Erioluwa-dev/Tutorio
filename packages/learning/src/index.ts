@@ -17,5 +17,6 @@ export { REPORTS_PER_DAY, MAX_REPORT_NOTE_CHARS, MAX_REPORT_EXCERPT_CHARS, REPOR
 export { recordEvidenceAttempt, MAX_EVIDENCE_RESPONSE_CHARS, type AttemptMode, type EvidenceAttemptInput } from "./evidence-attempts";
 export * from "./past-papers";
 export * from "./assignments";
+export { moduleBlueprint } from "./blueprint";
 export * from "./keys";
 export { createModuleSheetService, type ModuleSheetService, type ModuleSheetView } from "./notes/sheets";

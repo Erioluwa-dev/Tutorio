@@ -65,6 +65,104 @@ export async function listVisibleExtraQuestions(db: Db, userId: string, curricul
     .map((r) => toCoreQuestion(r.q, { keyClass: r.keyClass, stem: r.stem }));
 }
 
+export interface VisibleBlueprintItem {
+  questionId: string;
+  conceptIds: string[];
+  marks: number | null;
+  itemType: PastItemType;
+  year: number | null;
+  paperKey: string;
+}
+
+/** Confirmed, visible past-paper appearances for blueprinting; assignments, drafts, retired items and hidden copies stay out. */
+export async function listVisibleBlueprintItems(db: Db, userId: string, moduleId: string): Promise<VisibleBlueprintItem[]> {
+  const owned = and(eq(pastQuestionContribution.userId, userId), isNull(pastQuestionContribution.withdrawnAt));
+  const shared = and(
+    isNotNull(pastQuestionContribution.sharedAt),
+    or(isNull(pastQuestionContribution.withdrawnAt), eq(pastQuestion.pinnedShared, true)),
+    sql`exists (select 1 from ${moduleEnrolment} where ${moduleEnrolment.userId} = ${userId} and ${moduleEnrolment.moduleId} = ${pastQuestion.moduleId})`,
+  );
+  const direct = await db
+    .select({
+      questionId: question.id,
+      conceptIds: question.conceptIds,
+      marks: pastQuestion.marks,
+      itemType: pastQuestion.itemType,
+      year: pastPaper.year,
+      paperKey: pastPaper.id,
+    })
+    .from(pastQuestion)
+    .innerJoin(question, eq(question.id, pastQuestion.questionId))
+    .innerJoin(pastQuestionContribution, and(eq(pastQuestionContribution.questionId, pastQuestion.questionId), or(owned, shared)))
+    .innerJoin(pastPaper, eq(pastPaper.id, pastQuestionContribution.paperId))
+    .leftJoin(retiredQuestion, eq(retiredQuestion.questionId, question.id))
+    .where(and(
+      eq(pastQuestion.moduleId, moduleId),
+      isNull(pastQuestion.aliasOf),
+      eq(pastQuestion.sourceKind, "past_paper"),
+      eq(pastPaper.status, "confirmed"),
+      isNotNull(pastPaper.confirmedAt),
+      isNull(retiredQuestion.questionId),
+      isNotNull(pastQuestion.confirmedAt),
+      isNull(pastQuestion.scrubbedAt),
+    ))
+    .orderBy(asc(pastPaper.year), asc(pastPaper.id), asc(question.position), asc(question.id));
+
+  // A student's eligible duplicate can be a hidden alias of the canonical question. It still represents an
+  // appearance in their paper, but must use the canonical concept id for deduping with other copies in that paper.
+  const aliasPastQuestion = alias(pastQuestion, "blueprint_alias_past_question");
+  const aliasQuestion = alias(question, "blueprint_alias_question");
+  const aliasContribution = alias(pastQuestionContribution, "blueprint_alias_contribution");
+  const aliasPaper = alias(pastPaper, "blueprint_alias_paper");
+  const aliasRetired = alias(retiredQuestion, "blueprint_alias_retired");
+  const aliasOwned = and(eq(aliasContribution.userId, userId), isNull(aliasContribution.withdrawnAt));
+  const aliasShared = and(
+    isNotNull(aliasContribution.sharedAt),
+    or(isNull(aliasContribution.withdrawnAt), eq(aliasPastQuestion.pinnedShared, true)),
+    sql`exists (select 1 from ${moduleEnrolment} where ${moduleEnrolment.userId} = ${userId} and ${moduleEnrolment.moduleId} = ${aliasPastQuestion.moduleId})`,
+  );
+  const aliases = await db
+    .select({
+      questionId: question.id,
+      conceptIds: aliasQuestion.conceptIds,
+      marks: aliasPastQuestion.marks,
+      itemType: aliasPastQuestion.itemType,
+      year: aliasPaper.year,
+      paperKey: aliasPaper.id,
+    })
+    .from(pastQuestion)
+    .innerJoin(question, eq(question.id, pastQuestion.questionId))
+    .innerJoin(aliasPastQuestion, eq(aliasPastQuestion.aliasOf, pastQuestion.questionId))
+    .innerJoin(aliasQuestion, eq(aliasQuestion.id, aliasPastQuestion.questionId))
+    .innerJoin(aliasContribution, and(eq(aliasContribution.questionId, aliasPastQuestion.questionId), or(aliasOwned, aliasShared)))
+    .innerJoin(aliasPaper, eq(aliasPaper.id, aliasContribution.paperId))
+    .leftJoin(retiredQuestion, eq(retiredQuestion.questionId, question.id))
+    .leftJoin(aliasRetired, eq(aliasRetired.questionId, aliasQuestion.id))
+    .where(and(
+      eq(pastQuestion.moduleId, moduleId),
+      isNull(pastQuestion.aliasOf),
+      eq(pastQuestion.sourceKind, "past_paper"),
+      isNotNull(pastQuestion.confirmedAt),
+      isNull(pastQuestion.scrubbedAt),
+      isNull(retiredQuestion.questionId),
+      eq(aliasPastQuestion.moduleId, moduleId),
+      eq(aliasPastQuestion.sourceKind, "past_paper"),
+      isNotNull(aliasPastQuestion.confirmedAt),
+      isNull(aliasPastQuestion.scrubbedAt),
+      isNull(aliasRetired.questionId),
+      eq(aliasPaper.status, "confirmed"),
+      isNotNull(aliasPaper.confirmedAt),
+    ))
+    .orderBy(asc(aliasPaper.year), asc(aliasPaper.id), asc(aliasQuestion.position), asc(aliasQuestion.id));
+
+  const byAppearance = new Map<string, VisibleBlueprintItem>();
+  for (const item of [...direct, ...aliases]) {
+    const key = `${item.questionId}\u0000${item.paperKey}`;
+    if (!byAppearance.has(key)) byAppearance.set(key, item);
+  }
+  return [...byAppearance.values()];
+}
+
 /**
  * Whether the student may see (and so answer or report) a question. Extracted items follow `visibleTo`; an authored
  * or generated question is visible when the student has a course on its curriculum.

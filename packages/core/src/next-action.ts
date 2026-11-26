@@ -18,6 +18,8 @@ export interface NextActionInput {
   /** Concepts whose scheduled review is due; reviews come before new material. */
   dueForReview?: readonly string[];
   externalPrerequisites?: Readonly<Record<string, readonly { conceptId: string; moduleId: string }[]>>;
+  /** When supplied, ready concepts are ranked by study priority; equal priorities retain curriculum order. */
+  priorities?: Readonly<Record<string, number>>;
 }
 
 const stateOf = (m: NextActionInput["mastery"], id: string): MasteryState => m[id] ?? "UNKNOWN";
@@ -65,14 +67,20 @@ export function recommendNextAction(input: NextActionInput): NextAction {
     return { action: "review", concept_id: review, reason: `${review} is due for review` };
   }
 
-  const next = curriculum.concepts.slice(index + 1).find((c) => {
+  const isReady = (c: Curriculum["concepts"][number]): boolean => {
     const s = stateOf(mastery, c.id);
     return (
       s !== "PROFICIENT" &&
       s !== "MASTERED" &&
       c.prerequisite_concept_ids.every((p) => AT_LEAST_DEVELOPING.includes(stateOf(mastery, p)))
     );
-  });
+  };
+  const next = input.priorities === undefined
+    ? curriculum.concepts.slice(index + 1).find(isReady)
+    : curriculum.concepts
+        .map((concept, order) => ({ concept, order }))
+        .filter(({ concept }) => isReady(concept))
+        .sort((a, b) => (input.priorities?.[b.concept.id] ?? 0) - (input.priorities?.[a.concept.id] ?? 0) || a.order - b.order)[0]?.concept;
   if (next) {
     return { action: "advance", concept_id: next.id, reason: `${targetConceptId} is ${state}; ${next.id} is ready` };
   }
