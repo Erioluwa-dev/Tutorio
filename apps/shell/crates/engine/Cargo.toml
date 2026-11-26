@@ -6,6 +6,7 @@ publish.workspace = true
 
 [dependencies]
 contracts.workspace = true
+time.workspace = true
 
 [lints]
 workspace = true
