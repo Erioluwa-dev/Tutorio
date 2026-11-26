@@ -170,3 +170,16 @@ export const unilagCs100FirstSemester: readonly ModuleSeed[] = [
     domain: "math",
   },
 ];
+
+/** Source course first. The seed applies a pair once both courses are in the catalog. */
+export const modulePrerequisites = ([
+  ["MTH101", "MTH102"],
+  ["MTH102", "PHY102"],
+  ["PHY101", "PHY102"],
+  ["STA111", "LAG-CYB105"],
+  ["COS101", "COS102"],
+  ["LAG-CSC103", "CSC106"],
+  ["COS102", "CSC106"],
+  ["COS101", "CSC104"],
+  ["COS101", "CYB106"],
+] as const).map(([prerequisiteCode, code]) => ({ institution: base.institution, code, prerequisiteCode }));

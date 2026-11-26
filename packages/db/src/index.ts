@@ -29,3 +29,5 @@ export * from "./schema/material-pages";
 export * from "./repo/material-pages";
 export * from "./repo/note-quota";
 export * from "./repo/module-sheets";
+export * from "./schema/module-links";
+export * from "./repo/module-links";

@@ -54,7 +54,7 @@ export const ExtSchema = z.object({
         .optional(),
     })
     .nullable(),
-  prerequisite: z.object({ conceptId: z.string(), reason: z.string() }).nullable(),
+  prerequisite: z.object({ conceptId: z.string(), reason: z.string(), moduleId: z.string().optional() }).nullable(),
   summary: z
     .object({
       conceptId: z.string(),

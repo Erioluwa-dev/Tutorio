@@ -99,7 +99,7 @@ export function BuildMapButton({ moduleId, resumeJobId, label }: { moduleId: str
 }
 
 /** "Study": starts a session; when the concept needs its questions written first, shows the generating screen until they are ready. */
-export function StudyButton({ moduleId, conceptId, title, label, secondary = false }: { moduleId: string; conceptId: string | null; title: string; label: string; secondary?: boolean }) {
+export function StudyButton({ moduleId, conceptId, title, label, secondary = false, sourceSessionId }: { moduleId: string; conceptId: string | null; title: string; label: string; secondary?: boolean; sourceSessionId?: string }) {
   const router = useRouter();
   const cancelled = useLeaveFlag();
   const [busy, setBusy] = useState(false);
@@ -107,7 +107,7 @@ export function StudyButton({ moduleId, conceptId, title, label, secondary = fal
   const [message, setMessage] = useState<string | null>(null);
 
   async function start(round = 1): Promise<void> {
-    const r = await startStudyAction(moduleId, conceptId);
+    const r = await startStudyAction(moduleId, conceptId, sourceSessionId);
     if (!r.ok) {
       setMessage(r.message);
       setBusy(false);

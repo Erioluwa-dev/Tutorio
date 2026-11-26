@@ -15,6 +15,7 @@ import {
 import {
   getAttemptsByIds,
   getMasteryRecord,
+  listExternalPrerequisites,
   listMasteryAttempts,
   listMasteryRecords,
   listStudentMisconceptions,
@@ -155,6 +156,24 @@ export async function buildView(env: Env, input: ViewInput): Promise<SessionView
     budgetExceeded: ext.budgetExceeded,
   });
   const questionById = (id: string): Question | null => curriculum.questions.find((q) => q.id === id) ?? null;
+
+  const external = ext.prerequisite;
+  if ((state.status === "TEACHING" || state.status === "PREREQUISITE_CHECK") && external?.moduleId !== undefined) {
+    const links = await listExternalPrerequisites(env.db, stored.userId, stored.courseId, state.concept_id);
+    const destination = links.find((link) => link.moduleId === external.moduleId && link.conceptId === external.conceptId) ?? null;
+    const frame = base(["continue", "pause"]);
+    return {
+      ...frame,
+      kind: "external_prerequisite",
+      destination,
+      context: {
+        ...frame.context,
+        stage: "Course prerequisite",
+        why: destination === null ? "Your place in this course is saved." : `${concept.name} builds on ${destination.conceptName}.`,
+        next: "Choose where to study next.",
+      },
+    };
+  }
 
   switch (state.status) {
     case "DIAGNOSTIC": {

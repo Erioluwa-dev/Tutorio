@@ -5,7 +5,7 @@ import type { RunBuffer } from "./env";
 /** Who a batch of provider attempts belongs to. `inputReference` is an opaque id, never prompt or answer text. */
 export interface RunOwner {
   sessionId: string | null;
-  userId: string;
+  userId: string | null;
   traceId: string;
   inputReference?: string | undefined;
 }

@@ -7,6 +7,18 @@ const rec = (target: string, mastery: Record<string, MasteryState>) =>
   recommendNextAction({ curriculum, targetConceptId: target, mastery });
 
 describe("recommendNextAction", () => {
+  test.each(["UNKNOWN", "INTRODUCED", "REGRESSED"] as const)("offers the destination for a %s external prerequisite", (state) => {
+    const externalPrerequisites = { "base-case": [{ conceptId: "sets", moduleId: "mth101" }] };
+    expect(recommendNextAction({ curriculum, targetConceptId: "base-case", mastery: { "call-stack": "DEVELOPING", sets: state }, externalPrerequisites }))
+      .toMatchObject({ action: "prerequisite_check", concept_id: "sets", module_id: "mth101" });
+  });
+
+  test("checks weak local prerequisites first and skips strong external prerequisites", () => {
+    const input = { curriculum, targetConceptId: "base-case", externalPrerequisites: { "base-case": [{ conceptId: "sets", moduleId: "mth101" }] } };
+    expect(recommendNextAction({ ...input, mastery: {} })).toMatchObject({ action: "prerequisite_check", concept_id: "call-stack" });
+    expect(recommendNextAction({ ...input, mastery: { "call-stack": "DEVELOPING", sets: "DEVELOPING" } })).toMatchObject({ action: "teach", concept_id: "base-case" });
+  });
+
   test.each(["UNKNOWN", "INTRODUCED", "REGRESSED"] as const)("weak prerequisite (%s) triggers prerequisite_check", (s) => {
     expect(rec("base-case", { "call-stack": s })).toMatchObject({ action: "prerequisite_check", concept_id: "call-stack" });
   });

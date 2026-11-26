@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /** The 03 contract around a flat result (empty strings and arrays mean "none"; no nullable fields). */
-function contract<R extends z.ZodType>(result: R) {
+export function contract<R extends z.ZodType>(result: R) {
   return z.object({
     result,
     evidence: z.array(z.string()),

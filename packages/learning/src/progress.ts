@@ -3,6 +3,7 @@ import {
   getMasteryRecord,
   insertRecommendation,
   listDueReviewConceptIds,
+  listExternalPrerequisites,
   listMasteryAttempts,
   listMasteryRecords,
   listUserAttempts,
@@ -116,19 +117,26 @@ export function recommend(curriculum: Curriculum, targetConceptId: string, maste
   return recommendNextAction({ curriculum, targetConceptId, mastery, dueForReview });
 }
 
+export async function recommendWithModuleLinks(db: Db, userId: string, courseId: string, curriculum: Curriculum, targetConceptId: string, mastery: MasteryMap): Promise<NextAction> {
+  const links = await listExternalPrerequisites(db, userId, courseId, targetConceptId);
+  return recommendNextAction({ curriculum, targetConceptId, mastery, externalPrerequisites: { [targetConceptId]: links } });
+}
+
 export async function storeRecommendation(db: Db, userId: string, sessionId: string, rec: NextAction): Promise<void> {
   await insertRecommendation(db, userId, { sessionId, conceptId: rec.concept_id, action: rec.action, reason: rec.reason, priority: 0 });
 }
 
-export type Route = { kind: "teach" | "practice"; conceptId: string } | { kind: "complete" };
+export type Route = { kind: "teach" | "practice"; conceptId: string } | { kind: "external"; conceptId: string; moduleId: string } | { kind: "complete" };
 
 const isWeak = (s: MasteryState | undefined): boolean => s === undefined || s === "UNKNOWN" || s === "INTRODUCED";
 
 /** Maps the policy's vocabulary onto what the session state machine can do. */
 export function routeFor(rec: NextAction, mastery: MasteryMap): Route {
   switch (rec.action) {
-    case "teach":
     case "prerequisite_check":
+      if (rec.module_id !== undefined) return { kind: "external", conceptId: rec.concept_id, moduleId: rec.module_id };
+      return { kind: "teach", conceptId: rec.concept_id };
+    case "teach":
       return { kind: "teach", conceptId: rec.concept_id };
     case "practice":
     case "review":

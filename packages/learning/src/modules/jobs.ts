@@ -29,6 +29,7 @@ import type { JobHandler } from "../jobs/runner";
 import type { MaterialsService } from "../materials";
 import { ModulePlannerSchema, MODULE_PLANNER_ROLE } from "./agents";
 import { JOB_BUILD_MAP, JOB_GENERATE_CONCEPT, JOB_MAP_CHUNKS, moduleEnv, type ModuleServiceOptions } from "./env";
+import { createModuleLinkHandler, enqueueModuleLinkJobs, JOB_LINK_MODULES } from "./links";
 import { validateModulePlan, type ModulePlan } from "./plan";
 import { modulePlannerPrompt } from "./prompts";
 
@@ -141,6 +142,9 @@ export function createModuleJobHandlers(opts: ModuleServiceOptions & { materials
     });
     if (!stored) return { ok: true, result: { already: true } };
 
+    // The periodic sweep can recover an enqueue interrupted after the map committed.
+    await enqueueModuleLinkJobs(db, ctx.now(), moduleId).catch(() => 0);
+
     // Files uploaded before the map existed get mapped now, one job per student.
     for (const student of await listEnrolledUploaders(db, moduleId)) {
       await ctx.enqueue({ kind: JOB_MAP_CHUNKS, dedupeKey: `${student}:${moduleId}`, payload: { moduleId }, userId: student });
@@ -206,6 +210,6 @@ export function createModuleJobHandlers(opts: ModuleServiceOptions & { materials
     return { ok: true, result: { mapped: out.mapped, calls: out.calls } };
   };
 
-  return { [JOB_BUILD_MAP]: buildMap, [JOB_GENERATE_CONCEPT]: generateConcept, [JOB_MAP_CHUNKS]: mapChunks };
+  return { [JOB_BUILD_MAP]: buildMap, [JOB_GENERATE_CONCEPT]: generateConcept, [JOB_MAP_CHUNKS]: mapChunks, [JOB_LINK_MODULES]: createModuleLinkHandler(env) };
 }
 

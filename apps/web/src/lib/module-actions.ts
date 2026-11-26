@@ -1,5 +1,5 @@
 import { getUserJob, type Db } from "@tutorio/db";
-import type { LearningError, ModuleService } from "@tutorio/learning";
+import type { LearningError, LearningService, ModuleService } from "@tutorio/learning";
 import { z } from "zod";
 import { friendlyMessage, type Outcome } from "./learning-actions";
 
@@ -7,6 +7,7 @@ const INVALID = "Please try again.";
 const id = z.string().trim().min(1).max(200);
 const moduleSchema = z.object({ moduleId: id });
 const startSchema = z.object({ moduleId: id, conceptId: id.optional() });
+const externalStartSchema = startSchema.extend({ sessionId: id, conceptId: id });
 const jobSchema = z.object({ jobId: id });
 
 /**
@@ -29,11 +30,26 @@ export async function requestMapFlow(modules: ModuleService, userId: string, raw
   return result.ok ? { ok: true, value: result.value } : failure(result.error);
 }
 
-export async function startModuleFlow(modules: ModuleService, userId: string, raw: unknown): Promise<Outcome<StartResult>> {
+export async function startModuleFlow(modules: Pick<ModuleService, "startModuleSession">, userId: string, raw: unknown): Promise<Outcome<StartResult>> {
   const parsed = startSchema.safeParse(raw);
   if (!parsed.success) return { ok: false, message: INVALID };
   const result = await modules.startModuleSession(userId, parsed.data.moduleId, parsed.data.conceptId);
   return result.ok ? { ok: true, value: result.value } : failure(result.error);
+}
+
+/** Checks the current offer and enrolment each time, including when a preparation job has finished. */
+export async function startExternalPrerequisiteFlow(
+  learning: Pick<LearningService, "getView">, modules: Pick<ModuleService, "startModuleSession">, userId: string, raw: unknown,
+): Promise<Outcome<StartResult>> {
+  const parsed = externalStartSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, message: INVALID };
+  const { sessionId, moduleId, conceptId } = parsed.data;
+  const current = await learning.getView(userId, sessionId);
+  const destination = current.ok && current.value.kind === "external_prerequisite" ? current.value.destination : null;
+  if (destination?.canStart !== true || destination.moduleId !== moduleId || destination.conceptId !== conceptId) {
+    return { ok: false, message: "This prerequisite is no longer available. You can continue your current session." };
+  }
+  return startModuleFlow(modules, userId, { moduleId, conceptId });
 }
 
 export interface JobStatus {

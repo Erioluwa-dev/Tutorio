@@ -1,4 +1,5 @@
 import type { SessionView } from "@tutorio/learning";
+import { ExternalPrerequisite } from "./_backend/external-prerequisite";
 import { DiagnosticQuestion } from "./diagnostic-question";
 import { Feedback } from "./feedback";
 import { MasterySummary } from "./mastery-summary";
@@ -22,6 +23,8 @@ export function SessionViewSwitch({ view }: { view: SessionView }) {
       return <Reteach view={view} />;
     case "prerequisite_check":
       return <PrerequisiteCheck view={view} />;
+    case "external_prerequisite":
+      return <ExternalPrerequisite view={view} />;
     case "mastery_summary":
       return <MasterySummary view={view} />;
     case "review_summary":

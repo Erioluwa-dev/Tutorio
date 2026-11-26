@@ -19,6 +19,7 @@ import {
   transition,
   type Curriculum,
   type MasteryAttempt,
+  type NextAction,
   type NextActionKind,
   type Question,
   type SessionEvent,
@@ -76,6 +77,7 @@ import {
   pickQuestion,
   recommend,
   recommendAvoidingExhausted,
+  recommendWithModuleLinks,
   reviewableConcepts,
   routeFor,
   seenQuestions,
@@ -254,6 +256,11 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
   async function commitStep(ctx: Ctx, scope: Scope, s: Step): Promise<Result<SessionView>> {
     const committed = await commit(ctx, scope, async (tx) => {
       if (s.taught !== undefined) await applyFor(env, tx, ctx.userId, s.taught, true);
+      if (s.ext.prerequisite?.moduleId !== undefined && ctx.ext.prerequisite?.moduleId === undefined) {
+        // Today resumes this session, where both directions are available.
+        const local = recommend(ctx.curriculum, s.state.concept_id, await masteryMap(tx, ctx.userId));
+        await storeRecommendation(tx, ctx.userId, ctx.stored.id, local);
+      }
       return { state: s.state, ext: s.ext, value: undefined };
     });
     if (!committed.ok) return committed;
@@ -395,15 +402,27 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
       mastery[id] = (await computeFor(db, ctx.userId, id, false, extra)).result.state;
     }
     const target = ctx.stored.targetConceptId;
-    const route = routeFor(recommend(ctx.curriculum, target, mastery), mastery);
     const toTeaching = step(ctx.stored.state, { type: "diagnostic_complete" });
-    const base: Ext = { ...ctx.ext, diagnostic: null };
-    const baseCtx: Ctx = { ...ctx, ext: base };
-    if (route.kind === "teach") return teachingStep(baseCtx, scope, toTeaching, route.conceptId);
+    const rec = await recommendWithModuleLinks(db, ctx.userId, ctx.stored.courseId, ctx.curriculum, target, mastery);
+    return startConceptStep(ctx, scope, toTeaching, rec, mastery, { pending: preview?.question });
+  }
+
+  /** Saves the local concept position before offering an external prerequisite or starting its lesson. */
+  async function startConceptStep(
+    ctx: Ctx, scope: Scope, state: SessionState, rec: NextAction, mastery: MasteryMap,
+    options: { defer?: boolean; pending?: Question | undefined },
+  ): Promise<Step> {
+    const route = routeFor(rec, mastery);
+    const base = cleared(ctx.ext);
+    if (route.kind === "external") {
+      return { state, ext: { ...base, prerequisite: { conceptId: route.conceptId, moduleId: route.moduleId, reason: rec.reason } } };
+    }
+    const baseCtx = { ...ctx, ext: base };
+    if (route.kind === "teach") return teachingStep(baseCtx, scope, state, route.conceptId, options.defer);
     // Practice (or "already done"): the student has shown enough, so skip the lesson.
-    const conceptId = route.kind === "practice" ? route.conceptId : target;
-    const practicing = step({ ...toTeaching, concept_id: conceptId }, { type: "teaching_done" });
-    return questionStep(baseCtx, scope, practicing, "practice", base, preview?.question);
+    const conceptId = route.kind === "practice" ? route.conceptId : state.concept_id;
+    const practicing = step({ ...state, concept_id: conceptId }, { type: "teaching_done" });
+    return questionStep(baseCtx, scope, practicing, "practice", base, options.pending);
   }
 
   // ---------- commands ----------
@@ -783,6 +802,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     if (!loaded.ok) return loaded;
     const ctx = loaded.value;
     const state = ctx.stored.state;
+    if (ctx.ext.prerequisite?.moduleId !== undefined) return fail("invalid_action", "the tutor is not available while choosing a course");
     if (!TUTOR_STATES.has(state.status)) return fail("invalid_action", `the tutor is not available while ${state.status}`);
     // A review answer only counts when it is independent, and the tutor is help on the same footing as a hint.
     if (state.mode === "review") return fail("invalid_action", "the tutor is not available during a review");
@@ -935,6 +955,11 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     if (state.mode === "review") return continueReview(ctx, state, invalid);
     switch (state.status) {
       case "TEACHING":
+        if (ctx.ext.prerequisite?.moduleId !== undefined) {
+          const mastery = await masteryMap(db, ctx.userId);
+          const local = recommend(ctx.curriculum, state.concept_id, mastery);
+          return startConceptStep(ctx, scope, state, local, mastery, { defer });
+        }
         // An explanation still being generated must be finished (or fall back) before the student moves on.
         if (ctx.ext.teaching?.pending === true) return invalid;
         return questionStep(ctx, scope, step(state, { type: "teaching_done" }), "practice");
@@ -950,7 +975,8 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
       case "FEEDBACK":
         return continueFromFeedback(ctx, scope, state, defer);
       case "PREREQUISITE_CHECK": {
-        const target = ctx.ext.prerequisite?.conceptId ?? state.concept_id;
+        const pre = ctx.ext.prerequisite;
+        const target = pre?.moduleId === undefined ? (pre?.conceptId ?? state.concept_id) : state.concept_id;
         const next = step(state, { type: "prerequisite_check_done", concept_id: target });
         return teachingStep(ctx, scope, next, target, defer);
       }
@@ -963,9 +989,17 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
           { action: summary.nextAction.action, concept_id: summary.nextAction.conceptId, reason: summary.nextAction.reason },
           mastery,
         );
+        if (route.kind === "external") return invalid;
         const from: SessionState = state.status === "MASTERY_UPDATE" ? step(state, { type: "mastery_updated" }) : state;
         if (route.kind === "complete") {
           return { state: step(from, { type: "next_action_chosen", action: "complete" }), ext: cleared(ctx.ext) };
+        }
+        if (summary.nextAction.action === "advance") {
+          const next = await recommendWithModuleLinks(db, ctx.userId, ctx.stored.courseId, ctx.curriculum, route.conceptId, mastery);
+          if (next.module_id !== undefined) {
+            const parked = step(from, { type: "next_action_chosen", action: "teach", concept_id: route.conceptId });
+            return startConceptStep(ctx, scope, parked, next, mastery, { defer });
+          }
         }
         const chosen = step(from, { type: "next_action_chosen", action: route.kind, concept_id: route.conceptId });
         return route.kind === "teach" ? teachingStep(ctx, scope, chosen, route.conceptId, defer) : questionStep(ctx, scope, chosen, "practice");
@@ -1040,10 +1074,10 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     const next = step(state, { type: "feedback_acknowledged" });
     if (next.status === "PREREQUISITE_CHECK") {
       const mastery = await masteryMap(db, ctx.userId);
-      const rec = recommend(ctx.curriculum, state.concept_id, mastery);
+      const rec = await recommendWithModuleLinks(db, ctx.userId, ctx.stored.courseId, ctx.curriculum, state.concept_id, mastery);
       const conceptId = rec.action === "prerequisite_check" ? rec.concept_id : state.concept_id;
       const reason = rec.action === "prerequisite_check" ? rec.reason : "No weaker prerequisite was found, so we will revisit this concept from the start.";
-      return { state: next, ext: { ...cleared(ctx.ext), prerequisite: { conceptId, reason } } };
+      return { state: next, ext: { ...cleared(ctx.ext), prerequisite: { conceptId, reason, moduleId: rec.module_id } } };
     }
     const concept = conceptOf(ctx.curriculum, state.concept_id);
     const q = fb === null ? undefined : ctx.curriculum.questions.find((x) => x.id === fb.questionId);
