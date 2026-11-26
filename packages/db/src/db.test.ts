@@ -87,6 +87,24 @@ describe("curriculum", () => {
     expect(rows.find((r) => r.id === first.id)?.language).toBe("python");
   });
 
+  test("re-seeding preserves a human-verified authored key and its weighted marking data", async () => {
+    const db = await createTestDb();
+    await seedCurriculum(db, recursionCurriculum);
+    const original = recursionCurriculum.questions[0];
+    if (original === undefined) throw new Error("no question");
+    const marking = { points: [{ criterion: "correct", weight: 3, description: "Correct result" }] } as never;
+    await db.update(question).set({
+      expectedAnswer: "human answer", keyStatus: "verified", keyVersion: 4, keyRule: "human.admin",
+      keyUpdatedAt: at(10), keyMarking: marking,
+    }).where(eq(question.id, original.id));
+    const edited = { ...recursionCurriculum, questions: recursionCurriculum.questions.map((q) =>
+      q.id === original.id ? { ...q, prompt: `${q.prompt} (reseeded)`, expected_answer: "seed answer" } : q) };
+    await seedCurriculum(db, edited);
+    const [row] = await db.select().from(question).where(eq(question.id, original.id));
+    expect(row).toMatchObject({ expectedAnswer: "human answer", keyStatus: "verified", keyVersion: 4, keyRule: "human.admin", keyMarking: marking });
+    expect(row?.keyUpdatedAt).toEqual(at(10));
+  });
+
   test("re-seeding edited content keeps questions that students have attempted", async () => {
     const { db, sessionId } = await setup();
     const questionId = questionFor("base-case", false);
