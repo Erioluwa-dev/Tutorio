@@ -27,6 +27,9 @@ rusqlite = { version = "0.43", features = ["bundled"] }
 dirs = "7"
 tempfile = "3"
 nix = { version = "0.32", default-features = false, features = ["signal"] }
+rmcp = { version = "3.12", default-features = false, features = ["server", "macros", "transport-streamable-http-server"] }
+axum = "0.8"
+tokio-util = "0.7"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
