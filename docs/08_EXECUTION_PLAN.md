@@ -344,7 +344,7 @@ Opt-in sharing of extracted past questions with students taking the same module 
 Per concept: how often it appears, marks, styles and recency, from past papers and the syllabus. Priority = exam weight times (1 minus estimated mastery), computed in code and added to the next-action policy (D-5). Shown on the module page.
 
 ### E-012
-Extend N-001 notes to ground in the student's uploads with page citations, and add a module summary sheet and per-topic revision sheets. The AI notice appears in the page and in exports.
+Extend N-001 notes to ground in the student's uploads with page citations, and add a module summary sheet and per-topic revision sheets. The AI notice appears in the page and in exports. Done: Concept notes and module sheets cite validated passages from the student's uploads, preserve saved prose after source deletion, and offer a rebuild. Migration 0023 adds PDF page ranges, course-scoped notes, sheet storage, and a shared generation allowance.
 
 ### E-013
 A per-assignment toggle, remembered, defaulting to Guided. Guided gives concepts, hints, working checks and draft feedback. Help gives a worked solution, recorded as assisted with no mastery increase, followed by a similar question to try alone.
