@@ -514,7 +514,11 @@ pub enum ToUi {
     ExamReady { exam: ExamId, workspace: PathBuf },
     /// Generated content failed verification; the agent was told and may retry.
     Rejected { what: String, reason: String },
+    /// A submission was snapshotted and its hidden tests ran. The shell then tells the agent to
+    /// review it and call `grade_submission`.
+    Submitted { target: AttemptTarget, tests: Option<TestRun> },
     Graded { attempt: AttemptId },
+    Hint { exercise: ExerciseId, level: u8, text: String },
     /// The agent is waiting for the learner. The tool call stays open until `reply` is answered.
     Ask { question: String, options: Vec<String>, reply: tokio::sync::oneshot::Sender<String> },
 }
