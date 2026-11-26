@@ -1,5 +1,5 @@
 import type { AttemptOutcome, MasteryResult, WorkingRecord } from "@tutorio/core";
-import { canSeeQuestion, getAssignmentQuestionState, getQuestionConceptIds, listRetiredQuestionIds, recordStandaloneAttempt, type StandaloneAttemptMode } from "@tutorio/db";
+import { canSeeQuestion, getAssignmentQuestionState, getMasteryRecord, getQuestionConceptIds, listRetiredQuestionIds, recordStandaloneAttempt, type StandaloneAttemptMode } from "@tutorio/db";
 import { fail, ok, type Env } from "./env";
 import { applyFor } from "./progress";
 import type { Result } from "./types";
@@ -31,7 +31,7 @@ const OUTCOMES: readonly AttemptOutcome[] = ["correct", "partially_correct", "in
 /** Same cap as a typed answer in a session. */
 export const MAX_EVIDENCE_RESPONSE_CHARS = 4000;
 
-export async function recordEvidenceAttempt(env: Env, userId: string, input: EvidenceAttemptInput): Promise<Result<{ attemptId: string; mastery: MasteryResult }>> {
+export async function recordEvidenceAttempt(env: Env, userId: string, input: EvidenceAttemptInput): Promise<Result<{ attemptId: string; mastery: MasteryResult; mode: StandaloneAttemptMode }>> {
   if (!MODES.includes(input.mode)) return fail("invalid_input", "unknown attempt mode");
   if (!OUTCOMES.includes(input.outcome)) return fail("invalid_input", "unknown outcome");
   if (!Number.isInteger(input.maxHintLevel) || input.maxHintLevel < 0 || input.maxHintLevel > 5) return fail("invalid_input", "hint level must be 0 to 5");
@@ -52,7 +52,7 @@ export async function recordEvidenceAttempt(env: Env, userId: string, input: Evi
     const mode = assignmentState === null
       ? input.mode
       : assignmentState.helpViewedAt === null ? "assignment_guided" : "assignment_help";
-    const maxHintLevel = assignmentState?.helpViewedAt !== null && assignmentState !== null ? 5 : input.maxHintLevel;
+    const maxHintLevel = mode === "assignment_help" ? 5 : assignmentState?.hintsUsed ?? input.maxHintLevel;
     const row = await recordStandaloneAttempt(tx, userId, {
       questionId: input.questionId,
       conceptId: input.conceptId,
@@ -65,8 +65,10 @@ export async function recordEvidenceAttempt(env: Env, userId: string, input: Evi
       ...(input.reasoningQuality !== undefined && { reasoningQuality: input.reasoningQuality }),
       createdAt: env.now(),
     });
-    const mastery = await applyFor(env, tx, userId, input.conceptId, false);
-    return { attemptId: row.id, mastery };
+    const mastery = mode === "assignment_help"
+      ? { state: (await getMasteryRecord(tx, userId, input.conceptId))?.state ?? "UNKNOWN", event: null } as const
+      : await applyFor(env, tx, userId, input.conceptId, false);
+    return { attemptId: row.id, mastery, mode };
   });
   if (value === null) return fail("not_found", "question not found");
   return ok(value);

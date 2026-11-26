@@ -13,10 +13,11 @@ const formText = (form: FormData, key: string): string => {
 
 export async function createAssignmentAction(moduleId: string, form: FormData): Promise<void> {
   const result = await withUser(async () => getAuth().api.getSession({ headers: await headers() }), async (userId) => {
-    const prompt = formText(form, "prompt");
     const title = formText(form, "title");
     const conceptId = formText(form, "conceptId");
-    const created = await getAssignments().create(userId, { moduleId, title, questions: [{ prompt, conceptIds: [conceptId] }] });
+    const questions = formText(form, "prompt").split(/\r?\n[ \t]*\r?\n/).map((prompt) => prompt.trim()).filter(Boolean)
+      .map((prompt) => ({ prompt, conceptIds: [conceptId] }));
+    const created = await getAssignments().create(userId, { moduleId, title, questions });
     return created.ok ? { ok: true as const, value: created.value } : { ok: false as const, message: created.error.message };
   });
   if (!result.authenticated) redirect("/sign-in");
@@ -93,7 +94,7 @@ export async function draftAssignmentFeedbackAction(assignmentId: string, questi
 }
 
 export async function checkAssignmentWorkingAction(assignmentId: string, questionId: string, _previous: unknown, form: FormData) {
-  const lines = formText(form, "lines").split("\n").map((line) => line.trim()).filter(Boolean).slice(0, 20);
+  const lines = formText(form, "lines").slice(0, 4000).split(/\r?\n/);
   const finalAnswer = formText(form, "finalAnswer").slice(0, 2000);
   const result = await withUser(async () => getAuth().api.getSession({ headers: await headers() }), async (userId) => {
     const r = await getAssignments().checkWorking(userId, assignmentId, questionId, { lines, finalAnswer });
@@ -106,7 +107,9 @@ export async function checkAssignmentWorkingAction(assignmentId: string, questio
 export async function getSimilarAssignmentQuestionAction(assignmentId: string, questionId: string, _previous: unknown, _form: FormData) {
   const result = await withUser(async () => getAuth().api.getSession({ headers: await headers() }), async (userId) => {
     const r = await getAssignments().similarQuestion(userId, assignmentId, questionId);
-    return r.ok ? { ok: true as const, value: r.value } : { ok: false as const, message: r.error.message };
+    if (!r.ok) return { ok: false as const, message: r.error.message };
+    if (r.value.question !== null) redirect(`/semester/${r.value.moduleId}/papers/practice/${r.value.question.questionId}`);
+    return { ok: true as const, value: { conceptId: r.value.conceptId } };
   });
   if (!result.authenticated) redirect("/sign-in");
   return result.outcome;

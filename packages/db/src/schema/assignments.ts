@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, index, integer, jsonb, pgEnum, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { check, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 import { attempt, materialUpload, module, question, user } from "../schema";
 
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
@@ -30,3 +30,10 @@ export const assignmentItem = pgTable("assignment_item", {
   lastAttemptId: text("last_attempt_id").references(() => attempt.id, { onDelete: "set null" }),
   createdAt: ts("created_at").notNull().defaultNow(),
 }, (t) => [uniqueIndex("assignment_item_position_uq").on(t.assignmentId, t.position), uniqueIndex("assignment_item_question_uq").on(t.assignmentId, t.questionId), check("assignment_item_hints_range", sql`${t.hintsUsed} BETWEEN 0 AND 4`)]);
+
+export const assignmentDailyUsage = pgTable("assignment_daily_usage", {
+  userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+  day: text("day").notNull(),
+  mode: assignmentModeEnum("mode").notNull(),
+  used: integer("used").notNull(),
+}, (t) => [primaryKey({ columns: [t.userId, t.day, t.mode] })]);

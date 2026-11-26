@@ -160,7 +160,8 @@ describe("recordEvidenceAttempt (C-5)", () => {
     await db.insert(assignmentItem).values({ id: "ai-help", assignmentId: "as-help", position: 0, questionId: "v1" });
     expect(await markAssignmentHelpViewed(db, "alice", "as-help", "v1", { steps: ["step"], finalAnswer: "-1", verified: true, keyVersion: 0, keyStatus: "verified" }, T0)).toBe(true);
     const r = expectOk(await recordEvidenceAttempt(env, "alice", input("v1", { mode: "assignment_guided", maxHintLevel: 0 })));
-    expect(r.mastery.state).toBe("INTRODUCED");
+    expect(r.mastery.state).toBe("UNKNOWN");
+    expect(await getMasteryRecord(db, "alice", CONCEPT)).toBeNull();
   });
 
   test("the attempt and the mastery change commit together", async () => {

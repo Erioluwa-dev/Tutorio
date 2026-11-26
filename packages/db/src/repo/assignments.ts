@@ -1,7 +1,7 @@
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import { answerTypeFor, fingerprintQuestion, keyClassFor, parentNumber, programInPrompt, type CodeLanguage, type PastItemType } from "@tutorio/core";
 import type { Db } from "../client";
-import { assignment, assignmentItem } from "../schema/assignments";
+import { assignment, assignmentDailyUsage, assignmentItem } from "../schema/assignments";
 import { concept, module, question } from "../schema";
 import { pastQuestion, pastQuestionContribution } from "../schema/past-questions";
 import { moduleCurriculum } from "../schema/modules-map";
@@ -9,6 +9,19 @@ import { newId } from "./ids";
 
 export type AssignmentRow = typeof assignment.$inferSelect;
 export type AssignmentItemRow = typeof assignmentItem.$inferSelect;
+
+export async function reserveAssignmentUsage(db: Db, userId: string, mode: "guided" | "help", now: Date): Promise<boolean> {
+  const limit = mode === "guided" ? 60 : 10;
+  const [row] = await db.insert(assignmentDailyUsage)
+    .values({ userId, mode, day: now.toISOString().slice(0, 10), used: 1 })
+    .onConflictDoUpdate({
+      target: [assignmentDailyUsage.userId, assignmentDailyUsage.day, assignmentDailyUsage.mode],
+      set: { used: sql`${assignmentDailyUsage.used} + 1` },
+      setWhere: sql`${assignmentDailyUsage.used} < ${limit}`,
+    })
+    .returning({ used: assignmentDailyUsage.used });
+  return row !== undefined;
+}
 
 export interface TypedAssignmentQuestion {
   prompt: string;
@@ -28,7 +41,7 @@ export async function createTypedAssignment(db: Db, input: { userId: string; mod
     const [link] = await tx.select({ curriculumId: moduleCurriculum.curriculumId }).from(moduleCurriculum).where(eq(moduleCurriculum.moduleId, input.moduleId));
     const [mod] = await tx.select({ domain: module.domain }).from(module).where(eq(module.id, input.moduleId));
     if (link === undefined || mod === undefined) return null;
-    const validConcepts = new Set((await tx.select({ id: concept.id }).from(concept)).map((c) => c.id));
+    const validConcepts = new Set((await tx.select({ id: concept.id }).from(concept).where(eq(concept.curriculumId, link.curriculumId))).map((c) => c.id));
     if (input.questions.some((item) => item.conceptIds.length === 0 || item.conceptIds.length > 3 || item.conceptIds.some((id) => !validConcepts.has(id)))) return null;
     const id = newId();
     const title = input.title.trim().slice(0, 120);
@@ -83,10 +96,23 @@ export async function deleteAssignmentsForUpload(db: Db, userId: string, uploadI
   return rows.length;
 }
 
-export async function listAssignmentItems(db: Db, userId: string, assignmentId: string): Promise<AssignmentItemRow[]> {
-  const [owned] = await db.select({ id: assignment.id }).from(assignment).where(and(eq(assignment.id, assignmentId), eq(assignment.userId, userId)));
-  if (owned === undefined) return [];
-  return db.select().from(assignmentItem).where(eq(assignmentItem.assignmentId, assignmentId)).orderBy(asc(assignmentItem.position));
+export async function listAssignmentItems(db: Db, userId: string, assignmentId: string): Promise<(AssignmentItemRow & { keyVersion: number })[]> {
+  const rows = await db.select({ item: assignmentItem, keyVersion: question.keyVersion })
+    .from(assignmentItem)
+    .innerJoin(assignment, eq(assignment.id, assignmentItem.assignmentId))
+    .innerJoin(question, eq(question.id, assignmentItem.questionId))
+    .where(and(eq(assignment.id, assignmentId), eq(assignment.userId, userId)))
+    .orderBy(asc(assignmentItem.position));
+  return rows.map(({ item, keyVersion }) => ({ ...item, keyVersion }));
+}
+
+export async function listAssignmentReviewQuestions(db: Db, userId: string, assignmentId: string) {
+  return db.select({ questionId: question.id, prompt: question.prompt, options: question.options })
+    .from(assignmentItem)
+    .innerJoin(assignment, eq(assignment.id, assignmentItem.assignmentId))
+    .innerJoin(question, eq(question.id, assignmentItem.questionId))
+    .where(and(eq(assignment.userId, userId), eq(assignment.id, assignmentId), eq(assignment.status, "review")))
+    .orderBy(asc(assignmentItem.position));
 }
 
 export async function updateAssignmentMode(db: Db, userId: string, assignmentId: string, mode: "guided" | "help", now: Date): Promise<boolean> {

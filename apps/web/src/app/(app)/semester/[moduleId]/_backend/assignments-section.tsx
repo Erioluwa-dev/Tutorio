@@ -12,7 +12,8 @@ export async function AssignmentsSection({ moduleId, userId }: { moduleId: strin
     <details><summary className="btn btn-secondary">Add a typed question</summary>
       <form action={createAssignmentAction.bind(null, moduleId)}>
         <label>Assignment title<input name="title" required maxLength={120} /></label>
-        <label>Question<textarea name="prompt" required maxLength={12000} /></label>
+        <label>Question<textarea name="prompt" required maxLength={12000} aria-describedby="assignment-question-format" /></label>
+        <p id="assignment-question-format">Separate questions with a blank line.</p>
         <label>Topic<select name="conceptId" required>{concepts.map((concept) => <option value={concept.id} key={concept.id}>{concept.name}</option>)}</select></label>
         <button className="btn btn-primary" type="submit">Create assignment</button>
       </form>

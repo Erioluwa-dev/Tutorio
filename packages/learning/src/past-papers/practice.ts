@@ -198,16 +198,16 @@ export function createQuestionPracticeService(opts: PastPaperOptions): QuestionP
       keyStatus: item.keyStatus,
       use,
       notices,
-      countsTowardProgress: graded.outcome !== "insufficient_evidence" && keyCountsForMastery(item.keyStatus, item.keyClass) && !item.needsDiagram,
+      countsTowardProgress: recorded.value.mode !== "assignment_help" && graded.outcome !== "insufficient_evidence" && keyCountsForMastery(item.keyStatus, item.keyClass) && !item.needsDiagram,
       right: show ? graded.right : null,
       wrong: show ? graded.wrong : null,
-      correctAnswer: use === "ungraded" ? null : keyText(item),
+      correctAnswer: use === "ungraded" || recorded.value.mode === "assignment_guided" ? null : keyText(item),
     });
   }
 
   async function explain(userId: string, questionId: string): Promise<Result<{ explanation: string; caveat: string | null }>> {
     const item = await load(userId, questionId);
-    if (item === null) return fail("not_found", "question not found");
+    if (item === null || item.source === "assignment") return fail("not_found", "question not found");
     const response = await latestAttemptResponse(db, userId, questionId);
     // After an attempt only: the explanation may show the way to the answer.
     if (response === null) return fail("invalid_action", "Answer the question first, then ask for an explanation.");
