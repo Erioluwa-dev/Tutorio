@@ -71,6 +71,9 @@ export interface Scope {
   spend?: Spend;
 }
 
+/** Shared background work has neither a student nor a session owner. */
+type AgentScope = Scope | (Omit<Scope, "userId" | "sessionId"> & { userId: null; sessionId: null });
+
 export const ok = <T>(value: T): Result<T> => ({ ok: true, value });
 export const fail = (
   code: LearningErrorCode,
@@ -111,12 +114,14 @@ export interface AgentCall<S extends z.ZodType<{ confidence: number }>> {
   schema: S;
   /** Opaque reference such as "question:<id>"; never prompt or answer text. */
   inputReference: string;
+  /** Shared linker results can echo input. Log the run and confidence only. */
+  recordOutput?: boolean;
   /** Targets the gateway must not use (C-6), so an answer comes from a different provider than an earlier one. */
   avoid?: readonly { provider: string; model?: string }[];
 }
 
 /** True while the per-session and per-work budgets allow another model call; counts the call when it does. */
-async function reserve(env: Env, scope: Scope): Promise<boolean> {
+async function reserve(env: Env, scope: AgentScope): Promise<boolean> {
   const used = scope.sessionId === null ? 0 : await countSessionAgentCalls(env.db, scope.userId, scope.sessionId);
   const spend = scope.spend;
   if (used >= env.maxLlmCalls || (spend !== undefined && (spend.tokens >= spend.maxTokens || spend.calls >= spend.maxCalls))) {
@@ -141,7 +146,7 @@ export async function hasSpareBudget(env: Env, scope: Scope, keep: number): Prom
 /** Writes one agent_run per provider attempt (ids, counts and status; never prompts) and returns the output. */
 async function settle<S extends z.ZodType<{ confidence: number }>>(
   env: Env,
-  scope: Scope,
+  scope: AgentScope,
   call: AgentCall<S>,
   traceId: string,
   res: CallResult<z.output<S>>,
@@ -154,7 +159,7 @@ async function settle<S extends z.ZodType<{ confidence: number }>>(
     env.db,
     { sessionId: scope.sessionId, userId: scope.userId, traceId, inputReference: call.inputReference },
     records,
-    output,
+    call.recordOutput === false && output !== null ? { confidence: output.confidence } : output,
     env.onTelemetryError,
   );
   return output;
@@ -176,7 +181,7 @@ const gatewayInput = <S extends z.ZodType<{ confidence: number }>>(call: AgentCa
  */
 export async function runAgent<S extends z.ZodType<{ confidence: number }>>(
   env: Env,
-  scope: Scope,
+  scope: AgentScope,
   call: AgentCall<S>,
 ): Promise<z.output<S> | null> {
   if (!(await reserve(env, scope))) return null;

@@ -2,27 +2,11 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
+import { waitForModuleJob } from "@/lib/module-job-poll";
 import { GeneratingScreen } from "../../../_components/generating-screen";
 import { jobStatusAction, requestMapAction, startStudyAction } from "./actions";
 
-const POLL_MS = 2500;
-const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
-
-/** Waits for a job to finish. Resolves with its final status, or null when the page was left or the status cannot be read. */
-async function waitForJob(jobId: string, cancelled: () => boolean): Promise<"succeeded" | "failed" | null> {
-  for (;;) {
-    await sleep(POLL_MS);
-    if (cancelled()) return null;
-    try {
-      const r = await jobStatusAction(jobId);
-      if (!r.ok) return null;
-      if (r.value.status === "succeeded") return "succeeded";
-      if (r.value.status === "failed" || r.value.status === "cancelled") return "failed";
-    } catch {
-      return null;
-    }
-  }
-}
+const pollDelay = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 2500));
 
 function useLeaveFlag(): () => boolean {
   const left = useRef(false);
@@ -47,11 +31,14 @@ export function BuildMapButton({ moduleId, resumeJobId, label }: { moduleId: str
     if (watching.current === jobId) return;
     watching.current = jobId;
     setBusy(true);
-    const outcome = await waitForJob(jobId, cancelled);
+    const outcome = await waitForModuleJob(() => jobStatusAction(jobId), cancelled, pollDelay);
     watching.current = null;
-    if (outcome === "failed") setMessage("We couldn't build the course map this time. You can try again in an hour.");
-    if (outcome !== null) {
-      setBusy(false);
+    if (outcome === "left") return;
+    setBusy(false);
+    if (outcome === "unavailable") setMessage("We couldn't check the course map. Please try again.");
+    else {
+      if (outcome === "failed") setMessage("We couldn't build the course map this time. You can try again in an hour.");
+      if (outcome === "cancelled") setMessage("Course map preparation stopped. Please try again.");
       router.refresh();
     }
   }
@@ -99,19 +86,23 @@ export function BuildMapButton({ moduleId, resumeJobId, label }: { moduleId: str
 }
 
 /** "Study": starts a session; when the concept needs its questions written first, shows the generating screen until they are ready. */
-export function StudyButton({ moduleId, conceptId, title, label, secondary = false }: { moduleId: string; conceptId: string | null; title: string; label: string; secondary?: boolean }) {
+export function StudyButton({ moduleId, conceptId, title, label, secondary = false, sourceSessionId }: { moduleId: string; conceptId: string | null; title: string; label: string; secondary?: boolean; sourceSessionId?: string }) {
   const router = useRouter();
   const cancelled = useLeaveFlag();
   const [busy, setBusy] = useState(false);
   const [preparing, setPreparing] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
 
+  function stop(reason: string): void {
+    setMessage(reason);
+    setBusy(false);
+    setPreparing(false);
+  }
+
   async function start(round = 1): Promise<void> {
-    const r = await startStudyAction(moduleId, conceptId);
+    const r = await startStudyAction(moduleId, conceptId, sourceSessionId);
     if (!r.ok) {
-      setMessage(r.message);
-      setBusy(false);
-      setPreparing(false);
+      stop(r.message);
       return;
     }
     if ("sessionId" in r.value) {
@@ -119,13 +110,16 @@ export function StudyButton({ moduleId, conceptId, title, label, secondary = fal
       return;
     }
     setPreparing(true);
-    const outcome = await waitForJob(r.value.preparingJobId, cancelled);
-    if (outcome === null) return;
+    const jobId = r.value.preparingJobId;
+    const outcome = await waitForModuleJob(() => jobStatusAction(jobId), cancelled, pollDelay);
+    if (outcome === "left") return;
+    if (outcome === "unavailable" || outcome === "cancelled") {
+      stop(outcome === "unavailable" ? "We couldn't check preparation. Please try again." : "Preparation stopped. Please try again.");
+      return;
+    }
     // Succeeded: the session can start now. Failed: asking again says why, or tries once more when it is allowed.
     if (round >= 3) {
-      setMessage("We couldn't prepare this concept right now. Please try again later.");
-      setBusy(false);
-      setPreparing(false);
+      stop("We couldn't prepare this concept right now. Please try again later.");
       return;
     }
     await start(round + 1);
@@ -137,9 +131,7 @@ export function StudyButton({ moduleId, conceptId, title, label, secondary = fal
     try {
       await start();
     } catch {
-      setMessage("Network error. Please try again.");
-      setBusy(false);
-      setPreparing(false);
+      stop("Network error. Please try again.");
     }
   }
 

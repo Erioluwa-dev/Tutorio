@@ -101,15 +101,25 @@ export async function claimJobs(db: Db, opts: { kinds: readonly string[]; limit:
   });
 }
 
-export async function completeJob(db: Db, id: string, result: Record<string, unknown> | null, now: Date): Promise<void> {
+function runningAttempt(id: string, attempt?: number) {
+  return and(eq(job.id, id), eq(job.status, "running"), attempt === undefined ? undefined : eq(job.attempts, attempt));
+}
+
+/** Inside a transaction, lock the current claim before writing a job's effects. */
+export async function lockJobAttempt(db: Db, claim: Pick<JobRow, "id" | "attempts">): Promise<boolean> {
+  const [row] = await db.select({ id: job.id }).from(job).where(runningAttempt(claim.id, claim.attempts)).for("update");
+  return row !== undefined;
+}
+
+export async function completeJob(db: Db, id: string, result: Record<string, unknown> | null, now: Date, attempt?: number): Promise<void> {
   await db
     .update(job)
     .set({ status: "succeeded", result, lockedUntil: null, lastError: null, updatedAt: now })
-    .where(and(eq(job.id, id), eq(job.status, "running")));
+    .where(runningAttempt(id, attempt));
 }
 
 /** `retryInMs` null: the job fails for good. Otherwise it is queued again after that delay. `code` is a code, never content. */
-export async function failJob(db: Db, id: string, code: string, now: Date, retryInMs: number | null): Promise<void> {
+export async function failJob(db: Db, id: string, code: string, now: Date, retryInMs: number | null, attempt?: number): Promise<void> {
   await db
     .update(job)
     .set(
@@ -117,7 +127,7 @@ export async function failJob(db: Db, id: string, code: string, now: Date, retry
         ? { status: "failed", lastError: code, lockedUntil: null, updatedAt: now }
         : { status: "queued", lastError: code, lockedUntil: null, runAfter: new Date(now.getTime() + retryInMs), updatedAt: now },
     )
-    .where(and(eq(job.id, id), eq(job.status, "running")));
+    .where(runningAttempt(id, attempt));
 }
 
 /** Cancels a job that has not finished. */

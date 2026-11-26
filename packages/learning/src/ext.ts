@@ -54,7 +54,7 @@ export const ExtSchema = z.object({
         .optional(),
     })
     .nullable(),
-  prerequisite: z.object({ conceptId: z.string(), reason: z.string() }).nullable(),
+  prerequisite: z.object({ conceptId: z.string(), reason: z.string(), moduleId: z.string().optional() }).nullable(),
   summary: z
     .object({
       conceptId: z.string(),
@@ -119,6 +119,13 @@ export const emptyExt = (): Ext => ({
   review: null,
   budgetExceeded: false,
 });
+
+/** The external destination currently offered by a learning session. */
+export function activeExternalPrerequisite(state: SessionState, ext: Ext): { conceptId: string; moduleId: string } | null {
+  const choice = ext.prerequisite;
+  if (state.mode === "review" || (state.status !== "TEACHING" && state.status !== "PREREQUISITE_CHECK") || choice?.moduleId === undefined) return null;
+  return { conceptId: choice.conceptId, moduleId: choice.moduleId };
+}
 
 /** Drops step content that belongs to the phase being left; keeps session-wide fields. */
 export const cleared = (ext: Ext): Ext => ({

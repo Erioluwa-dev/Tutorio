@@ -54,11 +54,11 @@ export function createJobRunner(opts: {
       }
     }
     if (outcome.ok) {
-      await completeJob(db, row.id, outcome.result ?? null, now());
+      await completeJob(db, row.id, outcome.result ?? null, now(), row.attempts);
       return true;
     }
     const canRetry = outcome.retry && row.attempts < row.maxAttempts;
-    await failJob(db, row.id, outcome.code, now(), canRetry ? (outcome.retryInMs ?? backoffFor(row.attempts)) : null);
+    await failJob(db, row.id, outcome.code, now(), canRetry ? (outcome.retryInMs ?? backoffFor(row.attempts)) : null, row.attempts);
     return false;
   }
 

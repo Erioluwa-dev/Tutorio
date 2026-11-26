@@ -1,5 +1,5 @@
-import { getUserJob, type Db } from "@tutorio/db";
-import type { LearningError, ModuleService } from "@tutorio/learning";
+import { getEnrolledConceptPreparationStatus, getUserJob, type Db } from "@tutorio/db";
+import { JOB_GENERATE_CONCEPT, type LearningError, type LearningService, type ModuleService } from "@tutorio/learning";
 import { z } from "zod";
 import { friendlyMessage, type Outcome } from "./learning-actions";
 
@@ -7,6 +7,7 @@ const INVALID = "Please try again.";
 const id = z.string().trim().min(1).max(200);
 const moduleSchema = z.object({ moduleId: id });
 const startSchema = z.object({ moduleId: id, conceptId: id.optional() });
+const externalStartSchema = startSchema.extend({ sessionId: id, conceptId: id });
 const jobSchema = z.object({ jobId: id });
 
 /**
@@ -29,11 +30,26 @@ export async function requestMapFlow(modules: ModuleService, userId: string, raw
   return result.ok ? { ok: true, value: result.value } : failure(result.error);
 }
 
-export async function startModuleFlow(modules: ModuleService, userId: string, raw: unknown): Promise<Outcome<StartResult>> {
+export async function startModuleFlow(modules: Pick<ModuleService, "startModuleSession">, userId: string, raw: unknown): Promise<Outcome<StartResult>> {
   const parsed = startSchema.safeParse(raw);
   if (!parsed.success) return { ok: false, message: INVALID };
   const result = await modules.startModuleSession(userId, parsed.data.moduleId, parsed.data.conceptId);
   return result.ok ? { ok: true, value: result.value } : failure(result.error);
+}
+
+/** Checks the current offer and enrolment each time, including when a preparation job has finished. */
+export async function startExternalPrerequisiteFlow(
+  learning: Pick<LearningService, "getView">, modules: Pick<ModuleService, "startModuleSession">, userId: string, raw: unknown,
+): Promise<Outcome<StartResult>> {
+  const parsed = externalStartSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, message: INVALID };
+  const { sessionId, moduleId, conceptId } = parsed.data;
+  const current = await learning.getView(userId, sessionId);
+  const destination = current.ok && current.value.kind === "external_prerequisite" ? current.value.destination : null;
+  if (destination?.canStart !== true || destination.moduleId !== moduleId || destination.conceptId !== conceptId) {
+    return { ok: false, message: "This prerequisite is no longer available. You can continue your current session." };
+  }
+  return startModuleFlow(modules, userId, { moduleId, conceptId });
 }
 
 export interface JobStatus {
@@ -42,11 +58,13 @@ export interface JobStatus {
   code: string | null;
 }
 
-/** The status of one of the student's own jobs; another student's job id reads as missing. */
+/** The student's own job or the minimal status of shared concept preparation for an enrolled module. */
 export async function jobStatusFlow(db: Db, userId: string, raw: unknown): Promise<Outcome<JobStatus>> {
   const parsed = jobSchema.safeParse(raw);
   if (!parsed.success) return { ok: false, message: INVALID };
   const row = await getUserJob(db, userId, parsed.data.jobId);
-  if (row === null) return { ok: false, message: "We could not find that. It may have been removed." };
-  return { ok: true, value: { status: row.status, code: row.status === "failed" ? row.lastError : null } };
+  if (row !== null) return { ok: true, value: { status: row.status, code: row.status === "failed" ? row.lastError : null } };
+  const status = await getEnrolledConceptPreparationStatus(db, userId, parsed.data.jobId, JOB_GENERATE_CONCEPT);
+  if (status === null) return { ok: false, message: "We could not find that. It may have been removed." };
+  return { ok: true, value: { status, code: null } };
 }

@@ -239,6 +239,17 @@ export interface PrerequisiteCheckView extends ViewBase {
   reason: string;
 }
 
+export interface ExternalPrerequisiteView extends ViewBase {
+  kind: "external_prerequisite";
+  destination: {
+    conceptId: string;
+    conceptName: string;
+    moduleId: string;
+    moduleCode: string;
+    canStart: boolean;
+  } | null;
+}
+
 export interface MasterySummaryView extends ViewBase {
   kind: "mastery_summary";
   masteryState: MasteryState;
@@ -294,6 +305,7 @@ export type SessionView =
   | FeedbackView
   | ReteachView
   | PrerequisiteCheckView
+  | ExternalPrerequisiteView
   | MasterySummaryView
   | ReviewSummaryView
   | PausedView
@@ -377,6 +389,7 @@ export interface DashboardSession {
   courseId: string;
   courseTitle: string;
   mode: "learning" | "review";
+  externalPrerequisitePending?: true;
   status: string;
   conceptId: string;
   conceptName: string;

@@ -2,6 +2,7 @@ import { and, asc, eq, inArray, notExists, sql } from "drizzle-orm";
 import type { Curriculum } from "@tutorio/core";
 import type { Db } from "../client";
 import { concept, course, curriculum, materialChunk, materialChunkConcept, materialUpload, module, moduleEnrolment, user } from "../schema";
+import { job } from "../schema/jobs";
 import { conceptGenerationState, moduleConcept, moduleCourse, moduleCurriculum, type ConceptGenerationStatus, type ModuleBuiltFrom } from "../schema/modules-map";
 import { createCurriculumIfAbsent } from "./curriculum";
 import { newId } from "./ids";
@@ -14,6 +15,17 @@ export async function getModuleCurriculum(db: Db, moduleId: string): Promise<{ c
     .innerJoin(curriculum, eq(curriculum.id, moduleCurriculum.curriculumId))
     .where(eq(moduleCurriculum.moduleId, moduleId));
   return row ?? null;
+}
+
+/** Enrolment grants only the status of a shared concept-preparation job for that module's current map. */
+export async function getEnrolledConceptPreparationStatus(db: Db, userId: string, jobId: string, kind: string) {
+  const [row] = await db.select({ status: job.status }).from(job)
+    .innerJoin(moduleConcept, eq(moduleConcept.conceptId, job.dedupeKey))
+    .innerJoin(moduleCurriculum, eq(moduleCurriculum.moduleId, moduleConcept.moduleId))
+    .innerJoin(concept, and(eq(concept.id, moduleConcept.conceptId), eq(concept.curriculumId, moduleCurriculum.curriculumId)))
+    .innerJoin(moduleEnrolment, and(eq(moduleEnrolment.moduleId, moduleConcept.moduleId), eq(moduleEnrolment.userId, userId)))
+    .where(and(eq(job.id, jobId), eq(job.kind, kind), sql`${job.payload}->>'moduleId' = ${moduleConcept.moduleId}`, sql`${job.payload}->>'conceptId' = ${moduleConcept.conceptId}`));
+  return row?.status ?? null;
 }
 
 export async function moduleOfCurriculum(db: Db, curriculumId: string): Promise<ModuleRow | null> {

@@ -1,24 +1,34 @@
 import { describe, expect, test } from "bun:test";
-import { unilagCs100FirstSemester } from "@tutorio/content";
+import { modulePrerequisites, unilagCs100FirstSemester } from "@tutorio/content";
+import { createSession as newSessionState } from "@tutorio/core";
 import {
+  claimJobs,
   courseGenerationAttempt,
+  createSession,
+  crossConceptPrerequisite,
   enqueueJob,
   enrolInModule,
+  ensureModuleCourse,
   getLatestJob,
+  insertAgentRun,
   job,
   getModuleCurriculum,
   listModules,
   listModuleConcepts,
   materialChunkConcept,
   materialUpload,
+  masteryRecord,
   moduleOfCourse,
   question,
   seedModules,
+  seedModulePrerequisites,
+  unenrolFromModule,
   user,
   type Db,
 } from "@tutorio/db";
 import { createTestDb } from "@tutorio/db/testing";
 import { eq } from "drizzle-orm";
+import { emptyExt, withExt } from "../ext";
 import { createJobRunner } from "../jobs";
 import { makePdf } from "../materials/fixtures";
 import { createMaterialsService } from "../materials/service";
@@ -29,6 +39,7 @@ import type { Result } from "../types";
 import type { ModulePlannerOutput } from "./agents";
 import { JOB_BUILD_MAP, JOB_GENERATE_CONCEPT, JOB_MAP_CHUNKS } from "./env";
 import { createModuleJobHandlers } from "./jobs";
+import { JOB_LINK_MODULES, moduleLinkSweep } from "./links";
 import { createModuleService } from "./service";
 
 const HOUR = 3_600_000;
@@ -46,7 +57,7 @@ async function harness(generation: Parameters<typeof createModuleService>[0]["ge
   const base = { db, gateway: fake.gateway, learning, jobs, now, generation };
   const svc = createModuleService(base);
   const handlers = createModuleJobHandlers({ ...base, materials });
-  const runner = createJobRunner({ db, now, handlers });
+  const runner = createJobRunner({ db, now, handlers, sweeps: [moduleLinkSweep] });
   const mod = async (code: string): Promise<string> => {
     const row = (await listModules(db, { institution: "UNILAG", level: 100, semester: "first" })).find((m) => m.code === code);
     if (row === undefined) throw new Error(code);
@@ -94,6 +105,49 @@ async function build(h: H, userId: string, moduleId: string): Promise<void> {
 }
 
 describe("module concept map", () => {
+  test("links a seeded prerequisite pair when both maps are ready", async () => {
+    const h = await harness();
+    await seedModulePrerequisites(h.db, modulePrerequisites);
+    const prerequisite = await enrol(h, "alice", "STA111");
+    const target = await enrol(h, "alice", "LAG-CYB105");
+    h.fake.script("module.linker", "fail", { out: agentOutput({ links: [{ concept: "b1", prerequisite: "a1", confidence: 0.9 }] }) });
+
+    await build(h, "alice", prerequisite);
+    expect(h.fake.callsFor("module.linker")).toHaveLength(0);
+    await build(h, "alice", target);
+    expect(h.fake.callsFor("module.linker")).toHaveLength(1);
+    expect(h.fake.callsFor("module.linker")[0]?.user).toContain("<<<DATA prerequisite-map>>>\nSTA111");
+    h.clock.t += 60_001;
+    expect(await h.tick()).toMatchObject({ swept: 0, ran: 1, failed: 0 });
+    expect(h.fake.callsFor("module.linker")).toHaveLength(2);
+
+    // A catalog pair added after both maps were built still gets a job. An interrupted first claim can be recovered,
+    // with only one call in the final attempt. The same map version is then terminal.
+    await seedModulePrerequisites(h.db, [{ institution: "UNILAG", code: "STA111", prerequisiteCode: "LAG-CYB105" }]);
+    h.fake.script("module.linker", "fail");
+    h.clock.t += 60_001;
+    const now = () => new Date(h.clock.t);
+    await moduleLinkSweep.run({ db: h.db, now, enqueue: (input) => enqueueJob(h.db, input, now()) });
+    expect(await claimJobs(h.db, { kinds: [JOB_LINK_MODULES], limit: 1, now: now(), leaseMs: 1000 })).toHaveLength(1);
+    h.clock.t += 1001;
+    expect(await h.tick()).toMatchObject({ swept: 0, ran: 1, failed: 1 });
+    h.clock.t += 600_001;
+    expect(await h.tick()).toMatchObject({ swept: 0, ran: 0 });
+    expect(h.fake.callsFor("module.linker")).toHaveLength(3);
+
+    const third = await enrol(h, "alice", "MTH101");
+    await build(h, "alice", third);
+    await seedModulePrerequisites(h.db, [{ institution: "UNILAG", code: "STA111", prerequisiteCode: "MTH101" }]);
+    await moduleLinkSweep.run({ db: h.db, now, enqueue: (input) => enqueueJob(h.db, input, now()) });
+    const [spent] = await claimJobs(h.db, { kinds: [JOB_LINK_MODULES], limit: 1, now: now(), leaseMs: 1000 });
+    if (spent === undefined) throw new Error("expected a new linking job");
+    await insertAgentRun(h.db, { traceId: "spent-link", role: "module.linker", tier: "reasoning", provider: "fake", model: "fake",
+      status: "invalid_output", tokensIn: 23_000, tokensOut: 1_000, inputReference: `module-link:${spent.id}` });
+    h.clock.t += 1001;
+    expect(await h.tick()).toMatchObject({ ran: 1, failed: 1 });
+    expect(h.fake.callsFor("module.linker")).toHaveLength(3);
+  });
+
   test("build: one job, validated map in outline order, shared by every student, one attempt counted", async () => {
     const h = await harness();
     const id = await enrol(h, "alice", "MTH101");
@@ -349,6 +403,123 @@ const examine = () => ({ out: agentOutput({ questions: DRAFTS }) });
 const solve = (answers: string[]) => ({ out: agentOutput({ answers: answers.map((answer, i) => ({ number: i + 1, answer })) }) });
 
 describe("module sessions and concept questions", () => {
+  test("advancing from a mastery summary offers a weak prerequisite of the new concept", async () => {
+    const h = await harness();
+    await seedModulePrerequisites(h.db, modulePrerequisites);
+    const prerequisite = await enrol(h, "alice", "STA111");
+    const target = await enrol(h, "alice", "LAG-CYB105");
+    h.fake.script("module.linker", { out: agentOutput({ links: [
+      { concept: "b2", prerequisite: "a1", confidence: 0.9 },
+      { concept: "b9", prerequisite: "a1", confidence: 0.9 },
+    ] }) });
+    await build(h, "alice", prerequisite);
+    await build(h, "alice", target);
+
+    const map = await getModuleCurriculum(h.db, target);
+    if (map === null) throw new Error("expected the course map");
+    const courseId = await ensureModuleCourse(h.db, "alice", target, map.curriculumId);
+    const first = "mod-unilag-lag-cyb105--topic-1";
+    const second = "mod-unilag-lag-cyb105--topic-2";
+    await h.db.insert(masteryRecord).values({ id: "alice-first", userId: "alice", conceptId: first, state: "PROFICIENT" });
+    const state = withExt({ ...newSessionState(first), status: "NEXT_ACTION" }, {
+      ...emptyExt(), summary: { conceptId: first, state: "PROFICIENT", event: null, bankExhausted: false,
+        nextAction: { action: "advance", conceptId: second, reason: "The next concept is ready." } },
+    });
+    const session = await createSession(h.db, "alice", { courseId, targetConceptId: first, state });
+    if (session === null) throw new Error("expected a learning session");
+
+    expect(expectOk(await h.learning.getView("alice", session.id))).toMatchObject({ kind: "mastery_summary", conceptId: first });
+    expect(expectOk(await h.learning.continue("alice", session.id))).toMatchObject({
+      kind: "external_prerequisite", sessionId: session.id, conceptId: second,
+      destination: { moduleCode: "STA111", conceptId: "mod-unilag-sta111--topic-1" },
+    });
+    expect(expectOk(await h.learning.continue("alice", session.id))).toMatchObject({ kind: "teaching", sessionId: session.id, conceptId: second });
+
+    const last = "mod-unilag-lag-cyb105--topic-9";
+    await h.db.insert(masteryRecord).values([
+      { id: "alice-previous", userId: "alice", conceptId: "mod-unilag-lag-cyb105--topic-8", state: "PROFICIENT" },
+      { id: "alice-last", userId: "alice", conceptId: last, state: "PROFICIENT" },
+    ]);
+    const completing = expectOk(await h.learning.startSession("alice", { courseId, targetConceptId: last }));
+    expect(expectOk(await h.learning.getView("alice", completing))).toMatchObject({ kind: "external_prerequisite", conceptId: last });
+    const dashboard = await h.learning.getDashboard("alice");
+    expect(dashboard.nextRecommendedAction).toMatchObject({ sessionId: completing, conceptId: last, action: "prerequisite_check" });
+    expect(dashboard.resumableSessions.find((item) => item.sessionId === completing)).toMatchObject({ externalPrerequisitePending: true });
+  });
+
+  test("finishes a local diagnostic, offers a different module and continues the same concept", async () => {
+    const h = await harness();
+    await seedModulePrerequisites(h.db, modulePrerequisites);
+    const prerequisite = await enrol(h, "alice", "STA111");
+    const target = await enrol(h, "alice", "LAG-CYB105");
+    h.fake.script("module.linker", { out: agentOutput({ links: [{ concept: "b1", prerequisite: "a1", confidence: 0.9 }] }) });
+    await build(h, "alice", prerequisite);
+    await build(h, "alice", target);
+
+    const targetConcept = "mod-unilag-lag-cyb105--topic-1";
+    const prerequisiteConcept = "mod-unilag-sta111--topic-1";
+    expect(expectOk(await h.svc.startModuleSession("alice", target, targetConcept))).toHaveProperty("preparingJobId");
+    h.fake.script("examiner", { out: agentOutput({ questions: [...DRAFTS, keyed("Count the items in 6 groups of 3.", "18"), keyed("How many objects remain after taking 8 away from 16?", "8")] }) });
+    h.fake.script("solver", solve(["3", "5", "3.5", "4", "15", "18", "8"]));
+    await h.tick();
+    const started = expectOk(await h.svc.startModuleSession("alice", target, targetConcept));
+    if (!("sessionId" in started)) throw new Error("expected a session");
+
+    let view = expectOk(await h.learning.getView("alice", started.sessionId));
+    expect(view.kind).toBe("diagnostic_question");
+    while (view.kind === "diagnostic_question") {
+      expect(view.conceptId).toBe(targetConcept);
+      expect(view.question.id).toContain(targetConcept);
+      view = expectOk(await h.learning.submitAnswer("alice", started.sessionId, {
+        questionId: view.question.id, response: "", dontKnow: true, selfReportedConfidence: "low",
+      }));
+    }
+    expect(view).toMatchObject({
+      kind: "external_prerequisite", conceptId: targetConcept, sessionId: started.sessionId,
+      destination: { conceptId: prerequisiteConcept, moduleId: prerequisite, moduleCode: "STA111", canStart: true },
+    });
+    expect((await h.learning.getDashboard("alice")).nextRecommendedAction).toMatchObject({ sessionId: started.sessionId, conceptId: targetConcept });
+    await h.db.insert(masteryRecord).values({ id: "alice-sta", userId: "alice", conceptId: prerequisiteConcept, state: "DEVELOPING" });
+    expect(expectOk(await h.learning.getView("alice", started.sessionId))).toMatchObject({ kind: "external_prerequisite", destination: null });
+    const afterMastery = await h.learning.getDashboard("alice");
+    expect(afterMastery.resumableSessions.find((session) => session.sessionId === started.sessionId)?.externalPrerequisitePending).toBeUndefined();
+    expect(afterMastery.nextRecommendedAction?.sessionId).not.toBe(started.sessionId);
+    await h.db.delete(masteryRecord).where(eq(masteryRecord.id, "alice-sta"));
+    await unenrolFromModule(h.db, "alice", prerequisite);
+    expect(expectOk(await h.learning.getView("alice", started.sessionId))).toMatchObject({ destination: { canStart: false } });
+    expect(expectFail(await h.svc.startModuleSession("alice", prerequisite, prerequisiteConcept)).code).toBe("not_found");
+    await enrolInModule(h.db, "alice", prerequisite);
+    expect(expectOk(await h.svc.startModuleSession("alice", prerequisite, prerequisiteConcept))).toHaveProperty("preparingJobId");
+    h.fake.script("examiner", examine());
+    h.fake.script("solver", solve(["3", "5", "3.5", "4", "15"]));
+    await h.tick();
+    const routed = expectOk(await h.svc.startModuleSession("alice", prerequisite, prerequisiteConcept));
+    if (!("sessionId" in routed)) throw new Error("expected a destination session");
+    expect(expectOk(await h.learning.getView("alice", routed.sessionId))).toMatchObject({ kind: "diagnostic_question", conceptId: prerequisiteConcept });
+    expect(routed.sessionId).not.toBe(started.sessionId);
+
+    expect(expectOk(await h.learning.continue("alice", started.sessionId))).toMatchObject({
+      kind: "teaching", sessionId: started.sessionId, conceptId: targetConcept,
+    });
+    view = expectOk(await h.learning.continue("alice", started.sessionId));
+    for (const next of ["reteach", "external_prerequisite"] as const) {
+      if (view.kind !== "practice_question") throw new Error(`expected local practice, got ${view.kind}`);
+      expect(view.question.id).toContain(targetConcept);
+      expect(expectOk(await h.learning.submitAnswer("alice", started.sessionId, {
+        questionId: view.question.id, response: "0", selfReportedConfidence: "low",
+      }))).toMatchObject({ kind: "feedback" });
+      view = expectOk(await h.learning.continue("alice", started.sessionId));
+      expect(view.kind).toBe(next);
+      if (view.kind === "reteach") view = expectOk(await h.learning.continue("alice", started.sessionId));
+    }
+    await h.db.delete(crossConceptPrerequisite).where(eq(crossConceptPrerequisite.conceptId, targetConcept));
+    expect(expectOk(await h.learning.getView("alice", started.sessionId))).toMatchObject({ kind: "external_prerequisite", destination: null });
+    const afterDeletion = await h.learning.getDashboard("alice");
+    expect(afterDeletion.resumableSessions.find((session) => session.sessionId === started.sessionId)?.externalPrerequisitePending).toBeUndefined();
+    expect(afterDeletion.nextRecommendedAction?.sessionId).not.toBe(started.sessionId);
+    expect(expectOk(await h.learning.continue("alice", started.sessionId))).toMatchObject({ kind: "teaching", conceptId: targetConcept });
+  });
+
   test("starting a course prepares the first concept in a job, then starts the session on it", async () => {
     const h = await harness();
     const id = await enrol(h, "alice", "MTH101");

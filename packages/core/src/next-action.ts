@@ -7,6 +7,7 @@ export interface NextAction {
   action: NextActionKind;
   concept_id: string;
   reason: string;
+  module_id?: string;
 }
 
 export interface NextActionInput {
@@ -16,11 +17,14 @@ export interface NextActionInput {
   mastery: Readonly<Record<string, MasteryState | undefined>>;
   /** Concepts whose scheduled review is due; reviews come before new material. */
   dueForReview?: readonly string[];
+  externalPrerequisites?: Readonly<Record<string, readonly { conceptId: string; moduleId: string }[]>>;
 }
 
 const stateOf = (m: NextActionInput["mastery"], id: string): MasteryState => m[id] ?? "UNKNOWN";
 const WEAK: readonly MasteryState[] = ["UNKNOWN", "INTRODUCED", "REGRESSED"];
 const AT_LEAST_DEVELOPING: readonly MasteryState[] = ["DEVELOPING", "PROFICIENT", "MASTERED"];
+
+export const isWeakPrerequisite = (state: MasteryState | undefined): boolean => WEAK.includes(state ?? "UNKNOWN");
 
 export function recommendNextAction(input: NextActionInput): NextAction {
   const { curriculum, targetConceptId, mastery } = input;
@@ -30,8 +34,20 @@ export function recommendNextAction(input: NextActionInput): NextAction {
 
   for (const prereqId of target.prerequisite_concept_ids) {
     const s = stateOf(mastery, prereqId);
-    if (WEAK.includes(s)) {
+    if (isWeakPrerequisite(s)) {
       return { action: "prerequisite_check", concept_id: prereqId, reason: `prerequisite ${prereqId} is ${s}` };
+    }
+  }
+
+  for (const prerequisite of input.externalPrerequisites?.[targetConceptId] ?? []) {
+    const s = stateOf(mastery, prerequisite.conceptId);
+    if (isWeakPrerequisite(s)) {
+      return {
+        action: "prerequisite_check",
+        concept_id: prerequisite.conceptId,
+        module_id: prerequisite.moduleId,
+        reason: `prerequisite ${prerequisite.conceptId} is ${s}`,
+      };
     }
   }
 

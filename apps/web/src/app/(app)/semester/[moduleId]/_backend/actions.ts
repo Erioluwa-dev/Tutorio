@@ -5,8 +5,8 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { withUser, type Outcome } from "@/lib/learning-actions";
-import { jobStatusFlow, requestMapFlow, startModuleFlow, type JobStatus, type RequestMapResult, type StartResult } from "@/lib/module-actions";
-import { getAuth, getDb, getJobRunner, getModules } from "@/lib/server";
+import { jobStatusFlow, requestMapFlow, startExternalPrerequisiteFlow, startModuleFlow, type JobStatus, type RequestMapResult, type StartResult } from "@/lib/module-actions";
+import { getAuth, getDb, getJobRunner, getLearning, getModules } from "@/lib/server";
 
 async function authed<T>(run: (userId: string) => Promise<Outcome<T>>): Promise<Outcome<T>> {
   const result = await withUser(async () => getAuth().api.getSession({ headers: await headers() }), run);
@@ -36,8 +36,10 @@ export async function requestMapAction(moduleId: string): Promise<ActionOutcome<
 }
 
 /** Starts a session on the concept (or the recommended one); a student whose concept is not ready yet gets the job to wait for. */
-export async function startStudyAction(moduleId: string, conceptId: string | null): Promise<ActionOutcome<StartResult>> {
-  const outcome = await authed((userId) => startModuleFlow(getModules(), userId, { moduleId, ...(conceptId === null ? {} : { conceptId }) }));
+export async function startStudyAction(moduleId: string, conceptId: string | null, sourceSessionId?: string): Promise<ActionOutcome<StartResult>> {
+  const outcome = await authed((userId) => sourceSessionId === undefined
+    ? startModuleFlow(getModules(), userId, { moduleId, ...(conceptId === null ? {} : { conceptId }) })
+    : startExternalPrerequisiteFlow(getLearning(), getModules(), userId, { moduleId, conceptId, sessionId: sourceSessionId }));
   if (outcome.ok && "preparingJobId" in outcome.value) kickJobs();
   revalidatePath(`/semester/${moduleId}`);
   return plain(outcome);
