@@ -1,5 +1,5 @@
 import type { AttemptOutcome, MasteryResult, WorkingRecord } from "@tutorio/core";
-import { canSeeQuestion, getQuestionConceptIds, listRetiredQuestionIds, recordStandaloneAttempt, type StandaloneAttemptMode } from "@tutorio/db";
+import { canSeeQuestion, getPracticeItem, getQuestionConceptIds, listRetiredQuestionIds, lockPastQuestionModule, recordStandaloneAttempt, type StandaloneAttemptMode } from "@tutorio/db";
 import { fail, ok, type Env } from "./env";
 import { applyFor } from "./progress";
 import type { Result } from "./types";
@@ -22,6 +22,7 @@ export interface EvidenceAttemptInput {
   gradedBy: "deterministic" | "llm";
   mode: Exclude<AttemptMode, "session">;
   maxHintLevel: number;
+  expectedKeyVersion?: number;
   working?: WorkingRecord;
   reasoningQuality?: string;
 }
@@ -37,13 +38,18 @@ export async function recordEvidenceAttempt(env: Env, userId: string, input: Evi
   if (!Number.isInteger(input.maxHintLevel) || input.maxHintLevel < 0 || input.maxHintLevel > 5) return fail("invalid_input", "hint level must be 0 to 5");
   if (input.response.length > MAX_EVIDENCE_RESPONSE_CHARS) return fail("invalid_input", "the answer is too long");
 
-  if (!(await canSeeQuestion(env.db, userId, input.questionId))) return fail("not_found", "question not found");
-  if ((await listRetiredQuestionIds(env.db)).includes(input.questionId)) return fail("not_found", "question not found");
-  const conceptIds = await getQuestionConceptIds(env.db, input.questionId);
-  if (conceptIds === null) return fail("not_found", "question not found");
-  if (!conceptIds.includes(input.conceptId)) return fail("invalid_input", "the question is not about that concept");
-
-  const value = await env.db.transaction(async (tx) => {
+  return env.db.transaction(async (tx) => {
+    await lockPastQuestionModule(tx, input.questionId);
+    if (!(await canSeeQuestion(tx, userId, input.questionId)) || (await listRetiredQuestionIds(tx)).includes(input.questionId)) {
+      return fail("not_found", "question not found");
+    }
+    if (input.expectedKeyVersion !== undefined) {
+      const live = await getPracticeItem(tx, userId, input.questionId);
+      if (live?.keyVersion !== input.expectedKeyVersion) return fail("conflict", "This question's answer changed. Reload the question and try again.");
+    }
+    const conceptIds = await getQuestionConceptIds(tx, input.questionId);
+    if (conceptIds === null) return fail("not_found", "question not found");
+    if (!conceptIds.includes(input.conceptId)) return fail("invalid_input", "the question is not about that concept");
     const row = await recordStandaloneAttempt(tx, userId, {
       questionId: input.questionId,
       conceptId: input.conceptId,
@@ -57,7 +63,6 @@ export async function recordEvidenceAttempt(env: Env, userId: string, input: Evi
       createdAt: env.now(),
     });
     const mastery = await applyFor(env, tx, userId, input.conceptId, false);
-    return { attemptId: row.id, mastery };
+    return ok({ attemptId: row.id, mastery });
   });
-  return ok(value);
 }

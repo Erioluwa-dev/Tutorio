@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, getTableColumns, inArray, isNotNull, isNull, or } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, inArray, isNotNull, isNull, or, sql, type SQL } from "drizzle-orm";
 import {
   answersAgree,
   canonicalKey,
@@ -54,6 +54,15 @@ export interface KeyRecompute {
 
 /** Alias chains are one hop in practice; the bound only guards against a bad row. */
 const MAX_ALIAS_HOPS = 5;
+
+/** The canonical question and its one-hop aliases can hold keys, paper claims and review history. */
+export const questionFamily = (id: string | SQL): SQL =>
+  sql`(select pqa.question_id from past_question pqa where pqa.alias_of = ${id} union all select ${id})`;
+
+export async function canonicalQuestionId(db: Db, id: string): Promise<string> {
+  const [row] = await db.select({ aliasOf: pastQuestion.aliasOf }).from(pastQuestion).where(eq(pastQuestion.questionId, id));
+  return row?.aliasOf ?? id;
+}
 
 const VERDICTS_BY_SOURCE: Record<KeyEvidenceSource, readonly KeyVerdict[]> = {
   mark_scheme: ["proposes"],
@@ -115,7 +124,7 @@ interface Recomputed extends KeyRecompute {
  * evidence on one question is applied one at a time. Aliases of the question (D-21) are recomputed after it.
  */
 export async function recomputeKeyStatusTx(
-  tx: Db, questionId: string, now: Date, options: { visited?: Set<string>; legacyBaseline?: LegacyBaseline } = {},
+  tx: Db, questionId: string, now: Date, options: { visited?: Set<string>; legacyBaseline?: LegacyBaseline; clearMissingKey?: boolean } = {},
 ): Promise<Recomputed> {
   const visited = options.visited ?? new Set<string>();
   visited.add(questionId);
@@ -136,7 +145,7 @@ export async function recomputeKeyStatusTx(
     .for("no key update");
   if (q === undefined) throw new Error("question not found");
 
-  // An alias resolves from its target's evidence and reports (and keeps any open reports of its own).
+  // An alias resolves from the evidence and open reports of its canonical question.
   let source = questionId;
   let keyClass: KeyClass | null = null;
   let [pq] = await tx.select({ keyClass: pastQuestion.keyClass, aliasOf: pastQuestion.aliasOf }).from(pastQuestion).where(eq(pastQuestion.questionId, questionId));
@@ -156,7 +165,7 @@ export async function recomputeKeyStatusTx(
   const reports = await tx
     .select({ id: questionReport.id, createdAt: questionReport.createdAt })
     .from(questionReport)
-    .where(and(inArray(questionReport.questionId, [...new Set([source, questionId])]), eq(questionReport.status, "open"), eq(questionReport.reason, "wrong_answer")));
+    .where(and(sql`${questionReport.questionId} in ${questionFamily(source)}`, eq(questionReport.status, "open"), eq(questionReport.reason, "wrong_answer")));
 
   const grading = q.grading ?? undefined;
   const resolution = resolveKey({
@@ -167,15 +176,16 @@ export async function recomputeKeyStatusTx(
     sameAnswer: (a, b) => answersAgree({ answer_type: q.answerType, ...(grading !== undefined && { grading }) }, a, b),
   });
 
-  // A null key keeps the stored value unless the reviewer just cleared a legacy override.
+  // When consent is withdrawn, a removed source's cached answer or rubric must not outlive its evidence.
   const key = resolution.key;
   const baseline = legacy && options.legacyBaseline !== undefined ? options.legacyBaseline : q;
-  const expectedAnswer = key?.kind === "answer" ? key.answer : baseline.expectedAnswer;
+  const clear = !legacy && options.clearMissingKey === true;
+  const expectedAnswer = key?.kind === "answer" ? key.answer : clear ? null : baseline.expectedAnswer;
   const markingChanged = key?.kind === "marking"
     ? q.keyMarking === null || canonicalKey(key) !== canonicalKey({ kind: "marking", scheme: q.keyMarking })
     : q.keyMarking !== null;
   const keyMarking = key?.kind === "marking" ? (markingChanged ? key.scheme : q.keyMarking) : null;
-  const rubric = keyMarking === null ? baseline.rubric : toRubric(keyMarking);
+  const rubric = keyMarking === null ? clear ? null : baseline.rubric : toRubric(keyMarking);
   const keyChanged = markingChanged || expectedAnswer !== q.expectedAnswer || stableJson(rubric) !== stableJson(q.rubric);
   const changed = keyChanged || resolution.status !== q.keyStatus;
   const version = changed ? q.keyVersion + 1 : q.keyVersion;
@@ -189,20 +199,28 @@ export async function recomputeKeyStatusTx(
 
   const aliases = await tx.select({ id: pastQuestion.questionId }).from(pastQuestion).where(eq(pastQuestion.aliasOf, questionId));
   for (const a of aliases) {
-    if (!visited.has(a.id)) await recomputeKeyStatusTx(tx, a.id, now, { visited });
+    if (!visited.has(a.id)) await recomputeKeyStatusTx(tx, a.id, now, { ...options, visited });
   }
   return { status: resolution.status, version, changed, resolution };
 }
 
 /** Recomputes a question's key status from its active evidence and open wrong-answer reports. */
 export async function recomputeKeyStatus(db: Db, questionId: string, now: Date): Promise<KeyRecompute> {
-  const r = await db.transaction((tx) => recomputeKeyStatusTx(tx, questionId, now));
+  const r = await db.transaction(async (tx) => {
+    await lockPastQuestionModule(tx, questionId);
+    await lockKeyQuestionRowsTx(tx, [questionId]);
+    return recomputeKeyStatusTx(tx, questionId, now);
+  });
   return { status: r.status, version: r.version, changed: r.changed };
 }
 
 /** Appends one evidence row (stamped with the current key version) and recomputes, in one transaction. */
 export function addKeyEvidence(db: Db, input: NewKeyEvidence, now: Date): Promise<{ evidenceId: string; resolution: KeyResolution; versionChanged: boolean }> {
-  return db.transaction((tx) => addKeyEvidenceTx(tx, input, now));
+  return db.transaction(async (tx) => {
+    await lockPastQuestionModule(tx, input.questionId);
+    await lockKeyQuestionRowsTx(tx, [input.questionId]);
+    return addKeyEvidenceTx(tx, input, now);
+  });
 }
 
 /** Adds evidence inside a caller transaction that also changes reports or sharing state. */
@@ -313,7 +331,7 @@ export async function withdrawKeyEvidence(db: Db, where: { uploadId: string } | 
       .set({ withdrawnAt: now })
       .where(and(active, inArray(questionKeyEvidence.questionId, ids)))
       .returning({ questionId: questionKeyEvidence.questionId });
-    await recomputeKeyStatusesTx(tx, rows.map((r) => r.questionId), now);
+    await recomputeKeyStatusesTx(tx, rows.map((r) => r.questionId), now, { clearMissingKey: true });
     return rows.length;
   });
 }
@@ -328,9 +346,9 @@ export async function listKeyEvidence(db: Db, questionId: string): Promise<KeyEv
 }
 
 /** Recomputes several questions in the caller's transaction (used when reports close). */
-export async function recomputeKeyStatusesTx(tx: Db, questionIds: readonly string[], now: Date): Promise<void> {
+export async function recomputeKeyStatusesTx(tx: Db, questionIds: readonly string[], now: Date, options: { clearMissingKey?: boolean } = {}): Promise<void> {
   const visited = new Set<string>();
   for (const id of [...new Set(questionIds)].sort()) {
-    if (!visited.has(id)) await recomputeKeyStatusTx(tx, id, now, { visited });
+    if (!visited.has(id)) await recomputeKeyStatusTx(tx, id, now, { ...options, visited });
   }
 }

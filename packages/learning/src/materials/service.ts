@@ -446,7 +446,7 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
       return fail("storage_unavailable");
     }
     await runOnDelete(userId, [{ id: row.id, kind: row.kind, courseId: row.courseId, moduleId: row.moduleId }]);
-    await deleteMaterialUpload(db, userId, uploadId);
+    await deleteMaterialUpload(db, userId, uploadId, opts.now());
     emit({ event: "material.delete", mimeType: row.mimeType, sizeBytes: row.sizeBytes, outcome: "ok" }, started);
     return ok(null);
   }
@@ -459,7 +459,7 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
     const keys = await listMaterialStorageKeys(db, userId, owner);
     for (const key of keys) await store.delete(key);
     await runOnDelete(userId, await listUploadRefs(db, userId, owner));
-    await deleteMaterialUploads(db, userId, owner);
+    await deleteMaterialUploads(db, userId, owner, opts.now());
     return keys.length;
   }
   const deleteAllMaterials = (userId: string, courseId?: string): Promise<number> => deleteAll(userId, courseId === undefined ? undefined : { courseId });

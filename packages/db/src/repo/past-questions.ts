@@ -19,12 +19,13 @@ import {
   type Question,
 } from "@tutorio/core";
 import type { Db } from "../client";
-import { agentRun, attempt, concept, course, materialUpload, module, moduleEnrolment, question, retiredQuestion } from "../schema";
+import { agentRun, attempt, concept, course, hintEvent, materialUpload, module, moduleEnrolment, question, questionFlag, questionReport, retiredQuestion } from "../schema";
+import { markSchemeLink } from "../schema/key-jobs";
 import { moduleConcept } from "../schema/modules-map";
 import { pastPaper, pastQuestion, pastQuestionContribution, questionKeyEvidence, questionStem } from "../schema/past-questions";
 import { EXTRACTED_SOURCES, toCoreQuestion } from "./curriculum";
 import { newId } from "./ids";
-import { addKeyEvidence, lockKeyQuestionRowsTx, recomputeKeyStatusTx } from "./keys";
+import { addKeyEvidenceTx, lockKeyQuestionRowsTx, questionFamily, recomputeKeyStatusTx, withdrawKeyEvidence } from "./keys";
 import { lockModuleRowsTx } from "./modules";
 
 /**
@@ -38,12 +39,24 @@ import { lockModuleRowsTx } from "./modules";
  */
 function visibleTo(userId: string): SQL {
   // The row itself, or any row that was merged into it (a student's later copy of the same question).
-  const own = sql`exists (select 1 from ${pastQuestionContribution} where ${pastQuestionContribution.userId} = ${userId} and ${pastQuestionContribution.withdrawnAt} is null and (${pastQuestionContribution.questionId} = ${pastQuestion.questionId} or ${pastQuestionContribution.questionId} in (select pqa.question_id from past_question pqa where pqa.alias_of = ${pastQuestion.questionId})))`;
-  const shared = sql`exists (select 1 from ${pastQuestionContribution} where ${pastQuestionContribution.questionId} = ${pastQuestion.questionId} and ${pastQuestionContribution.sharedAt} is not null and (${pastQuestionContribution.withdrawnAt} is null or ${pastQuestion.pinnedShared}))`;
-  const enrolled = sql`exists (select 1 from ${moduleEnrolment} where ${moduleEnrolment.userId} = ${userId} and ${moduleEnrolment.moduleId} = ${pastQuestion.moduleId})`;
-  const sharedVisible = and(eq(pastQuestion.sourceKind, "past_paper"), shared, enrolled);
-  return and(isNotNull(pastQuestion.confirmedAt), isNull(pastQuestion.scrubbedAt), isNull(pastQuestion.aliasOf), or(own, sharedVisible)) as SQL;
+  const own = activeQuestionClaim(sql`${pastQuestion.questionId}`, userId);
+  const sharedVisible = and(eq(pastQuestion.sourceKind, "past_paper"), sharedPastQuestion, enrolledInItemModule(userId));
+  const notRetired = sql`not exists (select 1 from ${retiredQuestion} where ${retiredQuestion.questionId} = ${pastQuestion.questionId})`;
+  return and(isNotNull(pastQuestion.confirmedAt), isNull(pastQuestion.scrubbedAt), isNull(pastQuestion.aliasOf), notRetired, or(own, sharedVisible)) as SQL;
 }
+
+const enrolledInItemModule = (userId: string) =>
+  sql`exists (select 1 from ${moduleEnrolment} where ${moduleEnrolment.userId} = ${userId} and ${moduleEnrolment.moduleId} = ${pastQuestion.moduleId})`;
+
+const activeQuestionClaim = (id: string | SQL, userId?: string) => sql`exists (select 1 from ${pastQuestionContribution}
+  where ${pastQuestionContribution.questionId} in ${questionFamily(id)} and ${pastQuestionContribution.withdrawnAt} is null
+  ${userId === undefined ? sql`` : sql`and ${pastQuestionContribution.userId} = ${userId}`})`;
+
+/** Only the review service can pin an item, and only while it is already shared. */
+export const activePastQuestionShare = sql`exists (select 1 from ${pastQuestionContribution}
+  where ${pastQuestionContribution.questionId} in ${questionFamily(sql`${pastQuestion.questionId}`)}
+    and ${pastQuestionContribution.sharedAt} is not null and ${pastQuestionContribution.withdrawnAt} is null)`;
+export const sharedPastQuestion = or(eq(pastQuestion.pinnedShared, true), activePastQuestionShare);
 
 /**
  * The extracted items of a curriculum this student can see, in core shape, for merging into their copy of the
@@ -109,6 +122,30 @@ export async function createPastPaper(
 export async function getPaperForUser(db: Db, userId: string, paperId: string): Promise<PaperRow | null> {
   const [row] = await db.select().from(pastPaper).where(and(eq(pastPaper.id, paperId), eq(pastPaper.userId, userId)));
   return row ?? null;
+}
+
+export interface PaperSharingChange {
+  merged: number;
+  split: number;
+}
+
+export async function setPaperSharing(db: Db, userId: string, paperId: string, on: boolean, now: Date): Promise<PaperSharingChange | null> {
+  return db.transaction(async (tx) => {
+    const before = await getPaperForUser(tx, userId, paperId);
+    if (before === null) return null;
+    await lockModuleRowsTx(tx, [before.moduleId]);
+    const [owned] = await tx.select({ paper: pastPaper }).from(pastPaper)
+      .innerJoin(materialUpload, and(
+        eq(materialUpload.id, pastPaper.uploadId), eq(materialUpload.userId, userId),
+        eq(materialUpload.moduleId, pastPaper.moduleId), eq(materialUpload.kind, "past_paper"),
+      ))
+      .where(and(eq(pastPaper.id, paperId), eq(pastPaper.userId, userId)));
+    if (owned === undefined) return null;
+    const paper = owned.paper;
+    if (paper.shareRequested === on) return { merged: 0, split: 0 };
+    await tx.update(pastPaper).set({ shareRequested: on, updatedAt: now }).where(eq(pastPaper.id, paper.id));
+    return paper.status === "confirmed" ? applyPaperSharingTx(tx, paper, on, now) : { merged: 0, split: 0 };
+  });
 }
 
 export async function getPaperById(db: Db, paperId: string): Promise<PaperRow | null> {
@@ -204,6 +241,9 @@ const printOf = (stem: string | null, prompt: string): string => (stem === null 
  */
 export async function storePaperExtraction(db: Db, input: PaperExtractionInput, now: Date): Promise<boolean> {
   return db.transaction(async (tx) => {
+    const before = await getPaperById(tx, input.paperId);
+    if (before === null) return false;
+    await lockModuleRowsTx(tx, [before.moduleId]);
     const [paper] = await tx.select().from(pastPaper).where(eq(pastPaper.id, input.paperId)).for("update");
     if (paper === undefined || paper.status !== "extracting" || paper.itemCount > 0) return false;
     const [mod] = await tx.select({ domain: module.domain }).from(module).where(eq(module.id, paper.moduleId));
@@ -328,6 +368,7 @@ export async function listPaperItems(db: Db, userId: string, scope: { paperId: s
       pq: pastQuestion,
       stem: questionStem.text,
       paperId: pastQuestionContribution.paperId,
+      number: pastQuestionContribution.number,
       targetStatus: target.keyStatus,
     })
     .from(pastQuestionContribution)
@@ -340,8 +381,8 @@ export async function listPaperItems(db: Db, userId: string, scope: { paperId: s
   return rows.map((r) => ({
     paperId: r.paperId,
     questionId: r.q.id,
-    number: r.pq.number,
-    parentNumber: r.pq.parentNumber,
+    number: r.number,
+    parentNumber: parentNumber(r.number),
     prompt: r.q.prompt,
     stem: r.stem,
     itemType: r.pq.itemType,
@@ -359,6 +400,23 @@ export async function listPaperItems(db: Db, userId: string, scope: { paperId: s
     practiceId: r.pq.aliasOf ?? r.q.id,
     position: r.q.position,
   }));
+}
+
+/** The enrolled student's shared bank, with only question text and public paper metadata. */
+export async function listSharedPaperItems(db: Db, userId: string, moduleId: string) {
+  return db.select({
+    practiceId: question.id, number: pastQuestion.number, prompt: question.prompt,
+    year: pastQuestion.year, keyStatus: question.keyStatus,
+    conceptIds: question.conceptIds, needsDiagram: pastQuestion.needsDiagram,
+  }).from(pastQuestion)
+    .innerJoin(question, eq(question.id, pastQuestion.questionId))
+    .leftJoin(retiredQuestion, eq(retiredQuestion.questionId, question.id))
+    .where(and(
+      eq(pastQuestion.moduleId, moduleId), eq(pastQuestion.sourceKind, "past_paper"), eq(question.source, "past_paper"),
+      isNotNull(pastQuestion.confirmedAt), isNull(pastQuestion.aliasOf), isNull(pastQuestion.scrubbedAt), isNull(retiredQuestion.questionId),
+      sharedPastQuestion, enrolledInItemModule(userId),
+    ))
+    .orderBy(asc(question.position), asc(question.id));
 }
 
 // ---------- editing a draft (or an unshared confirmed item) ----------
@@ -382,13 +440,14 @@ interface OwnRow {
   pq: typeof pastQuestion.$inferSelect;
   stem: string | null;
   paperId: string | null;
+  contributionId: string;
   domain: string;
 }
 
 /** An item the student holds (an active contribution) that has not been scrubbed or merged away. */
-async function ownRow(tx: Db, userId: string, questionId: string): Promise<OwnRow | null> {
+async function ownRow(tx: Db, userId: string, questionId: string, includeAlias = false): Promise<OwnRow | null> {
   const [row] = await tx
-    .select({ q: question, pq: pastQuestion, stem: questionStem.text, paperId: pastQuestionContribution.paperId, domain: module.domain })
+    .select({ q: question, pq: pastQuestion, stem: questionStem.text, paperId: pastQuestionContribution.paperId, contributionId: pastQuestionContribution.id, domain: module.domain })
     .from(pastQuestion)
     .innerJoin(question, eq(question.id, pastQuestion.questionId))
     .innerJoin(
@@ -397,7 +456,7 @@ async function ownRow(tx: Db, userId: string, questionId: string): Promise<OwnRo
     )
     .innerJoin(module, eq(module.id, pastQuestion.moduleId))
     .leftJoin(questionStem, eq(questionStem.id, pastQuestion.stemId))
-    .where(and(eq(pastQuestion.questionId, questionId), isNull(pastQuestion.scrubbedAt), isNull(pastQuestion.aliasOf)));
+    .where(and(eq(pastQuestion.questionId, questionId), isNull(pastQuestion.scrubbedAt), includeAlias ? undefined : isNull(pastQuestion.aliasOf)));
   return row ?? null;
 }
 
@@ -409,8 +468,9 @@ async function heldByOthers(tx: Db, userId: string, row: OwnRow): Promise<boolea
     .from(pastQuestionContribution)
     .where(
       and(
-        eq(pastQuestionContribution.questionId, row.q.id),
-        or(and(ne(pastQuestionContribution.userId, userId), isNull(pastQuestionContribution.withdrawnAt)), isNotNull(pastQuestionContribution.sharedAt)),
+        sql`${pastQuestionContribution.questionId} in ${questionFamily(row.q.id)}`,
+        isNull(pastQuestionContribution.withdrawnAt),
+        or(ne(pastQuestionContribution.userId, userId), isNotNull(pastQuestionContribution.sharedAt)),
       ),
     )
     .limit(1);
@@ -642,21 +702,9 @@ async function dropUnusedStems(tx: Db, moduleId: string): Promise<void> {
 
 /** Whether anyone still holds an item: an active contribution on it or on a row merged into it, a share, or a pin. */
 async function isHeld(tx: Db, questionId: string): Promise<boolean> {
-  const aliases = (await tx.select({ id: pastQuestion.questionId }).from(pastQuestion).where(eq(pastQuestion.aliasOf, questionId))).map((r) => r.id);
-  const [active] = await tx
-    .select({ id: pastQuestionContribution.id })
-    .from(pastQuestionContribution)
-    .where(and(inArray(pastQuestionContribution.questionId, [questionId, ...aliases]), isNull(pastQuestionContribution.withdrawnAt)))
-    .limit(1);
-  if (active !== undefined) return true;
-  const [shared] = await tx
-    .select({ id: pastQuestionContribution.id })
-    .from(pastQuestionContribution)
-    .where(and(eq(pastQuestionContribution.questionId, questionId), isNotNull(pastQuestionContribution.sharedAt)))
-    .limit(1);
-  if (shared !== undefined) return true;
-  const [pq] = await tx.select({ pinned: pastQuestion.pinnedShared }).from(pastQuestion).where(eq(pastQuestion.questionId, questionId));
-  return pq?.pinned === true;
+  const [row] = await tx.select({ id: pastQuestion.questionId }).from(pastQuestion)
+    .where(and(eq(pastQuestion.questionId, questionId), or(eq(pastQuestion.pinnedShared, true), activeQuestionClaim(questionId))));
+  return row !== undefined;
 }
 
 /**
@@ -700,11 +748,11 @@ async function scrubQuestion(tx: Db, questionId: string, now: Date): Promise<voi
  */
 export async function deletePaperItem(db: Db, userId: string, questionId: string, now: Date): Promise<ItemEditResult> {
   return db.transaction(async (tx): Promise<ItemEditResult> => {
-    const before = await ownRow(tx, userId, questionId);
+    const before = await ownRow(tx, userId, questionId, true);
     if (before === null) return { ok: false, error: "not_found" };
     await lockModuleRowsTx(tx, [before.pq.moduleId]);
     await lockKeyQuestionRowsTx(tx, [questionId]);
-    const row = await ownRow(tx, userId, questionId);
+    const row = await ownRow(tx, userId, questionId, true);
     if (row === null) return { ok: false, error: "not_found" };
     if (row.pq.confirmedAt === null) {
       await tx.delete(question).where(eq(question.id, questionId));
@@ -713,8 +761,20 @@ export async function deletePaperItem(db: Db, userId: string, questionId: string
       await tx
         .update(pastQuestionContribution)
         .set({ withdrawnAt: now })
-        .where(and(eq(pastQuestionContribution.questionId, questionId), eq(pastQuestionContribution.userId, userId), isNull(pastQuestionContribution.withdrawnAt)));
-      if (!(await isHeld(tx, questionId))) await scrubQuestion(tx, questionId, now);
+        .where(eq(pastQuestionContribution.id, row.contributionId));
+      const root = row.pq.aliasOf ?? questionId;
+      const paper = row.paperId === null ? null : await getPaperForUser(tx, userId, row.paperId);
+      if (paper !== null) {
+        const [other] = await tx.select({ id: pastQuestionContribution.id }).from(pastQuestionContribution)
+          .where(and(eq(pastQuestionContribution.paperId, paper.id), isNull(pastQuestionContribution.withdrawnAt),
+            sql`${pastQuestionContribution.questionId} in ${questionFamily(root)}`)).limit(1);
+        if (other === undefined) {
+          const evidence = await ownPaperEvidence(tx, root, paper);
+          await withdrawKeyEvidence(tx, { evidenceIds: evidence.map(({ id }) => id) }, now);
+        }
+      }
+      if (!(await isHeld(tx, root))) await scrubQuestion(tx, root, now);
+      if (questionId !== root && !(await isHeld(tx, questionId))) await scrubQuestion(tx, questionId, now);
     }
     if (row.paperId !== null) await tx.update(pastPaper).set({ itemCount: sql`greatest(${pastPaper.itemCount} - 1, 0)`, updatedAt: now }).where(eq(pastPaper.id, row.paperId));
     return { ok: true };
@@ -728,9 +788,8 @@ export type ConfirmResult =
   | { ok: false; error: "not_found" | "not_in_review" | "empty" | "needs_tag"; count?: number };
 
 /**
- * The student confirms the extraction. Each draft becomes a confirmed item, unless the same student already has the
- * same question from an earlier paper (D-21: exact match, or a near match with the same numbers and type), in which
- * case it becomes a hidden alias of that earlier item. An answer printed on the paper becomes `mark_scheme` evidence.
+ * The student confirms the extraction. Private duplicates can alias an earlier private item from the same student
+ * (D-21), while consenting papers enter the shared pool in this transaction. A printed answer becomes `mark_scheme` evidence.
  */
 export async function confirmPaper(db: Db, userId: string, paperId: string, now: Date): Promise<ConfirmResult> {
   return db.transaction(async (tx): Promise<ConfirmResult> => {
@@ -754,24 +813,29 @@ export async function confirmPaper(db: Db, userId: string, paperId: string, now:
     if (untagged > 0) return { ok: false, error: "needs_tag", count: untagged };
 
     // The student's own earlier confirmed items in this module.
-    const earlier = await tx
-      .select({ id: pastQuestion.questionId, itemType: pastQuestion.itemType, exact: pastQuestion.fingerprint, simhash: pastQuestion.simhash, numberTokens: pastQuestion.numberTokens })
+    const earlier = paper.shareRequested ? [] : await tx
+      .select({ q: question, pq: pastQuestion })
       .from(pastQuestion)
-      .innerJoin(
-        pastQuestionContribution,
-        and(eq(pastQuestionContribution.questionId, pastQuestion.questionId), eq(pastQuestionContribution.userId, userId), isNull(pastQuestionContribution.withdrawnAt)),
-      )
-      .where(and(eq(pastQuestion.moduleId, paper.moduleId), eq(pastQuestion.sourceKind, "past_paper"), isNotNull(pastQuestion.confirmedAt), isNull(pastQuestion.scrubbedAt), isNull(pastQuestion.aliasOf)));
+      .innerJoin(question, eq(question.id, pastQuestion.questionId))
+      .leftJoin(retiredQuestion, eq(retiredQuestion.questionId, question.id))
+      .where(and(
+        eq(pastQuestion.moduleId, paper.moduleId), eq(pastQuestion.sourceKind, "past_paper"), isNotNull(pastQuestion.confirmedAt),
+        isNull(pastQuestion.scrubbedAt), isNull(pastQuestion.aliasOf), isNull(retiredQuestion.questionId), sql`not (${sharedPastQuestion})`,
+        activeQuestionClaim(sql`${pastQuestion.questionId}`, userId),
+      ))
+      .orderBy(asc(pastQuestion.confirmedAt), asc(question.id));
+    await lockKeyQuestionRowsTx(tx, [...drafts, ...earlier].map(({ q }) => q.id));
 
     let merged = 0;
     for (const d of drafts) {
       const print = { exact: d.pq.fingerprint, simhash: d.pq.simhash, numberTokens: d.pq.numberTokens, itemType: d.pq.itemType };
-      const survivor = earlier.find((e) => sameQuestion(print, { exact: e.exact, simhash: e.simhash, numberTokens: e.numberTokens, itemType: e.itemType }));
+      const survivor = earlier.find((e) => compatibleKeys(d, e) &&
+        sameQuestion(print, { exact: e.pq.fingerprint, simhash: e.pq.simhash, numberTokens: e.pq.numberTokens, itemType: e.pq.itemType }));
       const printed = cleanPrinted(d.pq.itemType, d.q.options ?? [], d.q.expectedAnswer);
-      const target = survivor?.id ?? d.q.id;
+      const target = survivor?.q.id ?? d.q.id;
       if (survivor !== undefined) {
         merged += 1;
-        await tx.update(pastQuestion).set({ aliasOf: survivor.id, confirmedAt: now, updatedAt: now }).where(eq(pastQuestion.questionId, d.q.id));
+        await tx.update(pastQuestion).set({ aliasOf: target, confirmedAt: now, updatedAt: now }).where(eq(pastQuestion.questionId, d.q.id));
       } else {
         await tx.update(pastQuestion).set({ confirmedAt: now, updatedAt: now }).where(eq(pastQuestion.questionId, d.q.id));
       }
@@ -784,20 +848,235 @@ export async function confirmPaper(db: Db, userId: string, paperId: string, now:
           .from(questionKeyEvidence)
           .where(and(eq(questionKeyEvidence.questionId, target), eq(questionKeyEvidence.source, "mark_scheme"), isNull(questionKeyEvidence.withdrawnAt)))
           .limit(1);
-        if (existing === undefined) await addKeyEvidence(tx, { questionId: target, source: "mark_scheme", verdict: "proposes", value: key, uploadId: paper.uploadId }, now);
+        // A private alias keeps its own printed answer, ready if the two papers later make different sharing choices.
+        const evidenceTarget = existing === undefined ? target : d.q.id;
+        await addKeyEvidenceTx(tx, { questionId: evidenceTarget, source: "mark_scheme", verdict: "proposes", value: key, uploadId: paper.uploadId }, now);
       }
     }
     await tx.update(pastPaper).set({ status: "confirmed", confirmedAt: now, itemCount: drafts.length, updatedAt: now }).where(eq(pastPaper.id, paperId));
+    const [source] = paper.shareRequested ? await tx.select({ id: materialUpload.id }).from(materialUpload).where(and(
+      eq(materialUpload.id, paper.uploadId), eq(materialUpload.userId, userId),
+      eq(materialUpload.moduleId, paper.moduleId), eq(materialUpload.kind, "past_paper"),
+    )) : [];
+    if (source !== undefined) {
+      const change = await applyPaperSharingTx(tx, paper, true, now);
+      merged += change.merged;
+    }
     return { ok: true, confirmed: drafts.length, merged };
   });
+}
+
+// ---------- consent on confirmed paper claims ----------
+
+type QuestionRows = { q: typeof question.$inferSelect; pq: typeof pastQuestion.$inferSelect };
+type KeyEvidence = typeof questionKeyEvidence.$inferSelect;
+
+/** Fingerprints sort options by text. An answer or attempt must still refer to the same option ID. */
+function compatibleKeys(a: QuestionRows, b: QuestionRows): boolean {
+  if (a.pq.itemType !== b.pq.itemType || a.pq.keyClass !== b.pq.keyClass || a.q.answerType !== b.q.answerType ||
+    (a.pq.itemType === "code" && a.q.language !== b.q.language)) return false;
+  const options = a.q.options ?? [];
+  const other = new Map((b.q.options ?? []).map(({ id, text }) => [id, text]));
+  return options.length === other.size && options.every(({ id, text }) => other.get(id) === text);
+}
+
+function paperClaims(tx: Db, paper: PaperRow, claimId?: string) {
+  return tx.select({ c: pastQuestionContribution, q: question, pq: pastQuestion, stem: questionStem.text })
+    .from(pastQuestionContribution)
+    .innerJoin(pastQuestion, eq(pastQuestion.questionId, pastQuestionContribution.questionId))
+    .innerJoin(question, eq(question.id, pastQuestion.questionId))
+    .leftJoin(questionStem, eq(questionStem.id, pastQuestion.stemId))
+    .where(and(
+      eq(pastQuestionContribution.userId, paper.userId), eq(pastQuestionContribution.paperId, paper.id),
+      eq(pastQuestionContribution.uploadId, paper.uploadId), isNull(pastQuestionContribution.withdrawnAt),
+      eq(pastQuestion.moduleId, paper.moduleId), eq(pastQuestion.sourceKind, "past_paper"), eq(question.source, "past_paper"),
+      isNotNull(pastQuestion.confirmedAt), isNull(pastQuestion.scrubbedAt),
+      claimId === undefined ? undefined : eq(pastQuestionContribution.id, claimId),
+    ))
+    .orderBy(asc(question.position), asc(question.id));
+}
+
+async function transferEvidence(tx: Db, target: string, rows: KeyEvidence[], now: Date, merged = false): Promise<void> {
+  const moved = rows.filter((row) => row.questionId !== target);
+  if (moved.length === 0) return;
+  const [q] = await tx.select({ version: question.keyVersion }).from(question).where(eq(question.id, target));
+  if (q === undefined) throw new Error("evidence target not found");
+  await tx.insert(questionKeyEvidence).values(moved.map((row) => ({
+    ...row, id: newId(), questionId: target, keyVersion: q.version,
+    note: merged ? "merged" : row.note,
+  })));
+  await tx.update(questionKeyEvidence).set({ withdrawnAt: now })
+    .where(inArray(questionKeyEvidence.id, moved.map(({ id }) => id)));
+}
+
+/** For a paper, evidence may come from its own upload or its owner's explicitly linked mark schemes. */
+async function ownPaperEvidence(tx: Db, questionId: string, paper: Pick<PaperRow, "id" | "userId" | "uploadId">): Promise<KeyEvidence[]> {
+  return tx.select().from(questionKeyEvidence).where(and(
+    eq(questionKeyEvidence.questionId, questionId), isNull(questionKeyEvidence.withdrawnAt),
+    or(
+      eq(questionKeyEvidence.uploadId, paper.uploadId),
+      sql`${questionKeyEvidence.uploadId} in (
+        select ${markSchemeLink.uploadId} from ${markSchemeLink}
+        inner join ${materialUpload} on ${materialUpload.id} = ${markSchemeLink.uploadId}
+        where ${markSchemeLink.paperId} = ${paper.id} and ${markSchemeLink.userId} = ${paper.userId}
+        and ${materialUpload.userId} = ${paper.userId} and ${materialUpload.kind} = 'mark_scheme'
+      )`,
+    ),
+  ));
+}
+
+async function separatePrivateAlias(tx: Db, id: string, previous: string, paper: Pick<PaperRow, "id" | "userId" | "uploadId">, now: Date) {
+  await lockKeyQuestionRowsTx(tx, [previous, id]);
+  await transferEvidence(tx, id, await ownPaperEvidence(tx, previous, paper), now);
+  await tx.update(pastQuestion).set({ aliasOf: null, updatedAt: now }).where(eq(pastQuestion.questionId, id));
+  if (await isHeld(tx, previous)) await recomputeKeyStatusTx(tx, previous, now, { clearMissingKey: true });
+  else await scrubQuestion(tx, previous, now);
+  await recomputeKeyStatusTx(tx, id, now, { clearMissingKey: true });
+}
+
+async function prepareForSharing(tx: Db, row: QuestionRows, paper: PaperRow, now: Date) {
+  const id = row.q.id;
+  if (row.pq.aliasOf !== null) {
+    await separatePrivateAlias(tx, id, row.pq.aliasOf, paper, now);
+  } else {
+    // Private duplicates may have supplied their paper's evidence to this row while it was private.
+    const privateAliases = await tx.select({ id: pastQuestion.questionId, paper: pastPaper }).from(pastQuestion)
+      .innerJoin(pastQuestionContribution, eq(pastQuestionContribution.questionId, pastQuestion.questionId))
+      .innerJoin(pastPaper, eq(pastPaper.id, pastQuestionContribution.paperId))
+      .where(and(eq(pastQuestion.aliasOf, id), isNull(pastQuestionContribution.withdrawnAt), isNull(pastQuestionContribution.sharedAt)));
+    await lockKeyQuestionRowsTx(tx, [id, ...privateAliases.map((alias) => alias.id)]);
+    for (const alias of privateAliases) await separatePrivateAlias(tx, alias.id, id, alias.paper, now);
+  }
+  // Earlier AI reviews could have used a student's private notes. Shared reviews use only the question and key.
+  await tx.update(questionKeyEvidence).set({ withdrawnAt: now }).where(and(
+    eq(questionKeyEvidence.questionId, id), eq(questionKeyEvidence.source, "ai_review"), isNull(questionKeyEvidence.withdrawnAt),
+  ));
+}
+
+async function mergeSharedClaim(
+  tx: Db, row: QuestionRows & { c: typeof pastQuestionContribution.$inferSelect }, target: string, now: Date,
+): Promise<void> {
+  const id = row.q.id;
+  await lockKeyQuestionRowsTx(tx, [id, target]);
+  // A stronger lock keeps new attempt/hint references from appearing between the history check and deletion.
+  await tx.select({ id: question.id }).from(question).where(eq(question.id, id)).for("update");
+  const [state] = await tx.select({
+    sameUser: sql<boolean>`exists (select 1 from ${pastQuestionContribution} where ${pastQuestionContribution.questionId} = ${target}
+      and ${pastQuestionContribution.userId} = ${row.c.userId})`,
+    referenced: sql<boolean>`exists (select 1 from ${attempt} where ${attempt.questionId} = ${id})
+      or exists (select 1 from ${hintEvent} where ${hintEvent.questionId} = ${id})
+      or exists (select 1 from ${questionReport} where ${questionReport.questionId} = ${id})
+      or exists (select 1 from ${questionFlag} where ${questionFlag.questionId} = ${id})
+      or exists (select 1 from ${questionKeyEvidence} where ${questionKeyEvidence.questionId} = ${id}
+        and ${questionKeyEvidence.source} = 'human')`,
+  }).from(question).where(eq(question.id, id));
+  const evidence = await tx.select().from(questionKeyEvidence)
+    .where(and(eq(questionKeyEvidence.questionId, id), isNull(questionKeyEvidence.withdrawnAt)));
+  await transferEvidence(tx, target, evidence, now, true);
+  await tx.update(pastQuestion).set({ aliasOf: target, updatedAt: now }).where(eq(pastQuestion.aliasOf, id));
+  if (state?.sameUser || state?.referenced) {
+    await tx.update(pastQuestion).set({ aliasOf: target, updatedAt: now }).where(eq(pastQuestion.questionId, id));
+  } else {
+    await tx.update(pastQuestionContribution).set({ questionId: target }).where(eq(pastQuestionContribution.id, row.c.id));
+    await tx.delete(question).where(eq(question.id, id));
+  }
+  await touchSharedQuestion(tx, target, now);
+  await recomputeKeyStatusTx(tx, target, now);
+}
+
+async function touchSharedQuestion(tx: Db, id: string, now: Date) {
+  await tx.update(pastQuestion).set({
+    updatedAt: sql`greatest(${now.toISOString()}::timestamptz, ${pastQuestion.updatedAt} + interval '1 millisecond')`,
+  }).where(eq(pastQuestion.questionId, id));
+}
+
+async function withdrawSharedClaim(
+  tx: Db, row: QuestionRows & { c: typeof pastQuestionContribution.$inferSelect }, paper: PaperRow, now: Date,
+): Promise<boolean> {
+  const id = row.pq.aliasOf ?? row.q.id;
+  await lockKeyQuestionRowsTx(tx, [id, row.q.id]);
+  await touchSharedQuestion(tx, id, now);
+  const [held] = await tx.select({ id: pastQuestion.questionId }).from(pastQuestion)
+    .where(and(eq(pastQuestion.questionId, id), sharedPastQuestion));
+  if (held === undefined) {
+    await recomputeKeyStatusTx(tx, id, now);
+    return false;
+  }
+
+  const copyId = newId();
+  await tx.insert(question).values({
+    ...row.q, id: copyId, expectedAnswer: null, rubric: null, keyMarking: null, keyStatus: "unkeyed",
+    keyRule: "unkeyed.no_evidence", keyVersion: 0, keyUpdatedAt: now,
+  });
+  await tx.insert(pastQuestion).values({
+    ...row.pq, questionId: copyId, aliasOf: null, pinnedShared: false, number: row.c.number,
+    parentNumber: parentNumber(row.c.number), year: paper.year, session: paper.session, paperLabel: paper.label,
+    createdAt: now, updatedAt: now,
+  });
+  await tx.update(pastQuestionContribution).set({ questionId: copyId }).where(eq(pastQuestionContribution.id, row.c.id));
+  await transferEvidence(tx, copyId, await ownPaperEvidence(tx, id, paper), now);
+  await recomputeKeyStatusTx(tx, id, now, { clearMissingKey: true });
+  await recomputeKeyStatusTx(tx, copyId, now);
+  return true;
+}
+
+/** Callers hold the module lock. A claim belongs to a paper even when its question is now an alias. */
+async function applyPaperSharingTx(tx: Db, paper: PaperRow, on: boolean, now: Date): Promise<PaperSharingChange> {
+  const change = { merged: 0, split: 0 };
+  const claims = (await paperClaims(tx, paper)).filter(({ c }) => (c.sharedAt !== null) !== on);
+  if (!on && claims.length > 0) {
+    await lockKeyQuestionRowsTx(tx, claims.map(({ q }) => q.id));
+    await tx.update(pastQuestionContribution).set({ sharedAt: null }).where(inArray(pastQuestionContribution.id, claims.map(({ c }) => c.id)));
+  }
+  for (const claim of claims) {
+    // An earlier claim in this paper can have detached or moved an alias.
+    const [row] = await paperClaims(tx, paper, claim.c.id);
+    if (row === undefined) continue;
+    if (!on) {
+      if (await withdrawSharedClaim(tx, row, paper, now)) change.split += 1;
+      continue;
+    }
+    const [retired] = await tx.select({ id: retiredQuestion.questionId }).from(retiredQuestion)
+      .where(eq(retiredQuestion.questionId, row.pq.aliasOf ?? row.q.id));
+    if (retired !== undefined) continue;
+    await prepareForSharing(tx, row, paper, now);
+    const candidates = (row.pq.needsDiagram ? [] : await tx.select({ q: question, pq: pastQuestion, stem: questionStem.text }).from(pastQuestion)
+      .innerJoin(question, eq(question.id, pastQuestion.questionId))
+      .leftJoin(questionStem, eq(questionStem.id, pastQuestion.stemId))
+      .leftJoin(retiredQuestion, eq(retiredQuestion.questionId, question.id))
+      .where(and(
+        eq(pastQuestion.moduleId, paper.moduleId), eq(pastQuestion.fingerprint, row.pq.fingerprint),
+        eq(pastQuestion.sourceKind, "past_paper"), eq(question.source, "past_paper"),
+        isNotNull(pastQuestion.confirmedAt), isNull(pastQuestion.aliasOf), isNull(pastQuestion.scrubbedAt),
+        eq(pastQuestion.needsDiagram, false), isNull(retiredQuestion.questionId), ne(question.id, row.q.id), sharedPastQuestion,
+        sql`not exists (select 1 from ${pastQuestionContribution} where ${pastQuestionContribution.paperId} = ${paper.id}
+          and ${pastQuestionContribution.questionId} in ${questionFamily(sql`${question.id}`)}
+          and ${pastQuestionContribution.withdrawnAt} is null)`,
+      ))
+      .orderBy(asc(pastQuestion.confirmedAt), asc(question.id)));
+    // The fingerprint normalizes punctuation. Keep punctuation significant for maths, code and option IDs.
+    const comparableText = (text: string | null) => text?.replaceAll("\r\n", "\n").trim() ?? "";
+    const target = candidates.find((candidate) => compatibleKeys(row, candidate) &&
+      comparableText(candidate.q.prompt) === comparableText(row.q.prompt) && comparableText(candidate.stem) === comparableText(row.stem));
+    await tx.update(pastQuestionContribution).set({ sharedAt: now }).where(eq(pastQuestionContribution.id, row.c.id));
+    if (target === undefined) {
+      await touchSharedQuestion(tx, row.q.id, now);
+      await recomputeKeyStatusTx(tx, row.q.id, now, { clearMissingKey: true });
+    } else {
+      await mergeSharedClaim(tx, row, target.q.id, now);
+      change.merged += 1;
+    }
+  }
+  await dropUnusedStems(tx, paper.moduleId);
+  return change;
 }
 
 // ---------- deleting an upload ----------
 
 /**
  * Before a past-paper upload is deleted (D-21): drafts from it are removed, the student's claim on every confirmed
- * item from it is withdrawn, and items nobody else holds are scrubbed and retired. Key evidence from the file is
- * withdrawn separately (`withdrawKeyEvidence({ uploadId })`).
+ * item from it is withdrawn, and items nobody else holds are scrubbed and retired. The file and its linked mark
+ * schemes cease contributing evidence in the same transaction.
  */
 export async function releaseUploadItems(db: Db, userId: string, uploadId: string, now: Date): Promise<{ removed: number; withdrawn: number; scrubbed: number }> {
   return db.transaction(async (tx) => {
@@ -806,10 +1085,17 @@ export async function releaseUploadItems(db: Db, userId: string, uploadId: strin
       .from(pastQuestionContribution)
       .innerJoin(pastQuestion, eq(pastQuestion.questionId, pastQuestionContribution.questionId))
       .where(and(eq(pastQuestionContribution.uploadId, uploadId), eq(pastQuestionContribution.userId, userId), isNull(pastQuestionContribution.withdrawnAt)));
-    const moduleIds = new Set((await targets()).map((row) => row.moduleId));
+    const [paper] = await tx.select({ id: pastPaper.id, moduleId: pastPaper.moduleId }).from(pastPaper)
+      .where(and(eq(pastPaper.uploadId, uploadId), eq(pastPaper.userId, userId)));
+    const moduleIds = new Set(paper === undefined ? (await targets()).map((row) => row.moduleId) : [paper.moduleId]);
     await lockModuleRowsTx(tx, [...moduleIds]);
     const rows = (await targets()).filter((row) => moduleIds.has(row.moduleId));
     await lockKeyQuestionRowsTx(tx, rows.map((row) => row.questionId));
+    if (paper !== undefined) {
+      const schemes = await tx.select({ id: markSchemeLink.uploadId }).from(markSchemeLink).where(eq(markSchemeLink.paperId, paper.id));
+      for (const scheme of schemes) await withdrawKeyEvidence(tx, { uploadId: scheme.id }, now);
+    }
+    if (rows.length > 0 || paper !== undefined) await withdrawKeyEvidence(tx, { uploadId }, now);
     const drafts = rows.filter((r) => r.confirmedAt === null);
     const confirmed = rows.filter((r) => r.confirmedAt !== null);
     if (drafts.length > 0) await tx.delete(question).where(inArray(question.id, drafts.map((r) => r.questionId)));
@@ -845,6 +1131,7 @@ export interface PracticeItem {
   itemType: PastItemType;
   keyClass: KeyClass;
   keyStatus: KeyStatus | null;
+  keyVersion: number;
   number: string;
   marks: number | null;
   needsDiagram: boolean;
@@ -868,9 +1155,14 @@ export async function getPracticeItem(db: Db, userId: string, questionId: string
     .where(and(eq(pastQuestion.questionId, questionId), visibleTo(userId)));
   if (row === undefined) return null;
   const [mine] = await db
-    .select({ uploadId: pastQuestionContribution.uploadId })
+    .select({ uploadId: materialUpload.id, number: pastQuestionContribution.number, paperLabel: pastPaper.label, year: pastPaper.year })
     .from(pastQuestionContribution)
-    .where(and(eq(pastQuestionContribution.questionId, questionId), eq(pastQuestionContribution.userId, userId), isNull(pastQuestionContribution.withdrawnAt)));
+    .leftJoin(materialUpload, and(eq(materialUpload.id, pastQuestionContribution.uploadId), eq(materialUpload.userId, userId)))
+    .leftJoin(pastPaper, and(eq(pastPaper.id, pastQuestionContribution.paperId), eq(pastPaper.userId, userId)))
+    .where(and(sql`${pastQuestionContribution.questionId} in ${questionFamily(questionId)}`,
+      eq(pastQuestionContribution.userId, userId), isNull(pastQuestionContribution.withdrawnAt)))
+    .orderBy(asc(pastQuestionContribution.createdAt), asc(pastQuestionContribution.id))
+    .limit(1);
   return {
     questionId,
     question: toCoreQuestion(row.q, { keyClass: row.pq.keyClass, stem: row.stem }),
@@ -879,12 +1171,13 @@ export async function getPracticeItem(db: Db, userId: string, questionId: string
     itemType: row.pq.itemType,
     keyClass: row.pq.keyClass,
     keyStatus: row.q.keyStatus,
-    number: row.pq.number,
+    keyVersion: row.q.keyVersion,
+    number: mine?.number ?? row.pq.number,
     marks: row.pq.marks,
     needsDiagram: row.pq.needsDiagram,
-    diagramNote: row.pq.diagramNote,
-    paperLabel: row.pq.paperLabel,
-    year: row.pq.year,
+    diagramNote: mine?.uploadId != null ? row.pq.diagramNote : null,
+    paperLabel: row.pq.sourceKind === "past_paper" ? mine?.paperLabel ?? null : row.pq.paperLabel,
+    year: mine?.year ?? row.pq.year,
     uploadId: mine?.uploadId ?? null,
     ownPrompt: row.q.prompt,
     stem: row.stem,

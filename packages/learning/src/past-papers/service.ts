@@ -12,11 +12,13 @@ import {
   confirmPaper as confirmPaperRows,
   deletePaperItem,
   editPaperItem,
+  getModule,
   getPaperForUser,
   isEnrolledInModule,
   listModuleConceptNames,
   listPaperItems,
   listPapers as listPaperRows,
+  listSharedPaperItems,
   mergePaperItems,
   resetFailedPaper,
   splitPaperItem,
@@ -25,10 +27,12 @@ import {
   type ItemPatch,
   type PaperItemRow,
   type PaperListRow,
+  type PaperSharingChange,
 } from "@tutorio/db";
 import { fail, ok } from "../env";
 import type { LearningErrorCode, Result } from "../types";
 import { JOB_EXTRACT_PAPER, type PastPaperOptions } from "./env";
+import { setPaperSharing } from "./sharing";
 
 export type { ItemPatch } from "@tutorio/db";
 
@@ -56,6 +60,7 @@ export interface PastPaperSummary {
   session: string | null;
   semester: "first" | "second" | null;
   status: "awaiting_map" | "extracting" | "review" | "confirmed" | "failed";
+  shareRequested: boolean;
   itemCount: number;
   /** The reason to show a student when `status` is `failed`. */
   message: string | null;
@@ -88,6 +93,7 @@ export interface PaperItemView {
 }
 
 export interface PastPaperView extends PastPaperSummary {
+  sharingScope: { code: string; institution: string };
   items: PaperItemView[];
   /** The module's concepts, to tag an item with. */
   concepts: { id: string; name: string }[];
@@ -97,7 +103,7 @@ export interface ModuleItemView {
   practiceId: string;
   number: string;
   prompt: string;
-  paperId: string;
+  paperId?: string;
   paperLabel: string | null;
   year: number | null;
   keyStatus: KeyStatus | null;
@@ -112,9 +118,10 @@ export interface SplitInput {
 
 export interface PastPaperService {
   listPapers(userId: string, moduleId: string): Promise<Result<PastPaperSummary[]>>;
-  /** The student's confirmed items in the module, one per question, for the course page. */
+  /** Confirmed items the student can practise, one per question, for the course page. */
   listModuleItems(userId: string, moduleId: string): Promise<Result<ModuleItemView[]>>;
   getPaper(userId: string, paperId: string): Promise<Result<PastPaperView>>;
+  setPaperSharing(userId: string, paperId: string, on: boolean): Promise<Result<PaperSharingChange>>;
   editItem(userId: string, questionId: string, patch: ItemPatch): Promise<Result<null>>;
   splitItem(userId: string, questionId: string, at: SplitInput): Promise<Result<null>>;
   mergeItems(userId: string, questionIds: [string, string]): Promise<Result<null>>;
@@ -200,6 +207,7 @@ function summarise(p: PaperListRow, items: readonly PaperItemRow[]): PastPaperSu
     session: p.session,
     semester: p.semester,
     status: p.status,
+    shareRequested: p.shareRequested,
     itemCount: items.length > 0 ? items.length : p.itemCount,
     message: p.status === "failed" ? (PAPER_NOTE_MESSAGES[p.noteCode ?? ""] ?? PAPER_NOTE_MESSAGES["ai_unavailable"] ?? null) : null,
     createdAt: p.createdAt.toISOString(),
@@ -223,29 +231,31 @@ export function createPastPaperService(opts: PastPaperOptions): PastPaperService
     const papers = new Map((await listPaperRows(db, userId, moduleId)).map((p) => [p.id, p]));
     const names = new Map((await listModuleConceptNames(db, moduleId)).map((c) => [c.id, c.name]));
     const items = await listPaperItems(db, userId, { moduleId });
-    return ok(
-      items
-        .filter((i) => i.confirmed && !i.merged && i.paperId !== null)
-        .map((i) => {
-          const paper = papers.get(i.paperId ?? "");
-          return {
-            practiceId: i.practiceId,
-            number: i.number,
-            prompt: i.prompt,
-            paperId: i.paperId ?? "",
-            paperLabel: paper?.label ?? null,
-            year: paper?.year ?? null,
-            keyStatus: i.keyStatus,
-            concepts: i.conceptIds.flatMap((c) => (names.has(c) ? [names.get(c) ?? c] : [])),
-            needsDiagram: i.needsDiagram,
-          };
-        }),
-    );
+    const conceptNames = (ids: string[]) => ids.flatMap((id) => {
+      const name = names.get(id);
+      return name === undefined ? [] : [name];
+    });
+    const visible = new Map<string, ModuleItemView>();
+    for (const item of items) {
+      if (!item.confirmed || item.paperId === null || visible.has(item.practiceId)) continue;
+      const paper = papers.get(item.paperId);
+      visible.set(item.practiceId, {
+        practiceId: item.practiceId, number: item.number, prompt: item.prompt, paperId: item.paperId,
+        paperLabel: paper?.label ?? null, year: paper?.year ?? null, keyStatus: item.keyStatus,
+        concepts: conceptNames(item.conceptIds), needsDiagram: item.needsDiagram,
+      });
+    }
+    for (const { conceptIds, ...item } of await listSharedPaperItems(db, userId, moduleId)) {
+      if (!visible.has(item.practiceId)) visible.set(item.practiceId, { ...item, paperLabel: null, concepts: conceptNames(conceptIds) });
+    }
+    return ok([...visible.values()]);
   }
 
   async function getPaper(userId: string, paperId: string): Promise<Result<PastPaperView>> {
     const paper = await getPaperForUser(db, userId, paperId);
     if (paper === null) return fail("not_found", "paper not found");
+    const module = await getModule(db, paper.moduleId);
+    if (module === null) return fail("not_found", "paper not found");
     const row = (await listPaperRows(db, userId, paper.moduleId)).find((p) => p.id === paperId);
     if (row === undefined) return fail("not_found", "paper not found");
     const items = await listPaperItems(db, userId, { paperId });
@@ -253,6 +263,7 @@ export function createPastPaperService(opts: PastPaperOptions): PastPaperService
     const names = new Map(concepts.map((c) => [c.id, c.name]));
     return ok({
       ...summarise(row, items),
+      sharingScope: { code: module.code, institution: module.institution },
       items: items.map((i) => ({
         questionId: i.questionId,
         practiceId: i.practiceId,
@@ -328,5 +339,6 @@ export function createPastPaperService(opts: PastPaperOptions): PastPaperService
     return ok({ jobId: queued.id });
   }
 
-  return { listPapers, listModuleItems, getPaper, editItem, splitItem, mergeItems, deleteItem, confirmPaper, retryExtraction };
+  return { listPapers, listModuleItems, getPaper, setPaperSharing: (userId, paperId, on) => setPaperSharing(opts, userId, paperId, on),
+    editItem, splitItem, mergeItems, deleteItem, confirmPaper, retryExtraction };
 }

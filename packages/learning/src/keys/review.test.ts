@@ -2,8 +2,9 @@ import { expect, test } from "bun:test";
 import { recursionCurriculum } from "@tutorio/content";
 import type { Reviewer } from "@tutorio/core";
 import {
-  addKeyEvidence, canSeeQuestion, getKeyReviewItem, grantTeacherRole, listKeyEvidence, listRetiredQuestionIds, listTeacherGrants, module, moduleEnrolment,
-  pastQuestion, pastQuestionContribution, question, releaseUploadItems, revokeTeacherRole, seedCurriculum, submitQuestionReport, withdrawKeyEvidence,
+  addKeyEvidence, canSeeQuestion, getKeyReviewItem, getPracticeItem, grantTeacherRole, listKeyEvidence, listPaperItems, listRetiredQuestionIds,
+  listTeacherGrants, module, moduleEnrolment, pastQuestion, pastQuestionContribution, question, releaseUploadItems, revokeTeacherRole,
+  seedCurriculum, setPaperSharing, submitQuestionReport, withdrawKeyEvidence,
 } from "@tutorio/db";
 import { eq, inArray, sql } from "drizzle-orm";
 import { decideKey } from "./review";
@@ -75,6 +76,28 @@ test("pins only already shared past-paper items and removes a pin when an admin 
   expect((await getKeyReviewItem(f.db, "shared"))?.pinnedShared).toBe(false);
   expect(await decideKey(f, teacher, "shared", pinnedVerify)).toEqual({ ok: true, value: { status: "disputed" } });
   expect((await getKeyReviewItem(f.db, "shared"))?.pinnedShared).toBe(false);
+});
+
+test("a reviewer-held key keeps a shared question available after its last paper opts out", async () => {
+  const f = await fixture();
+  await addItem(f.db, "pinned");
+  await f.db.insert(moduleEnrolment).values({ id: "bob-m1", userId: "bob", moduleId: "m1" });
+  await addKeyEvidence(f.db, {
+    questionId: "pinned", source: "mark_scheme", verdict: "proposes",
+    value: { kind: "answer", answer: "3" }, uploadId: "up-paper",
+  }, f.now());
+  await setPaperSharing(f.db, "alice", "paper-1", true, f.now());
+  expect(await decideKey(f, admin, "pinned", { ...verify, holdsMarkScheme: true }))
+    .toEqual({ ok: true, value: { status: "verified" } });
+  expect(await setPaperSharing(f.db, "alice", "paper-1", false, f.now())).toEqual({ merged: 0, split: 1 });
+  const [privateItem] = await listPaperItems(f.db, "alice", { paperId: "paper-1" });
+  if (privateItem === undefined) throw new Error("The paper is missing the private copy");
+  expect(privateItem.practiceId).not.toBe("pinned");
+  expect(await getPracticeItem(f.db, "bob", "pinned")).toMatchObject({ keyStatus: "verified", question: { expected_answer: "6" } });
+  expect(await getPracticeItem(f.db, "bob", privateItem.practiceId)).toBeNull();
+  expect(await getPracticeItem(f.db, "alice", privateItem.practiceId)).toMatchObject({ keyStatus: "proposed", question: { expected_answer: "3" } });
+  expect(await decideKey(f, admin, "pinned", { kind: "clear" })).toEqual({ ok: true, value: { status: "unkeyed" } });
+  expect(await getPracticeItem(f.db, "bob", "pinned")).toBeNull();
 });
 
 test("checks live role and scope and validates the key format on every decision", async () => {

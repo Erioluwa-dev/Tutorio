@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { addKeyEvidence, getMarkSchemeLink, job, listKeyEvidence, materialChunk, materialUpload, pastPaper, type JobRow } from "@tutorio/db";
+import {
+  addKeyEvidence, getMarkSchemeLink, getPracticeItem, job, listKeyEvidence, listPaperItems, materialChunk,
+  materialUpload, moduleEnrolment, pastPaper, pastQuestion, pastQuestionContribution, setPaperSharing, type JobRow,
+} from "@tutorio/db";
 import { eq } from "drizzle-orm";
 import type { MaterialView } from "../materials/service";
 import { KEY_ROLES } from "./agents";
@@ -83,6 +86,50 @@ describe("linking a mark scheme to a paper (D-22)", () => {
 });
 
 describe("matching a mark scheme", () => {
+  test("a match in flight follows the owner's paper when its shared claim becomes private", async () => {
+    const f = await setup();
+    await addItem(f.db, "bob-copy", { prompt: "What is the capital of the item q2?" });
+    await f.db.insert(moduleEnrolment).values({ id: "alice-m1", userId: "alice", moduleId: "m1" });
+    await f.db.insert(materialUpload).values({
+      id: "up-bob", userId: "bob", moduleId: "m1", kind: "past_paper", fileName: "bob.pdf",
+      mimeType: "application/pdf", sizeBytes: 1, storageKey: "kb", status: "ready",
+    });
+    await f.db.insert(pastPaper).values({ id: "paper-bob", uploadId: "up-bob", userId: "bob", moduleId: "m1", status: "confirmed" });
+    await f.db.update(pastQuestion).set({ fingerprint: "fp-q2" }).where(eq(pastQuestion.questionId, "bob-copy"));
+    await f.db.update(pastQuestionContribution).set({ userId: "bob", paperId: "paper-bob", uploadId: "up-bob" })
+      .where(eq(pastQuestionContribution.questionId, "bob-copy"));
+    await setPaperSharing(f.db, "alice", "paper-1", true, f.now());
+    expect(await setPaperSharing(f.db, "bob", "paper-bob", true, f.now())).toEqual({ merged: 1, split: 0 });
+
+    let started = () => {};
+    let finish = () => {};
+    const inModel = new Promise<void>((resolve) => { started = resolve; });
+    const runModel = new Promise<void>((resolve) => { finish = resolve; });
+    const gw = createKeyGateway();
+    const original = gw.gateway.call;
+    gw.gateway.call = async (input) => {
+      started();
+      await runModel;
+      return original(input);
+    };
+    gw.script(KEY_ROLES.markSchemeExtract, { out: contractOf({ items: [{ number: "2a", answer: "42", marking_points: [] }] }), provider: "gemini" });
+    const deps = makeDeps(f, gw);
+    expect((await linkMarkScheme(deps, "alice", "up-ms", "paper-1")).ok).toBe(true);
+    const matching = matchMarkScheme(deps, "up-ms");
+    await inModel;
+    try {
+      expect(await setPaperSharing(f.db, "alice", "paper-1", false, f.now())).toEqual({ merged: 0, split: 1 });
+    } finally {
+      finish();
+    }
+    expect(await matching).toEqual({ status: "matched", matched: 1, unmatched: [] });
+    const copy = (await listPaperItems(f.db, "alice", { paperId: "paper-1" })).find(({ number }) => number === "2a");
+    if (copy === undefined) throw new Error("The paper is missing the withdrawn question");
+    expect(copy.practiceId).not.toBe("q2");
+    expect((await getPracticeItem(f.db, "alice", copy.practiceId))?.question.expected_answer).toBe("42");
+    expect((await getPracticeItem(f.db, "bob", "q2"))?.question.expected_answer).toBeUndefined();
+  });
+
   test("matched items get mark_scheme evidence; a wrong MCQ letter, too many points and unknown numbers are unmatched", async () => {
     const f = await setup();
     const gw = createKeyGateway();

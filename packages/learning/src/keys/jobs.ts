@@ -33,7 +33,7 @@ export function createKeyJobHandlers(deps: KeyDeps): Record<string, JobHandler> 
       case "failed": {
         // The link stays pending while attempts remain; the last failed attempt marks it failed.
         if (job.attempts >= job.maxAttempts) {
-          await finishMarkSchemeLink(deps.db, uploadId, { status: "failed", matched: 0, unmatched: [] });
+          await finishMarkSchemeLink(deps.db, uploadId, { status: "failed", matched: 0, unmatched: [] }, m.link);
         }
         return { ok: false, code: m.reason, retry: true, ...(m.reason === "budget" && { retryInMs: msToNextUtcDay(deps.now()) }) };
       }

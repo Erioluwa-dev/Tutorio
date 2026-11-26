@@ -9,11 +9,13 @@ import {
 } from "@tutorio/core";
 import {
   addKeyEvidence,
+  addKeyEvidenceTx,
   addKeyTokens,
   firstActiveContributor,
   getKeyItem,
   getKeyJobState,
   listConceptNotePassages,
+  lockModuleRowsTx,
   listKeyEvidence,
   recordKeyRun,
   reserveKeyCall,
@@ -256,8 +258,15 @@ interface RunCtx {
 const ref = (item: KeyItem): string => `question:${item.questionId}`;
 
 async function write(ctx: RunCtx, input: Omit<Parameters<typeof addKeyEvidence>[1], "questionId">): Promise<void> {
-  await addKeyEvidence(ctx.deps.db, { questionId: ctx.item.questionId, ...input }, ctx.deps.now());
-  ctx.evidence += 1;
+  const saved = await ctx.deps.db.transaction(async (tx) => {
+    await lockModuleRowsTx(tx, [ctx.item.moduleId]);
+    const current = await getKeyItem(tx, ctx.item.questionId);
+    if (current === null || current.scrubbed || current.aliasOf !== null || current.shared !== ctx.item.shared ||
+      current.updatedAt.getTime() !== ctx.item.updatedAt.getTime()) return false;
+    await addKeyEvidenceTx(tx, { questionId: ctx.item.questionId, ...input }, ctx.deps.now());
+    return true;
+  });
+  if (saved) ctx.evidence += 1;
 }
 
 /** A solve's answer in stored form, or null when it cannot be a key (empty, too long, or not one of the options). */
@@ -298,7 +307,9 @@ async function solve(ctx: RunCtx, tier: "verifier" | "standard", avoid: readonly
 
 /** The AI key reviewer on one key; up to 3 passages of the contributor's notes on the item's concepts, fenced. */
 async function review(ctx: RunCtx, key: KeyValue): Promise<boolean> {
-  const notes = await listConceptNotePassages(ctx.deps.db, { userId: ctx.userId, moduleId: ctx.item.moduleId, conceptIds: ctx.item.conceptIds, limit: ctx.w.limits.notesPassages });
+  const notes = ctx.item.shared ? [] : await listConceptNotePassages(ctx.deps.db, {
+    userId: ctx.userId, moduleId: ctx.item.moduleId, conceptIds: ctx.item.conceptIds, limit: ctx.w.limits.notesPassages,
+  });
   const res = await budgetedCall(ctx.w, {
     tier: "reasoning",
     role: KEY_ROLES.reviewer,
@@ -490,8 +501,13 @@ export async function resolveQuestionKey(deps: KeyDeps, questionId: string): Pro
   const userId = item === null ? null : await firstActiveContributor(db, questionId);
   const reason = notEligible(item) ?? (userId === null ? "no_contributor" : null);
   if (item === null) return { calls: 0, evidence: 0, outcome: "skipped" };
+  const recordRun = (input: Parameters<typeof recordKeyRun>[2]) => db.transaction(async (tx) => {
+    await lockModuleRowsTx(tx, [item.moduleId]);
+    const current = await getKeyItem(tx, questionId);
+    if (current !== null && current.updatedAt.getTime() === item.updatedAt.getTime()) await recordKeyRun(tx, questionId, input);
+  });
   if (reason !== null || userId === null) {
-    await recordKeyRun(db, questionId, { now: deps.now(), outcome: `skipped:${reason ?? "no_contributor"}`, countRun: false, nextEligibleAt: new Date(deps.now().getTime() + limits.windowMs) });
+    await recordRun({ now: deps.now(), outcome: `skipped:${reason ?? "no_contributor"}`, countRun: false, nextEligibleAt: new Date(deps.now().getTime() + limits.windowMs) });
     return { calls: 0, evidence: 0, outcome: "skipped" };
   }
 
@@ -520,15 +536,15 @@ export async function resolveQuestionKey(deps: KeyDeps, questionId: string): Pro
   // A per-run cap is not the module's budget: the run simply stops and the next one carries on.
   const moduleSpent = w.budget && w.scope.spend !== undefined && w.scope.spend.calls < w.scope.spend.maxCalls && w.scope.spend.tokens < w.scope.spend.maxTokens;
   if (moduleSpent) {
-    await recordKeyRun(db, questionId, { now, outcome: "budget", countRun: w.calls > 0, nextEligibleAt: nextUtcDay(now) });
+    await recordRun({ now, outcome: "budget", countRun: w.calls > 0, nextEligibleAt: nextUtcDay(now) });
     return { calls: w.calls, evidence: ctx.evidence, outcome: "budget" };
   }
   if (skip !== null && w.calls === 0 && !w.failed) {
-    await recordKeyRun(db, questionId, { now, outcome: `skipped:${skip}`, countRun: false, nextEligibleAt: new Date(now.getTime() + limits.windowMs) });
+    await recordRun({ now, outcome: `skipped:${skip}`, countRun: false, nextEligibleAt: new Date(now.getTime() + limits.windowMs) });
     return { calls: 0, evidence: 0, outcome: "skipped" };
   }
   const runs = ((await getKeyJobState(db, questionId))?.runs ?? 0) + 1;
   const wait = runs >= limits.runsPerWindow ? limits.windowMs : backoffFor(runs);
-  await recordKeyRun(db, questionId, { now, outcome: w.failed ? "failed" : "done", countRun: true, nextEligibleAt: new Date(now.getTime() + wait) });
+  await recordRun({ now, outcome: w.failed ? "failed" : "done", countRun: true, nextEligibleAt: new Date(now.getTime() + wait) });
   return { calls: w.calls, evidence: ctx.evidence, outcome: "done" };
 }

@@ -3,6 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { getAuth, getPastPapers } from "@/lib/server";
 import { BackButton } from "../../../../_components/row-icons";
 import { AutoRefresh, ConfirmPaperButton, RetryButton, ReviewItemCard } from "../_backend/review";
+import { ShareToggle } from "../_backend/share-toggle";
 
 export const dynamic = "force-dynamic";
 
@@ -23,6 +24,7 @@ export default async function PaperPage({ params }: { params: Promise<{ moduleId
     <div className="module-page">
       <BackButton href={`/semester/${moduleId}`} label="Back to the course" />
       <h1>{title}</h1>
+      <ShareToggle moduleId={moduleId} paperId={paperId} code={paper.sharingScope.code} institution={paper.sharingScope.institution} on={paper.shareRequested} />
       <AutoRefresh active={reading} />
       {paper.status === "awaiting_map" && <p role="status">This paper will be read as soon as the course map is built.</p>}
       {paper.status === "extracting" && <p role="status">We&apos;re reading this paper. This takes a minute or two.</p>}
@@ -38,7 +40,7 @@ export default async function PaperPage({ params }: { params: Promise<{ moduleId
         <>
           <h2>Check the split</h2>
           <p>
-            We found {paper.items.length} questions. Fix anything that looks wrong, then confirm. Nothing is practised or checked until you confirm, and they stay private to you.
+            We found {paper.items.length} questions. Fix anything that looks wrong, then confirm. Practice and answer checks start after confirmation.
           </p>
         </>
       )}

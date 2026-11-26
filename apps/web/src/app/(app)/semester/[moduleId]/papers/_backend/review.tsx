@@ -154,7 +154,7 @@ export function ReviewItemCard({
       </h3>
       <p>
         <KeyStatusBadge status={item.keyStatus} />
-        {item.merged && <span className="muted"> · You already had this question; it is kept once.</span>}
+        {item.merged && <span className="muted"> · Matched to an existing question.</span>}
         {item.needsTag && <span role="status"> · Needs a topic</span>}
         {item.needsDiagram && <span className="muted"> · Needs a diagram{item.diagramNote === null ? "" : `: ${item.diagramNote}`}</span>}
       </p>
@@ -169,13 +169,11 @@ export function ReviewItemCard({
           ))}
         </ul>
       )}
-      {item.confirmed ? (
-        !item.merged && (
-          <a className="btn btn-secondary btn-sm" href={`/semester/${moduleId}/papers/practice/${item.practiceId}`}>
-            Practise
-          </a>
-        )
-      ) : null}
+      {item.confirmed && (
+        <a className="btn btn-secondary btn-sm" href={`/semester/${moduleId}/papers/practice/${item.practiceId}`}>
+          Practise
+        </a>
+      )}
       {!item.merged && (
         <details>
           <summary className="btn btn-quiet btn-sm">Edit</summary>

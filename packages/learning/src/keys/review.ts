@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { canClear, canRetire, type KeyStatus, type KeyValue, type Reviewer } from "@tutorio/core";
 import {
   addKeyEvidenceTx,
@@ -10,6 +10,7 @@ import {
   lockPastQuestionModule,
   lockQuestionForReview,
   pastQuestion,
+  questionFamily,
   questionKeyEvidence,
   questionReport,
   retireQuestionTx,
@@ -107,7 +108,7 @@ export async function decideKey(
     }
 
     await tx.update(questionReport).set({ status: "reviewed", reviewer: auditor, reviewedAt: now })
-      .where(and(eq(questionReport.questionId, questionId), eq(questionReport.status, "open"), eq(questionReport.reason, "wrong_answer")));
+      .where(and(sql`${questionReport.questionId} in ${questionFamily(questionId)}`, eq(questionReport.status, "open"), eq(questionReport.reason, "wrong_answer")));
     const { evidenceId, resolution } = await addKeyEvidenceTx(tx, {
       questionId,
       source: "human",

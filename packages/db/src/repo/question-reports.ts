@@ -2,8 +2,9 @@ import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import type { QuestionFlag } from "@tutorio/core";
 import type { Db } from "../client";
 import { attempt, learningSession, question, questionFlag, questionReport, retiredQuestion, user } from "../schema";
+import { pastQuestion } from "../schema/past-questions";
 import { newId } from "./ids";
-import { afterLastHumanDecision, lockPastQuestionModule, recomputeKeyStatusTx } from "./keys";
+import { afterLastHumanDecision, canonicalQuestionId, lockPastQuestionModule, questionFamily, recomputeKeyStatusTx } from "./keys";
 
 export type ReportReason = (typeof questionReport.$inferInsert)["reason"];
 export type ReviewDecision = "reviewed" | "dismissed";
@@ -41,28 +42,31 @@ export async function submitQuestionReport(
         .where(and(eq(learningSession.id, input.sessionId), eq(learningSession.userId, userId)));
       if (session === undefined) return "not_found";
     }
-    if (!(await lockQuestionForReview(tx, input.questionId))) return "not_found";
+    await lockPastQuestionModule(tx, input.questionId);
+    const questionId = await canonicalQuestionId(tx, input.questionId);
+    if (!(await lockQuestionForReview(tx, questionId))) return "not_found";
     const [existing] = await tx
       .select({ id: questionReport.id })
       .from(questionReport)
-      .where(and(eq(questionReport.userId, userId), eq(questionReport.questionId, input.questionId), eq(questionReport.status, "open")));
+      .where(and(eq(questionReport.userId, userId), sql`${questionReport.questionId} in ${questionFamily(questionId)}`,
+        eq(questionReport.status, "open")));
     if (existing !== undefined) return "duplicate";
     const [recent] = await tx
       .select({ n: sql<number>`count(*)::int` })
       .from(questionReport)
       .where(and(eq(questionReport.userId, userId), gt(questionReport.createdAt, limit.since)));
     if ((recent?.n ?? 0) >= limit.perDay) return "limit";
-    const createdAt = input.reason === "wrong_answer" ? await afterLastHumanDecision(tx, input.questionId, now) : now;
+    const createdAt = input.reason === "wrong_answer" ? await afterLastHumanDecision(tx, questionId, now) : now;
     await tx.insert(questionReport).values({
       id: newId(),
       userId,
-      questionId: input.questionId,
+      questionId,
       sessionId: input.sessionId,
       reason: input.reason,
       note: input.note,
       createdAt,
     });
-    if (input.reason === "wrong_answer") await recomputeKeyStatusTx(tx, input.questionId, createdAt);
+    if (input.reason === "wrong_answer") await recomputeKeyStatusTx(tx, questionId, createdAt);
     return "created";
   });
 }
@@ -82,15 +86,17 @@ const MAX_NOTES = 5;
 
 /** Questions with open reports, most-reported first. */
 export async function listReportedQuestions(db: Db, limit = 50): Promise<ReportedQuestion[]> {
+  const effectiveId = sql<string>`coalesce(${pastQuestion.aliasOf}, ${questionReport.questionId})`;
   const grouped = await db
     .select({
-      questionId: questionReport.questionId,
+      questionId: effectiveId,
       reports: sql<number>`count(*)::int`,
       firstAt: sql<Date>`min(${questionReport.createdAt})`,
     })
     .from(questionReport)
+    .leftJoin(pastQuestion, eq(pastQuestion.questionId, questionReport.questionId))
     .where(eq(questionReport.status, "open"))
-    .groupBy(questionReport.questionId)
+    .groupBy(effectiveId)
     .orderBy(desc(sql`count(*)`), asc(sql`min(${questionReport.createdAt})`))
     .limit(limit);
   if (grouped.length === 0) return [];
@@ -98,9 +104,10 @@ export async function listReportedQuestions(db: Db, limit = 50): Promise<Reporte
   const [questions, rows] = await Promise.all([
     db.select({ id: question.id, prompt: question.prompt, expectedAnswer: question.expectedAnswer }).from(question).where(inArray(question.id, ids)),
     db
-      .select({ questionId: questionReport.questionId, reason: questionReport.reason, note: questionReport.note, createdAt: questionReport.createdAt })
+      .select({ questionId: effectiveId, reason: questionReport.reason, note: questionReport.note, createdAt: questionReport.createdAt })
       .from(questionReport)
-      .where(and(eq(questionReport.status, "open"), inArray(questionReport.questionId, ids)))
+      .leftJoin(pastQuestion, eq(pastQuestion.questionId, questionReport.questionId))
+      .where(and(eq(questionReport.status, "open"), inArray(effectiveId, ids)))
       .orderBy(desc(questionReport.createdAt)),
   ]);
   return grouped.map((g) => {
@@ -127,13 +134,15 @@ export async function listReportedQuestions(db: Db, limit = 50): Promise<Reporte
  */
 export async function decideQuestionReports(db: Db, questionId: string, status: ReviewDecision, reviewer: string, now: Date): Promise<number> {
   return db.transaction(async (tx) => {
-    if (!(await lockQuestionForReview(tx, questionId))) return 0;
+    await lockPastQuestionModule(tx, questionId);
+    const target = await canonicalQuestionId(tx, questionId);
+    if (!(await lockQuestionForReview(tx, target))) return 0;
     const rows = await tx
       .update(questionReport)
       .set({ status, reviewer, reviewedAt: now })
-      .where(and(eq(questionReport.questionId, questionId), eq(questionReport.status, "open")))
+      .where(and(sql`${questionReport.questionId} in ${questionFamily(target)}`, eq(questionReport.status, "open")))
       .returning({ id: questionReport.id, reason: questionReport.reason });
-    if (rows.some((r) => r.reason === "wrong_answer")) await recomputeKeyStatusTx(tx, questionId, now);
+    if (rows.some((r) => r.reason === "wrong_answer")) await recomputeKeyStatusTx(tx, target, now);
     return rows.length;
   });
 }
@@ -252,7 +261,7 @@ export async function retireQuestionTx(tx: Db, questionId: string, reviewer: str
   const closed = await tx
     .update(questionReport)
     .set({ status: "reviewed", reviewer, reviewedAt: now })
-    .where(and(eq(questionReport.questionId, questionId), eq(questionReport.status, "open")))
+    .where(and(sql`${questionReport.questionId} in ${questionFamily(questionId)}`, eq(questionReport.status, "open")))
     .returning({ reason: questionReport.reason });
   if (closed.some((r) => r.reason === "wrong_answer")) await recomputeKeyStatusTx(tx, questionId, now);
   await tx
