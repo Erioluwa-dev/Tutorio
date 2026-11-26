@@ -996,7 +996,7 @@
       "depends_on": [
         "E-004"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Prerequisites across modules"
     },
     {

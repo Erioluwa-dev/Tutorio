@@ -67,6 +67,8 @@ Recorded here; the Architect copies them into `02_SYSTEM_ARCHITECTURE.md` at mer
 
 > **Architect update after E-012:** grounded concept notes are stored per course, with a legacy read path for version-1 notes. Saved notes and sheets keep their prose when an upload is deleted, remove affected citations, and offer a rebuild. Migration 0023 also tracks reservations so notes and sheets share a daily allowance and a slow build cannot replace newer saved work.
 
+> **Architect update after E-019:** the learning session keeps its current course while a cross-module offer is open. The destination is checked again before launch, and Today prioritizes the offer while the link still exists and mastery is weak. Link jobs get at most two claims per map version, with one model call per claim and recorded token use carried forward.
+
 ## 3. Shared contracts
 
 Defined once, by the owning task, and used unchanged by the others. Signatures are the contract; builders may add private helpers but not change these without the Architect.
