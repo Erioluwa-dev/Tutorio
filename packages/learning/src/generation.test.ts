@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { agentRun, loadCurriculum, questionTemplate, user, type Db } from "@tutorio/db";
+import { agentRun, loadCurriculum, module, pastQuestion, pastQuestionContribution, question, questionTemplate, user, type Db } from "@tutorio/db";
 import { createTestDb } from "@tutorio/db/testing";
 import type { GenerationLimits } from "./generation";
 import type { CodeRunner, RunResult } from "./sandbox";
@@ -7,13 +7,19 @@ import { createLearningService } from "./index";
 import { agentOutput, createFakeGateway } from "./test-support";
 import type { Result, SessionView, StartTopicCourseInput } from "./types";
 
-async function harness(generation: Partial<GenerationLimits> = {}, codeRunner: CodeRunner | null = null) {
+async function harness(generation: Partial<GenerationLimits> = {}, codeRunner: CodeRunner | null = null, beforeCall?: (role: string) => Promise<void>) {
   const db: Db = await createTestDb();
   for (const id of ["alice", "bob"]) await db.insert(user).values({ id, name: id, email: `${id}@example.com` });
   let tick = Date.parse("2026-01-01T00:00:00Z");
   const now = (): Date => new Date((tick += 1000));
   const fake = createFakeGateway();
-  const svc = createLearningService({ db, gateway: fake.gateway, now, generation, codeRunner });
+  const gateway: typeof fake.gateway = beforeCall === undefined ? fake.gateway : {
+    async call(input) {
+      await beforeCall(input.role);
+      return fake.gateway.call(input);
+    },
+  };
+  const svc = createLearningService({ db, gateway, now, generation, codeRunner });
   return { db, fake, svc };
 }
 
@@ -324,6 +330,43 @@ describe("topping up a generated concept (G-008)", () => {
     const view = expectOk(await h.svc.continue("alice", sessionId));
     expect(view.kind).toBe("mastery_summary");
     if (view.kind === "mastery_summary") expect(view.bankExhausted).toBe(true);
+    expect(h.fake.callsFor("examiner")).toHaveLength(3);
+  });
+
+  test("a top-up reload includes a verified past question confirmed while generation was running", async () => {
+    let confirmDuringTopUp: (() => Promise<void>) | undefined;
+    const h = await harness({}, null, async (role) => {
+      if (role !== "examiner" || confirmDuringTopUp === undefined) return;
+      const confirm = confirmDuringTopUp;
+      confirmDuringTopUp = undefined;
+      await confirm();
+    });
+    const { sessionId, practice, slug } = await leanCourseInPractice(h);
+    const stored = await loadCurriculum(h.db, slug);
+    if (stored === null) throw new Error("expected generated curriculum");
+    const conceptId = stored.concepts.at(-1)?.id;
+    if (conceptId === undefined) throw new Error("expected target concept");
+    await h.db.insert(module).values({ id: "module-top-up", institution: "UNILAG", programme: "CS", level: 100, semester: "first", code: "CSC101", title: "Programming", topics: [], domain: "computing" });
+    await h.db.insert(question).values({
+      id: "a-past-top-up", curriculumId: stored.id, conceptIds: [conceptId], variantGroup: "past-top-up",
+      difficulty: 2, answerType: "exact_value", prompt: "What is 2 + 2?", expectedAnswer: "4", isTransfer: false,
+      source: "past_paper", keyStatus: "verified", position: 99,
+    });
+    await h.db.insert(pastQuestion).values({
+      questionId: "a-past-top-up", moduleId: "module-top-up", sourceKind: "past_paper", itemType: "exact_value",
+      keyClass: "computable", number: "1", fingerprint: "past-top-up", simhash: "0", numberTokens: "2",
+    });
+    await h.db.insert(pastQuestionContribution).values({ id: "top-up-claim", questionId: "a-past-top-up", userId: "alice", number: "1" });
+    expectOk(await h.svc.submitAnswer("alice", sessionId, { questionId: practice.question.id, response: "wrong", selfReportedConfidence: "low" }));
+    expectOk(await h.svc.continue("alice", sessionId));
+    confirmDuringTopUp = async () => {
+      await h.db.update(pastQuestion).set({ confirmedAt: new Date("2026-01-01") });
+    };
+    h.fake.script("examiner", examine([keyed("What is 3 + 3?", "6"), keyed("What is 3 + 4?", "7")]));
+    h.fake.script("solver", solve(["6", "7"]));
+    const retry = expectOk(await h.svc.continue("alice", sessionId));
+    if (retry.kind !== "practice_question") throw new Error(`expected a retry question, got ${retry.kind}`);
+    expect(retry.question.id).toBe("a-past-top-up");
     expect(h.fake.callsFor("examiner")).toHaveLength(3);
   });
 });

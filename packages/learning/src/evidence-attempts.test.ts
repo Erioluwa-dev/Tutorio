@@ -230,8 +230,11 @@ describe("reports and sessions see visible past items (E-006)", () => {
     const sessionId = expectOk(await svc.startSession("alice", { courseId, targetConceptId: CONCEPT }));
     const served: string[] = [];
     let view: SessionView = expectOk(await svc.getView("alice", sessionId));
+    expect(view.kind).toBe("diagnostic_question");
+    const diagnostic: string[] = [];
     for (let guard = 0; guard < 20 && view.kind !== "completed" && view.kind !== "mastery_summary"; guard++) {
       if (view.kind === "practice_question" || view.kind === "diagnostic_question") {
+        if (view.kind === "diagnostic_question") diagnostic.push(view.question.id);
         served.push(view.question.id);
         view = expectOk(await svc.submitAnswer("alice", sessionId, { questionId: view.question.id, response: "-1", selfReportedConfidence: "high" }));
       } else {
@@ -240,6 +243,7 @@ describe("reports and sessions see visible past items (E-006)", () => {
         view = next.value;
       }
     }
+    expect(diagnostic).toEqual(["alice-own", "bob-shared"]);
     expect(served.length).toBeGreaterThan(0);
     for (const id of served) expect(["alice-own", "bob-shared", "bob-transfer"]).toContain(id);
     expect(served).not.toContain("bob-private");

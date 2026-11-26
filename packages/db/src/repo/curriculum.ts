@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, max, notInArray } from "drizzle-orm";
+import { and, asc, eq, inArray, max, notInArray, sql } from "drizzle-orm";
 import type { Concept, Curriculum, MisconceptionType, Question } from "@tutorio/core";
 import type { Db } from "../client";
 import { concept, conceptPrerequisite, curriculum, curriculumAlias, misconceptionType, question, questionTemplate, retiredQuestion } from "../schema";
@@ -111,7 +111,17 @@ async function writeContent(tx: Db, c: Curriculum): Promise<void> {
   // Upsert in place so content edits keep question ids that student attempts reference.
   for (const [position, q] of c.questions.entries()) {
     const row = questionRow(c.id, q, position);
-    await tx.insert(question).values({ id: q.id, ...row }).onConflictDoUpdate({ target: question.id, set: row });
+    // Use the current row under the upsert lock, including a verification committed while the seed was running.
+    const humanVerified = sql`${question.source} = 'authored' and ${question.keyStatus} = 'verified' and ${question.keyRule} = 'human.verify'`;
+    await tx.insert(question).values({ id: q.id, ...row }).onConflictDoUpdate({
+      target: question.id,
+      set: {
+        ...row,
+        expectedAnswer: sql`case when ${humanVerified} then ${question.expectedAnswer} else excluded.expected_answer end`,
+        rubric: sql`case when ${humanVerified} then ${question.rubric} else excluded.rubric end`,
+        grading: sql`case when ${humanVerified} then ${question.grading} else excluded.grading end`,
+      },
+    });
   }
 
   // Removed content is deleted last. Student rows reference it without cascade, so removing

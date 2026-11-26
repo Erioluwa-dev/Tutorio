@@ -232,11 +232,17 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     if (course === null) return fail("not_found", "course not found");
     const shared = await env.curriculum(course.curriculumSlug);
     if (shared === null) return fail("curriculum_not_found", "curriculum not found");
-    // This student's copy: the shared curriculum plus the past and assignment items they can see whose key counts
+    // This student's copy: the shared curriculum plus visible past-paper items whose key counts
     // (E-006, D-14). Merged per request, never into the shared cache, so other students' private items never appear.
-    const extras = await listVisibleExtraQuestions(db, userId, shared.id, { countingOnly: true, includeAssignments: false });
-    const curriculum = extras.length === 0 ? shared : { ...shared, questions: [...shared.questions, ...extras] };
+    const curriculum = await withVisiblePastQuestions(userId, shared);
     return ok({ userId, stored, ext: readExt(stored.state), curriculum, retiredTemplateIds: new Set(await listExcludedIds(db)) });
+  }
+
+  async function withVisiblePastQuestions(userId: string, shared: Curriculum): Promise<Curriculum> {
+    const extras = await listVisibleExtraQuestions(db, userId, shared.id, { countingOnly: true, includeAssignments: false });
+    if (extras.length === 0) return shared;
+    const ids = new Set(shared.questions.map((q) => q.id));
+    return { ...shared, questions: [...shared.questions, ...extras.filter((q) => !ids.has(q.id))] };
   }
 
   /** Runs `produce` and the version-checked state write in one transaction; a stale version rolls everything back. */
@@ -359,7 +365,9 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     if (q !== null || ctx.curriculum.status !== "generated") return q;
     if ((await topUpConcept(env, scope, ctx.curriculum, conceptId)) === 0) return null;
     const fresh = await env.curriculum(ctx.curriculum.slug);
-    return fresh === null ? null : pickQuestion(fresh, conceptId, purpose, seen, ctx.retiredTemplateIds, target);
+    if (fresh === null) return null;
+    const learnerCurriculum = await withVisiblePastQuestions(scope.userId, fresh);
+    return pickQuestion(learnerCurriculum, conceptId, purpose, seen, ctx.retiredTemplateIds, target);
   }
 
   /**
@@ -507,7 +515,8 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     const seen = await seenQuestions(db, userId);
     const order = [target, ...(conceptOf(curriculum, target)?.prerequisite_concept_ids ?? [])];
     const retired = await listExcludedIds(db);
-    const items = selectDiagnostic({ curriculum, conceptId: target, seenQuestionIds: seen.ids, excludedTemplateIds: retired })
+    const learnerCurriculum = await withVisiblePastQuestions(userId, curriculum);
+    const items = selectDiagnostic({ curriculum: learnerCurriculum, conceptId: target, seenQuestionIds: seen.ids, excludedTemplateIds: retired })
       .filter((q) => q.answer_type !== "free_text")
       .map((q) => ({ questionId: q.id, conceptId: order.find((id) => q.concept_ids.includes(id)) ?? target }));
 
