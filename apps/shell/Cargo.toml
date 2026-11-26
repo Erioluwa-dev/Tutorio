@@ -22,6 +22,9 @@ thiserror = "2"
 tokio = { version = "1", features = ["rt-multi-thread", "sync", "macros", "time", "process", "io-util", "net"] }
 uuid = { version = "1", features = ["v4", "serde"] }
 time = { version = "0.3", features = ["serde", "formatting", "parsing", "macros"] }
+tracing = "0.1"
+ratatui = "0.30"
+unicode-width = "0.2"
 
 [workspace.lints.rust]
 unsafe_code = "forbid"
