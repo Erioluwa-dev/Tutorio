@@ -1,5 +1,5 @@
 import type { AttemptOutcome, MasteryResult, WorkingRecord } from "@tutorio/core";
-import { canSeeQuestion, getQuestionConceptIds, listRetiredQuestionIds, recordStandaloneAttempt, type StandaloneAttemptMode } from "@tutorio/db";
+import { canSeeQuestion, getAssignmentQuestionState, getQuestionConceptIds, listRetiredQuestionIds, recordStandaloneAttempt, type StandaloneAttemptMode } from "@tutorio/db";
 import { fail, ok, type Env } from "./env";
 import { applyFor } from "./progress";
 import type { Result } from "./types";
@@ -44,14 +44,23 @@ export async function recordEvidenceAttempt(env: Env, userId: string, input: Evi
   if (!conceptIds.includes(input.conceptId)) return fail("invalid_input", "the question is not about that concept");
 
   const value = await env.db.transaction(async (tx) => {
+    // The Help viewer locks this same item row before writing help_viewed_at. Whichever operation wins
+    // determines whether this answer is pre- or post-solution, even if Guided grading spent time in an LLM call.
+    const assignmentMode = input.mode === "assignment_guided" || input.mode === "assignment_help";
+    const assignmentState = assignmentMode ? await getAssignmentQuestionState(tx, userId, input.questionId, true) : null;
+    if (assignmentMode && assignmentState === null) return null;
+    const mode = assignmentState === null
+      ? input.mode
+      : assignmentState.helpViewedAt === null ? "assignment_guided" : "assignment_help";
+    const maxHintLevel = assignmentState?.helpViewedAt !== null && assignmentState !== null ? 5 : input.maxHintLevel;
     const row = await recordStandaloneAttempt(tx, userId, {
       questionId: input.questionId,
       conceptId: input.conceptId,
       response: input.response,
       outcome: input.outcome,
       gradedBy: input.gradedBy,
-      mode: input.mode,
-      maxHintLevel: input.maxHintLevel,
+      mode,
+      maxHintLevel,
       ...(input.working !== undefined && { working: input.working }),
       ...(input.reasoningQuality !== undefined && { reasoningQuality: input.reasoningQuality }),
       createdAt: env.now(),
@@ -59,5 +68,6 @@ export async function recordEvidenceAttempt(env: Env, userId: string, input: Evi
     const mastery = await applyFor(env, tx, userId, input.conceptId, false);
     return { attemptId: row.id, mastery };
   });
+  if (value === null) return fail("not_found", "question not found");
   return ok(value);
 }

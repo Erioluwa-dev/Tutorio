@@ -3,6 +3,8 @@ import { recursionCurriculum } from "@tutorio/content";
 import type { Curriculum, KeyClass } from "@tutorio/core";
 import {
   attempt,
+  assignment,
+  assignmentItem,
   getMasteryRecord,
   listMasteryEvents,
   module,
@@ -11,6 +13,8 @@ import {
   pastQuestionContribution,
   question,
   seedCurriculum,
+  markAssignmentHelpViewed,
+  updateAssignmentMode,
   user,
   type Db,
 } from "@tutorio/db";
@@ -150,7 +154,12 @@ describe("recordEvidenceAttempt (C-5)", () => {
   test("an answer after a Help solution (hint 5) does not raise mastery", async () => {
     const { db, env } = await setup();
     await addItem(db, "v1", "alice");
-    const r = expectOk(await recordEvidenceAttempt(env, "alice", input("v1", { mode: "assignment_help", maxHintLevel: 5 })));
+    await db.update(question).set({ source: "assignment" }).where(eq(question.id, "v1"));
+    await db.update(pastQuestion).set({ sourceKind: "assignment" }).where(eq(pastQuestion.questionId, "v1"));
+    await db.insert(assignment).values({ id: "as-help", userId: "alice", moduleId: "m1", title: "Homework", mode: "help", status: "ready" });
+    await db.insert(assignmentItem).values({ id: "ai-help", assignmentId: "as-help", position: 0, questionId: "v1" });
+    expect(await markAssignmentHelpViewed(db, "alice", "as-help", "v1", { steps: ["step"], finalAnswer: "-1", verified: true, keyVersion: 0, keyStatus: "verified" }, T0)).toBe(true);
+    const r = expectOk(await recordEvidenceAttempt(env, "alice", input("v1", { mode: "assignment_guided", maxHintLevel: 0 })));
     expect(r.mastery.state).toBe("INTRODUCED");
   });
 
@@ -175,6 +184,23 @@ describe("recordEvidenceAttempt (C-5)", () => {
     expect(String(error)).toContain("boom");
     expect(await attemptsOf(db, "alice")).toEqual([]);
     expect(await getMasteryRecord(db, "alice", CONCEPT)).toBeNull();
+  });
+});
+
+describe("assignment Help exposure is atomic with attempt recording", () => {
+  test("a stale Guided submit after Help was viewed is stored at hint level 5", async () => {
+    const { db, env } = await setup();
+    await db.insert(assignment).values({ id: "as-1", userId: "alice", moduleId: "m1", title: "Homework", mode: "help", status: "ready" });
+    await db.insert(question).values({ id: "aq-1", curriculumId: MOD.id, conceptIds: [CONCEPT], variantGroup: "as-aq-1", difficulty: 3, answerType: "exact_value", prompt: "What is i squared?", expectedAnswer: "-1", isTransfer: false, source: "assignment", verificationTier: "unverified", position: position++, keyStatus: "verified" });
+    await db.insert(pastQuestion).values({ questionId: "aq-1", moduleId: "m1", sourceKind: "assignment", itemType: "exact_value", keyClass: "computable", number: "1", fingerprint: "aq-1", simhash: "0", numberTokens: "", confirmedAt: T0 });
+    await db.insert(pastQuestionContribution).values({ id: "ac-aq-1", questionId: "aq-1", userId: "alice", number: "1" });
+    await db.insert(assignmentItem).values({ id: "ai-aq-1", assignmentId: "as-1", position: 0, questionId: "aq-1" });
+    expect(await markAssignmentHelpViewed(db, "alice", "as-1", "aq-1", { steps: ["step"], finalAnswer: "-1", verified: true, keyVersion: 0, keyStatus: "verified" }, T0)).toBe(true);
+    expect(await updateAssignmentMode(db, "alice", "as-1", "guided", T0)).toBe(true);
+    // The request began in Guided and submitted after an LLM grading delay. Persisted Help exposure wins.
+    expectOk(await recordEvidenceAttempt(env, "alice", { questionId: "aq-1", conceptId: CONCEPT, response: "-1", outcome: "correct", gradedBy: "deterministic", mode: "assignment_guided", maxHintLevel: 0 }));
+    const [saved] = await db.select({ mode: attempt.mode, maxHintLevel: attempt.maxHintLevel }).from(attempt).where(eq(attempt.questionId, "aq-1"));
+    expect(saved).toEqual({ mode: "assignment_help", maxHintLevel: 5 });
   });
 });
 

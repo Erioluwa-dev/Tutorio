@@ -22,6 +22,9 @@ import {
   createPastPaperSweep,
   createPastPaperUploadHandler,
   createQuestionPracticeService,
+  createAssignmentService,
+  createAssignmentUploadHandler,
+  type AssignmentService,
   type PastPaperService,
   type QuestionPracticeService,
   type JobSweep,
@@ -279,6 +282,32 @@ function getPastPaperParts(): NonNullable<typeof pastPapers> {
 
 export const getPastPapers = (): PastPaperService => getPastPaperParts().service;
 export const getQuestionPractice = (): QuestionPracticeService => getPastPaperParts().practice;
+let assignments: AssignmentService | undefined;
+export function getAssignments(): AssignmentService {
+  assignments ??= createAssignmentService({
+    db: getDb(),
+    gateway: getAi().gateway,
+    jobs: { enqueue: (input) => enqueueJob(getDb(), input, new Date()) },
+    now: () => new Date(),
+    runs: getAi().runs,
+    onTelemetryError,
+    codeRunner: getCodeRunner(),
+    mathChecker: createMathChecker(getCodeRunner()),
+  });
+  return assignments;
+}
+export function getAssignmentUploadHandler(): MaterialKindHandler {
+  return createAssignmentUploadHandler({
+    db: getDb(),
+    gateway: getAi().gateway,
+    jobs: { enqueue: (input) => enqueueJob(getDb(), input, new Date()) },
+    now: () => new Date(),
+    runs: getAi().runs,
+    onTelemetryError,
+    codeRunner: getCodeRunner(),
+    mathChecker: createMathChecker(getCodeRunner()),
+  });
+}
 export const getPastPaperUploadHandler = (): MaterialKindHandler => getPastPaperParts().upload;
 export const getPastPaperJobs = (): Record<string, JobHandler> => getPastPaperParts().jobs;
 export const getPastPaperSweep = (): JobSweep => getPastPaperParts().sweep;

@@ -50,6 +50,12 @@ export function oracleReplies(req: ProviderRequest): unknown {
       return contract(MODULE_PLANNER_ORACLE);
     case "past_paper_extract":
       return contract(PAPER_EXTRACT_ORACLE);
+    case "assignment_hint":
+      return contract({ hint: "Look for the relation between the two parts." });
+    case "assignment_draft_feedback":
+      return contract({ strengths: ["You started with the right idea."], gaps: ["Explain how it applies to this case."], next_step: "Connect your definition to the example." });
+    case "assignment_worked_solution":
+      return contract({ steps: ["Identify the relevant concept.", "Apply it to the information given."], final_answer: "The result follows from applying the concept." });
     case "examiner":
       return contract({
         questions: [

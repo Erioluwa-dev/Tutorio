@@ -186,7 +186,7 @@ export function createQuestionPracticeService(opts: PastPaperOptions): QuestionP
       gradedBy: graded.gradedBy,
       mode,
       // An answer given after a Help solution was seen locks mastery out exactly as level-5 hints do (D-18, D-28).
-      maxHintLevel: mode === "assignment_help" ? 5 : 0,
+      maxHintLevel: mode === "assignment_help" ? 5 : (assignmentState?.hintsUsed ?? 0),
     });
     if (!recorded.ok) return recorded;
 

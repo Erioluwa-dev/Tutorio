@@ -190,6 +190,13 @@
       "when": 1795722769434,
       "tag": "0026_e013_assignments",
       "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1795725193006,
+      "tag": "0027_e013_assignment_solution",
+      "breakpoints": true
     }
   ]
 }

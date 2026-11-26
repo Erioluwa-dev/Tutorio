@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, index, integer, pgEnum, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { check, index, integer, jsonb, pgEnum, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 import { attempt, materialUpload, module, question, user } from "../schema";
 
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
@@ -26,6 +26,7 @@ export const assignmentItem = pgTable("assignment_item", {
   questionId: text("question_id").notNull().references(() => question.id, { onDelete: "restrict" }),
   hintsUsed: integer("hints_used").notNull().default(0),
   helpViewedAt: ts("help_viewed_at"),
+  workedSolution: jsonb("worked_solution").$type<{ steps: string[]; finalAnswer: string | null; verified: boolean; keyVersion: number; keyStatus: string | null } | null>(),
   lastAttemptId: text("last_attempt_id").references(() => attempt.id, { onDelete: "set null" }),
   createdAt: ts("created_at").notNull().defaultNow(),
 }, (t) => [uniqueIndex("assignment_item_position_uq").on(t.assignmentId, t.position), uniqueIndex("assignment_item_question_uq").on(t.assignmentId, t.questionId), check("assignment_item_hints_range", sql`${t.hintsUsed} BETWEEN 0 AND 4`)]);

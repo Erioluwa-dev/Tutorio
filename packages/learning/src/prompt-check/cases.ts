@@ -47,6 +47,8 @@ import { PAST_PAPER_CASES } from "./cases-past-papers";
 import { DOMAIN_CASES } from "./cases-domains";
 import { NOTE_CASES, NOTE_ROLE_NAMES } from "./cases-notes";
 import { KEY_CASES, KEY_ROLE_NAMES } from "./cases-keys";
+import { ASSIGNMENT_CASES } from "./cases-assignments";
+import { ASSIGNMENT_FEEDBACK_ROLE, ASSIGNMENT_HINT_ROLE, ASSIGNMENT_SOLUTION_ROLE } from "../assignments/agents";
 
 /**
  * One representative prompt per runtime role, built by the product's own prompt builders from fixed inputs, with
@@ -401,6 +403,7 @@ export const PROMPT_CASES: PromptCase[] = [
   ...PAST_PAPER_CASES,
   ...DOMAIN_CASES,
   ...KEY_CASES,
+  ...ASSIGNMENT_CASES,
   ...NOTE_CASES,
 ];
 
@@ -411,4 +414,4 @@ export const NOT_EXERCISED: { role: string; reason: string }[] = [
 ];
 
 /** Every runtime role string the product sends to the gateway. Adding a role without a case or a reason fails a test. */
-export const ALL_RUNTIME_ROLES: readonly string[] = [...Object.values(ROLES), WORKING_PHOTO_ROLE, TRANSCRIBE_ROLE, MAP_ROLE, MODULE_PLANNER_ROLE, ...KEY_ROLE_NAMES, ...NOTE_ROLE_NAMES];
+export const ALL_RUNTIME_ROLES: readonly string[] = [...Object.values(ROLES), WORKING_PHOTO_ROLE, TRANSCRIBE_ROLE, MAP_ROLE, MODULE_PLANNER_ROLE, ...KEY_ROLE_NAMES, ...NOTE_ROLE_NAMES, ASSIGNMENT_HINT_ROLE, ASSIGNMENT_FEEDBACK_ROLE, ASSIGNMENT_SOLUTION_ROLE];
