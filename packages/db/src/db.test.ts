@@ -92,16 +92,16 @@ describe("curriculum", () => {
     await seedCurriculum(db, recursionCurriculum);
     const original = recursionCurriculum.questions[0];
     if (original === undefined) throw new Error("no question");
-    const marking = { points: [{ criterion: "correct", weight: 3, description: "Correct result" }] } as never;
+    const marking = { points: [{ id: "correct", marks: 3, description: "Correct result" }], partial_min: 1 };
     await db.update(question).set({
-      expectedAnswer: "human answer", keyStatus: "verified", keyVersion: 4, keyRule: "human.admin",
+      expectedAnswer: "human answer", keyStatus: "verified", keyVersion: 4, keyRule: "human.verify",
       keyUpdatedAt: at(10), keyMarking: marking,
     }).where(eq(question.id, original.id));
     const edited = { ...recursionCurriculum, questions: recursionCurriculum.questions.map((q) =>
       q.id === original.id ? { ...q, prompt: `${q.prompt} (reseeded)`, expected_answer: "seed answer" } : q) };
     await seedCurriculum(db, edited);
     const [row] = await db.select().from(question).where(eq(question.id, original.id));
-    expect(row).toMatchObject({ expectedAnswer: "human answer", keyStatus: "verified", keyVersion: 4, keyRule: "human.admin", keyMarking: marking });
+    expect(row).toMatchObject({ expectedAnswer: "human answer", keyStatus: "verified", keyVersion: 4, keyRule: "human.verify", keyMarking: marking });
     expect(row?.keyUpdatedAt).toEqual(at(10));
   });
 

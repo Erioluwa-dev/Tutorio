@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, max, notInArray } from "drizzle-orm";
+import { and, asc, eq, inArray, max, notInArray, sql } from "drizzle-orm";
 import type { Concept, Curriculum, MisconceptionType, Question } from "@tutorio/core";
 import type { Db } from "../client";
 import { concept, conceptPrerequisite, curriculum, curriculumAlias, misconceptionType, question, questionTemplate, retiredQuestion } from "../schema";
@@ -111,26 +111,17 @@ async function writeContent(tx: Db, c: Curriculum): Promise<void> {
   // Upsert in place so content edits keep question ids that student attempts reference.
   for (const [position, q] of c.questions.entries()) {
     const row = questionRow(c.id, q, position);
-    // A human-reviewed answer is an adjudication, not seed content. Preserve the complete resolved key and
-    // its marking weights/metadata when authored curricula are re-seeded from their original source.
-    const [existing] = await tx.select({
-      expectedAnswer: question.expectedAnswer,
-      rubric: question.rubric,
-      grading: question.grading,
-      keyStatus: question.keyStatus,
-      keyVersion: question.keyVersion,
-      keyRule: question.keyRule,
-      keyUpdatedAt: question.keyUpdatedAt,
-      keyMarking: question.keyMarking,
-    }).from(question).where(eq(question.id, q.id)).for("update");
-    const preserveHumanKey = existing?.keyStatus === "verified" && existing.keyRule?.startsWith("human.");
-    const values = preserveHumanKey
-      ? { id: q.id, ...row, expectedAnswer: existing.expectedAnswer, rubric: existing.rubric, grading: existing.grading,
-          keyStatus: existing.keyStatus, keyVersion: existing.keyVersion, keyRule: existing.keyRule,
-          keyUpdatedAt: existing.keyUpdatedAt, keyMarking: existing.keyMarking }
-      : { id: q.id, ...row };
-    const { id: _id, ...set } = values;
-    await tx.insert(question).values(values).onConflictDoUpdate({ target: question.id, set });
+    // Use the current row under the upsert lock, including a verification committed while the seed was running.
+    const humanVerified = sql`${question.source} = 'authored' and ${question.keyStatus} = 'verified' and ${question.keyRule} = 'human.verify'`;
+    await tx.insert(question).values({ id: q.id, ...row }).onConflictDoUpdate({
+      target: question.id,
+      set: {
+        ...row,
+        expectedAnswer: sql`case when ${humanVerified} then ${question.expectedAnswer} else excluded.expected_answer end`,
+        rubric: sql`case when ${humanVerified} then ${question.rubric} else excluded.rubric end`,
+        grading: sql`case when ${humanVerified} then ${question.grading} else excluded.grading end`,
+      },
+    });
   }
 
   // Removed content is deleted last. Student rows reference it without cascade, so removing
