@@ -6,6 +6,23 @@ publish.workspace = true
 
 [dependencies]
 contracts.workspace = true
+engine.workspace = true
+store.workspace = true
+verify.workspace = true
+anyhow.workspace = true
+axum.workspace = true
+rmcp.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+tokio-util.workspace = true
+time.workspace = true
+uuid.workspace = true
+
+[dev-dependencies]
+rmcp = { workspace = true, features = ["client", "transport-streamable-http-client-reqwest"] }
+tempfile.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }
 
 [lints]
 workspace = true
