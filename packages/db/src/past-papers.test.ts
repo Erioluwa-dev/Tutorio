@@ -257,6 +257,21 @@ describe("past-paper sharing", () => {
     expect(await listSharedPaperItems(db, "alice", "m-mth101")).toHaveLength(2);
   });
 
+  test("private confirmations keep open items with different mark totals distinct", async () => {
+    const db = await setup();
+    const prompt = "Explain why a finite set is different from an infinite set.";
+    const first = await paperWith(db, "alice-first", [item("1", prompt, { itemType: "essay", marks: 4 })]);
+    const second = await paperWith(db, "alice-second", [item("1", prompt, { itemType: "essay", marks: 8 })]);
+    expect(await confirmPaper(db, "alice", first, at(2))).toMatchObject({ merged: 0 });
+    expect(await confirmPaper(db, "alice", second, at(3))).toMatchObject({ merged: 0 });
+    const firstItem = await firstItemOf(db, first);
+    const secondItem = await firstItemOf(db, second);
+    expect(firstItem.practiceId).not.toBe(secondItem.practiceId);
+    expect((await getPracticeItem(db, "alice", firstItem.practiceId))?.marks).toBe(4);
+    expect((await getPracticeItem(db, "alice", secondItem.practiceId))?.marks).toBe(8);
+    expect(await listSharedPaperItems(db, "bob", "m-mth101")).toEqual([]);
+  });
+
   test("sharing follow-up keeps a retired question retired after splitting off a private copy", async () => {
     const db = await setup();
     const alice = await paperWith(db, "alice-paper", [item("1", "Find i^2.")]);

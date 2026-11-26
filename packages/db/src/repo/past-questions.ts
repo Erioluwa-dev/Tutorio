@@ -918,9 +918,10 @@ export async function confirmPaper(db: Db, userId: string, paperId: string, now:
 type QuestionRows = { q: typeof question.$inferSelect; pq: typeof pastQuestion.$inferSelect };
 type KeyEvidence = typeof questionKeyEvidence.$inferSelect;
 
-/** Fingerprints sort options by text. An answer or attempt must still refer to the same option ID. */
+/** Matches weighted open keys and preserves option IDs even when fingerprints sort the option text. */
 function compatibleKeys(a: QuestionRows, b: QuestionRows): boolean {
   if (a.pq.itemType !== b.pq.itemType || a.pq.keyClass !== b.pq.keyClass || a.q.answerType !== b.q.answerType ||
+    (a.pq.keyClass === "open" && a.pq.marks !== b.pq.marks) ||
     (a.pq.itemType === "code" && a.q.language !== b.q.language)) return false;
   const options = a.q.options ?? [];
   const other = new Map((b.q.options ?? []).map(({ id, text }) => [id, text]));
@@ -1113,7 +1114,6 @@ async function applyPaperSharingTx(tx: Db, paper: PaperRow, on: boolean, now: Da
     // The fingerprint normalizes punctuation. Keep punctuation significant for maths, code and option IDs.
     const comparableText = (text: string | null) => text?.replaceAll("\r\n", "\n").trim() ?? "";
     const target = candidates.find((candidate) => compatibleKeys(row, candidate) &&
-      (row.pq.keyClass !== "open" || row.pq.marks === candidate.pq.marks) &&
       comparableText(candidate.q.prompt) === comparableText(row.q.prompt) && comparableText(candidate.stem) === comparableText(row.stem));
     await tx.update(pastQuestionContribution).set({ sharedAt: now }).where(eq(pastQuestionContribution.id, row.c.id));
     if (target === undefined) {
