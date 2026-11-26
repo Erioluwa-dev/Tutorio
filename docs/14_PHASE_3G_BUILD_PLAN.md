@@ -69,6 +69,8 @@ Recorded here; the Architect copies them into `02_SYSTEM_ARCHITECTURE.md` at mer
 
 > **Architect update after E-019:** the learning session keeps its current course while a cross-module offer is open. The destination is checked again before launch, and Today prioritizes the offer while the link still exists and mastery is weak. Link jobs get at most two claims per map version, with one model call per claim and recorded token use carried forward.
 
+> **Architect update after E-008:** review and teacher routes use the shared app chrome with their own 404 guard. A reviewer can pin a question only after a student has shared it. Grading uses the live key, and weighted marking changes advance the key version when the winning scheme changes.
+
 ## 3. Shared contracts
 
 Defined once, by the owning task, and used unchanged by the others. Signatures are the contract; builders may add private helpers but not change these without the Architect.

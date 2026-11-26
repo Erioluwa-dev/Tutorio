@@ -886,7 +886,7 @@
       "depends_on": [
         "E-006"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Reviewer roles and review queue"
     },
     {
