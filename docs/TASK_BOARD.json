@@ -918,7 +918,7 @@
         "E-005",
         "E-006"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Exam blueprint and priority"
     },
     {
@@ -938,7 +938,7 @@
       "depends_on": [
         "E-003"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Assignment modes: Guided (default) and Help"
     },
     {

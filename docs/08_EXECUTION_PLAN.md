@@ -341,13 +341,13 @@ When a key is verified, changed or retired, re-grade affected attempts, recomput
 Opt-in sharing of extracted past questions with students taking the same module code at the same institution. Shared items carry no uploader identity, and fingerprint merges combine evidence. Withdrawal follows the rules in the plan. Notes, mark schemes and assignments are never shared.
 
 ### E-011
-Per concept: how often it appears, marks, styles and recency, from past papers and the syllabus. Priority = exam weight times (1 minus estimated mastery), computed in code and added to the next-action policy (D-5). Shown on the module page.
+Per concept: how often it appears, marks, styles and recency, from past papers and the syllabus. Priority = exam weight times (1 minus estimated mastery), computed in code and added to the next-action policy (D-5). Shown on the module page. Done: Visible confirmed past papers drive the Most tested section and module study priority. The session can advance to the highest-priority ready topic.
 
 ### E-012
 Extend N-001 notes to ground in the student's uploads with page citations, and add a module summary sheet and per-topic revision sheets. The AI notice appears in the page and in exports. Done: Concept notes and module sheets cite validated passages from the student's uploads, preserve saved prose after source deletion, and offer a rebuild. Migration 0023 adds PDF page ranges, course-scoped notes, sheet storage, and a shared generation allowance.
 
 ### E-013
-A per-assignment toggle, remembered, defaulting to Guided. Guided gives concepts, hints, working checks and draft feedback. Help gives a worked solution, recorded as assisted with no mastery increase, followed by a similar question to try alone.
+A per-assignment toggle, remembered, defaulting to Guided. Guided gives concepts, hints, working checks and draft feedback. Help gives a worked solution, recorded as assisted with no mastery increase, followed by a similar question to try alone. Done: Students can confirm private assignments, use Guided hints and feedback, and view worked solutions in Help. Later Help answers are recorded at hint level 5 and leave mastery unchanged.
 
 ### E-014
 An onboarding statement that Tutorio is an AI and can make mistakes; a short line under teaching, notes, feedback and tutor replies; a footer in exports; a stronger label on unverified questions and rubric grades. Report a mistake on questions, feedback, teaching and notes; question reports reuse Q-003 and mark the question `disputed`. Done: shared notice copy in `packages/core/src/ai-notice.ts` (with a `variant` map ready for E-006's unverified label); a sign-up sentence, a dismissible first-use notice on the dashboard, a quiet line under teaching, feedback, tutor replies and notes, a stronger label on AI-graded feedback, and a footer in exports and print. A `content_report` table (migration 0019) with one open report per student and target and a daily limit; reports appear in a new /admin section without the student's identity.

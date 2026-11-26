@@ -72,7 +72,7 @@ V-005 can start now if the sharing switch is left for later.
 - **E-008:** the admin queue (V-004) already has sections and a reserved evidence slot. Teacher scope is one institution; only admins retire questions or grant teachers (D-31). Read `key_job_state` and `question_key_evidence` for the evidence view.
 - **E-010:** P0. Opt-in only, no uploader identity, merges only between students who opted in, withdrawal rules per D-21. E-005 already honours `shared` contributions in `heldByOthers` and `isHeld`.
 - **E-013:** a Help answer is stored at hint level 5 (E-005's practice already supports `assignment_help`). The "similar question" is a verified module question on the same concept (D-28). Leave room for the setting on Me (V-004 left a marked spot).
-- **E-011:** exam weight and priority formulas are D-23; priority is code, added to the next-action policy. Needs a parsed exam date per module: read the `timetable` upload kind (E-003) or let the student enter dates (decide in the task, record as D-36).
+- **E-011:** D-23 defines exam weights and priority for the next-action policy. E-020 uses those weights for semester planning and implements the timetable proposals and manual exam dates agreed in D-36.
 - **E-009:** P0. Replay mastery from the start and append a correction event (mastery never decreases except through REGRESSED, D-17). Also void attempts on retired questions. Test concurrency.
 - **E-023:** merge visible past items into the start-of-session diagnostic and the top-up reload; stop a re-seed from overwriting a human-verified `expected_answer`.
 - **E-015:** D-27: at least 10 verified items, weighted by exam weight, 67.5 s per item, server-enforced deadline, mock attempts count as transfer.
