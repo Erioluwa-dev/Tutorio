@@ -43,7 +43,14 @@ fn mcp_config_json(mcp: &contracts::McpEndpoint) -> String {
 
 /// Arguments for the long-lived tutor process. The flag order keeps every variadic flag
 /// (`--tools`, `--allowedTools`, `--mcp-config`) directly before another `--flag`.
-pub fn build_args(cfg: &DriverConfig, model: Option<&str>, resume: Option<&str>) -> Vec<String> {
+/// `mcp_config_path` is a 0600 file holding [`mcp_config_json`]: passing the JSON inline would
+/// put the bearer token in argv, where any local user can read it with `ps`.
+pub fn build_args(
+    cfg: &DriverConfig,
+    model: Option<&str>,
+    resume: Option<&str>,
+    mcp_config_path: &str,
+) -> Vec<String> {
     let s = |x: &str| x.to_string();
     let mut a = vec![
         s("-p"),
@@ -55,7 +62,7 @@ pub fn build_args(cfg: &DriverConfig, model: Option<&str>, resume: Option<&str>)
         s("--include-partial-messages"),
         s("--strict-mcp-config"),
         s("--mcp-config"),
-        mcp_config_json(&cfg.mcp),
+        s(mcp_config_path),
         s("--allowedTools"),
         format!("mcp__{}__*", cfg.mcp.name),
         s("--tools"),
@@ -194,7 +201,14 @@ impl AgentDriver for ClaudeDriver {
             .or(agent_cfg.claude_bin.clone())
             .unwrap_or_else(|| "claude".into());
         let model = config.model.clone().or(agent_cfg.model.clone());
-        let args = build_args(&config, model.as_deref(), self.resume.as_deref());
+        let mcp_path = config.cwd.join(".tutorio-mcp.json");
+        config::write_to(&mcp_path, &mcp_config_json(&config.mcp))?;
+        let args = build_args(
+            &config,
+            model.as_deref(),
+            self.resume.as_deref(),
+            &mcp_path.to_string_lossy(),
+        );
         let mut cmd = Command::new(&program);
         cmd.args(&args)
             .current_dir(&config.cwd)

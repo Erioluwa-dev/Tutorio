@@ -96,11 +96,15 @@ pub fn driver_for(kind: AgentKind, backend: &dyn Backend) -> Result<Arc<dyn Agen
     }
 }
 
-/// Independent solvers for verification: every installed agent except the author.
+/// Independent solvers for verification: every other installed agent first, then the author's
+/// own kind last. The verifier prefers a different family; the author's kind (a fresh session
+/// with no context) is the fallback when only one CLI is installed, so verification still runs.
 pub fn solvers_for(author: AgentKind, choices: &[AgentChoice]) -> Vec<Arc<dyn Solver>> {
-    choices
-        .iter()
-        .filter(|c| c.available && c.kind != author && c.kind != AgentKind::Demo)
+    let usable = |c: &&AgentChoice| c.available && c.kind != AgentKind::Demo;
+    let others = choices.iter().filter(usable).filter(|c| c.kind != author);
+    let same = choices.iter().filter(usable).filter(|c| c.kind == author);
+    others
+        .chain(same)
         .map(|c| -> Arc<dyn Solver> {
             match c.kind {
                 AgentKind::Claude => Arc::new(claude::ClaudeSolver::new()),
@@ -161,7 +165,7 @@ mod tests {
     }
 
     #[test]
-    fn solvers_exclude_author_and_demo() {
+    fn solvers_put_other_families_first_and_exclude_demo() {
         let choices: Vec<AgentChoice> = ALL
             .iter()
             .map(|&kind| AgentChoice {
@@ -176,7 +180,12 @@ mod tests {
             .collect();
         assert_eq!(
             kinds,
-            vec![AgentKind::Codex, AgentKind::OpenCode, AgentKind::Gemini]
+            vec![
+                AgentKind::Codex,
+                AgentKind::OpenCode,
+                AgentKind::Gemini,
+                AgentKind::Claude
+            ]
         );
     }
 }

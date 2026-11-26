@@ -41,7 +41,17 @@ if value("--permission-mode") != "dontAsk":
     fail("permission mode")
 if value("--setting-sources") != "":
     fail("setting sources must be empty")
-mcp = json.loads(value("--mcp-config"))
+mcp_arg = value("--mcp-config")
+if mcp_arg.lstrip().startswith("{"):
+    mcp = json.loads(mcp_arg)
+    if mcp.get("mcpServers") != {}:
+        fail("--mcp-config with servers must be a 0600 file, not inline JSON (tokens show in ps)")
+else:
+    import stat
+    if stat.S_IMODE(os.stat(mcp_arg).st_mode) != 0o600:
+        fail("--mcp-config file must be mode 0600")
+    with open(mcp_arg) as f:
+        mcp = json.load(f)
 key_state = "present" if os.environ.get("ANTHROPIC_API_KEY") else "absent"
 tok_state = "present" if os.environ.get("ANTHROPIC_AUTH_TOKEN") else "absent"
 

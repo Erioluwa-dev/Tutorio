@@ -510,6 +510,7 @@ impl Backend for FakeBackend {
                 },
                 view: world,
                 from_ui: tx,
+                _guard: None,
             })
         })
     }

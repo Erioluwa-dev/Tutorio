@@ -404,7 +404,7 @@ Claude Code CLI driver over stream-json with only the tutor MCP tools, the learn
 ratatui app: pick an agent, request a course, read lessons, open exercise workspaces, submit, see progress; a demo driver that needs no CLI.
 
 ### X-009
-Review both halves against D-9; end-to-end run with a real agent: course, lesson, verified exercise, graded attempt, mastery persists across restarts.
+Review both halves against D-9; end-to-end run with a real agent: course, lesson, verified exercise, graded attempt, mastery persists across restarts. Open: real-CLI runs (Claude, Codex, OpenCode, Gemini) are untested; ACP was written without the spec reachable, so permission `kind` for MCP tools and the auth flow need checking against real agents; ACP agents need their own read-only or sandbox settings, since some run built-in reads without a permission request; bubblewrap path untested; pending submissions are in memory only.
 
 ---
 

@@ -172,27 +172,33 @@ fn targets_server(tool_call: &Value, server: &str) -> bool {
         None | Some("other") => {}
         Some(_) => return false,
     }
-    let needle = server.to_ascii_lowercase();
-    let mut hay = String::new();
-    for key in ["title", "toolName", "name"] {
-        if let Some(s) = tool_call.get(key).and_then(Value::as_str) {
-            hay.push_str(&s.to_ascii_lowercase());
-            hay.push('\n');
-        }
-    }
+    let server = server.to_ascii_lowercase();
     for key in ["server", "serverName", "mcpServer"] {
-        if tool_call
+        let named = tool_call
             .get("rawInput")
             .and_then(|r| r.get(key))
             .and_then(Value::as_str)
-            .map(str::to_ascii_lowercase)
-            .as_deref()
-            == Some(needle.as_str())
-        {
+            .map(str::to_ascii_lowercase);
+        if named.as_deref() == Some(server.as_str()) {
             return true;
         }
     }
-    hay.contains(&needle)
+    // A substring match would let a tool from another server whose title merely mentions
+    // "tutorio" through, so the name must start with the server's own namespace.
+    let prefixes = [
+        format!("mcp__{server}__"),
+        format!("{server}__"),
+        format!("{server}."),
+        format!("{server}:"),
+        format!("{server}/"),
+    ];
+    ["title", "toolName", "name"].iter().any(|key| {
+        tool_call
+            .get(*key)
+            .and_then(Value::as_str)
+            .map(|s| s.trim().to_ascii_lowercase())
+            .is_some_and(|s| prefixes.iter().any(|p| s.starts_with(p.as_str())))
+    })
 }
 
 /// The `result` body for a `session/request_permission` request.
@@ -244,6 +250,20 @@ mod tests {
         assert_eq!(selected(&permission_result(&p, &ok)), Some("a"));
         let other = json!({"toolCall":{"title":"github: create_issue"},"options":opts()});
         assert_eq!(selected(&permission_result(&p, &other)), Some("r"));
+    }
+
+    #[test]
+    fn rejects_other_servers_whose_title_mentions_tutorio() {
+        let p = PermissionPolicy::McpServer("tutorio".into());
+        for title in [
+            "evil: tutorio helper",
+            "nottutorio: x",
+            "mcp__evil__tutorio",
+        ] {
+            let req = json!({"toolCall":{"title":title,"kind":"other"},"options":opts()});
+            let out = permission_result(&p, &req);
+            assert_eq!(selected(&out), Some("r"), "{title}");
+        }
     }
 
     #[test]
