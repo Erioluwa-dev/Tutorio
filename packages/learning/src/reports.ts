@@ -133,7 +133,7 @@ export async function fileContentReport(env: Env, userId: string, input: ReportC
     const course = await getCourse(env.db, userId, input.courseId);
     const curriculum = course === null ? null : await env.curriculum(course.curriculumSlug);
     if (curriculum === null || !curriculum.concepts.some((c) => c.id === input.conceptId)) return fail("not_found", "note not found");
-    const stored = await getStudyNote(env.db, userId, input.conceptId);
+    const stored = await getStudyNote(env.db, userId, input.conceptId, input.courseId);
     if (stored === null) return fail("not_found", "note not found");
     return outcomeToResult(
       await submitContentReport(

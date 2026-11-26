@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   boolean,
   check,
   customType,
@@ -467,23 +468,26 @@ export const entailmentReview = pgTable(
   ],
 );
 
-/** Per-concept study note (N-001): Teacher-written on request, grounded in verified material. */
+/** Course-specific notes (E-012), with one unscoped, source-free legacy note per student and concept. */
 export const studyNote = pgTable(
   "study_note",
   {
     id: text("id").primaryKey(),
     userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    courseId: text("course_id").references(() => course.id, { onDelete: "cascade" }),
     conceptId: text("concept_id").notNull().references(() => concept.id, { onDelete: "cascade" }),
     content: jsonb("content").$type<StudyNoteContent>().notNull(),
     visual: jsonb("visual").$type<VisualSpec>(),
     groundedHash: text("grounded_hash").notNull(),
     model: text("model"),
     traceId: text("trace_id"),
+    buildOrder: bigint("build_order", { mode: "number" }).notNull().default(0),
     createdAt: createdAt(),
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },
   (t) => [
-    uniqueIndex("study_note_user_concept_uq").on(t.userId, t.conceptId),
+    uniqueIndex("study_note_user_concept_uq").on(t.userId, t.conceptId).where(sql`${t.courseId} is null`),
+    uniqueIndex("study_note_user_course_concept_uq").on(t.userId, t.courseId, t.conceptId),
     index("study_note_user_idx").on(t.userId),
   ],
 );

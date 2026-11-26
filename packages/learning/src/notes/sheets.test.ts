@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { recursionCurriculum } from "@tutorio/content";
-import { AI_NOTICE_TEXT, createSession as initialSession } from "@tutorio/core";
-import { createSession, enrolInModule, ensureModuleCourse, insertAgentRun, listModules, masteryRecord, recordAttempt, seedModules, storeModuleMap, user } from "@tutorio/db";
+import { AI_NOTICE_TEXT, createSession as initialSession, type ModuleSheetContent } from "@tutorio/core";
+import { createSession, enrolInModule, ensureModuleCourse, insertAgentRun, listModules, masteryRecord, recordAttempt, seedModules, storeModuleMap, upsertModuleSheet, user } from "@tutorio/db";
 import { createTestDb } from "@tutorio/db/testing";
 import { DONT_KNOW_RESPONSE } from "../content";
 import * as learning from "../index";
@@ -10,7 +10,7 @@ import { createMemoryObjectStore } from "../materials/storage";
 import { agentOutput, createFakeGateway } from "../test-support";
 import type { Result } from "../types";
 
-const protectedAnswer = "94271";
+const protectedAnswer = "42";
 const protectedQuestionId = "bc-value-1";
 
 function expectOk<T>(result: Result<T>): T {
@@ -98,13 +98,17 @@ test("a revision sheet cites valid passages and protects the key when a student 
       title: "Base case revision",
       sections: [{ heading: "Stopping recursion", points: [
         { text: "Use a stopping condition.", cite: [1, 99, 1] },
-        { text: "The secret output is " + protectedAnswer, cite: [1] },
+        { text: "The answer is " + protectedAnswer + ".", cite: [1] },
+        { text: "42 is an even number.", cite: [] },
       ] }],
       self_check: ["Explain when to stop recursion."],
   }));
   const result = expectOk(await sheets.buildSheet("alice", mod.id, 1));
   expect(result.content.sections).toEqual([{
-    heading: "Stopping recursion", points: [{ text: "Use a stopping condition.", cite: [1] }],
+    heading: "Stopping recursion", points: [
+      { text: "Use a stopping condition.", cite: [1] },
+      { text: "42 is an even number.", cite: [] },
+    ],
   }]);
   expect(result.content.citations).toMatchObject([{ n: 1, uploadId: own.value.id, passage: 1 }]);
   const prompt = fake.callsFor("notes.sheet")[0]?.user ?? "";
@@ -182,4 +186,16 @@ test("concept notes and sheets share the last daily reservation across concurren
   expect(results.filter((result) => result.ok)).toHaveLength(1);
   expect(results.map((result) => result.ok ? "built" : result.error.code).sort()).toEqual(["built", "notes_limit"]);
   expect(fake.callsFor("notes.sheet").length + fake.callsFor("teacher.notes").length).toBe(1);
+});
+
+test("an older sheet save returns the newer successful row", async () => {
+  const { mod, db } = await harness(false);
+  const key = { moduleId: mod.id, userId: "alice", outlineTopic: null };
+  const content: ModuleSheetContent = { title: "New summary", sections: [], selfCheck: [], citations: [], fallback: false };
+  const now = new Date();
+  const current = await upsertModuleSheet(db, key, { content, groundedHash: "new", buildOrder: 2, traceId: null }, now);
+  const older = await upsertModuleSheet(db, key, {
+    content: { ...content, title: "Older summary" }, groundedHash: "old", buildOrder: 1, traceId: null,
+  }, now);
+  expect(older).toEqual(current);
 });

@@ -1084,7 +1084,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
   async function getStudyNoteView(userId: string, courseId: string, conceptId: string): Promise<Result<StudyNoteView | null>> {
     const ctx = await notesContext(userId, courseId, conceptId);
     if (!ctx.ok) return ctx;
-    const stored = await loadStudyNote(db, userId, conceptId);
+    const stored = await loadStudyNote(db, userId, conceptId, courseId);
     if (stored === null) return ok(null);
     const concept = conceptOf(ctx.value.curriculum, conceptId);
     if (concept === null) return fail("not_found", "concept not found");
@@ -1105,15 +1105,8 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
         ? fail("notes_locked", "study notes unlock once the concept is developing")
         : fail("notes_limit", "daily notes limit reached; try again tomorrow");
     }
-    const stored = await loadStudyNote(db, userId, conceptId);
-    return ok({
-      id: stored?.id ?? "",
-      conceptName: concept.name,
-      content: built.note.content,
-      visual: built.note.visual,
-      outOfDate: built.note.outOfDate,
-      updatedAt: (stored?.updatedAt ?? env.now()).toISOString(),
-    });
+    const { id, content, visual, outOfDate, updatedAt } = built.note;
+    return ok({ id, conceptName: concept.name, content, visual, outOfDate, updatedAt });
   }
 
   async function exportStudyNote(

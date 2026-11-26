@@ -1,4 +1,4 @@
-import { and, eq, isNull, ne, sql } from "drizzle-orm";
+import { and, eq, isNull, lte, ne, or, sql } from "drizzle-orm";
 import type { Db } from "../client";
 import { attempt, question } from "../schema";
 import { moduleSheet, type ModuleSheetKind } from "../schema/material-pages";
@@ -33,7 +33,7 @@ export async function getModuleSheet(db: Db, key: SheetKey): Promise<ModuleSheet
 export async function upsertModuleSheet(
   db: Db,
   key: SheetKey,
-  input: Pick<ModuleSheetRow, "content" | "groundedHash" | "traceId">,
+  input: Pick<ModuleSheetRow, "content" | "groundedHash" | "traceId" | "buildOrder">,
   now: Date,
 ): Promise<ModuleSheetRow> {
   return db.transaction(async (tx) => {
@@ -42,15 +42,15 @@ export async function upsertModuleSheet(
       .values({ ...key, ...input, id: newId(), kind: sheetKind(key.outlineTopic), createdAt: now, updatedAt: now })
       .onConflictDoNothing().returning();
     if (inserted !== undefined) return inserted;
+    const newest = lte(moduleSheet.buildOrder, input.buildOrder);
+    const previousFallback = sql`${moduleSheet.content}->>'fallback' = 'true'`;
     const [updated] = await tx.update(moduleSheet).set({ ...input, updatedAt: now }).where(and(
       sheetKey(key),
-      input.content.fallback ? sql`${moduleSheet.content}->>'fallback' = 'true'` : undefined,
+      input.content.fallback ? and(newest, previousFallback) : or(newest, previousFallback),
     )).returning();
     if (updated !== undefined) return updated;
-    if (input.content.fallback) {
-      const retained = await getModuleSheet(tx, key);
-      if (retained !== null) return retained;
-    }
+    const retained = await getModuleSheet(tx, key);
+    if (retained !== null) return retained;
     throw new Error("module sheet upsert returned no row");
   });
 }
@@ -59,6 +59,7 @@ export async function pruneModuleSheetCitations(db: Db, stored: ModuleSheetRow, 
   await db.update(moduleSheet).set({ content }).where(and(
     eq(moduleSheet.id, stored.id),
     eq(moduleSheet.userId, stored.userId),
+    eq(moduleSheet.buildOrder, stored.buildOrder),
     eq(moduleSheet.groundedHash, stored.groundedHash),
     eq(moduleSheet.content, stored.content),
   ));

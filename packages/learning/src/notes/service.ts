@@ -73,7 +73,7 @@ function fallbackContent(
   concept: Concept,
   evidence: StudyNoteContent["evidence"],
   pitfalls: StudyNoteContent["pitfalls"],
-): StudyNoteContent {
+): Extract<StudyNoteContent, { schemaVersion: 2 }> {
   return {
     schemaVersion: 2,
     citations: [],
@@ -93,6 +93,8 @@ function fallbackContent(
 }
 
 export interface BuiltNote {
+  id: string;
+  updatedAt: string;
   content: StudyNoteContent;
   visual: VisualSpec | null;
   cached: boolean;
@@ -165,21 +167,32 @@ export async function buildNote(
   }
   const questionIds = bundle.examples.map((e) => e.id);
   const catalogIds = bundle.misconceptions.map((m) => m.id);
-  const grounding = await conceptGrounding(env, scope.userId, courseId, concept);
-  const hash = await currentHash(env, scope.userId, curriculum, concept, courseId, grounding);
-  const stored: StudyNoteRow | null = await getStudyNote(env.db, scope.userId, concept.id);
+  const stored = await getStudyNote(env.db, scope.userId, concept.id, courseId);
   const cachedNote = async (row: StudyNoteRow): Promise<BuiltNote> => {
-    const refreshed = await refreshNoteEvidence(env, row, concept, hash, now);
-    return { ...refreshed, visual: row.visual, cached: true };
+    const hash = await currentHash(env, scope.userId, curriculum, concept, courseId);
+    const refreshed = await refreshNoteEvidence(env, row, concept, hash);
+    return { ...refreshed, id: row.id, updatedAt: row.updatedAt.toISOString(), visual: row.visual, cached: true };
   };
   if (stored !== null && !force && !stored.content.fallback) {
     return { ok: true, note: await cachedNote(stored) };
   }
-  const traceId = await reserveNotesCall(env, scope.userId, now);
-  if (traceId === null) {
+  const reservation = await reserveNotesCall(env, scope.userId, now);
+  if (reservation === null) {
     if (stored !== null && !force) return { ok: true, note: await cachedNote(stored) };
     return { ok: false, code: "notes_limit" };
   }
+  const { traceId, buildOrder } = reservation;
+  const grounding = await conceptGrounding(env, scope.userId, courseId, concept);
+  const hash = await currentHash(env, scope.userId, curriculum, concept, courseId, grounding);
+
+  const completed = async (row: StudyNoteRow): Promise<NoteBuildResult> => {
+    if (row.buildOrder !== buildOrder) return { ok: true, note: await cachedNote(row) };
+    const content = await refreshNoteCitations(env, row);
+    return { ok: true, note: {
+      id: row.id, updatedAt: row.updatedAt.toISOString(),
+      content, visual: row.visual, cached: false, outOfDate: content !== row.content,
+    } };
+  };
 
   const evidence = await evidenceFor(env, scope.userId, concept, now);
   const catalogPitfalls = bundle.misconceptions.map((m) => ({
@@ -187,16 +200,20 @@ export async function buildNote(
     text: m.description.slice(0, NOTE_CAPS.pitfall),
   }));
   const saveFallback = async (): Promise<NoteBuildResult> => {
-    if (stored !== null && !stored.content.fallback) return { ok: false, code: "generation_failed" };
+    if (stored !== null && !stored.content.fallback) {
+      const current = await getStudyNote(env.db, scope.userId, concept.id, courseId);
+      return current !== null && current.buildOrder > buildOrder
+        ? completed(current)
+        : { ok: false, code: "generation_failed" };
+    }
     const content = fallbackContent(curriculum, concept, evidence, catalogPitfalls);
     const saved = await upsertStudyNote(
       env.db,
       scope.userId,
-      { conceptId: concept.id, content, visual: null, groundedHash: hash, model: null, traceId: null },
+      { conceptId: concept.id, courseId, content, visual: null, groundedHash: hash, model: null, traceId, buildOrder },
       now,
     );
-    if (!saved.content.fallback) return { ok: false, code: "generation_failed" };
-    return { ok: true, note: { content: saved.content, visual: saved.visual, cached: false, outOfDate: false } };
+    return completed(saved);
   };
   const out = await runAgent({ ...env, newId: () => traceId }, scope, {
     tier: "standard",
@@ -279,15 +296,14 @@ export async function buildNote(
     ? applyNoteCitations(scrubbed.content, cited.citations)
     : scrubbed.content;
   const parsed = StudyNoteContentSchema.safeParse(content);
-  if (!parsed.success || parsed.data.tldr.trim() === "") {
+  if (!parsed.success || parsed.data.schemaVersion !== 2 || parsed.data.tldr.trim() === "") {
     return saveFallback();
   }
   const saved = await upsertStudyNote(
     env.db,
     scope.userId,
-    { conceptId: concept.id, content: parsed.data, visual: scrubbed.visual, groundedHash: hash, model: null, traceId },
+    { conceptId: concept.id, courseId, content: parsed.data, visual: scrubbed.visual, groundedHash: hash, model: null, traceId, buildOrder },
     now,
   );
-  const live = await refreshNoteCitations(env, saved);
-  return { ok: true, note: { content: live, visual: saved.visual, cached: false, outOfDate: live !== saved.content } };
+  return completed(saved);
 }

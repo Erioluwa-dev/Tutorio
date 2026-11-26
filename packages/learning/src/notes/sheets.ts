@@ -54,7 +54,7 @@ function applySheetCitations(content: ModuleSheetContent, refs: readonly Citatio
 function scrubSheet(content: ModuleSheetContent, fallbackTitle: string, targets: readonly LeakTarget[]): ModuleSheetContent {
   const clean = (text: string): string => stripNoteMarkers(text).trim();
   const safe = (text: string, strictness: "standard" | "strict" = "standard"): boolean =>
-    text !== "" && leakingTargets(text, targets, strictness).length === 0;
+    text !== "" && leakingTargets(text, targets, strictness, { explicitShortKeys: true }).length === 0;
   const title = clean(content.title);
   const sections = content.sections.flatMap((section) => {
     const heading = clean(section.heading);
@@ -152,16 +152,21 @@ export function createModuleSheetService(opts: ModuleEnvOptions) {
     const mod = await enrolledModule(userId, moduleId, outlineTopic);
     if (!mod.ok) return mod;
     const key = { userId, moduleId, outlineTopic };
-    const { curriculum, inputs, topic, grounding, hash } = await prepare(userId, mod.value, outlineTopic);
     const stored = await getModuleSheet(db, key);
-    if (stored !== null && !force && !stored.content.fallback) return ok(await view(stored, hash));
+    const cached = async (row: ModuleSheetRow): Promise<Result<ModuleSheetView>> => {
+      const { hash } = await prepare(userId, mod.value, outlineTopic);
+      return ok(await view(row, hash));
+    };
+    if (stored !== null && !force && !stored.content.fallback) return cached(stored);
 
     const now = env.now();
-    const traceId = await reserveNotesCall(env, userId, now);
-    if (traceId === null) {
-      if (stored !== null && !force) return ok(await view(stored, hash));
+    const reservation = await reserveNotesCall(env, userId, now);
+    if (reservation === null) {
+      if (stored !== null && !force) return cached(stored);
       return fail("notes_limit", "daily notes limit reached; try again tomorrow");
     }
+    const { traceId, buildOrder } = reservation;
+    const { curriculum, inputs, topic, grounding, hash } = await prepare(userId, mod.value, outlineTopic);
 
     const [answered, extra] = curriculum === null
       ? [new Set<string>(), []]
@@ -196,12 +201,13 @@ export function createModuleSheetService(opts: ModuleEnvOptions) {
       fallback: false,
     }, title, targets);
     if (!content.fallback && content.sections.length === 0) content = fallback();
-    if (content.fallback && stored !== null && !stored.content.fallback) return fail("generation_failed", "study sheet rebuild failed");
     content = applySheetCitations(content, grounding.refs);
 
-    const row = await upsertModuleSheet(db, key, { content, groundedHash: hash, traceId }, now);
-    if (content.fallback && !row.content.fallback) return fail("generation_failed", "study sheet rebuild failed");
-    return ok(await view(row, hash));
+    const row = await upsertModuleSheet(db, key, { content, groundedHash: hash, traceId, buildOrder }, now);
+    if (content.fallback && !row.content.fallback && row.buildOrder <= buildOrder) {
+      return fail("generation_failed", "study sheet rebuild failed");
+    }
+    return row.buildOrder === buildOrder ? ok(await view(row, hash)) : cached(row);
   }
 
   async function exportSheet(userId: string, moduleId: string, outlineTopic: number | null): Promise<Result<{ title: string; markdown: string }>> {

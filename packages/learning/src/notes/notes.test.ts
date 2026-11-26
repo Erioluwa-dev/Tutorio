@@ -17,7 +17,7 @@ import {
 import { createTestDb } from "@tutorio/db/testing";
 import { createLearningService } from "../index";
 import { agentOutput, createFakeGateway } from "../test-support";
-import type { Result } from "../types";
+import type { LlmGateway, Result } from "../types";
 import { makeDocx, makePdf } from "../materials/fixtures";
 import { createMaterialsService } from "../materials/service";
 import { createMemoryObjectStore } from "../materials/storage";
@@ -51,7 +51,7 @@ async function harness() {
     await recordAttempt(db, who, { sessionId: session.id, questionId, conceptId: CONCEPT, response: "b", outcome: "correct", gradedBy: "deterministic" });
   };
   const materials = createMaterialsService({ db, gateway: fake.gateway, now, store: createMemoryObjectStore() });
-  return { db, fake, svc, develop, courseFor, attemptOn, materials };
+  return { db, fake, svc, develop, courseFor, attemptOn, materials, now };
 }
 
 const visualNone = {
@@ -136,13 +136,13 @@ describe("study notes service", () => {
     expect(mine.value.status).toBe("ready");
     expect(other.value.status).toBe("ready");
 
-    fake.script("teacher.notes", noteOut({ key_ideas: ["Stop at a base case [1] [99]."] }));
+    fake.script("teacher.notes", noteOut({ key_ideas: ["Stop at a base case [1][99].", "Explanation[99].", "Inspect values[0] and `a[99]`.", "Use ```py\nvalues[99]\n```."] }));
     const note = expectOk(await svc.requestStudyNote("alice", aliceCourse, CONCEPT));
     if (note.content.schemaVersion !== 2) throw new Error("expected a note with citation metadata");
     const prompt = fake.callsFor("teacher.notes")[0]?.user ?? "";
     expect(prompt).toContain('<<<DATA uploaded-notes>>>\n[1]');
     expect(prompt).not.toContain("Private.pdf");
-    expect(note.content.keyIdeas).toEqual(["Stop at a base case [1]."]);
+    expect(note.content.keyIdeas).toEqual(["Stop at a base case [1].", "Explanation.", "Inspect values[0] and `a[99]`.", "Use ```py\nvalues[99]\n```."]);
     expect(note.content.citations).toMatchObject([{
       n: 1, uploadId: mine.value.id, fileName: "Week 4 notes.pdf", pageFrom: 1, pageTo: 2,
     }]);
@@ -172,6 +172,81 @@ describe("study notes service", () => {
       expect.objectContaining({ uploadId: lexical.value.id, n: 2 }),
     ]);
     expect(fake.callsFor("teacher.notes")[0]?.user).not.toContain("Separate.docx");
+  });
+
+  test("sibling courses keep independent grounded notes and exports", async () => {
+    const { fake, svc, develop, courseFor, materials } = await harness();
+    await develop("alice");
+    const first = await courseFor("alice");
+    const second = await courseFor("alice");
+    const upload = async (courseId: string, name: string) => materials.uploadMaterial("alice", courseId, {
+      name, bytes: makeDocx(["A base case controls when recursion stops."]),
+    });
+    expect((await upload(first, "First notes.docx")).ok).toBe(true);
+    expect((await upload(second, "Second notes.docx")).ok).toBe(true);
+    fake.script("teacher.notes", noteOut({ key_ideas: ["First course explanation [1]."] }));
+    const firstNote = expectOk(await svc.requestStudyNote("alice", first, CONCEPT));
+
+    expect(expectOk(await svc.getStudyNote("alice", second, CONCEPT))).toBeNull();
+    expect((await svc.exportStudyNote("alice", second, CONCEPT)).ok).toBe(false);
+    expect(expectOk(await svc.getConceptMastery("alice", second, CONCEPT)).hasNotes).toBe(false);
+    expect(await svc.reportContent("alice", { kind: "notes", courseId: second, conceptId: CONCEPT, reason: "other" }))
+      .toMatchObject({ ok: false, error: { code: "not_found" } });
+
+    fake.script("teacher.notes", noteOut({ key_ideas: ["Second course explanation [1]."] }));
+    const secondNote = expectOk(await svc.requestStudyNote("alice", second, CONCEPT));
+    expect(secondNote.id).not.toBe(firstNote.id);
+    const firstExport = expectOk(await svc.exportStudyNote("alice", first, CONCEPT)).markdown;
+    const secondExport = expectOk(await svc.exportStudyNote("alice", second, CONCEPT)).markdown;
+    expect(firstExport).toContain("First notes.docx");
+    expect(firstExport).not.toContain("Second notes.docx");
+    expect(secondExport).toContain("Second notes.docx");
+    expect(secondExport).not.toContain("First notes.docx");
+  });
+
+  test("a delayed older note build returns the newer rebuild after source deletion", async () => {
+    const { db, now, fake, develop, courseFor, materials } = await harness();
+    await develop("alice");
+    const courseId = await courseFor("alice");
+    const file = await materials.uploadMaterial("alice", courseId, {
+      name: "Old notes.docx", bytes: makeDocx(["A base case controls when recursion stops."]),
+    });
+    if (!file.ok) throw new Error(file.error.message);
+    let signalStarted = (): void => undefined;
+    let unblock = (): void => undefined;
+    const started = new Promise<void>((resolve) => { signalStarted = resolve; });
+    const blocked = new Promise<void>((resolve) => { unblock = resolve; });
+    const gateway: LlmGateway = {
+      async call(input) {
+        const reply = await fake.gateway.call(input);
+        if (input.role === "teacher.notes" && fake.callsFor("teacher.notes").length === 1) {
+          signalStarted();
+          await blocked;
+        }
+        return reply;
+      },
+    };
+    const service = createLearningService({ db, gateway, now });
+    fake.script("teacher.notes",
+      noteOut({ key_ideas: ["An earlier description [1]."] }),
+      noteOut({ key_ideas: ["The latest description."] }),
+    );
+    const older = service.requestStudyNote("alice", courseId, CONCEPT);
+    await started;
+    try {
+      expect((await materials.deleteMaterial("alice", file.value.id)).ok).toBe(true);
+      const latest = expectOk(await service.regenerateStudyNote("alice", courseId, CONCEPT));
+      unblock();
+      const slow = expectOk(await older);
+      expect(slow.id).toBe(latest.id);
+      expect(slow.content.keyIdeas).toEqual(["The latest description."]);
+      expect(slow.content).toHaveProperty("citations", []);
+      expect(slow.outOfDate).toBe(false);
+      const saved = expectOk(await service.getStudyNote("alice", courseId, CONCEPT));
+      expect(saved?.content.keyIdeas).toEqual(latest.content.keyIdeas);
+    } finally {
+      unblock();
+    }
   });
 
   test("deleting a source preserves the note and clears its citation in every read", async () => {
@@ -405,17 +480,18 @@ describe("study notes service", () => {
     fake.script("teacher.notes", noteOut({ key_ideas: ["Use a one-element list like `[1]` for a small example [99]."] }));
     const built = expectOk(await svc.requestStudyNote("alice", courseId, CONCEPT));
     expect(built.content.keyIdeas).toEqual(["Use a one-element list like `[1]` for a small example."]);
-    const stored = await getStudyNote(db, "alice", CONCEPT);
+    const stored = await getStudyNote(db, "alice", CONCEPT, courseId);
     if (stored?.content.schemaVersion !== 2) throw new Error("test setup failed");
     const { citations: _citations, ...body } = stored.content;
     await upsertStudyNote(db, "alice", {
       conceptId: CONCEPT, groundedHash: stored.groundedHash, content: { ...body, schemaVersion: 1 },
     }, new Date());
 
-    const read = expectOk(await svc.getStudyNote("alice", courseId, CONCEPT));
+    const legacyCourse = await courseFor("alice");
+    const read = expectOk(await svc.getStudyNote("alice", legacyCourse, CONCEPT));
     expect(read?.content).toMatchObject({ schemaVersion: 1, tldr: "Base cases stop the recursion." });
     expect(read?.outOfDate).toBe(false);
-    const exported = expectOk(await svc.exportStudyNote("alice", courseId, CONCEPT));
+    const exported = expectOk(await svc.exportStudyNote("alice", legacyCourse, CONCEPT));
     expect(exported.markdown).toContain("Base cases stop the recursion.");
     expect(exported.markdown).not.toContain("Uploaded sources");
     expect(fake.callsFor("teacher.notes")[0]?.user).not.toContain("uploaded-notes");

@@ -12,9 +12,10 @@ export async function reserveNoteGeneration(
   roles: readonly string[],
   limit: number,
   now: Date,
-): Promise<boolean> {
+): Promise<number | null> {
   const since = new Date(now.getTime() - 24 * 60 * 60 * 1000);
-  return reserveRollingQuota(db, userId, {
+  let buildOrder: number | null = null;
+  await reserveRollingQuota(db, userId, {
     hasRoom: async (tx) => {
       const recentRuns = tx.select({ traceId: agentRun.traceId }).from(agentRun)
         .where(and(eq(agentRun.userId, userId), inArray(agentRun.role, [...roles]), gte(agentRun.createdAt, since)));
@@ -26,7 +27,12 @@ export async function reserveNoteGeneration(
       return row !== undefined && row.count < limit;
     },
     record: async (tx) => {
-      await tx.insert(noteGenerationAttempt).values({ traceId, userId, createdAt: now });
+      const [row] = await tx.insert(noteGenerationAttempt)
+        .values({ traceId, userId, createdAt: now })
+        .returning({ buildOrder: noteGenerationAttempt.buildOrder });
+      if (row === undefined) throw new Error("note reservation returned no row");
+      buildOrder = row.buildOrder;
     },
   });
+  return buildOrder;
 }

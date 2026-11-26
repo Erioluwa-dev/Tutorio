@@ -10,6 +10,7 @@ export interface LeakTarget {
 }
 
 const WINDOW = { standard: 6, strict: 4 } as const;
+const ANSWER_DISCLOSURE = /\b(?:answer(?:\s+key)?|solution|correct\s+(?:choice|option)|(?:final|expected)\s+(?:output|result))\s*(?:is\b|was\b|equals\b|[:=])\s*(?:exactly\s+)?/gi;
 // Keys this common appear in any explanation, so on their own they say nothing about a specific question.
 const GENERIC_KEYS = new Set(["none", "true", "false", "yes", "no", "0", "1"]);
 const IDENTIFIER_STOPWORDS = new Set(["what", "which", "this", "that", "when", "does", "print", "return", "returns", "python", "code", "program", "function", "value", "number"]);
@@ -68,11 +69,20 @@ function isGenericKey(answerTokens: readonly string[]): boolean {
 /**
  * Ids of targets the text gives away: a run of the target's prompt, or its key as whole tokens.
  * Fails closed, so a false positive only removes content. In standard mode a generic key ("5", "None")
- * only counts when an identifier from the same prompt appears too; strict mode has no such relaxation.
+ * counts when a prompt identifier appears too. Sheet prose also checks short keys after explicit answer cues.
+ * Strict mode checks all keys.
  */
-export function leakingTargets(text: string, targets: readonly LeakTarget[], strictness: "standard" | "strict"): string[] {
+export function leakingTargets(
+  text: string,
+  targets: readonly LeakTarget[],
+  strictness: "standard" | "strict",
+  options: { explicitShortKeys?: boolean } = {},
+): string[] {
   const words = tokens(text);
   if (words.length === 0) return [];
+  const declarations = options.explicitShortKeys === true
+    ? [...text.matchAll(ANSWER_DISCLOSURE)].map((cue) => tokens(text.slice(cue.index + cue[0].length)))
+    : [];
   const leaked: string[] = [];
   for (const t of targets) {
     const promptWords = tokens(t.prompt);
@@ -86,7 +96,8 @@ export function leakingTargets(text: string, targets: readonly LeakTarget[], str
       hit = t.answers.some((a) => {
         const key = tokens(a);
         if (!containsSequence(words, key)) return false;
-        return strictness === "strict" || !isGenericKey(key) || identifierSeen;
+        return strictness === "strict" || !isGenericKey(key) || identifierSeen ||
+          declarations.some((words) => key.every((token, i) => token === words[i]));
       });
     }
     if (hit) leaked.push(t.id);

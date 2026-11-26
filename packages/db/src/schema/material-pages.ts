@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { bigint, check, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 import type { ModuleSheetContent } from "@tutorio/core";
 import { materialChunk, module, user } from "../schema";
 
@@ -28,6 +28,7 @@ export const moduleSheet = pgTable(
     content: jsonb("content").$type<ModuleSheetContent>().notNull(),
     groundedHash: text("grounded_hash").notNull(),
     traceId: text("trace_id"),
+    buildOrder: bigint("build_order", { mode: "number" }).notNull().default(0),
     createdAt: ts("created_at").notNull().defaultNow(),
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },
@@ -43,6 +44,7 @@ export const noteGenerationAttempt = pgTable(
   "note_generation_attempt",
   {
     traceId: text("trace_id").primaryKey(),
+    buildOrder: bigint("build_order", { mode: "number" }).generatedAlwaysAsIdentity(),
     userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
     createdAt: ts("created_at").notNull(),
   },
