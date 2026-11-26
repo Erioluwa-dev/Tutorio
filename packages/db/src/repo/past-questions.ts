@@ -50,13 +50,14 @@ function visibleTo(userId: string): SQL {
  * curriculum (never into the shared cache). A shared stem is put in front of the prompt. With `countingOnly`, only
  * items whose key counts for mastery and that can be answered without a picture or a missing concept tag.
  */
-export async function listVisibleExtraQuestions(db: Db, userId: string, curriculumId: string, opts: { countingOnly?: boolean } = {}): Promise<Question[]> {
+export async function listVisibleExtraQuestions(db: Db, userId: string, curriculumId: string, opts: { countingOnly?: boolean; includeAssignments?: boolean } = {}): Promise<Question[]> {
   const rows = await db
     .select({ q: question, keyClass: pastQuestion.keyClass, needsDiagram: pastQuestion.needsDiagram, needsTag: pastQuestion.needsTag, stem: questionStem.text })
     .from(pastQuestion)
     .innerJoin(question, eq(question.id, pastQuestion.questionId))
     .leftJoin(questionStem, eq(questionStem.id, pastQuestion.stemId))
-    .where(and(eq(question.curriculumId, curriculumId), inArray(question.source, [...EXTRACTED_SOURCES]), visibleTo(userId)))
+    // Assignment items are practised only through their assignment page; never inject them into a generic module session.
+    .where(and(eq(question.curriculumId, curriculumId), inArray(question.source, opts.includeAssignments === true ? [...EXTRACTED_SOURCES] : ["past_paper"]), visibleTo(userId)))
     .orderBy(asc(question.position), asc(question.id));
   return rows
     .filter((r) => r.q.conceptIds.length > 0)

@@ -1,6 +1,6 @@
 import type { MaterialKindHandler } from "@tutorio/learning";
 import { after } from "next/server";
-import { getJobRunner, getKeyMarkSchemeHandler, getPastPaperUploadHandler } from "./server";
+import { getAssignmentUploadHandler, getJobRunner, getKeyMarkSchemeHandler, getPastPaperUploadHandler } from "./server";
 
 /**
  * Registry of per-kind upload handlers (contract C-3 in docs/14_PHASE_3G_BUILD_PLAN.md).
@@ -37,4 +37,11 @@ const markSchemes: MaterialKindHandler = {
   onDelete: (input) => getKeyMarkSchemeHandler().onDelete?.(input) ?? Promise.resolve(),
 };
 
-export const materialHandlers: MaterialKindHandler[] = [pastPapers, markSchemes];
+const assignments: MaterialKindHandler = {
+  kinds: ["assignment"],
+  async onReady(upload) {
+    await getAssignmentUploadHandler().onReady(upload);
+  },
+};
+
+export const materialHandlers: MaterialKindHandler[] = [pastPapers, markSchemes, assignments];

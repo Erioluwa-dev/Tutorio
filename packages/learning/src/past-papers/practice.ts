@@ -9,7 +9,7 @@ import {
   type PastItemType,
   type Question,
 } from "@tutorio/core";
-import { countRoleCallsSince, getPracticeItem, latestAttemptResponse, listRetiredQuestionIds, type PracticeItem } from "@tutorio/db";
+import { countRoleCallsSince, getAssignmentQuestionState, getPracticeItem, latestAttemptResponse, listRetiredQuestionIds, type PracticeItem } from "@tutorio/db";
 import { gradeFreeText } from "../content";
 import { fail, ok, type Env, type Scope } from "../env";
 import { MAX_EVIDENCE_RESPONSE_CHARS, recordEvidenceAttempt, type AttemptMode } from "../evidence-attempts";
@@ -162,7 +162,12 @@ export function createQuestionPracticeService(opts: PastPaperOptions): QuestionP
     const response = input.response.trim();
     if (response === "") return fail("invalid_input", "Write an answer first.");
     if (response.length > MAX_EVIDENCE_RESPONSE_CHARS) return fail("invalid_input", "That answer is too long.");
-    const mode: PracticeMode = input.mode ?? (item.source === "assignment" ? "assignment_guided" : "past_paper");
+    // The persisted assignment state is authoritative. A caller cannot turn a Help-exposed item back into Guided.
+    const assignmentState = item.source === "assignment" ? await getAssignmentQuestionState(db, userId, questionId) : null;
+    if (item.source === "assignment" && assignmentState === null) return fail("not_found", "question not found");
+    const mode: PracticeMode = item.source === "assignment"
+      ? (assignmentState?.helpViewedAt !== null && assignmentState?.helpViewedAt !== undefined ? "assignment_help" : "assignment_guided")
+      : input.mode ?? "past_paper";
     const allowed: readonly PracticeMode[] = item.source === "assignment" ? ["assignment_guided", "assignment_help"] : ["past_paper"];
     if (!allowed.includes(mode)) return fail("invalid_input", "That kind of practice isn't available for this question.");
     const conceptId = input.conceptId ?? item.question.concept_ids[0] ?? "";
@@ -181,7 +186,7 @@ export function createQuestionPracticeService(opts: PastPaperOptions): QuestionP
       gradedBy: graded.gradedBy,
       mode,
       // An answer given after a Help solution was seen locks mastery out exactly as level-5 hints do (D-18, D-28).
-      maxHintLevel: mode === "assignment_help" ? 5 : 0,
+      maxHintLevel: mode === "assignment_help" ? 5 : (assignmentState?.hintsUsed ?? 0),
     });
     if (!recorded.ok) return recorded;
 
@@ -193,16 +198,16 @@ export function createQuestionPracticeService(opts: PastPaperOptions): QuestionP
       keyStatus: item.keyStatus,
       use,
       notices,
-      countsTowardProgress: graded.outcome !== "insufficient_evidence" && keyCountsForMastery(item.keyStatus, item.keyClass) && !item.needsDiagram,
+      countsTowardProgress: recorded.value.mode !== "assignment_help" && graded.outcome !== "insufficient_evidence" && keyCountsForMastery(item.keyStatus, item.keyClass) && !item.needsDiagram,
       right: show ? graded.right : null,
       wrong: show ? graded.wrong : null,
-      correctAnswer: use === "ungraded" ? null : keyText(item),
+      correctAnswer: use === "ungraded" || recorded.value.mode === "assignment_guided" ? null : keyText(item),
     });
   }
 
   async function explain(userId: string, questionId: string): Promise<Result<{ explanation: string; caveat: string | null }>> {
     const item = await load(userId, questionId);
-    if (item === null) return fail("not_found", "question not found");
+    if (item === null || item.source === "assignment") return fail("not_found", "question not found");
     const response = await latestAttemptResponse(db, userId, questionId);
     // After an attempt only: the explanation may show the way to the answer.
     if (response === null) return fail("invalid_action", "Answer the question first, then ask for an explanation.");

@@ -91,6 +91,12 @@ function e2eProviders(): Provider[] {
   });
   return createFakeProviders({
     override: (req) => {
+      if (req.schemaName === "past_paper_extract" && /university assignment/i.test(req.system)) {
+        return contract({ paper: { year: "", session: "", semester: "", label: "" }, stems: [], items: [{ number: "1", parent: "", stem_key: "", prompt: "Explain the main idea in this question.", item_type: "short_answer", marks: "2", options: [], code: "", code_language: "", diagram_note: "", concept_labels: ["c1"], printed_answer: "" }] });
+      }
+      if (req.schemaName === "assignment_hint") return contract({ hint: "Identify the concept that is being tested." });
+      if (req.schemaName === "assignment_draft_feedback") return contract({ strengths: ["You have started with a relevant idea."], gaps: ["Connect the idea to the question."], next_step: "Explain how the concept applies here." });
+      if (req.schemaName === "assignment_worked_solution") return contract({ steps: ["Identify the concept.", "Apply it to the question.", "Check the result."], final_answer: "A clear explanation of the concept." });
       if (req.schemaName === "planner" && /castle/i.test(requestedTopic(req))) {
         return contract({ domain: "other", refusal: "History is outside what can be practised here.", canonical_topic: "", title: "", concepts: [] });
       }

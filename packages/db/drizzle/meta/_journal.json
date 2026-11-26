@@ -183,6 +183,27 @@
       "when": 1795673318836,
       "tag": "0025_e008_teacher_roles",
       "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1795722769434,
+      "tag": "0026_e013_assignments",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1795725193006,
+      "tag": "0027_e013_assignment_solution",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1795726870237,
+      "tag": "0028_e013_assignment_daily_usage",
+      "breakpoints": true
     }
   ]
 }

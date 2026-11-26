@@ -34,3 +34,5 @@ export * from "./repo/module-links";
 export * from "./schema/roles";
 export * from "./repo/roles";
 export * from "./repo/review-queue";
+export * from "./schema/assignments";
+export * from "./repo/assignments";
