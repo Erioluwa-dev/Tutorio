@@ -570,7 +570,6 @@ export async function splitPaperItem(
       language: row.q.language,
       position: row.q.position + 1,
       keyStatus: "unkeyed",
-      keyMarking: null,
       keyRule: "unkeyed.no_evidence",
       keyUpdatedAt: now,
     });
@@ -674,6 +673,7 @@ async function scrubQuestion(tx: Db, questionId: string, now: Date): Promise<voi
       options: null,
       expectedAnswer: null,
       rubric: null,
+      keyMarking: null,
       authoredHints: null,
       params: null,
       codeFiles: null,
@@ -734,7 +734,11 @@ export type ConfirmResult =
  */
 export async function confirmPaper(db: Db, userId: string, paperId: string, now: Date): Promise<ConfirmResult> {
   return db.transaction(async (tx): Promise<ConfirmResult> => {
-    const [paper] = await tx.select().from(pastPaper).where(and(eq(pastPaper.id, paperId), eq(pastPaper.userId, userId))).for("update");
+    const owned = and(eq(pastPaper.id, paperId), eq(pastPaper.userId, userId));
+    const [before] = await tx.select({ moduleId: pastPaper.moduleId }).from(pastPaper).where(owned);
+    if (before === undefined) return { ok: false, error: "not_found" };
+    await lockModuleRowsTx(tx, [before.moduleId]);
+    const [paper] = await tx.select().from(pastPaper).where(and(owned, eq(pastPaper.moduleId, before.moduleId))).for("update");
     if (paper === undefined) return { ok: false, error: "not_found" };
     if (paper.status !== "review") return { ok: false, error: "not_in_review" };
 

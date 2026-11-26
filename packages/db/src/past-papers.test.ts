@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { Curriculum } from "@tutorio/core";
 import {
+  addKeyEvidence,
   canSeeQuestion,
   confirmPaper,
   createPastPaper,
@@ -222,6 +223,42 @@ describe("confirming", () => {
     expect(await confirmPaper(db, "bob", paperId, at(3))).toEqual({ ok: false, error: "not_found" });
   });
 
+  test.skipIf(!process.env["TEST_DATABASE_URL"])("confirmation rechecks drafts after an upload release under the module lock", async () => {
+    const db = await setup();
+    const paperId = await paperWith(db, "up1", [item("1", "Find i^2."), item("2", "Find i^3.")]);
+    let ready: () => void = () => undefined;
+    let remove: () => void = () => undefined;
+    const hasLock = new Promise<void>((resolve) => { ready = resolve; });
+    const removeNow = new Promise<void>((resolve) => { remove = resolve; });
+    const release = db.transaction(async (tx) => {
+      await tx.select({ id: module.id }).from(module).where(eq(module.id, "m-mth101")).for("no key update");
+      ready();
+      await removeNow;
+      return releaseUploadItems(tx, "alice", "up1", at(2));
+    });
+    await hasLock;
+    const confirmation = confirmPaper(db, "alice", paperId, at(3));
+
+    let waited = false;
+    try {
+      const waiting = sql<boolean>`exists (select 1 from pg_stat_activity
+        where datname = current_database() and wait_event_type = 'Lock')`;
+      for (let i = 0; i < 300 && !waited; i += 1) {
+        const [state] = await db.select({ waiting }).from(module).where(eq(module.id, "m-mth101"));
+        waited = state?.waiting ?? false;
+        if (!waited) await Bun.sleep(10);
+      }
+    } finally {
+      remove();
+    }
+
+    const [released, confirmed] = await Promise.all([release, confirmation]);
+    expect(waited).toBe(true);
+    expect(released).toEqual({ removed: 2, withdrawn: 0, scrubbed: 0 });
+    expect(confirmed).toEqual({ ok: false, error: "empty" });
+    expect(await itemsOf(db, paperId)).toEqual([]);
+  }, 60_000);
+
   test("a printed answer for a multiple-choice item must name one of its options", async () => {
     const db = await setup();
     const options = [{ id: "a", text: "1" }, { id: "b", text: "-1" }];
@@ -312,6 +349,29 @@ describe("deleting an upload (D-21)", () => {
     expect(await db.select().from(questionKeyEvidence).where(eq(questionKeyEvidence.questionId, id))).toEqual([]);
     expect((await db.select().from(retiredQuestion)).map((r) => r.questionId)).toEqual([id]);
     expect(await canSeeQuestion(db, "alice", id)).toBe(false);
+  });
+
+  test("the retained question loses its weighted key when the last source is deleted", async () => {
+    const db = await setup();
+    const paperId = await paperWith(db, "up1", [
+      item("1", "Define a set.", { itemType: "short_answer", printedAnswer: "a collection of objects" }),
+    ]);
+    await confirmPaper(db, "alice", paperId, at(2));
+    const [itemRow] = await itemsOf(db, paperId);
+    if (itemRow === undefined) throw new Error("Expected the confirmed question");
+    const id = itemRow.questionId;
+    const marking = { points: [{ id: "p1", description: "A detail from the private marking guide", marks: 2 }], partial_min: 1 };
+    await addKeyEvidence(db, {
+      questionId: id, source: "human", verdict: "verify", actorId: "bob", actorRole: "admin", value: { kind: "marking", scheme: marking },
+    }, at(3));
+    await withdrawKeyEvidence(db, { uploadId: "up1" }, at(4));
+    const [before] = await db.select({ marking: question.keyMarking }).from(question).where(eq(question.id, id));
+    expect(before?.marking).toEqual(marking);
+
+    expect(await releaseUploadItems(db, "alice", "up1", at(4))).toEqual({ removed: 0, withdrawn: 1, scrubbed: 1 });
+    const [after] = await db.select({ marking: question.keyMarking, rubric: question.rubric, status: question.keyStatus }).from(question).where(eq(question.id, id));
+    expect(after).toEqual({ marking: null, rubric: null, status: "unkeyed" });
+    expect(await listKeyEvidence(db, id)).toEqual([]);
   });
 
   test("an item another student still holds keeps its text", async () => {

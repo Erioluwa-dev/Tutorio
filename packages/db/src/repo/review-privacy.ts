@@ -23,7 +23,7 @@ function createRedactor(identifiers: ReadonlySet<string>): Redact {
     return redacted
       .replace(/\bhttps?:\/\/\S+|\b[\w.+%-]+@[\w.-]+\.[a-z]{2,}/gi, REVIEW_REDACTION)
       .replace(/(?<![\p{L}\p{N}])@[\w.-]+/gu, REVIEW_REDACTION)
-      .replace(/(?<!\w)(?:\+\d(?:[\s().-]*\d){7,14}|0[789]\d{9}|(?:\(\d{3}\)|\d{3})[ .-]\d{3}[ .-]\d{4})(?!\w)/g, REVIEW_REDACTION);
+      .replace(/(?<!\w)(?:\+\d(?:[\p{Zs}\t().-]*\d){7,14}|(?:0|234[\p{Zs}\t().-]*)[789](?:[\p{Zs}\t().-]*\d){9}|(?:\(\d{3}\)|\d{3})[ .-]\d{3}[ .-]\d{4})(?!\w)/gu, REVIEW_REDACTION);
   };
 }
 
