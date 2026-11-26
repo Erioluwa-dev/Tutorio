@@ -73,6 +73,7 @@ import { activeExternalPrerequisite, cleared, emptyExt, readExt, withExt, withou
 import {
   applyFor,
   computeFor,
+  findWeakExternalPrerequisite,
   masteryMap,
   pickQuestion,
   recommend,
@@ -1306,7 +1307,27 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     }));
 
     const sessions = await listSessions(db, userId);
-    const latest = (await listRecommendations(db, userId))[0];
+    const resumableSessions: Dashboard["resumableSessions"] = [];
+    const expiredOffers = new Set<string>();
+    for (const s of sessions) {
+      if (s.state.status === "COMPLETED") continue;
+      const offer = activeExternalPrerequisite(s.state, readExt(s.state));
+      const current = offer !== null && (await findWeakExternalPrerequisite(db, s, offer, stateOf(offer.conceptId))) !== null;
+      if (offer !== null && !current) expiredOffers.add(s.id);
+      resumableSessions.push({
+        sessionId: s.id,
+        courseId: s.courseId,
+        courseTitle: courses.find((c) => c.course.id === s.courseId)?.curriculumTitle ?? "",
+        mode: s.state.mode === "review" ? "review" : "learning",
+        status: s.state.status,
+        conceptId: s.state.concept_id,
+        conceptName: nameOf(s.state.concept_id),
+        startedAt: s.startedAt.toISOString(),
+        ...(current && { externalPrerequisitePending: true }),
+      });
+    }
+    // A stale offer can still be continued from its session. Its old recommendation should not displace another lesson.
+    const latest = (await listRecommendations(db, userId)).find((rec) => rec.sessionId === null || !expiredOffers.has(rec.sessionId));
     const recommendedCourseId = sessions.find((s) => s.id === latest?.sessionId)?.courseId;
     const recommendedCourse = courses.find((c) => c.course.id === recommendedCourseId);
     const recommendedCurriculum = [...curricula.values()].find((cur) => cur.concepts.some((k) => k.id === latest?.conceptId));
@@ -1330,19 +1351,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
               sessionId: latest.sessionId,
               createdAt: latest.createdAt.toISOString(),
             },
-      resumableSessions: sessions
-        .filter((s) => s.state.status !== "COMPLETED")
-        .map((s) => ({
-          sessionId: s.id,
-          courseId: s.courseId,
-          courseTitle: courses.find((c) => c.course.id === s.courseId)?.curriculumTitle ?? "",
-          mode: s.state.mode === "review" ? ("review" as const) : ("learning" as const),
-          status: s.state.status,
-          conceptId: s.state.concept_id,
-          conceptName: nameOf(s.state.concept_id),
-          startedAt: s.startedAt.toISOString(),
-          ...(activeExternalPrerequisite(s.state, readExt(s.state)) !== null && { externalPrerequisitePending: true as const }),
-        })),
+      resumableSessions,
     };
   }
 

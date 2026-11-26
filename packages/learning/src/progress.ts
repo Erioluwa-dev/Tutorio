@@ -11,10 +11,12 @@ import {
   listRetiredTemplateIds,
   setNextReview,
   type Db,
+  type StoredSession,
 } from "@tutorio/db";
 import {
   computeMastery,
   countsAsEvidence,
+  isWeakPrerequisite,
   nextReviewAt,
   recommendNextAction,
   selectQuestion,
@@ -120,6 +122,14 @@ export function recommend(curriculum: Curriculum, targetConceptId: string, maste
 export async function recommendWithModuleLinks(db: Db, userId: string, courseId: string, curriculum: Curriculum, targetConceptId: string, mastery: MasteryMap): Promise<NextAction> {
   const links = await listExternalPrerequisites(db, userId, courseId, targetConceptId);
   return recommendNextAction({ curriculum, targetConceptId, mastery, externalPrerequisites: { [targetConceptId]: links } });
+}
+
+export async function findWeakExternalPrerequisite(
+  db: Db, session: StoredSession, offer: { conceptId: string; moduleId: string }, mastery: MasteryState | undefined,
+) {
+  if (!isWeakPrerequisite(mastery)) return null;
+  const links = await listExternalPrerequisites(db, session.userId, session.courseId, session.state.concept_id);
+  return links.find((link) => link.moduleId === offer.moduleId && link.conceptId === offer.conceptId) ?? null;
 }
 
 export async function storeRecommendation(db: Db, userId: string, sessionId: string, rec: NextAction): Promise<void> {

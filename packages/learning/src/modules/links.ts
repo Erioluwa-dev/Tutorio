@@ -1,4 +1,5 @@
 import {
+  countAgentTokensForReference,
   enqueueJob,
   getLatestJob,
   listLinkMapConcepts,
@@ -54,6 +55,9 @@ export function createModuleLinkHandler(env: Env): JobHandler {
     if (typeof moduleId !== "string" || job.dedupeKey === null) return { ok: false, code: "invalid_pair", retry: false };
     const pair = (await listReadyModuleLinkPairs(db, { moduleId })).find((p) => moduleLinkPairKey(p) === job.dedupeKey);
     if (pair === undefined) return { ok: true, result: { links: 0 } };
+    const inputReference = `module-link:${job.id}`;
+    const tokens = job.attempts > 1 ? await countAgentTokensForReference(db, inputReference) : 0;
+    if (tokens >= LINKER_MAX_TOKENS) return { ok: false, code: "link_budget", retry: false };
 
     const prerequisite = await listLinkMapConcepts(db, pair.prerequisite);
     const target = await listLinkMapConcepts(db, pair.target);
@@ -70,7 +74,7 @@ export function createModuleLinkHandler(env: Env): JobHandler {
       userId: null,
       sessionId: null,
       budgetExceeded: false,
-      spend: { tokens: 0, calls: 0, maxTokens: LINKER_MAX_TOKENS, maxCalls: 1 },
+      spend: { tokens, calls: 0, maxTokens: LINKER_MAX_TOKENS, maxCalls: 1 },
     };
     const evidence = await runAgent(env, scope, {
       role: MODULE_LINKER_ROLE,
@@ -84,7 +88,7 @@ export function createModuleLinkHandler(env: Env): JobHandler {
       ].join("\n"),
       user,
       schema: ModuleLinkerSchema,
-      inputReference: `module-link:${job.id}`,
+      inputReference,
       recordOutput: false,
     });
     if (evidence === null) return { ok: false, code: "link_failed", retry: true };

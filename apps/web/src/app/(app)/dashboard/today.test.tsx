@@ -81,17 +81,18 @@ describe("Start here", () => {
   });
 
   test("an active prerequisite offer resumes its course even after a newer session records a recommendation", () => {
-    const offer = {
+    const origin = {
       sessionId: "offer", courseId: "c1", courseTitle: "Recursion", mode: "learning" as const, status: "TEACHING",
-      conceptId: "k1", conceptName: "Base case", startedAt: "2026-11-22T08:00:00Z", externalPrerequisitePending: true as const,
+      conceptId: "k1", conceptName: "Base case", startedAt: "2026-11-22T08:00:00Z",
     };
     const newer = {
       sessionId: "newer", courseId: "c1", courseTitle: "Recursion", mode: "learning" as const, status: "PRACTICE",
       conceptId: "k2", conceptName: "Call stack", startedAt: "2026-11-23T08:00:00Z",
     };
-    const dashboard = dash({ nextRecommendedAction: { ...rec, sessionId: newer.sessionId }, resumableSessions: [newer, offer] });
+    const dashboard = dash({ nextRecommendedAction: { ...rec, sessionId: newer.sessionId }, resumableSessions: [newer, { ...origin, externalPrerequisitePending: true }] });
     expect(renderToStaticMarkup(<StartHereCard start={pickStartHere(dashboard, [])} />)).toContain('href="/learn/offer"');
     expect(pickStartHere({ ...dashboard, dueReviews: [review("Base case")] }, []).kind).toBe("review");
+    expect(renderToStaticMarkup(<StartHereCard start={pickStartHere(dash({ resumableSessions: [newer, origin] }), [])} />)).toContain('href="/learn/newer"');
   });
 
   test("a new student with no courses and no enrolments is sent to set up the semester", () => {

@@ -10,6 +10,7 @@ import {
   enrolInModule,
   ensureModuleCourse,
   getLatestJob,
+  insertAgentRun,
   job,
   getModuleCurriculum,
   listModules,
@@ -132,6 +133,18 @@ describe("module concept map", () => {
     expect(await h.tick()).toMatchObject({ swept: 0, ran: 1, failed: 1 });
     h.clock.t += 600_001;
     expect(await h.tick()).toMatchObject({ swept: 0, ran: 0 });
+    expect(h.fake.callsFor("module.linker")).toHaveLength(3);
+
+    const third = await enrol(h, "alice", "MTH101");
+    await build(h, "alice", third);
+    await seedModulePrerequisites(h.db, [{ institution: "UNILAG", code: "STA111", prerequisiteCode: "MTH101" }]);
+    await moduleLinkSweep.run({ db: h.db, now, enqueue: (input) => enqueueJob(h.db, input, now()) });
+    const [spent] = await claimJobs(h.db, { kinds: [JOB_LINK_MODULES], limit: 1, now: now(), leaseMs: 1000 });
+    if (spent === undefined) throw new Error("expected a new linking job");
+    await insertAgentRun(h.db, { traceId: "spent-link", role: "module.linker", tier: "reasoning", provider: "fake", model: "fake",
+      status: "invalid_output", tokensIn: 23_000, tokensOut: 1_000, inputReference: `module-link:${spent.id}` });
+    h.clock.t += 1001;
+    expect(await h.tick()).toMatchObject({ ran: 1, failed: 1 });
     expect(h.fake.callsFor("module.linker")).toHaveLength(3);
   });
 
@@ -468,6 +481,9 @@ describe("module sessions and concept questions", () => {
     expect((await h.learning.getDashboard("alice")).nextRecommendedAction).toMatchObject({ sessionId: started.sessionId, conceptId: targetConcept });
     await h.db.insert(masteryRecord).values({ id: "alice-sta", userId: "alice", conceptId: prerequisiteConcept, state: "DEVELOPING" });
     expect(expectOk(await h.learning.getView("alice", started.sessionId))).toMatchObject({ kind: "external_prerequisite", destination: null });
+    const afterMastery = await h.learning.getDashboard("alice");
+    expect(afterMastery.resumableSessions.find((session) => session.sessionId === started.sessionId)?.externalPrerequisitePending).toBeUndefined();
+    expect(afterMastery.nextRecommendedAction?.sessionId).not.toBe(started.sessionId);
     await h.db.delete(masteryRecord).where(eq(masteryRecord.id, "alice-sta"));
     await unenrolFromModule(h.db, "alice", prerequisite);
     expect(expectOk(await h.learning.getView("alice", started.sessionId))).toMatchObject({ destination: { canStart: false } });
@@ -498,6 +514,9 @@ describe("module sessions and concept questions", () => {
     }
     await h.db.delete(crossConceptPrerequisite).where(eq(crossConceptPrerequisite.conceptId, targetConcept));
     expect(expectOk(await h.learning.getView("alice", started.sessionId))).toMatchObject({ kind: "external_prerequisite", destination: null });
+    const afterDeletion = await h.learning.getDashboard("alice");
+    expect(afterDeletion.resumableSessions.find((session) => session.sessionId === started.sessionId)?.externalPrerequisitePending).toBeUndefined();
+    expect(afterDeletion.nextRecommendedAction?.sessionId).not.toBe(started.sessionId);
     expect(expectOk(await h.learning.continue("alice", started.sessionId))).toMatchObject({ kind: "teaching", conceptId: targetConcept });
   });
 
