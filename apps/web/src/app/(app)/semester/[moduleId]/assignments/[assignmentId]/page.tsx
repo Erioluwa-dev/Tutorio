@@ -35,7 +35,7 @@ export default async function AssignmentPage({ params }: { params: Promise<{ mod
       if (item === undefined || !view.ok) return null;
       const solution = item.workedSolution;
       const currentSolution = solution !== null && solution.keyStatus === view.value.keyStatus && solution.keyVersion === item.keyVersion;
-      return <li key={`${item.id}:${item.keyVersion}`}><AssignmentQuestion moduleId={moduleId} assignmentId={assignmentId} questionId={item.questionId} prompt={view.value.prompt} options={view.value.options} helpMode={assignment.mode === "help"} helpAlreadyViewed={item.helpViewedAt !== null} initialSolution={assignment.mode === "help" && currentSolution ? { ok: true, value: solution } : null} /></li>;
+      return <li key={`${item.id}:${String(item.keyVersion)}`}><AssignmentQuestion moduleId={moduleId} assignmentId={assignmentId} questionId={item.questionId} prompt={view.value.prompt} options={view.value.options} helpMode={assignment.mode === "help"} helpAlreadyViewed={item.helpViewedAt !== null} initialSolution={assignment.mode === "help" && currentSolution ? { ok: true, value: solution } : null} /></li>;
     })}</ol>
   </main>;
 }
