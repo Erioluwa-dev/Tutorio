@@ -54,11 +54,17 @@ const activeQuestionClaim = (id: string | SQL, userId?: string) => sql`exists (s
   where ${pastQuestionContribution.questionId} in ${questionFamily(id)} and ${pastQuestionContribution.withdrawnAt} is null
   ${userId === undefined ? sql`` : sql`and ${pastQuestionContribution.userId} = ${userId}`})`;
 
-/** Only the review service can pin an item, and only while it is already shared. */
-export const activePastQuestionShare = sql`exists (select 1 from ${pastQuestionContribution}
+const activeShare = (excludingPaperId?: string) => sql`exists (select 1 from ${pastQuestionContribution}
   where ${pastQuestionContribution.questionId} in ${questionFamily(sql`${pastQuestion.questionId}`)}
-    and ${pastQuestionContribution.sharedAt} is not null and ${pastQuestionContribution.withdrawnAt} is null)`;
-export const sharedPastQuestion = or(eq(pastQuestion.pinnedShared, true), activePastQuestionShare);
+    and ${pastQuestionContribution.sharedAt} is not null and ${pastQuestionContribution.withdrawnAt} is null
+    ${excludingPaperId === undefined ? sql`` : sql`and ${pastQuestionContribution.paperId} is distinct from ${excludingPaperId}`})`;
+
+// A pin only extends a prior share. Withdrawn contributions retain its provenance.
+const pinnedPastQuestion = and(eq(pastQuestion.pinnedShared, true), sql`exists (select 1 from ${pastQuestionContribution}
+  where ${pastQuestionContribution.questionId} in ${questionFamily(sql`${pastQuestion.questionId}`)}
+    and ${pastQuestionContribution.sharedAt} is not null)`);
+export const activePastQuestionShare = activeShare();
+export const sharedPastQuestion = or(pinnedPastQuestion, activePastQuestionShare);
 
 /**
  * The extracted items of a curriculum this student can see, in core shape, for merging into their copy of the
@@ -469,7 +475,11 @@ async function ownRow(tx: Db, userId: string, questionId: string, includeAlias =
 
 /** Another student holds the item, it was shared, or a reviewer pinned it: the owner may no longer change it. */
 async function heldByOthers(tx: Db, userId: string, row: OwnRow): Promise<boolean> {
-  if (row.pq.pinnedShared) return true;
+  if (row.pq.pinnedShared) {
+    const [pinned] = await tx.select({ id: pastQuestion.questionId }).from(pastQuestion)
+      .where(and(eq(pastQuestion.questionId, row.q.id), pinnedPastQuestion));
+    if (pinned !== undefined) return true;
+  }
   const [other] = await tx
     .select({ id: pastQuestionContribution.id })
     .from(pastQuestionContribution)
@@ -722,7 +732,7 @@ async function dropUnusedStems(tx: Db, moduleId: string): Promise<void> {
 /** Whether anyone still holds an item: an active contribution on it or on a row merged into it, a share, or a pin. */
 async function isHeld(tx: Db, questionId: string): Promise<boolean> {
   const [row] = await tx.select({ id: pastQuestion.questionId }).from(pastQuestion)
-    .where(and(eq(pastQuestion.questionId, questionId), or(eq(pastQuestion.pinnedShared, true), activeQuestionClaim(questionId))));
+    .where(and(eq(pastQuestion.questionId, questionId), or(pinnedPastQuestion, activeQuestionClaim(questionId))));
   return row !== undefined;
 }
 
@@ -1046,8 +1056,9 @@ async function withdrawSharedClaim(
   await lockKeyQuestionRowsTx(tx, [id, row.q.id]);
   await touchSharedQuestion(tx, id, now);
   const [held] = await tx.select({ id: pastQuestion.questionId }).from(pastQuestion)
-    .where(and(eq(pastQuestion.questionId, id), sharedPastQuestion));
+    .where(and(eq(pastQuestion.questionId, id), or(pinnedPastQuestion, activeShare(paper.id))));
   if (held === undefined) {
+    await tx.update(pastQuestionContribution).set({ sharedAt: null }).where(eq(pastQuestionContribution.id, row.c.id));
     await recomputeKeyStatusTx(tx, id, now);
     return false;
   }
@@ -1081,7 +1092,6 @@ async function applyPaperSharingTx(tx: Db, paper: PaperRow, on: boolean, now: Da
   const claims = (await paperClaims(tx, paper)).filter(({ c }) => (c.sharedAt !== null) !== on);
   if (!on && claims.length > 0) {
     await lockKeyQuestionRowsTx(tx, claims.map(({ q }) => q.id));
-    await tx.update(pastQuestionContribution).set({ sharedAt: null }).where(inArray(pastQuestionContribution.id, claims.map(({ c }) => c.id)));
   }
   for (const claim of claims) {
     // An earlier claim in this paper can have detached or moved an alias.
