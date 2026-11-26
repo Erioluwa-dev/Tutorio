@@ -1,6 +1,6 @@
 import { sql } from "drizzle-orm";
 import { boolean, check, index, integer, jsonb, pgEnum, pgTable, real, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
-import type { MarkingScheme } from "@tutorio/core";
+import type { MarkingScheme, Rubric } from "@tutorio/core";
 import { materialUpload, module, moduleSemesterEnum, question, user } from "../schema";
 
 /**
@@ -135,6 +135,8 @@ export const questionKeyEvidence = pgTable(
     verdict: keyEvidenceVerdictEnum("verdict").notNull(),
     answer: text("answer"),
     marking: jsonb("marking").$type<MarkingScheme>(),
+    /** Original legacy key, kept privately on the first verification in an override cycle. */
+    legacyBaseline: jsonb("legacy_baseline").$type<{ expectedAnswer: string | null; rubric: Rubric | null }>(),
     /** `canonicalKey` of the key a review is about. */
     targetKey: text("target_key"),
     provider: text("provider"),

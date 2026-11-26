@@ -134,10 +134,10 @@ describe("selection by search param", () => {
 });
 
 describe("evidence", () => {
-  test("leaves a named spot for answer evidence with no invented answers", () => {
+  test("links to the answer key review queue from the evidence section", () => {
     const html = render({});
     expect(html).toContain('data-slot="answer-evidence"');
-    expect(html).toContain("Not available yet.");
+    expect(html).toContain("Open answer key review");
     expect(html).not.toMatch(/Solve 1|provider A|Supports/);
   });
 });

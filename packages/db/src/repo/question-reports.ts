@@ -3,7 +3,7 @@ import type { QuestionFlag } from "@tutorio/core";
 import type { Db } from "../client";
 import { attempt, learningSession, question, questionFlag, questionReport, retiredQuestion, user } from "../schema";
 import { newId } from "./ids";
-import { recomputeKeyStatusTx } from "./keys";
+import { afterLastHumanDecision, lockPastQuestionModule, recomputeKeyStatusTx } from "./keys";
 
 export type ReportReason = (typeof questionReport.$inferInsert)["reason"];
 export type ReviewDecision = "reviewed" | "dismissed";
@@ -32,7 +32,7 @@ export async function submitQuestionReport(
   now: Date,
 ): Promise<ReportOutcome> {
   return db.transaction(async (tx) => {
-    const [owner] = await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for("update");
+    const [owner] = await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for("no key update");
     if (owner === undefined) return "not_found";
     if (input.sessionId !== null) {
       const [session] = await tx
@@ -41,8 +41,7 @@ export async function submitQuestionReport(
         .where(and(eq(learningSession.id, input.sessionId), eq(learningSession.userId, userId)));
       if (session === undefined) return "not_found";
     }
-    const [q] = await tx.select({ id: question.id }).from(question).where(eq(question.id, input.questionId));
-    if (q === undefined) return "not_found";
+    if (!(await lockQuestionForReview(tx, input.questionId))) return "not_found";
     const [existing] = await tx
       .select({ id: questionReport.id })
       .from(questionReport)
@@ -53,6 +52,7 @@ export async function submitQuestionReport(
       .from(questionReport)
       .where(and(eq(questionReport.userId, userId), gt(questionReport.createdAt, limit.since)));
     if ((recent?.n ?? 0) >= limit.perDay) return "limit";
+    const createdAt = input.reason === "wrong_answer" ? await afterLastHumanDecision(tx, input.questionId, now) : now;
     await tx.insert(questionReport).values({
       id: newId(),
       userId,
@@ -60,9 +60,9 @@ export async function submitQuestionReport(
       sessionId: input.sessionId,
       reason: input.reason,
       note: input.note,
-      createdAt: now,
+      createdAt,
     });
-    if (input.reason === "wrong_answer") await recomputeKeyStatusTx(tx, input.questionId, now);
+    if (input.reason === "wrong_answer") await recomputeKeyStatusTx(tx, input.questionId, createdAt);
     return "created";
   });
 }
@@ -127,6 +127,7 @@ export async function listReportedQuestions(db: Db, limit = 50): Promise<Reporte
  */
 export async function decideQuestionReports(db: Db, questionId: string, status: ReviewDecision, reviewer: string, now: Date): Promise<number> {
   return db.transaction(async (tx) => {
+    if (!(await lockQuestionForReview(tx, questionId))) return 0;
     const rows = await tx
       .update(questionReport)
       .set({ status, reviewer, reviewedAt: now })
@@ -233,27 +234,38 @@ export type RetireOutcome = "retired" | "already" | "not_found";
  * Takes a question out of service for good and closes its open reports and flags as reviewed, in one transaction.
  * Selection reads `listRetiredQuestionIds`. Attempts and mastery are not touched.
  */
-export async function retireQuestion(db: Db, questionId: string, reviewer: string, now: Date): Promise<RetireOutcome> {
+export function retireQuestion(db: Db, questionId: string, reviewer: string, now: Date): Promise<RetireOutcome> {
   return db.transaction(async (tx) => {
-    const [q] = await tx.select({ id: question.id }).from(question).where(eq(question.id, questionId));
-    if (q === undefined) return "not_found";
-    const inserted = await tx
-      .insert(retiredQuestion)
-      .values({ questionId, retiredBy: reviewer, retiredAt: now })
-      .onConflictDoNothing()
-      .returning({ id: retiredQuestion.questionId });
-    const closed = await tx
-      .update(questionReport)
-      .set({ status: "reviewed", reviewer, reviewedAt: now })
-      .where(and(eq(questionReport.questionId, questionId), eq(questionReport.status, "open")))
-      .returning({ reason: questionReport.reason });
-    if (closed.some((r) => r.reason === "wrong_answer")) await recomputeKeyStatusTx(tx, questionId, now);
-    await tx
-      .update(questionFlag)
-      .set({ status: "reviewed", reviewer, updatedAt: now })
-      .where(and(eq(questionFlag.questionId, questionId), eq(questionFlag.status, "open")));
-    return inserted.length > 0 ? "retired" : "already";
+    await lockPastQuestionModule(tx, questionId);
+    if (!(await lockQuestionForReview(tx, questionId))) return "not_found";
+    return retireQuestionTx(tx, questionId, reviewer, now);
   });
+}
+
+/** Mutates the existing retirement path with the question row already locked by the caller. */
+export async function retireQuestionTx(tx: Db, questionId: string, reviewer: string, now: Date): Promise<RetireOutcome> {
+  const inserted = await tx
+    .insert(retiredQuestion)
+    .values({ questionId, retiredBy: reviewer, retiredAt: now })
+    .onConflictDoNothing()
+    .returning({ id: retiredQuestion.questionId });
+  const closed = await tx
+    .update(questionReport)
+    .set({ status: "reviewed", reviewer, reviewedAt: now })
+    .where(and(eq(questionReport.questionId, questionId), eq(questionReport.status, "open")))
+    .returning({ reason: questionReport.reason });
+  if (closed.some((r) => r.reason === "wrong_answer")) await recomputeKeyStatusTx(tx, questionId, now);
+  await tx
+    .update(questionFlag)
+    .set({ status: "reviewed", reviewer, updatedAt: now })
+    .where(and(eq(questionFlag.questionId, questionId), eq(questionFlag.status, "open")));
+  return inserted.length > 0 ? "retired" : "already";
+}
+
+/** Serializes reports with changes to their key and retirement. */
+export async function lockQuestionForReview(tx: Db, questionId: string): Promise<boolean> {
+  const [row] = await tx.select({ id: question.id }).from(question).where(eq(question.id, questionId)).for("no key update");
+  return row !== undefined;
 }
 
 /** Ids of questions an admin has retired; merged with retired template ids when selecting. */

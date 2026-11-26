@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { recursionCurriculum } from "@tutorio/content";
-import { course, learningSession, recordAttempt, retireQuestion, seedCurriculum, user, type Db } from "@tutorio/db";
+import { course, learningSession, listUserAttempts, recordAttempt, retireQuestion, seedCurriculum, submitQuestionReport, user, type Db } from "@tutorio/db";
 import { createTestDb } from "@tutorio/db/testing";
 import { DONT_KNOW_RESPONSE } from "./content";
-import { createLearningService } from "./index";
+import { createLearningService, decideKey } from "./index";
 import { listExcludedIds } from "./progress";
 import { notesBundle } from "./notes/bundle";
 import { createFakeGateway } from "./test-support";
@@ -88,4 +88,51 @@ describe("retired questions", () => {
     expect(rows.map((r) => r.dontKnow).sort()).toEqual([false, true]);
     expect(rows.every((r) => !("response" in r))).toBe(true);
   });
+});
+
+test("a warmed learner grades the corrected and cleared legacy key across services and refuses a retired key", async () => {
+  const db = await setup();
+  let at = T0;
+  const now = () => new Date(at);
+  const learner = createLearningService({ db, gateway: createFakeGateway().gateway, curriculumSlug: SLUG, now });
+  const otherLearner = createLearningService({ db, gateway: createFakeGateway().gateway, curriculumSlug: SLUG, now });
+  const open = async (svc: typeof learner, userId: string) => {
+    const courseId = expectOk(await svc.startCourse(userId, { curriculumSlug: SLUG, selfReportedConfidence: "low" }));
+    const sessionId = expectOk(await svc.startSession(userId, { courseId, targetConceptId: "functions" }));
+    const view = expectOk(await svc.getView(userId, sessionId));
+    if (view.kind !== "diagnostic_question") throw new Error("Expected the first diagnostic question");
+    return { sessionId, questionId: view.question.id };
+  };
+  await db.insert(user).values({ id: "carol", name: "Carol", email: "carol@example.com" });
+  const alice = await open(learner, "alice");
+  const bob = await open(otherLearner, "bob");
+  const carol = await open(otherLearner, "carol");
+  expect(bob.questionId).toBe(alice.questionId);
+  const item = recursionCurriculum.questions.find((q) => q.id === alice.questionId);
+  if (item?.expected_answer === undefined) throw new Error("Expected a keyed diagnostic question");
+  const corrected = item.options?.find((option) => option.id !== item.expected_answer)?.id ?? "935791";
+  const report = { questionId: item.id, sessionId: null, reason: "wrong_answer", note: null } as const;
+  const limit = { perDay: 2, since: new Date(0) };
+  const admin = { kind: "admin", userId: "bob", email: "bob@example.com" } as const;
+  await submitQuestionReport(db, "alice", report, limit, now());
+  expect(carol.questionId).toBe(item.id);
+  expectOk(await otherLearner.submitAnswer("carol", carol.sessionId, { questionId: item.id, response: item.expected_answer, selfReportedConfidence: "high" }));
+  expect((await listUserAttempts(db, "carol")).find((row) => row.questionId === item.id)?.outcome).toBe("insufficient_evidence");
+  at += 1000;
+  expect(await decideKey({ db, now }, admin, item.id, { kind: "verify", value: { kind: "answer", answer: corrected }, holdsMarkScheme: false }))
+    .toEqual({ ok: true, value: { status: "verified" } });
+  const answer = (svc: typeof learner, userId: string, sessionId: string, response: string) => svc.submitAnswer(
+    userId, sessionId, { questionId: item.id, response, selfReportedConfidence: "high" },
+  );
+  expectOk(await answer(learner, "alice", alice.sessionId, corrected));
+  expect((await listUserAttempts(db, "alice")).find((row) => row.questionId === item.id)?.outcome).toBe("correct");
+  at += 1000;
+  expect(await decideKey({ db, now }, admin, item.id, { kind: "clear" })).toEqual({ ok: true, value: { status: null } });
+  const next = expectOk(await answer(otherLearner, "bob", bob.sessionId, item.expected_answer));
+  expect((await listUserAttempts(db, "bob")).find((row) => row.questionId === item.id)?.outcome).toBe("correct");
+  if (next.kind !== "diagnostic_question") throw new Error("Expected another diagnostic question");
+  await retireQuestion(db, next.question.id, admin.email, now());
+  expect(await otherLearner.submitAnswer("bob", bob.sessionId, { questionId: next.question.id, response: "a", selfReportedConfidence: "high" }))
+    .toMatchObject({ ok: false, error: { code: "wrong_question" } });
+  expect(await listUserAttempts(db, "bob")).toHaveLength(1);
 });

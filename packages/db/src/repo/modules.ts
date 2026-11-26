@@ -1,4 +1,4 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, inArray } from "drizzle-orm";
 import type { Db } from "../client";
 import { module, moduleEnrolment } from "../schema";
 import { newId } from "./ids";
@@ -61,6 +61,14 @@ export async function listModules(db: Db, filter: ModuleFilter): Promise<ModuleR
 export async function getModule(db: Db, moduleId: string): Promise<ModuleRow | null> {
   const [row] = await db.select().from(module).where(eq(module.id, moduleId));
   return row ?? null;
+}
+
+/** Serializes sharing, upload removal and human key review before they lock questions. */
+export async function lockModuleRowsTx(tx: Db, moduleIds: readonly string[]): Promise<void> {
+  if (moduleIds.length === 0) return;
+  await tx.select({ id: module.id }).from(module)
+    .where(inArray(module.id, [...new Set(moduleIds)]))
+    .orderBy(asc(module.id)).for("no key update");
 }
 
 /** Enrolling twice is a no-op, so a double click or a stale page changes nothing. */

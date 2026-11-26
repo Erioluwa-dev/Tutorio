@@ -10,6 +10,7 @@ import {
   firstInvalidStep,
   gradeAnswer,
   gradeWorking,
+  AI_NOTICE_VARIANTS,
   invalidStepNote,
   planReview,
   explainNextAction,
@@ -30,6 +31,7 @@ import {
   createCourse,
   createSession as insertSession,
   getCourse,
+  getLegacyGradingKey,
   getMasteryRecord,
   getSession,
   getStudyNote as loadStudyNote,
@@ -115,7 +117,7 @@ const MAX_HINT_LEVEL = 5;
 const RECENT_ACTIVITY = 10;
 
 class ConflictSignal extends Error {
-  constructor(readonly reason: "stale" | "not_found") {
+  constructor(readonly reason: "stale" | "not_found" | "key_changed") {
     super(reason);
   }
 }
@@ -157,6 +159,15 @@ const DONT_KNOW_GRADE: FreeTextGrade & { gradedBy: "deterministic" } = {
   reasoningQuality: null,
   right: null,
   wrong: "You said you don't know this yet.",
+  misconceptionId: null,
+  gradedBy: "deterministic",
+};
+
+const WITHHELD_KEY_GRADE: typeof DONT_KNOW_GRADE = {
+  outcome: "insufficient_evidence",
+  reasoningQuality: null,
+  right: null,
+  wrong: null,
   misconceptionId: null,
   gradedBy: "deterministic",
 };
@@ -244,6 +255,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
       return ok(value);
     } catch (e) {
       if (e instanceof ConflictSignal) {
+        if (e.reason === "key_changed") return fail("conflict", "The answer key changed. Reload and try again.");
         return e.reason === "stale"
           ? fail("conflict", "this session changed in another tab or request; reload and try again")
           : fail("not_found", "session not found");
@@ -605,8 +617,27 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     if (!dontKnow && (input.response.trim() === "" || input.response.length > MAX_RESPONSE_CHARS)) {
       return fail("invalid_input", "response must be between 1 and 4000 characters");
     }
-    const q = ctx.curriculum.questions.find((x) => x.id === currentId);
-    if (q === undefined) return fail("not_found", "question not found");
+    const cached = ctx.curriculum.questions.find((x) => x.id === currentId);
+    if (cached === undefined) return fail("not_found", "question not found");
+    const fromSharedCurriculum = cached.source !== "past_paper" && cached.source !== "assignment";
+    const liveKey = fromSharedCurriculum ? await getLegacyGradingKey(db, ctx.curriculum.id, currentId) : null;
+    if (fromSharedCurriculum && liveKey === null) return fail("not_found", "question not found");
+    if (liveKey?.retiredId != null || liveKey?.templateStatus === "retired" || ctx.retiredTemplateIds.has(currentId) ||
+      (cached.template_id !== undefined && ctx.retiredTemplateIds.has(cached.template_id))) {
+      return fail("wrong_question", "This question has been retired.");
+    }
+    const { expected_answer: _answer, rubric: _rubric, key_status: _status, ...cachedContent } = cached;
+    const q: Question = liveKey === null ? cached : {
+      ...cachedContent,
+      ...(liveKey.expectedAnswer !== null && { expected_answer: liveKey.expectedAnswer }),
+      ...(liveKey.rubric !== null && { rubric: liveKey.rubric }),
+      ...(liveKey.status !== null && { key_status: liveKey.status }),
+    };
+    const keyWithheld = liveKey !== null && liveKey.status !== null && liveKey.status !== "verified";
+    if (q.expected_answer !== cached.expected_answer || JSON.stringify(q.rubric) !== JSON.stringify(cached.rubric) || q.key_status !== cached.key_status) {
+      // Refresh later views in this process. Submit uses the live fields even across independent processes.
+      env.forgetCurriculum(ctx.curriculum.slug);
+    }
 
     const conceptId =
       diagItem?.conceptId ?? (q.concept_ids.includes(state.concept_id) ? state.concept_id : (q.concept_ids[0] ?? state.concept_id));
@@ -616,13 +647,14 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     const scope = scopeFor(ctx);
     // The final answer and the working are checked independently (two sandbox runs side by side); working only adds notes.
     const wantsWorking = !dontKnow && input.working !== undefined && acceptsWorking(q);
-    const [graded, working] = dontKnow
-      ? [DONT_KNOW_GRADE, null]
+    const [graded, working] = keyWithheld
+      ? [WITHHELD_KEY_GRADE, null]
+      : dontKnow ? [DONT_KNOW_GRADE, null]
       : await Promise.all([grade(scope, q, response), wantsWorking ? gradeWorking(q, response, input.working ?? "", env.mathChecker) : Promise.resolve(null)]);
     const outcome = graded.outcome;
     const badStep = firstInvalidStep(working);
     const hintLevel = status === "DIAGNOSTIC" ? 0 : maxHint(ctx.ext);
-    const diagnosis: Diagnosis | null = dontKnow
+    const diagnosis: Diagnosis | null = keyWithheld ? null : dontKnow
       ? dontKnowDiagnosis(q, concept)
       : "wrongForm" in graded
         ? wrongFormDiagnosis()
@@ -647,6 +679,10 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
       : null;
 
     const committed = await commit(ctx, scope, async (tx) => {
+      if (liveKey !== null) {
+        const current = await getLegacyGradingKey(tx, ctx.curriculum.id, currentId, true);
+        if (JSON.stringify(current) !== JSON.stringify(liveKey)) throw new ConflictSignal("key_changed");
+      }
       const attempt = await recordAttempt(tx, userId, {
         sessionId,
         questionId: q.id,
@@ -696,7 +732,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
         const eq = ctx.ext.question;
         return {
           state,
-          ext: { ...ctx.ext, question: eq === null ? null : { ...eq, ungradedNotice: UNGRADED_NOTICE } },
+          ext: { ...ctx.ext, question: eq === null ? null : { ...eq, ungradedNotice: keyWithheld ? AI_NOTICE_VARIANTS.unverified : UNGRADED_NOTICE } },
           value: undefined,
         };
       }

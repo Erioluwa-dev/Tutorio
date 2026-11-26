@@ -26,6 +26,7 @@ export interface MeData {
   modules: ModuleProgress[];
   /** Open items in the admin review queue, or null for anyone not on ADMIN_EMAILS. */
   adminOpenItems: number | null;
+  showKeyReview?: boolean;
 }
 
 const done = (s: string): boolean => s === "PROFICIENT" || s === "MASTERED";
@@ -108,7 +109,7 @@ function ProgressSection({ progress, modules }: Pick<MeData, "progress" | "modul
 }
 
 /** "Me" (/settings): who you are, your progress, the admin queue for reviewers, and your settings as rows. */
-export function MeView({ user, progress, modules, adminOpenItems }: MeData) {
+export function MeView({ user, progress, modules, adminOpenItems, showKeyReview = false }: MeData) {
   const streak = progress?.streak.current ?? 0;
   return (
     <div className="me">
@@ -138,6 +139,8 @@ export function MeView({ user, progress, modules, adminOpenItems }: MeData) {
           </span>
         </Link>
       )}
+
+      {showKeyReview && <Link className="row-link me-admin" href="/admin/keys" prefetch={false}>Answer key review</Link>}
 
       <section aria-labelledby="settings-heading" className="me-section">
         <h2 id="settings-heading">Settings</h2>

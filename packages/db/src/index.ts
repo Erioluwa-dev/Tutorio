@@ -31,3 +31,6 @@ export * from "./repo/note-quota";
 export * from "./repo/module-sheets";
 export * from "./schema/module-links";
 export * from "./repo/module-links";
+export * from "./schema/roles";
+export * from "./repo/roles";
+export * from "./repo/review-queue";

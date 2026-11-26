@@ -101,15 +101,11 @@ function QueueList({ selection }: { selection: Selection }) {
   );
 }
 
-/**
- * Where multi-source answer evidence will go (E-006 to E-008: independent solves, an AI reviewer, the mark scheme).
- * Nothing is computed for it yet, so it only says what will come; it never shows placeholder answers.
- */
 function AnswerEvidenceSlot() {
   return (
     <section aria-labelledby="admin-evidence-heading" className="admin-evidence" data-slot="answer-evidence">
       <h3 id="admin-evidence-heading">Answer evidence</h3>
-      <p className="muted">Not available yet. Independent solves, an AI review and the mark scheme will show here once answer checking is built.</p>
+      <Link className="btn btn-secondary btn-sm" href="/admin/keys">Open answer key review</Link>
     </section>
   );
 }
@@ -302,6 +298,8 @@ export function AdminView({ overview, data, selection }: { overview: AdminOvervi
           <p className="muted">Internal only. No student answers or personal details are shown.</p>
         </div>
         <div className="admin-refresh">
+          <Link className="btn btn-secondary btn-sm" href="/admin/keys">Answer key review</Link>{" "}
+          <Link className="btn btn-secondary btn-sm" href="/admin/teachers">Teachers</Link>{" "}
           <RefreshFlagsButton />
         </div>
       </header>

@@ -24,7 +24,8 @@ import { moduleConcept } from "../schema/modules-map";
 import { pastPaper, pastQuestion, pastQuestionContribution, questionKeyEvidence, questionStem } from "../schema/past-questions";
 import { EXTRACTED_SOURCES, toCoreQuestion } from "./curriculum";
 import { newId } from "./ids";
-import { addKeyEvidence, recomputeKeyStatusTx } from "./keys";
+import { addKeyEvidence, lockKeyQuestionRowsTx, recomputeKeyStatusTx } from "./keys";
+import { lockModuleRowsTx } from "./modules";
 
 /**
  * Past-paper and assignment items (E-006 created this file with the visibility helpers; E-005 owns it for the paper
@@ -672,6 +673,7 @@ async function scrubQuestion(tx: Db, questionId: string, now: Date): Promise<voi
       options: null,
       expectedAnswer: null,
       rubric: null,
+      keyMarking: null,
       authoredHints: null,
       params: null,
       codeFiles: null,
@@ -698,6 +700,10 @@ async function scrubQuestion(tx: Db, questionId: string, now: Date): Promise<voi
  */
 export async function deletePaperItem(db: Db, userId: string, questionId: string, now: Date): Promise<ItemEditResult> {
   return db.transaction(async (tx): Promise<ItemEditResult> => {
+    const before = await ownRow(tx, userId, questionId);
+    if (before === null) return { ok: false, error: "not_found" };
+    await lockModuleRowsTx(tx, [before.pq.moduleId]);
+    await lockKeyQuestionRowsTx(tx, [questionId]);
     const row = await ownRow(tx, userId, questionId);
     if (row === null) return { ok: false, error: "not_found" };
     if (row.pq.confirmedAt === null) {
@@ -728,7 +734,11 @@ export type ConfirmResult =
  */
 export async function confirmPaper(db: Db, userId: string, paperId: string, now: Date): Promise<ConfirmResult> {
   return db.transaction(async (tx): Promise<ConfirmResult> => {
-    const [paper] = await tx.select().from(pastPaper).where(and(eq(pastPaper.id, paperId), eq(pastPaper.userId, userId))).for("update");
+    const owned = and(eq(pastPaper.id, paperId), eq(pastPaper.userId, userId));
+    const [before] = await tx.select({ moduleId: pastPaper.moduleId }).from(pastPaper).where(owned);
+    if (before === undefined) return { ok: false, error: "not_found" };
+    await lockModuleRowsTx(tx, [before.moduleId]);
+    const [paper] = await tx.select().from(pastPaper).where(and(owned, eq(pastPaper.moduleId, before.moduleId))).for("update");
     if (paper === undefined) return { ok: false, error: "not_found" };
     if (paper.status !== "review") return { ok: false, error: "not_in_review" };
 
@@ -791,11 +801,15 @@ export async function confirmPaper(db: Db, userId: string, paperId: string, now:
  */
 export async function releaseUploadItems(db: Db, userId: string, uploadId: string, now: Date): Promise<{ removed: number; withdrawn: number; scrubbed: number }> {
   return db.transaction(async (tx) => {
-    const rows = await tx
+    const targets = () => tx
       .select({ id: pastQuestionContribution.id, questionId: pastQuestionContribution.questionId, moduleId: pastQuestion.moduleId, confirmedAt: pastQuestion.confirmedAt, aliasOf: pastQuestion.aliasOf })
       .from(pastQuestionContribution)
       .innerJoin(pastQuestion, eq(pastQuestion.questionId, pastQuestionContribution.questionId))
       .where(and(eq(pastQuestionContribution.uploadId, uploadId), eq(pastQuestionContribution.userId, userId), isNull(pastQuestionContribution.withdrawnAt)));
+    const moduleIds = new Set((await targets()).map((row) => row.moduleId));
+    await lockModuleRowsTx(tx, [...moduleIds]);
+    const rows = (await targets()).filter((row) => moduleIds.has(row.moduleId));
+    await lockKeyQuestionRowsTx(tx, rows.map((row) => row.questionId));
     const drafts = rows.filter((r) => r.confirmedAt === null);
     const confirmed = rows.filter((r) => r.confirmedAt !== null);
     if (drafts.length > 0) await tx.delete(question).where(inArray(question.id, drafts.map((r) => r.questionId)));

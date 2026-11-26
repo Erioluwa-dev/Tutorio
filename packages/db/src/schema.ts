@@ -15,7 +15,7 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
-import type { AnswerType, CodeFiles, CodeLanguage, CompareRule, GenerationContext, KeyStatus, MasteryEvent as CoreMasteryEvent, Rubric, SessionState, StudyNoteContent, VerificationTier, VisualSpec, WorkingRecord } from "@tutorio/core";
+import type { AnswerType, CodeFiles, CodeLanguage, CompareRule, GenerationContext, KeyStatus, MarkingScheme, MasteryEvent as CoreMasteryEvent, Rubric, SessionState, StudyNoteContent, VerificationTier, VisualSpec, WorkingRecord } from "@tutorio/core";
 
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 const createdAt = () => ts("created_at").notNull().defaultNow();
@@ -203,6 +203,8 @@ export const question = pgTable(
     /** The `KeyRule` that decided the current status. */
     keyRule: text("key_rule"),
     keyUpdatedAt: ts("key_updated_at"),
+    /** The resolved marking scheme carries point weights omitted from the evaluator rubric. */
+    keyMarking: jsonb("key_marking").$type<MarkingScheme>(),
   },
   (t) => [
     index("question_curriculum_idx").on(t.curriculumId),

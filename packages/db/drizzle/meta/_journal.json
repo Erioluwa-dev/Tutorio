@@ -176,6 +176,13 @@
       "when": 1795652395351,
       "tag": "0024_e019_module_links",
       "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1795673318836,
+      "tag": "0025_e008_teacher_roles",
+      "breakpoints": true
     }
   ]
 }
