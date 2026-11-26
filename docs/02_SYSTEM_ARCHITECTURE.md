@@ -105,6 +105,12 @@ Recorded with their reasons in `14_PHASE_3G_BUILD_PLAN.md`, section 2 (schema fi
 - A closed item with a mark scheme gets one independent solve; key resolution runs at most 3 times per item per 24 hours.
 - E-016: factual concepts with fact cards use grounded practice questions plus an examiner-and-solver transfer item; `GENERATION_EXTRA_DOMAINS` is ignored when `NODE_ENV=production` (so it does not work on a staging deployment built with `next build`); programs importing `mpmath` or `sympy` run with the maths stack loaded.
 
+### D-36 Exam dates belong to each student's course schedule
+- Timetable extraction proposes dates for matching enrolled modules at the same institution. The student chooses among multiple proposals for one module and confirms or edits the selected date.
+- Each student has one active exam date per module. They can replace it when the schedule changes.
+- A later timetable upload may suggest an update, but never replaces an already confirmed date without the student's confirmation. Manual date entry remains available.
+- When a confirmed exam entry has no time, use 09:00 Africa/Lagos.
+
 ---
 
 ## High-level architecture
