@@ -173,7 +173,7 @@ export async function budgetedCall<S extends z.ZodType<{ confidence: number }>>(
   }
   const before = spend?.tokens ?? 0;
   w.calls += 1;
-  const res = await runAgentWithRun(w.env, w.scope, call);
+  const res = await runAgentWithRun(w.env, w.scope, { ...call, recordOutput: false });
   await addKeyTokens(w.env.db, w.moduleId, now, (spend?.tokens ?? 0) - before);
   if (res === null) w.failed = true;
   return res;

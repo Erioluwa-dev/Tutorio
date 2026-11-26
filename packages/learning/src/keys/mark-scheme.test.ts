@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-  addKeyEvidence, getMarkSchemeLink, getPracticeItem, job, listKeyEvidence, listPaperItems, materialChunk,
+  addKeyEvidence, agentRun, getMarkSchemeLink, getPracticeItem, job, listKeyEvidence, listPaperItems, materialChunk,
   materialUpload, moduleEnrolment, pastPaper, pastQuestion, pastQuestionContribution, setPaperSharing, type JobRow,
 } from "@tutorio/db";
 import { eq } from "drizzle-orm";
@@ -128,6 +128,9 @@ describe("matching a mark scheme", () => {
     expect(copy.practiceId).not.toBe("q2");
     expect((await getPracticeItem(f.db, "alice", copy.practiceId))?.question.expected_answer).toBe("42");
     expect((await getPracticeItem(f.db, "bob", "q2"))?.question.expected_answer).toBeUndefined();
+    const [run] = await f.db.select().from(agentRun).where(eq(agentRun.role, KEY_ROLES.markSchemeExtract));
+    expect(run).toMatchObject({ output: { confidence: 0.9 }, confidence: 0.9 });
+    expect(JSON.stringify(run?.output)).not.toContain("42");
   });
 
   test("matched items get mark_scheme evidence; a wrong MCQ letter, too many points and unknown numbers are unmatched", async () => {

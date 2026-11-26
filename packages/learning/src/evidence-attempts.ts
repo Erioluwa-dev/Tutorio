@@ -1,5 +1,5 @@
 import type { AttemptOutcome, MasteryResult, WorkingRecord } from "@tutorio/core";
-import { canSeeQuestion, getPracticeItem, getQuestionConceptIds, listRetiredQuestionIds, lockPastQuestionModule, recordStandaloneAttempt, type StandaloneAttemptMode } from "@tutorio/db";
+import { canSeeQuestion, getExtractedGradingQuestion, getQuestionConceptIds, listRetiredQuestionIds, lockPastQuestionModule, recordStandaloneAttempt, type StandaloneAttemptMode } from "@tutorio/db";
 import { fail, ok, type Env } from "./env";
 import { applyFor } from "./progress";
 import type { Result } from "./types";
@@ -39,13 +39,15 @@ export async function recordEvidenceAttempt(env: Env, userId: string, input: Evi
   if (input.response.length > MAX_EVIDENCE_RESPONSE_CHARS) return fail("invalid_input", "the answer is too long");
 
   return env.db.transaction(async (tx) => {
-    await lockPastQuestionModule(tx, input.questionId);
-    if (!(await canSeeQuestion(tx, userId, input.questionId)) || (await listRetiredQuestionIds(tx)).includes(input.questionId)) {
-      return fail("not_found", "question not found");
-    }
     if (input.expectedKeyVersion !== undefined) {
-      const live = await getPracticeItem(tx, userId, input.questionId);
-      if (live?.keyVersion !== input.expectedKeyVersion) return fail("conflict", "This question's answer changed. Reload the question and try again.");
+      const live = await getExtractedGradingQuestion(tx, userId, input.questionId, { lock: true });
+      if (live === null) return fail("not_found", "question not found");
+      if (live.keyVersion !== input.expectedKeyVersion) return fail("conflict", "This question's answer changed. Reload the question and try again.");
+    } else {
+      await lockPastQuestionModule(tx, input.questionId);
+      if (!(await canSeeQuestion(tx, userId, input.questionId)) || (await listRetiredQuestionIds(tx)).includes(input.questionId)) {
+        return fail("not_found", "question not found");
+      }
     }
     const conceptIds = await getQuestionConceptIds(tx, input.questionId);
     if (conceptIds === null) return fail("not_found", "question not found");

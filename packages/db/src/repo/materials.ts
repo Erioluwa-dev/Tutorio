@@ -6,6 +6,7 @@ import { withdrawKeyEvidence } from "./keys";
 import { lockModuleRowsTx } from "./modules";
 import { releaseUploadItems } from "./past-questions";
 import { reserveRollingQuota } from "./quota";
+import { clearAgentRunOutput } from "./telemetry";
 
 export type MaterialUploadRow = typeof materialUpload.$inferSelect;
 type MaterialStatus = MaterialUploadRow["status"];
@@ -171,7 +172,10 @@ async function deleteUploads(db: Db, userId: string, scope: ReturnType<typeof an
     await lockModuleRowsTx(tx, keyed.flatMap(({ moduleId }) => moduleId === null ? [] : [moduleId]));
     for (const upload of keyed) {
       if (upload.kind === "past_paper") await releaseUploadItems(tx, userId, upload.id, now);
-      else await withdrawKeyEvidence(tx, { uploadId: upload.id }, now);
+      else {
+        await withdrawKeyEvidence(tx, { uploadId: upload.id }, now);
+        await clearAgentRunOutput(tx, [`upload:${upload.id}`, `material:${upload.id}`]);
+      }
     }
     const removed = await tx.delete(materialUpload).where(and(
       eq(materialUpload.userId, userId), inArray(materialUpload.id, uploads.map(({ id }) => id)),

@@ -3,6 +3,7 @@ import { unilagCs100FirstSemester } from "@tutorio/content";
 import type { Curriculum } from "@tutorio/core";
 import {
   addKeyEvidence,
+  agentRun,
   attempt,
   enqueueJob,
   enrolInModule,
@@ -394,6 +395,9 @@ describe("practising a confirmed item", () => {
     h.fake.script("evaluator", { out: agentOutput({ judgeable: true, criteria: [{ id: "p1", verdict: "met" }, { id: "p2", verdict: "met" }], mistakes_present: [], reasoning_quality: "clear", what_was_right: "Both points.", what_was_wrong: "" }) });
     const r = ok(await h.practice.submit("alice", ids[2] ?? "", { response: "A set is a collection of objects, such as {1, 2}." }));
     expect(r).toMatchObject({ outcome: "correct", keyStatus: "verified", right: "Both points." });
+    const [run] = await h.db.select().from(agentRun).where(eq(agentRun.role, "evaluator"));
+    expect(run?.confidence).toBeGreaterThan(0);
+    expect(JSON.stringify(run?.output)).not.toContain("Both points.");
     expect(r.notices[0]).toContain("given by AI");
     // The marking points reach the Evaluator inside a fence, with the answer.
     expect(h.fake.callsFor("evaluator")[0]?.user).toContain("<<<DATA");

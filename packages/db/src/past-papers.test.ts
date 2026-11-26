@@ -3,6 +3,7 @@ import { and, eq, sql } from "drizzle-orm";
 import type { Curriculum } from "@tutorio/core";
 import {
   addKeyEvidence,
+  agentRun,
   canSeeQuestion,
   confirmPaper,
   createPastPaper,
@@ -12,6 +13,7 @@ import {
   getPaperForUser,
   getPracticeItem,
   getKeyReviewItem,
+  insertAgentRun,
   listKeyEvidence,
   listPaperItems,
   listReportedQuestions,
@@ -31,6 +33,7 @@ import {
   latestAttemptResponse,
   recordStandaloneAttempt,
   releaseUploadItems,
+  retireQuestion,
   setPaperSharing,
   retiredQuestion,
   splitPaperItem,
@@ -241,6 +244,109 @@ describe("past-paper sharing", () => {
     expect(shared?.practiceId).toBe((await itemsOf(db, alice))[0]?.practiceId);
     expect(shared?.practiceId).toBe((await itemsOf(db, bob, "bob"))[0]?.practiceId);
   });
+
+  test("sharing follow-up keeps open items with different mark totals distinct", async () => {
+    const db = await setup();
+    const question = "Explain why a finite set is different from an infinite set.";
+    const alice = await paperWith(db, "alice-paper", [item("1", question, { itemType: "essay", marks: 4 })]);
+    const bob = await paperWith(db, "bob-paper", [item("1", question, { itemType: "essay", marks: 8 })], [], "bob");
+    await setPaperSharing(db, "alice", alice, true, at(2));
+    await confirmPaper(db, "alice", alice, at(3));
+    await setPaperSharing(db, "bob", bob, true, at(4));
+    expect(await confirmPaper(db, "bob", bob, at(5))).toMatchObject({ merged: 0 });
+    expect(await listSharedPaperItems(db, "alice", "m-mth101")).toHaveLength(2);
+  });
+
+  test("sharing follow-up keeps a retired question retired after splitting off a private copy", async () => {
+    const db = await setup();
+    const alice = await paperWith(db, "alice-paper", [item("1", "Find i^2.")]);
+    const bob = await paperWith(db, "bob-paper", [item("2", "Find i^2.")], [], "bob");
+    await setPaperSharing(db, "alice", alice, true, at(2));
+    await confirmPaper(db, "alice", alice, at(3));
+    const { practiceId: root } = await firstItemOf(db, alice);
+    await setPaperSharing(db, "bob", bob, true, at(4));
+    await confirmPaper(db, "bob", bob, at(5));
+    expect(await retireQuestion(db, root, "reviewer", at(6))).toBe("retired");
+    expect(await setPaperSharing(db, "bob", bob, false, at(7))).toEqual({ merged: 0, split: 1 });
+    const { practiceId: copy } = await firstItemOf(db, bob, "bob");
+    expect(copy).not.toBe(root);
+    expect(await getPracticeItem(db, "bob", copy)).toBeNull();
+    expect(await listPaperItems(db, "bob", { moduleId: "m-mth101" })).toEqual([]);
+    const [marker] = await db.select().from(retiredQuestion).where(eq(retiredQuestion.questionId, copy));
+    expect(marker).toMatchObject({ retiredBy: "reviewer", retiredAt: at(6) });
+  });
+
+  test("sharing follow-up scrubs a split alias when its source is deleted and keeps its attempt reference", async () => {
+    const db = await setup();
+    const alice = await paperWith(db, "alice-paper", [item("1", "Find i^2.")]);
+    const bob = await paperWith(db, "bob-paper", [item("2", "Find i^2.", { printedAnswer: "-1" })], [], "bob");
+    await confirmPaper(db, "alice", alice, at(2));
+    await confirmPaper(db, "bob", bob, at(3));
+    const { practiceId: source } = await firstItemOf(db, bob, "bob");
+    const { practiceId: root } = await firstItemOf(db, alice);
+    await recordStandaloneAttempt(db, "bob", { questionId: source, conceptId: COMPLEX, response: "-1", outcome: "correct", gradedBy: "deterministic", mode: "past_paper" });
+    await setPaperSharing(db, "alice", alice, true, at(4));
+    await setPaperSharing(db, "bob", bob, true, at(5));
+    await setPaperSharing(db, "bob", bob, false, at(6));
+    const historicalRun = await insertAgentRun(db, {
+      userId: "bob", sessionId: null, traceId: "old-run", role: "keys.solve", tier: "standard", provider: "fake", model: "test",
+      status: "succeeded", inputReference: `question:${source}`, latencyMs: 3, tokensIn: 2, tokensOut: 5, costEstimate: 0,
+      output: { result: { answer: "source content" } }, confidence: 0.9,
+    });
+    await releaseUploadItems(db, "bob", "bob-paper", at(7));
+    await addKeyEvidence(db, { questionId: root, source: "tool", verdict: "proposes", value: { kind: "answer", answer: "-1" } }, at(8));
+    const [alias] = await db.select({ prompt: question.prompt, expectedAnswer: question.expectedAnswer })
+      .from(question).where(eq(question.id, source));
+    expect(alias).toEqual({ prompt: "", expectedAnswer: null });
+    expect(await latestAttemptResponse(db, "bob", source)).toBe("-1");
+    const [run] = await db.select().from(agentRun).where(eq(agentRun.id, historicalRun.id));
+    expect(run).toMatchObject({ output: null, confidence: 0.9, tokensOut: 5 });
+    expect(await getPracticeItem(db, "alice", root)).not.toBeNull();
+  });
+
+  test.skipIf(!process.env["TEST_DATABASE_URL"])("sharing follow-up revalidates draft mutations after a concurrent consenting confirmation", async () => {
+    const db = await setup();
+    const mutations = [
+      { error: "shared", run: (ids: [string, string]) => editPaperItem(db, "alice", ids[0], { prompt: "This edit arrived late." }, at(4)) },
+      { error: "not_a_draft", run: (ids: [string, string]) => splitPaperItem(db, "alice", ids[0], { numbers: ["2a", "2b"], prompts: ["A", "B"] }, at(4)) },
+      { error: "not_a_draft", run: (ids: [string, string]) => mergePaperItems(db, "alice", ids, at(4)) },
+    ] as const;
+    for (const [index, mutation] of mutations.entries()) {
+      const paperId = await paperWith(db, `edit-race-${String(index)}`, [
+        item("1", `Find x in example ${String(index)}.`), item("2", `Find y in example ${String(index)}.`),
+      ]);
+      await setPaperSharing(db, "alice", paperId, true, at(2));
+      const [first, second] = await itemsOf(db, paperId);
+      if (first === undefined || second === undefined) throw new Error("Missing paper drafts");
+      let locked = () => {};
+      let finish = () => {};
+      const ready = new Promise<void>((resolve) => { locked = resolve; });
+      const release = new Promise<void>((resolve) => { finish = resolve; });
+      const confirming = db.transaction(async (tx) => {
+        await tx.select({ id: module.id }).from(module).where(eq(module.id, "m-mth101")).for("no key update");
+        locked();
+        await release;
+        return confirmPaper(tx, "alice", paperId, at(3));
+      });
+      await ready;
+      const mutating = mutation.run([first.questionId, second.questionId]);
+      let waiting = false;
+      try {
+        const waiters = sql<boolean>`exists (select 1 from pg_stat_activity
+          where datname = current_database() and wait_event_type = 'Lock')`;
+        for (let spin = 0; spin < 200 && !waiting; spin += 1) {
+          const [row] = await db.select({ waiting: waiters }).from(module).where(eq(module.id, "m-mth101"));
+          waiting = row?.waiting === true;
+          if (!waiting) await Bun.sleep(10);
+        }
+      } finally {
+        finish();
+      }
+      expect(waiting).toBe(true);
+      expect(await confirming).toMatchObject({ ok: true, confirmed: 2 });
+      expect(await mutating).toEqual({ ok: false, error: mutation.error });
+    }
+  }, 60_000);
 });
 
 describe("storing an extraction", () => {

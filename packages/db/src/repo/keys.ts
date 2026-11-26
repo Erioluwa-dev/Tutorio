@@ -197,7 +197,8 @@ export async function recomputeKeyStatusTx(
       .where(eq(question.id, questionId));
   }
 
-  const aliases = await tx.select({ id: pastQuestion.questionId }).from(pastQuestion).where(eq(pastQuestion.aliasOf, questionId));
+  const aliases = await tx.select({ id: pastQuestion.questionId }).from(pastQuestion)
+    .where(and(eq(pastQuestion.aliasOf, questionId), isNull(pastQuestion.scrubbedAt)));
   for (const a of aliases) {
     if (!visited.has(a.id)) await recomputeKeyStatusTx(tx, a.id, now, { ...options, visited });
   }

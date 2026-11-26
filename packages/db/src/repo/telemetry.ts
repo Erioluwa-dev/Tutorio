@@ -1,4 +1,4 @@
-import { and, count, countDistinct, desc, eq, gte, isNull, sql } from "drizzle-orm";
+import { and, count, countDistinct, desc, eq, gte, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { Db } from "../client";
 import { agentRun, learningRecommendation } from "../schema";
 import { newId } from "./ids";
@@ -34,6 +34,13 @@ export async function insertAgentRun(db: Db, input: NewAgentRun): Promise<typeof
   const [row] = await db.insert(agentRun).values({ ...input, id: newId() }).returning();
   if (row === undefined) throw new Error("agent_run insert returned no row");
   return row;
+}
+
+/** Removes historical payloads for file-derived rows whose exact references are being scrubbed. */
+export async function clearAgentRunOutput(db: Db, inputReferences: string[]): Promise<void> {
+  if (inputReferences.length === 0) return;
+  await db.update(agentRun).set({ output: null })
+    .where(and(inArray(agentRun.inputReference, inputReferences), isNotNull(agentRun.output)));
 }
 
 /** The tokens recorded for one piece of work, including unsuccessful provider attempts. */

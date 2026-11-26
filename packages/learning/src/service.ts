@@ -10,6 +10,7 @@ import {
   firstInvalidStep,
   gradeAnswer,
   gradeWorking,
+  keyCountsForMastery,
   AI_NOTICE_VARIANTS,
   invalidStepNote,
   planReview,
@@ -31,10 +32,12 @@ import {
   createCourse,
   createSession as insertSession,
   getCourse,
+  getExtractedGradingQuestion,
   getLegacyGradingKey,
   getMasteryRecord,
   getSession,
   getStudyNote as loadStudyNote,
+  isExtractedQuestionSource,
   listCourses,
   listMasteryAttempts,
   listMasteryEvents,
@@ -618,25 +621,36 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
       return fail("invalid_input", "response must be between 1 and 4000 characters");
     }
     const cached = ctx.curriculum.questions.find((x) => x.id === currentId);
-    if (cached === undefined) return fail("not_found", "question not found");
-    const fromSharedCurriculum = cached.source !== "past_paper" && cached.source !== "assignment";
-    const liveKey = fromSharedCurriculum ? await getLegacyGradingKey(db, ctx.curriculum.id, currentId) : null;
-    if (fromSharedCurriculum && liveKey === null) return fail("not_found", "question not found");
-    if (liveKey?.retiredId != null || liveKey?.templateStatus === "retired" || ctx.retiredTemplateIds.has(currentId) ||
-      (cached.template_id !== undefined && ctx.retiredTemplateIds.has(cached.template_id))) {
-      return fail("wrong_question", "This question has been retired.");
-    }
-    const { expected_answer: _answer, rubric: _rubric, key_status: _status, ...cachedContent } = cached;
-    const q: Question = liveKey === null ? cached : {
-      ...cachedContent,
-      ...(liveKey.expectedAnswer !== null && { expected_answer: liveKey.expectedAnswer }),
-      ...(liveKey.rubric !== null && { rubric: liveKey.rubric }),
-      ...(liveKey.status !== null && { key_status: liveKey.status }),
-    };
-    const keyWithheld = liveKey !== null && liveKey.status !== null && liveKey.status !== "verified";
-    if (q.expected_answer !== cached.expected_answer || JSON.stringify(q.rubric) !== JSON.stringify(cached.rubric) || q.key_status !== cached.key_status) {
-      // Refresh later views in this process. Submit uses the live fields even across independent processes.
-      env.forgetCurriculum(ctx.curriculum.slug);
+    const extracted = cached === undefined || isExtractedQuestionSource(cached.source);
+    const liveItem = extracted ? await getExtractedGradingQuestion(db, userId, currentId, { curriculumId: ctx.curriculum.id }) : null;
+    const liveKey = extracted ? null : await getLegacyGradingKey(db, ctx.curriculum.id, currentId);
+    let q: Question;
+    let keyWithheld: boolean;
+    if (extracted) {
+      if (liveItem === null) return fail("not_found", "question not found");
+      q = liveItem.question;
+      if (liveItem.needsDiagram || liveItem.needsTag || q.concept_ids.length === 0 ||
+        (diagItem !== undefined && !q.concept_ids.includes(diagItem.conceptId))) {
+        return fail("wrong_question", "This question is no longer available in this session.");
+      }
+      keyWithheld = q.key_status !== "verified" || !keyCountsForMastery(q.key_status, q.key_class ?? null);
+    } else {
+      if (liveKey === null) return fail("not_found", "question not found");
+      if (liveKey.retiredId !== null || liveKey.templateStatus === "retired" || ctx.retiredTemplateIds.has(currentId) ||
+        (cached.template_id !== undefined && ctx.retiredTemplateIds.has(cached.template_id))) {
+        return fail("wrong_question", "This question has been retired.");
+      }
+      const { expected_answer: _answer, rubric: _rubric, key_status: _status, ...cachedContent } = cached;
+      q = {
+        ...cachedContent,
+        ...(liveKey.expectedAnswer !== null && { expected_answer: liveKey.expectedAnswer }),
+        ...(liveKey.rubric !== null && { rubric: liveKey.rubric }),
+        ...(liveKey.status !== null && { key_status: liveKey.status }),
+      };
+      keyWithheld = liveKey.status !== null && liveKey.status !== "verified";
+      if (q.expected_answer !== cached.expected_answer || JSON.stringify(q.rubric) !== JSON.stringify(cached.rubric) || q.key_status !== cached.key_status) {
+        env.forgetCurriculum(ctx.curriculum.slug);
+      }
     }
 
     const conceptId =
@@ -682,6 +696,10 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
       if (liveKey !== null) {
         const current = await getLegacyGradingKey(tx, ctx.curriculum.id, currentId, true);
         if (JSON.stringify(current) !== JSON.stringify(liveKey)) throw new ConflictSignal("key_changed");
+      }
+      if (liveItem !== null) {
+        const current = await getExtractedGradingQuestion(tx, userId, currentId, { lock: true, curriculumId: ctx.curriculum.id });
+        if (JSON.stringify(current) !== JSON.stringify(liveItem)) throw new ConflictSignal("key_changed");
       }
       const attempt = await recordAttempt(tx, userId, {
         sessionId,

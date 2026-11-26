@@ -132,6 +132,10 @@ async function writeContent(tx: Db, c: Curriculum): Promise<void> {
 /** Question sources that are extracted items (D-14): stored in a module curriculum, never loaded with it. */
 export const EXTRACTED_SOURCES = ["past_paper", "assignment"] as const;
 
+export function isExtractedQuestionSource(source: Question["source"]): boolean {
+  return source === "past_paper" || source === "assignment";
+}
+
 const SOURCES: readonly Question["source"][] = ["authored", "generated", "past_paper", "assignment"];
 
 /** A stored question in core shape. Key fields appear only when set, so legacy questions look exactly as before D-10. */

@@ -89,6 +89,7 @@ export interface PaperItemView {
   /** The answer printed on the paper, while the item is still a draft. */
   printedAnswer: string | null;
   confirmed: boolean;
+  retired: boolean;
   merged: boolean;
 }
 
@@ -281,6 +282,7 @@ export function createPastPaperService(opts: PastPaperOptions): PastPaperService
         keyStatus: i.keyStatus,
         printedAnswer: i.printedAnswer,
         confirmed: i.confirmed,
+        retired: i.retired,
         merged: i.merged,
       })),
       concepts,

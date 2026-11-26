@@ -2,15 +2,19 @@ import { describe, expect, test } from "bun:test";
 import { recursionCurriculum } from "@tutorio/content";
 import type { Curriculum, KeyClass } from "@tutorio/core";
 import {
+  addKeyEvidence,
   attempt,
   getMasteryRecord,
   listMasteryEvents,
+  materialUpload,
   module,
   moduleEnrolment,
+  pastPaper,
   pastQuestion,
   pastQuestionContribution,
   question,
   seedCurriculum,
+  setPaperSharing,
   user,
   type Db,
 } from "@tutorio/db";
@@ -218,6 +222,59 @@ describe("reports and sessions see visible past items (E-006)", () => {
     expect(served).not.toContain("bob-private");
     expect(served).not.toContain("bob-shared-proposed");
     expect((await getMasteryRecord(db, "alice", CONCEPT))?.state).toMatch(/DEVELOPING|PROFICIENT/);
+  });
+
+  test("rejects a lesson answer when a shared key or consent changes during grading", async () => {
+    const { db, env } = await setup();
+    await addItem(db, "while-grading", "bob");
+    await db.insert(materialUpload).values({
+      id: "bob-upload", userId: "bob", moduleId: "m1", kind: "past_paper", fileName: "paper.pdf",
+      mimeType: "application/pdf", sizeBytes: 10, storageKey: "fixture", status: "ready",
+    });
+    await db.insert(pastPaper).values({ id: "bob-paper", userId: "bob", moduleId: "m1", uploadId: "bob-upload", status: "confirmed" });
+    await db.update(pastQuestionContribution).set({ paperId: "bob-paper", uploadId: "bob-upload" })
+      .where(eq(pastQuestionContribution.questionId, "while-grading"));
+    const verify = (answer: string) => addKeyEvidence(db, {
+      questionId: "while-grading", source: "human", verdict: "verify", actorRole: "admin",
+      value: { kind: "answer", answer },
+    }, env.now());
+    await verify("2*x");
+    await setPaperSharing(db, "bob", "bob-paper", true, env.now());
+
+    let start = () => {};
+    let unblock = Promise.resolve();
+    const svc = createLearningService({
+      db, gateway: createFakeGateway().gateway, now: env.now,
+      mathChecker: { async check() { start(); await unblock; return "equivalent"; } },
+    });
+    const courseId = expectOk(await svc.startCourse("alice", { curriculumSlug: MOD.slug, selfReportedConfidence: "low" }));
+    const sessionId = expectOk(await svc.startSession("alice", { courseId, targetConceptId: CONCEPT }));
+    let view = expectOk(await svc.getView("alice", sessionId));
+    for (let i = 0; i < 8 && view.kind !== "practice_question" && view.kind !== "diagnostic_question"; i += 1) {
+      view = expectOk(await svc.continue("alice", sessionId));
+    }
+    if (view.kind !== "practice_question" && view.kind !== "diagnostic_question") throw new Error("No extracted question was served");
+    expect(view.question.id).toBe("while-grading");
+
+    for (const change of [() => verify("3*x"), () => setPaperSharing(db, "bob", "bob-paper", false, env.now())]) {
+      const grading = new Promise<void>((resolve) => { start = resolve; });
+      let finish = () => {};
+      unblock = new Promise<void>((resolve) => { finish = resolve; });
+      const submitting = svc.submitAnswer("alice", sessionId, {
+        questionId: "while-grading", response: "x+x", selfReportedConfidence: "high",
+      });
+      expect(await Promise.race([grading.then(() => true), submitting.then(() => false)])).toBe(true);
+      try {
+        await change();
+      } finally {
+        finish();
+      }
+      expect(await submitting).toMatchObject({ ok: false, error: { code: "conflict" } });
+      expect(await attemptsOf(db, "alice")).toEqual([]);
+    }
+    expect(await svc.submitAnswer("alice", sessionId, {
+      questionId: "while-grading", response: "x+x", selfReportedConfidence: "high",
+    })).toMatchObject({ ok: false, error: { code: "not_found" } });
   });
 
   test("a wrong-answer report in a session stops the question being served at once", async () => {
