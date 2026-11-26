@@ -938,6 +938,97 @@
       ],
       "status": "todo",
       "title": "Approve or reject MVP readiness"
+    },
+    {
+      "id": "X-001",
+      "owner": "architect",
+      "phase": 7,
+      "depends_on": [],
+      "status": "done",
+      "title": "Shell contracts crate and D-9"
+    },
+    {
+      "id": "X-002",
+      "owner": "builder",
+      "phase": 7,
+      "depends_on": [
+        "X-001"
+      ],
+      "status": "todo",
+      "title": "Shell engine: mastery ladder and next action"
+    },
+    {
+      "id": "X-003",
+      "owner": "builder",
+      "phase": 7,
+      "depends_on": [
+        "X-002"
+      ],
+      "status": "todo",
+      "title": "Shell store: SQLite event log"
+    },
+    {
+      "id": "X-004",
+      "owner": "builder",
+      "phase": 7,
+      "depends_on": [
+        "X-001"
+      ],
+      "status": "todo",
+      "title": "Shell verify: checks and test runner"
+    },
+    {
+      "id": "X-005",
+      "owner": "builder",
+      "phase": 7,
+      "depends_on": [
+        "X-003",
+        "X-004"
+      ],
+      "status": "todo",
+      "title": "Shell tools: tutor MCP server"
+    },
+    {
+      "id": "X-006",
+      "owner": "builder",
+      "phase": 7,
+      "depends_on": [
+        "X-001"
+      ],
+      "status": "todo",
+      "title": "Shell ACP client"
+    },
+    {
+      "id": "X-007",
+      "owner": "builder",
+      "phase": 7,
+      "depends_on": [
+        "X-001"
+      ],
+      "status": "todo",
+      "title": "Shell Claude driver"
+    },
+    {
+      "id": "X-008",
+      "owner": "builder",
+      "phase": 7,
+      "depends_on": [
+        "X-005",
+        "X-006",
+        "X-007"
+      ],
+      "status": "todo",
+      "title": "Shell TUI"
+    },
+    {
+      "id": "X-009",
+      "owner": "architect",
+      "phase": 7,
+      "depends_on": [
+        "X-008"
+      ],
+      "status": "todo",
+      "title": "Shell review and acceptance"
     }
   ]
 }

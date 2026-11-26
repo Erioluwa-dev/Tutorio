@@ -1,0 +1,15 @@
+[package]
+name = "tutorio-shell"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "tutorio-shell"
+path = "src/main.rs"
+
+[dependencies]
+contracts.workspace = true
+
+[lints]
+workspace = true
