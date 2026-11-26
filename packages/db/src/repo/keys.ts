@@ -1,6 +1,7 @@
 import { and, asc, desc, eq, getTableColumns, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import {
   answersAgree,
+  canonicalKey,
   legacyKeyClass,
   resolveKey,
   toRubric,
@@ -13,10 +14,11 @@ import {
   type KeyVerdict,
 } from "@tutorio/core";
 import type { Db } from "../client";
-import { question, questionReport } from "../schema";
+import { materialUpload, question, questionReport } from "../schema";
 import { pastQuestion, questionKeyEvidence } from "../schema/past-questions";
 import { EXTRACTED_SOURCES } from "./curriculum";
 import { newId } from "./ids";
+import { lockModuleRowsTx } from "./modules";
 
 /**
  * Evidence on a question's key (C-4, E-006). Callers only ever add or withdraw evidence; the status, rule, version and
@@ -125,6 +127,7 @@ export async function recomputeKeyStatusTx(
       expectedAnswer: question.expectedAnswer,
       rubric: question.rubric,
       keyStatus: question.keyStatus,
+      keyMarking: question.keyMarking,
       keyVersion: question.keyVersion,
       keyRule: question.keyRule,
     })
@@ -168,15 +171,19 @@ export async function recomputeKeyStatusTx(
   const key = resolution.key;
   const baseline = legacy && options.legacyBaseline !== undefined ? options.legacyBaseline : q;
   const expectedAnswer = key?.kind === "answer" ? key.answer : baseline.expectedAnswer;
-  const rubric = key?.kind === "marking" ? toRubric(key.scheme) : baseline.rubric;
-  const keyChanged = expectedAnswer !== q.expectedAnswer || stableJson(rubric) !== stableJson(q.rubric);
+  const markingChanged = key?.kind === "marking"
+    ? q.keyMarking === null || canonicalKey(key) !== canonicalKey({ kind: "marking", scheme: q.keyMarking })
+    : q.keyMarking !== null;
+  const keyMarking = key?.kind === "marking" ? (markingChanged ? key.scheme : q.keyMarking) : null;
+  const rubric = keyMarking === null ? baseline.rubric : toRubric(keyMarking);
+  const keyChanged = markingChanged || expectedAnswer !== q.expectedAnswer || stableJson(rubric) !== stableJson(q.rubric);
   const changed = keyChanged || resolution.status !== q.keyStatus;
   const version = changed ? q.keyVersion + 1 : q.keyVersion;
   const rule = resolution.rule === "legacy" ? null : resolution.rule;
   if (changed || rule !== q.keyRule) {
     await tx
       .update(question)
-      .set({ keyStatus: resolution.status, keyRule: rule, keyVersion: version, keyUpdatedAt: now, expectedAnswer, rubric })
+      .set({ keyStatus: resolution.status, keyRule: rule, keyVersion: version, keyUpdatedAt: now, expectedAnswer, rubric, keyMarking })
       .where(eq(question.id, questionId));
   }
 
@@ -256,6 +263,28 @@ export async function afterLastHumanDecision(tx: Db, questionId: string, now: Da
   return last !== undefined && last.at >= now ? new Date(last.at.getTime() + 1) : now;
 }
 
+/** Review and sharing changes take the module lock before locking an extracted question. */
+export async function lockPastQuestionModule(tx: Db, questionId: string): Promise<void> {
+  const [item] = await tx.select({ moduleId: pastQuestion.moduleId }).from(pastQuestion).where(eq(pastQuestion.questionId, questionId));
+  if (item !== undefined) await lockModuleRowsTx(tx, [item.moduleId]);
+}
+
+/** Lock canonical rows before aliases, using the same order as recomputation. */
+export async function lockKeyQuestionRowsTx(tx: Db, ids: readonly string[]): Promise<void> {
+  if (ids.length === 0) return;
+  const past = await tx.select({ id: pastQuestion.questionId, parent: pastQuestion.aliasOf })
+    .from(pastQuestion).where(inArray(pastQuestion.questionId, [...new Set(ids)]));
+  const aliases = past.filter((row) => row.parent !== null);
+  const aliasIds = new Set(aliases.map(({ id }) => id));
+  const canonical = [...new Set([...ids.filter((id) => !aliasIds.has(id)), ...aliases.flatMap(({ parent }) => parent === null ? [] : [parent])])];
+  for (const group of [canonical, [...aliasIds]]) {
+    if (group.length > 0) {
+      await tx.select({ id: question.id }).from(question).where(inArray(question.id, group))
+        .orderBy(asc(question.id)).for("no key update");
+    }
+  }
+}
+
 /**
  * Withdraws evidence (for example everything an upload contributed, when it is deleted) and recomputes every
  * affected question. Rows are kept for the audit trail. Returns how many rows were withdrawn now.
@@ -264,10 +293,25 @@ export async function withdrawKeyEvidence(db: Db, where: { uploadId: string } | 
   if ("evidenceIds" in where && where.evidenceIds.length === 0) return 0;
   return db.transaction(async (tx) => {
     const match = "uploadId" in where ? eq(questionKeyEvidence.uploadId, where.uploadId) : inArray(questionKeyEvidence.id, [...where.evidenceIds]);
+    const active = and(match, isNull(questionKeyEvidence.withdrawnAt));
+    const targets = () => tx.selectDistinct({ id: questionKeyEvidence.questionId, moduleId: pastQuestion.moduleId })
+      .from(questionKeyEvidence)
+      .leftJoin(pastQuestion, eq(pastQuestion.questionId, questionKeyEvidence.questionId))
+      .where(active);
+    const before = await targets();
+    const moduleIds = new Set(before.flatMap(({ moduleId }) => moduleId === null ? [] : [moduleId]));
+    if ("uploadId" in where) {
+      const [upload] = await tx.select({ moduleId: materialUpload.moduleId }).from(materialUpload).where(eq(materialUpload.id, where.uploadId));
+      if (upload?.moduleId != null) moduleIds.add(upload.moduleId);
+    }
+    await lockModuleRowsTx(tx, [...moduleIds]);
+    const ids = (await targets()).filter(({ moduleId }) => moduleId === null || moduleIds.has(moduleId)).map(({ id }) => id);
+    if (ids.length === 0) return 0;
+    await lockKeyQuestionRowsTx(tx, ids);
     const rows = await tx
       .update(questionKeyEvidence)
       .set({ withdrawnAt: now })
-      .where(and(match, isNull(questionKeyEvidence.withdrawnAt)))
+      .where(and(active, inArray(questionKeyEvidence.questionId, ids)))
       .returning({ questionId: questionKeyEvidence.questionId });
     await recomputeKeyStatusesTx(tx, rows.map((r) => r.questionId), now);
     return rows.length;

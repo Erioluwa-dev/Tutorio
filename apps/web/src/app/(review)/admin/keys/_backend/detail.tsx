@@ -1,7 +1,7 @@
 import Link from "next/link";
 import type { KeyValue, MarkingScheme } from "@tutorio/core";
-import type { KeyReviewItem } from "@tutorio/db";
-import { KeyStatusBadge } from "../../../_backend/key-status-badge";
+import { REVIEW_REDACTION, type KeyReviewItem } from "@tutorio/db";
+import { KeyStatusBadge } from "@/app/(app)/_backend/key-status-badge";
 import { DecisionForm } from "./decision-form";
 import { ReviewTime, reviewTitle } from "./queue";
 
@@ -19,14 +19,7 @@ function KeyContents({ value }: { value: KeyValue | null }) {
   );
 }
 
-function currentMarking(item: KeyReviewItem): MarkingScheme | null {
-  if (item.rubric === null) return null;
-  const criteria = item.rubric.must_include;
-  const evidence = item.evidence.findLast(({ value, withdrawnAt }) => withdrawnAt === null &&
-    value?.kind === "marking" && value.scheme.partial_min === item.rubric?.partial_min &&
-    value.scheme.points.length === criteria.length && value.scheme.points.every((point, i) => point.description === criteria[i]?.description));
-  return evidence?.value?.kind === "marking" ? evidence.value.scheme : null;
-}
+const verifyPrefill = (value: string | null | undefined) => value?.includes(REVIEW_REDACTION) === true ? "" : (value ?? "");
 
 function VerifyFields({ item, marking }: { item: KeyReviewItem; marking: MarkingScheme | null }) {
   if (item.keyClass === "open") {
@@ -40,7 +33,7 @@ function VerifyFields({ item, marking }: { item: KeyReviewItem; marking: Marking
           return (
             <div className="field" key={i}>
               <label htmlFor={`mark-description-${String(i)}`}>Point {i + 1}</label>
-              <input id={`mark-description-${String(i)}`} name="description" maxLength={300} defaultValue={point?.description ?? item.rubric?.must_include[i]?.description} />
+              <input id={`mark-description-${String(i)}`} name="description" maxLength={300} defaultValue={verifyPrefill(point?.description ?? item.rubric?.must_include[i]?.description)} />
               <label htmlFor={`mark-value-${String(i)}`}>Marks for point {i + 1}</label>
               <input id={`mark-value-${String(i)}`} name="marks" type="number" min="0" step="any" defaultValue={point?.marks} />
             </div>
@@ -53,17 +46,19 @@ function VerifyFields({ item, marking }: { item: KeyReviewItem; marking: Marking
       </fieldset>
     );
   }
+  const selectedOption = item.options?.find((option) => option.id === item.expectedAnswer);
+  const answer = verifyPrefill(item.expectedAnswer);
   return (
     <div className="field">
       <input name="answerKind" type="hidden" value="answer" />
       <label htmlFor="verified-answer">{item.answerType === "multiple_choice" ? "Correct option" : "Correct answer"}</label>
       {item.answerType === "multiple_choice" ? (
-        <select id="verified-answer" name="answer" defaultValue={item.expectedAnswer ?? ""} required>
+        <select id="verified-answer" name="answer" defaultValue={selectedOption?.text.includes(REVIEW_REDACTION) === true ? "" : answer} required>
           <option value="" disabled>Choose an option</option>
-          {item.options?.map((option) => <option value={option.id} key={option.id}>{option.id}. {option.text}</option>)}
+          {item.options?.map((option, i) => <option value={option.id ?? ""} disabled={option.id === null} key={i}>{option.id === null ? "" : option.id + ". "}{option.text}</option>)}
         </select>
       ) : (
-        <textarea id="verified-answer" name="answer" maxLength={2000} defaultValue={item.expectedAnswer ?? ""} required />
+        <textarea id="verified-answer" name="answer" maxLength={2000} defaultValue={answer} required />
       )}
     </div>
   );
@@ -114,7 +109,7 @@ function DecisionPanel({ item, marking, admin }: { item: KeyReviewItem; marking:
 }
 
 export function KeyReviewDetail({ item, admin }: { item: KeyReviewItem; admin: boolean }) {
-  const marking = currentMarking(item);
+  const marking = item.currentMarking;
   const current: KeyValue | null = marking !== null ? { kind: "marking", scheme: marking }
     : item.expectedAnswer !== null ? { kind: "answer", answer: item.expectedAnswer } : null;
   return (
@@ -125,7 +120,7 @@ export function KeyReviewDetail({ item, admin }: { item: KeyReviewItem; admin: b
       <section className="panel" aria-label="Question">
         {item.stem !== null && <p style={plainText}>{item.stem}</p>}
         <p style={plainText}>{item.prompt}</p>
-        {item.options !== null && <ul>{item.options.map((option) => <li key={option.id}>{option.id}. {option.text}</li>)}</ul>}
+        {item.options !== null && <ul>{item.options.map((option, i) => <li key={i}>{option.id === null ? "" : option.id + ". "}{option.text}</li>)}</ul>}
       </section>
       <section className="panel" aria-labelledby="current-key">
         <h2 id="current-key">Current key</h2>

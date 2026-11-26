@@ -1,10 +1,14 @@
 import { and, asc, desc, eq, exists, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
 import { legacyKeyClass, type KeyStatus, type KeyValue, type Reviewer } from "@tutorio/core";
 import type { Db } from "../client";
-import { attempt, materialUpload, module, question, questionReport, retiredQuestion, user } from "../schema";
+import { attempt, module, question, questionReport, retiredQuestion } from "../schema";
 import { pastQuestion, pastQuestionContribution, questionKeyEvidence, questionStem } from "../schema/past-questions";
 import { EXTRACTED_SOURCES } from "./curriculum";
+import { redactMarking, reviewRedactors } from "./review-privacy";
+
+export { REVIEW_REDACTION } from "./review-privacy";
+
+const readSnapshot = { isolationLevel: "repeatable read", accessMode: "read only" } as const;
 
 export type KeyReviewScope =
   | { kind: "all" }
@@ -71,21 +75,28 @@ export async function listKeyReviewQueue(
   scope: KeyReviewScope,
   page: { limit: number; offset: number },
 ): Promise<KeyQueueItem[]> {
-  return db.select({
-    ...itemMetadata,
-    status: sql<KeyQueueItem["status"]>`${question.keyStatus}`,
-    preview: sql<string>`left(${question.prompt}, 200)`,
-    studentsAffected,
-    lastEvidenceAt,
-  })
-    .from(question)
-    .leftJoin(pastQuestion, eq(pastQuestion.questionId, question.id))
-    .leftJoin(module, eq(module.id, pastQuestion.moduleId))
-    .leftJoin(retiredQuestion, eq(retiredQuestion.questionId, question.id))
-    .where(and(eligible, needsReview, inScope(scope)))
-    .orderBy(desc(studentsAffected), asc(sql`coalesce(${lastEvidenceAt}, ${question.keyUpdatedAt}, ${pastQuestion.createdAt})`), asc(question.id))
-    .limit(page.limit)
-    .offset(page.offset);
+  return db.transaction(async (tx) => {
+    const rows = await tx.select({
+      ...itemMetadata,
+      status: sql<KeyQueueItem["status"]>`${question.keyStatus}`,
+      preview: question.prompt,
+      studentsAffected,
+      lastEvidenceAt,
+    })
+      .from(question)
+      .leftJoin(pastQuestion, eq(pastQuestion.questionId, question.id))
+      .leftJoin(module, eq(module.id, pastQuestion.moduleId))
+      .leftJoin(retiredQuestion, eq(retiredQuestion.questionId, question.id))
+      .where(and(eligible, needsReview, inScope(scope)))
+      .orderBy(desc(studentsAffected), asc(sql`coalesce(${lastEvidenceAt}, ${question.keyUpdatedAt}, ${pastQuestion.createdAt})`), asc(question.id))
+      .limit(page.limit)
+      .offset(page.offset);
+    const redactor = await reviewRedactors(tx, rows.map(({ questionId }) => questionId));
+    return rows.map((row) => {
+      const redact = redactor(row.questionId);
+      return { ...row, number: row.number === null ? null : redact(row.number), preview: Array.from(redact(row.preview)).slice(0, 200).join("") };
+    });
+  }, readSnapshot);
 }
 
 /** Already-reviewed items remain reachable for overrides, clearing and reading the decision history. */
@@ -108,6 +119,7 @@ export async function getKeyReviewTarget(db: Db, questionId: string, scope: KeyR
     answerType: question.answerType,
     keyClass: pastQuestion.keyClass,
     expectedAnswer: question.expectedAnswer,
+    currentMarking: question.keyMarking,
     rubric: question.rubric,
     rule: question.keyRule,
     marks: pastQuestion.marks,
@@ -131,89 +143,54 @@ const labels = {
   ai_marking_points: "AI marking points",
 } as const;
 
-const uploader = alias(user, "uploader");
-const uploadOwner = alias(user, "upload_owner");
-const actor = alias(user, "evidence_actor");
-
-function cleanReviewNote(note: string | null, identifiers: ReadonlySet<string>): string | null {
-  if (note === null) return null;
-  let result = note;
-  for (const identifier of [...identifiers].sort((a, b) => b.length - a.length)) {
-    const escaped = identifier.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
-    result = result.replace(new RegExp(`(?<![\\p{L}\\p{N}])${escaped}(?![\\p{L}\\p{N}])`, "giu"), "[redacted]");
-  }
-  return result
-    .replace(/\bhttps?:\/\/\S+|\b[\w.+%-]+@[\w.-]+\.[a-z]{2,}/gi, "[redacted]")
-    .replace(/(?<![\p{L}\p{N}])@[\w.-]+/gu, "[redacted]")
-    .replace(/(?<!\w)\+?\d(?:[\s().-]*\d){8,}(?!\w)/g, "[redacted]");
-}
-
 export type KeyReviewItem = NonNullable<Awaited<ReturnType<typeof getKeyReviewItem>>>;
 
-/** Only the public review fields are returned. Identity fields stay inside note redaction. */
+/** Authorize the question first, then anonymize its text in a consistent database snapshot. */
 export async function getKeyReviewItem(db: Db, questionId: string, scope: KeyReviewScope = ALL) {
-  const item = await getKeyReviewTarget(db, questionId, scope);
-  if (item === null) return null;
-  const [evidenceRows, reportRows, contributors] = await Promise.all([
-    db.select({
-      source: evidence.source, actorRole: evidence.actorRole, actorId: actor.id, actorName: actor.name, actorEmail: actor.email,
-      uploadId: materialUpload.id, filename: materialUpload.fileName, storageKey: materialUpload.storageKey,
-      uploaderId: uploadOwner.id, uploaderName: uploadOwner.name, uploaderEmail: uploadOwner.email,
-      verdict: evidence.verdict, answer: evidence.answer, marking: evidence.marking,
-      note: evidence.note, createdAt: evidence.createdAt, withdrawnAt: evidence.withdrawnAt,
-    })
-      .from(evidence)
-      .leftJoin(materialUpload, eq(evidence.uploadId, materialUpload.id))
-      .leftJoin(uploadOwner, eq(materialUpload.userId, uploadOwner.id))
-      .leftJoin(actor, eq(evidence.actorId, actor.id))
-      .where(eq(evidence.questionId, questionId))
-      .orderBy(asc(evidence.createdAt), asc(evidence.id)),
-    db.select({
-      reason: questionReport.reason, note: questionReport.note, createdAt: questionReport.createdAt,
-      reporterId: user.id, reporterName: user.name, reporterEmail: user.email,
-    })
-      .from(questionReport)
-      .innerJoin(user, eq(questionReport.userId, user.id))
-      .where(and(eq(questionReport.questionId, questionId), eq(questionReport.status, "open")))
-      .orderBy(asc(questionReport.createdAt), asc(questionReport.id)),
-    db.selectDistinct({
-      id: uploader.id, name: uploader.name, email: uploader.email, uploadId: materialUpload.id,
-      filename: materialUpload.fileName, storageKey: materialUpload.storageKey,
-    })
-      .from(contribution)
-      .innerJoin(pastQuestion, eq(pastQuestion.questionId, contribution.questionId))
-      .innerJoin(uploader, eq(contribution.userId, uploader.id))
-      .leftJoin(materialUpload, eq(contribution.uploadId, materialUpload.id))
-      .where(or(eq(contribution.questionId, questionId), eq(pastQuestion.aliasOf, questionId))),
-  ]);
-  const identifiers = new Set([
-    ...contributors.flatMap((row) => Object.values(row)),
-    ...evidenceRows.flatMap((row) => [
-      row.actorId, row.actorName, row.actorEmail, row.uploadId, row.filename, row.storageKey,
-      row.uploaderId, row.uploaderName, row.uploaderEmail,
-    ]),
-    ...reportRows.flatMap((row) => [row.reporterId, row.reporterName, row.reporterEmail]),
-  ].flatMap((text) => text === null || text.trim() === "" ? [] : [text.trim()]));
-  let solve = 0;
-  return {
-    ...item,
-    evidence: evidenceRows.map((row) => {
-      const label = row.source === "solve" ? `Solver ${String(++solve)}`
-        : row.source === "human" ? row.actorRole === "admin" ? "Admin" : "Teacher"
-        : row.source === "tool" ? item.keyClass === "code" ? "Code checker" : "Maths checker"
-        : labels[row.source];
-      const value: KeyValue | null = row.answer !== null ? { kind: "answer", answer: row.answer }
-        : row.marking !== null ? { kind: "marking", scheme: row.marking } : null;
-      return { label, verdict: row.verdict, value, note: cleanReviewNote(row.note, identifiers), createdAt: row.createdAt, withdrawnAt: row.withdrawnAt };
-    }),
-    reports: reportRows.map(({ reason, note, createdAt }) => ({ reason, note: cleanReviewNote(note, identifiers), createdAt })),
-  };
-}
-
-/** Review and sharing changes take the module lock before locking an extracted question. */
-export async function lockPastQuestionModule(tx: Db, questionId: string): Promise<void> {
-  const [item] = await tx.select({ moduleId: pastQuestion.moduleId }).from(pastQuestion).where(eq(pastQuestion.questionId, questionId));
-  if (item !== undefined) {
-    await tx.select({ id: module.id }).from(module).where(eq(module.id, item.moduleId)).for("no key update");
-  }
+  return db.transaction(async (tx) => {
+    const item = await getKeyReviewTarget(tx, questionId, scope);
+    if (item === null) return null;
+    const [evidenceRows, reports, redactor] = await Promise.all([
+      tx.select({
+        source: evidence.source, actorRole: evidence.actorRole,
+        verdict: evidence.verdict, answer: evidence.answer, marking: evidence.marking,
+        note: evidence.note, createdAt: evidence.createdAt, withdrawnAt: evidence.withdrawnAt,
+      }).from(evidence).where(eq(evidence.questionId, questionId)).orderBy(asc(evidence.createdAt), asc(evidence.id)),
+      tx.select({ reason: questionReport.reason, note: questionReport.note, createdAt: questionReport.createdAt })
+        .from(questionReport)
+        .where(and(eq(questionReport.questionId, questionId), eq(questionReport.status, "open")))
+        .orderBy(asc(questionReport.createdAt), asc(questionReport.id)),
+      reviewRedactors(tx, [questionId]),
+    ]);
+    const text = redactor(questionId);
+    const optional = (value: string | null) => value === null ? null : text(value);
+    const { expectedAnswer, rubric, currentMarking, options, prompt, stem, number, ...metadata } = item;
+    let solve = 0;
+    return {
+      ...metadata,
+      number: optional(number),
+      prompt: text(prompt),
+      stem: optional(stem),
+      expectedAnswer: optional(expectedAnswer),
+      currentMarking: currentMarking === null ? null : redactMarking(currentMarking, text),
+      rubric: rubric === null ? null : {
+        partial_min: rubric.partial_min,
+        must_include: rubric.must_include.map(({ description }, i) => ({ id: String(i + 1), description: text(description) })),
+      },
+      options: options?.map(({ id, text: label }) => {
+        const safeId = text(id);
+        return { id: id === safeId ? id : null, text: text(label) };
+      }) ?? null,
+      evidence: evidenceRows.map((row) => {
+        const label = row.source === "solve" ? `Solver ${String(++solve)}`
+          : row.source === "human" ? row.actorRole === "admin" ? "Admin" : "Teacher"
+          : row.source === "tool" ? item.keyClass === "code" ? "Code checker" : "Maths checker"
+          : labels[row.source];
+        const value: KeyValue | null = row.answer !== null ? { kind: "answer", answer: text(row.answer) }
+          : row.marking !== null ? { kind: "marking", scheme: redactMarking(row.marking, text) } : null;
+        return { label, verdict: row.verdict, value, note: optional(row.note), createdAt: row.createdAt, withdrawnAt: row.withdrawnAt };
+      }),
+      reports: reports.map(({ reason, note, createdAt }) => ({ reason, note: optional(note), createdAt })),
+    };
+  }, readSnapshot);
 }

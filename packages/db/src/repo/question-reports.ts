@@ -3,8 +3,7 @@ import type { QuestionFlag } from "@tutorio/core";
 import type { Db } from "../client";
 import { attempt, learningSession, question, questionFlag, questionReport, retiredQuestion, user } from "../schema";
 import { newId } from "./ids";
-import { afterLastHumanDecision, recomputeKeyStatusTx } from "./keys";
-import { lockPastQuestionModule } from "./review-queue";
+import { afterLastHumanDecision, lockPastQuestionModule, recomputeKeyStatusTx } from "./keys";
 
 export type ReportReason = (typeof questionReport.$inferInsert)["reason"];
 export type ReviewDecision = "reviewed" | "dismissed";

@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { KeyQueueItem } from "@tutorio/db";
-import { KeyStatusBadge } from "../../../_backend/key-status-badge";
+import { KeyStatusBadge } from "@/app/(app)/_backend/key-status-badge";
 
 export function reviewTitle(item: Pick<KeyQueueItem, "module" | "number" | "year">): string {
   if (item.module === null) return "Reported question";

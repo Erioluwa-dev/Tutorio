@@ -1,5 +1,5 @@
 {
-  "id": "6c0476fb-080b-4b6a-8164-ce37b1464332",
+  "id": "cf8b822e-a51a-4024-87a9-3d09e4471c65",
   "prevId": "43be32cb-791f-4f3d-ab3c-161119d0c02a",
   "version": "7",
   "dialect": "postgresql",
@@ -3271,6 +3271,12 @@
         "key_updated_at": {
           "name": "key_updated_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "key_marking": {
+          "name": "key_marking",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         }

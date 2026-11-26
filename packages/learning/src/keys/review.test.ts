@@ -2,10 +2,10 @@ import { expect, test } from "bun:test";
 import { recursionCurriculum } from "@tutorio/content";
 import type { Reviewer } from "@tutorio/core";
 import {
-  addKeyEvidence, canSeeQuestion, getKeyReviewItem, grantTeacherRole, listRetiredQuestionIds, listTeacherGrants, module, moduleEnrolment,
-  pastQuestion, pastQuestionContribution, question, revokeTeacherRole, seedCurriculum, submitQuestionReport,
+  addKeyEvidence, canSeeQuestion, getKeyReviewItem, grantTeacherRole, listKeyEvidence, listRetiredQuestionIds, listTeacherGrants, module, moduleEnrolment,
+  pastQuestion, pastQuestionContribution, question, releaseUploadItems, revokeTeacherRole, seedCurriculum, submitQuestionReport, withdrawKeyEvidence,
 } from "@tutorio/db";
-import { eq, inArray } from "drizzle-orm";
+import { eq, inArray, sql } from "drizzle-orm";
 import { decideKey } from "./review";
 import { addItem, fixture } from "./test-fixtures";
 
@@ -92,6 +92,7 @@ test("checks live role and scope and validates the key format on every decision"
   expect(await decideKey(f, teacher, "out-of-scope", verify)).toMatchObject(hidden);
   expect(await decideKey(f, teacher, "choice", { kind: "retire" })).toMatchObject(hidden);
   expect(await decideKey(f, teacher, "choice", { kind: "clear" })).toMatchObject(hidden);
+  expect(await decideKey(f, teacher, "open", { ...verify, value: { kind: "marking", scheme: { points: [{ id: "p1", description: "[redacted]", marks: 2 }], partial_min: 1 } } })).toMatchObject({ ok: false, error: { code: "invalid_input" } });
   expect(await decideKey(f, teacher, "choice", verify)).toMatchObject({ ok: false, error: { code: "invalid_input" } });
   expect(await decideKey(f, teacher, "choice", { kind: "dispute", note: "   " })).toMatchObject({ ok: false, error: { code: "invalid_input" } });
   expect(await decideKey(f, teacher, "choice", { ...verify, value: { kind: "answer", answer: "b" } })).toEqual({ ok: true, value: { status: "verified" } });
@@ -181,3 +182,68 @@ test("a repeated clear cannot withdraw a decision entered after the clear", asyn
   expect(await decideKey(deps, admin, "clear-retry", clear)).toMatchObject({ ok: false, error: { code: "conflict" } });
   expect(await getKeyReviewItem(f.db, "clear-retry")).toMatchObject({ status: "verified" });
 });
+
+test("the effective marking scheme keeps its marks, and only a winning correction advances the key version", async () => {
+  const f = await fixture();
+  await addItem(f.db, "weighted", { keyClass: "open", marks: 4, status: "proposed" });
+  expect(await grantTeacherRole(f.db, admin, "alice@example.com", "UNILAG", ["MTH101"], f.now())).toBe("granted");
+  const marking = (first: number) => ({
+    kind: "marking" as const,
+    scheme: { points: [
+      { id: "p1", description: "Define the invariant", marks: first },
+      { id: "p2", description: "Apply the invariant", marks: 4 - first },
+    ], partial_min: 1 },
+  });
+  const confirm = (reviewer: Reviewer, first: number) => decideKey(f, reviewer, "weighted", {
+    kind: "verify", value: marking(first), holdsMarkScheme: false,
+  });
+  const version = async () => (await f.db.select({ version: question.keyVersion }).from(question).where(eq(question.id, "weighted")))[0]?.version;
+  expect(await confirm(admin, 3)).toEqual({ ok: true, value: { status: "verified" } });
+  expect(await version()).toBe(1);
+  expect(await confirm(teacher, 1)).toEqual({ ok: true, value: { status: "verified" } });
+  expect(await version()).toBe(1);
+  expect(await getKeyReviewItem(f.db, "weighted")).toMatchObject({ currentMarking: marking(3).scheme });
+  expect(await confirm(admin, 1)).toEqual({ ok: true, value: { status: "verified" } });
+  expect(await version()).toBe(2);
+  expect(await getKeyReviewItem(f.db, "weighted")).toMatchObject({ currentMarking: marking(1).scheme });
+});
+
+test.skipIf(!process.env["TEST_DATABASE_URL"])("upload release and evidence withdrawal wait for a human review's module lock in PostgreSQL", async () => {
+  const f = await fixture();
+  await addItem(f.db, "release-race");
+  await addKeyEvidence(f.db, {
+    questionId: "release-race", source: "mark_scheme", verdict: "proposes", value, uploadId: "up-paper",
+  }, f.now());
+
+  let locked: () => void = () => undefined;
+  let resume: () => void = () => undefined;
+  const ready = new Promise<void>((resolve) => { locked = resolve; });
+  const resumeReview = new Promise<void>((resolve) => { resume = resolve; });
+  const human = f.db.transaction(async (tx) => {
+    await tx.select({ id: module.id }).from(module).where(eq(module.id, "m1")).for("no key update");
+    locked();
+    await resumeReview;
+    return decideKey({ db: tx, now: f.now }, admin, "release-race", verify);
+  });
+  await ready;
+  const release = releaseUploadItems(f.db, "alice", "up-paper", f.now());
+  const withdrawal = withdrawKeyEvidence(f.db, { uploadId: "up-paper" }, f.now());
+  let waiting = 0;
+  try {
+    const waiters = sql<number>`(select count(*)::int from pg_stat_activity
+      where datname = current_database() and wait_event_type = 'Lock')`;
+    for (let retry = 0; retry < 200 && waiting < 2; retry += 1) {
+      const [row] = await f.db.select({ count: waiters }).from(module).where(eq(module.id, "m1"));
+      waiting = row?.count ?? 0;
+      if (waiting < 2) await Bun.sleep(10);
+    }
+  } finally {
+    resume();
+  }
+  const [decision, outcome] = await Promise.all([human, release, withdrawal]);
+  expect(waiting).toBe(2);
+  expect(decision).toEqual({ ok: true, value: { status: "verified" } });
+  expect(outcome).toEqual({ removed: 0, withdrawn: 1, scrubbed: 1 });
+  expect(await getKeyReviewItem(f.db, "release-race")).toBeNull();
+  expect(await listKeyEvidence(f.db, "release-race")).toEqual([]);
+}, 60000);

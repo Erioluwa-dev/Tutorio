@@ -1,6 +1,7 @@
+import { eq } from "drizzle-orm";
 import { expect, test } from "bun:test";
 import { recursionCurriculum } from "@tutorio/content";
-import { addKeyEvidence, attempt, materialUpload, module, pastQuestion, pastQuestionContribution, question, questionStem, seedCurriculum, submitQuestionReport, user, type Db } from "./index";
+import { addKeyEvidence, attempt, listKeyEvidence, materialUpload, module, pastQuestion, pastQuestionContribution, question, questionStem, seedCurriculum, submitQuestionReport, user, type Db } from "./index";
 import { getKeyReviewItem, listKeyReviewQueue } from "./repo/review-queue";
 import { createTestDb } from "./testing";
 
@@ -39,8 +40,9 @@ test("returns scoped, impact-sorted queue rows and anonymized evidence and repor
     id: "secret-upload", userId: "up-user", moduleId: "module-1", kind: "past_paper", fileName: "Ada-candidate.pdf",
     mimeType: "application/pdf", sizeBytes: 1, storageKey: "student-private-file", status: "ready",
   });
-  await db.insert(questionStem).values({ id: "stem-1", moduleId: "module-1", text: "Consider these equations." });
+  await db.insert(questionStem).values({ id: "stem-1", moduleId: "module-1", text: "Consider these equations from Bola Reporter." });
   await extracted(db, "impact", "module-1", { stemId: "stem-1" });
+  await db.update(question).set({ prompt: "Ada Uploader set this question. " + "x".repeat(220), options: [{ id: "a", text: "Ada Uploader suggested this option" }] }).where(eq(question.id, "impact"));
   await extracted(db, "older", "module-1");
   await extracted(db, "newer", "module-1");
   await extracted(db, "alias", "module-1", { aliasOf: "impact" });
@@ -61,10 +63,11 @@ test("returns scoped, impact-sorted queue rows and anonymized evidence and repor
   await addKeyEvidence(db, { questionId: "older", source: "solve", provider: "solver", verdict: "proposes", value }, t0);
   await addKeyEvidence(db, { questionId: "newer", source: "solve", provider: "solver", verdict: "proposes", value }, t1);
   await addKeyEvidence(db, {
-    questionId: "impact", source: "mark_scheme", verdict: "proposes", value, uploadId: "secret-upload",
+    questionId: "impact", source: "mark_scheme", verdict: "proposes", value: { kind: "answer", answer: "Ada Uploader computed 6" }, uploadId: "secret-upload",
     model: "hidden-model", traceId: "hidden-trace",
     note: "Ada Uploader sent Ada-candidate.pdf from uploader@example.com. Check the leading coefficient.",
   }, t2);
+  await addKeyEvidence(db, { questionId: "impact", source: "ai_marking_points", verdict: "proposes", value: { kind: "marking", scheme: { points: [{ id: "p1", description: "Explain Bola Reporter's derivation", marks: 1 }], partial_min: 1 } } }, t2);
   const limit = { perDay: 10, since: t0 };
   await submitQuestionReport(db, "report-user", {
     questionId: "impact", sessionId: null, reason: "wrong_answer",
@@ -76,7 +79,7 @@ test("returns scoped, impact-sorted queue rows and anonymized evidence and repor
   expect(queue.map(({ questionId, studentsAffected }) => [questionId, studentsAffected])).toEqual([["impact", 2], ["older", 1], ["newer", 1]]);
   expect(queue[0]).toEqual({
     questionId: "impact", module: { institution: "UNILAG", code: "MTH101" }, number: "3b", year: 2022,
-    status: "disputed", preview: "x".repeat(200), studentsAffected: 2, lastEvidenceAt: t2,
+    status: "disputed", preview: ("[redacted] set this question. " + "x".repeat(220)).slice(0, 200), studentsAffected: 2, lastEvidenceAt: t2,
   });
   expect((await listKeyReviewQueue(db, scope, { limit: 1, offset: 1 })).map((item) => item.questionId)).toEqual(["older"]);
   const allIds = (await listKeyReviewQueue(db, { kind: "all" }, { limit: 10, offset: 0 })).map((item) => item.questionId);
@@ -86,12 +89,18 @@ test("returns scoped, impact-sorted queue rows and anonymized evidence and repor
   }
   const detail = await getKeyReviewItem(db, "impact", scope);
   expect(detail).toMatchObject({
-    stem: "Consider these equations.", status: "disputed", rule: "report.open",
-    evidence: [{ label: "Mark scheme", value }],
+    stem: "Consider these equations from [redacted].", status: "disputed", rule: "report.open",
+    expectedAnswer: "[redacted] computed 6",
+    options: [{ id: "a", text: "[redacted] suggested this option" }],
     reports: [{ reason: "wrong_answer" }],
   });
-  expect(detail?.evidence[0]?.note).toContain("Check the leading coefficient.");
+  expect(detail?.evidence.find((row) => row.label === "Mark scheme")?.value).toEqual({ kind: "answer", answer: "[redacted] computed 6" });
+  expect(detail?.evidence.find((row) => row.label === "AI marking points")?.value)
+    .toMatchObject({ kind: "marking", scheme: { points: [{ description: "Explain [redacted]'s derivation" }] } });
+  expect(detail?.evidence.find((row) => row.label === "Mark scheme")?.note).toContain("Check the leading coefficient.");
   expect(detail?.reports[0]?.note).toContain("Six has the wrong sign.");
+  const raw = await listKeyEvidence(db, "impact");
+  expect(raw.find((row) => row.source === "mark_scheme")?.answer).toBe("Ada Uploader computed 6");
   const serialized = JSON.stringify(detail);
   for (const secret of ["userId", "actorId", "uploadId", "Ada Uploader", "Bola Reporter", "report-user", "example.com",
     "+234", "Ada-candidate.pdf", "secret-upload", "hidden-model", "hidden-trace", "private answer"]) {

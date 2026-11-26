@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, max, notInArray } from "drizzle-orm";
 import type { Concept, Curriculum, MisconceptionType, Question } from "@tutorio/core";
 import type { Db } from "../client";
-import { concept, conceptPrerequisite, curriculum, curriculumAlias, misconceptionType, question } from "../schema";
+import { concept, conceptPrerequisite, curriculum, curriculumAlias, misconceptionType, question, questionTemplate, retiredQuestion } from "../schema";
 
 /** Idempotent: re-seeding replaces the curriculum's content in place, in one transaction. */
 export async function seedCurriculum(db: Db, c: Curriculum): Promise<void> {
@@ -160,6 +160,25 @@ export function toCoreQuestion(r: typeof question.$inferSelect, extra: { keyClas
     ...(r.keyStatus !== null && { key_status: r.keyStatus }),
     ...(extra.keyClass !== undefined && { key_class: extra.keyClass }),
   };
+}
+
+/** Live grading fields for a question served from the shared curriculum cache. */
+export async function getLegacyGradingKey(db: Db, curriculumId: string, questionId: string, lock = false) {
+  const match = and(eq(question.id, questionId), eq(question.curriculumId, curriculumId), notInArray(question.source, [...EXTRACTED_SOURCES]));
+  // Take the lock in a separate statement so a concurrent retirement is visible to the subsequent read.
+  if (lock) await db.select({ id: question.id }).from(question).where(match).for("share");
+  const [row] = await db.select({
+    expectedAnswer: question.expectedAnswer,
+    rubric: question.rubric,
+    status: question.keyStatus,
+    version: question.keyVersion,
+    retiredId: retiredQuestion.questionId,
+    templateStatus: questionTemplate.status,
+  }).from(question)
+    .leftJoin(retiredQuestion, eq(retiredQuestion.questionId, question.id))
+    .leftJoin(questionTemplate, eq(questionTemplate.id, question.templateId))
+    .where(match);
+  return row ?? null;
 }
 
 /** The shared copy of a curriculum: its concepts and its own questions, without past or assignment items (D-14). */

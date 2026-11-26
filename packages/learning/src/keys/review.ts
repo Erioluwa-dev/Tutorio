@@ -13,6 +13,7 @@ import {
   questionKeyEvidence,
   questionReport,
   retireQuestionTx,
+  REVIEW_REDACTION,
   type Db,
 } from "@tutorio/db";
 import type { Result } from "../types";
@@ -33,13 +34,13 @@ const reviewed = (status: KeyStatus | null): ReviewResult => ({ ok: true, value:
 
 function validateReviewValue(item: ReviewTarget, value: KeyValue): KeyValue | null {
   if (item.keyClass === "open") {
-    if (value.kind !== "marking") return null;
+    if (value.kind !== "marking" || value.scheme.points.some((point) => point.description.includes(REVIEW_REDACTION))) return null;
     const scheme = validateMarkingPoints(value.scheme, item.marks, 6);
     return scheme === null ? null : { kind: "marking", scheme };
   }
   if (value.kind !== "answer") return null;
   const answer = value.answer.trim();
-  if (answer.length === 0 || answer.length > 2000) return null;
+  if (answer.length === 0 || answer.length > 2000 || answer.includes(REVIEW_REDACTION)) return null;
   if (item.answerType === "multiple_choice" && !item.options?.some((option) => option.id === answer)) return null;
   return { kind: "answer", answer };
 }
