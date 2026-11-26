@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { recursionCurriculum } from "@tutorio/content";
 import {
   countUserAgentTraces,
+  createCourse,
   getStudyNote,
   insertAgentRun,
   listStudyNotes,
@@ -65,6 +66,33 @@ describe("study notes", () => {
     const updated = await upsertStudyNote(db, "alice", { conceptId: "base-case", content: content(), groundedHash: "h2" }, later);
     expect(updated.groundedHash).toBe("h2");
     expect(await listStudyNotes(db, "alice")).toHaveLength(1);
+  });
+
+  test("a late fallback cannot replace a successful saved note", async () => {
+    const db = await setup();
+    const conceptId = "base-case";
+    const written = await upsertStudyNote(db, "alice", { conceptId, content: content(), groundedHash: "h1" }, NOW);
+    const later = new Date(NOW.getTime() + 1000);
+    const retained = await upsertStudyNote(db, "alice", {
+      conceptId, content: { ...content(), fallback: true, keyIdeas: [] }, groundedHash: "h2",
+    }, later);
+    expect(retained).toEqual(written);
+    expect(await getStudyNote(db, "alice", conceptId)).toEqual(written);
+  });
+
+  test("an older course note save returns the newer successful row", async () => {
+    const db = await setup();
+    const course = await createCourse(db, "alice", { curriculumId: recursionCurriculum.id, selfReportedConfidence: "low" });
+    const base = { conceptId: "base-case", courseId: course.id };
+    const v2 = { ...content(), schemaVersion: 2 as const, citations: [] };
+    const current = await upsertStudyNote(db, "alice", {
+      ...base, content: v2, groundedHash: "new", buildOrder: 2,
+    }, NOW);
+    const older = await upsertStudyNote(db, "alice", {
+      ...base, content: { ...v2, tldr: "An earlier draft." }, groundedHash: "old", buildOrder: 1,
+    }, NOW);
+    expect(older).toEqual(current);
+    expect(await getStudyNote(db, "alice", base.conceptId, course.id)).toEqual(current);
   });
 
   test("notes are isolated per user", async () => {

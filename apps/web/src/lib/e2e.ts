@@ -48,10 +48,21 @@ function e2eProviders(): Provider[] {
         // Any other topic: a plan with no concepts, which the service reports as a failed build.
         return contract({ domain: "programming", refusal: "", canonical_topic: "", title: "", concepts: [] });
       }
+      const hasExcerpts = req.user.includes("<<<DATA uploaded-notes>>>\n[1]");
+      if (req.schemaName === "notes_sheet") {
+        return {
+          result: {
+            title: req.user.includes("<<<DATA outline-topic>>>") ? "Topic revision sheet" : "Module summary sheet",
+            sections: [{ heading: "What to review", points: [{ text: "Explain the main idea in your own words.", cite: hasExcerpts ? [1] : [] }] }],
+            self_check: ["How would you explain this topic to someone new?"],
+          },
+          evidence: [], confidence: 0.9, identified_uncertainties: [], recommended_next_action: "",
+        };
+      }
       if (req.schemaName === "teacher_notes") {
         return contract({
           tldr: "A function takes inputs, does some work and gives back a value with return.",
-          key_ideas: ["Calling a function runs its body with the values you pass in.", "return sends a value back to the caller and ends the function.", "A function with no return gives back None."],
+          key_ideas: ["Calling a function runs its body with the values you pass in." + (hasExcerpts ? " [1]" : ""), "return sends a value back to the caller and ends the function.", "A function with no return gives back None."],
           worked_example_prompt: "",
           worked_example_answer: "",
           worked_example_steps: [],

@@ -206,8 +206,7 @@ export const NOTE_CAPS = {
   tryNext: 300,
 } as const;
 
-export const StudyNoteContentSchema = z.object({
-  schemaVersion: z.literal(1),
+const StudyNoteBodySchema = z.object({
   tldr: z.string().min(1).max(NOTE_CAPS.tldr),
   keyIdeas: z.array(z.string().min(1).max(NOTE_CAPS.keyIdea)).max(NOTE_CAPS.keyIdeasMax),
   workedExample: z
@@ -240,4 +239,36 @@ export const StudyNoteContentSchema = z.object({
   }),
   fallback: z.boolean(),
 });
+const PageNumber = z.number().int().positive();
+export const CitationSchema = z.object({
+  n: z.number().int().positive(),
+  uploadId: z.string().min(1),
+  fileName: z.string().min(1),
+  pageFrom: PageNumber.nullable(),
+  pageTo: PageNumber.nullable(),
+  passage: z.number().int().positive().optional(),
+}).refine((c) => c.pageFrom === null ? c.pageTo === null : c.pageTo !== null && c.pageTo >= c.pageFrom);
+
+export type Citation = z.infer<typeof CitationSchema>;
+
+export function citationLabel(citation: Citation): string {
+  const { fileName, pageFrom, pageTo, passage } = citation;
+  if (pageFrom === null || pageTo === null) return fileName + ", passage " + String(passage ?? citation.n);
+  return pageFrom === pageTo
+    ? fileName + ", p. " + String(pageFrom)
+    : fileName + ", pp. " + String(pageFrom) + "\u2013" + String(pageTo);
+}
+
+export interface ModuleSheetContent {
+  title: string;
+  sections: { heading: string; points: { text: string; cite: number[] }[] }[];
+  selfCheck: string[];
+  citations: Citation[];
+  fallback: boolean;
+}
+
+export const StudyNoteContentSchema = z.discriminatedUnion("schemaVersion", [
+  StudyNoteBodySchema.extend({ schemaVersion: z.literal(1) }),
+  StudyNoteBodySchema.extend({ schemaVersion: z.literal(2), citations: z.array(CitationSchema).max(6) }),
+]);
 export type StudyNoteContent = z.infer<typeof StudyNoteContentSchema>;

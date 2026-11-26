@@ -99,6 +99,15 @@ export function oracleReplies(req: ProviderRequest): unknown {
         try_next: "Try tracing a call by hand.",
         visual: { kind: "none", title: "", source_question_id: "", nodes: [], edges: [], columns: [], rows: [], steps: [] },
       });
+    case "notes_sheet":
+      return {
+        result: {
+          title: "Base case revision",
+          sections: [{ heading: "When to stop", points: [{ text: "Return directly at a stopping input.", cite: [1] }] }],
+          self_check: ["When does a recursive function return directly?"],
+        },
+        evidence: [], confidence: 0.9, identified_uncertainties: [], recommended_next_action: "",
+      };
     case "material_map":
       return { mappings: [{ chunk: "c1", concepts: ["base-case"] }], confidence: 0.9 };
     default:

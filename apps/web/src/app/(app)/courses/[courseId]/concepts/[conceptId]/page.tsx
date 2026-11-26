@@ -12,6 +12,7 @@ import { NoteVisual } from "../../../../_components/note-visual";
 import { PrintButton } from "../../../../_components/print-button";
 import { ReadAloudButton } from "../../../../_components/read-aloud-button";
 import { StepButton } from "../../../../_components/step-button";
+import { NoteCitations } from "./_backend/citations";
 import "./notes.css";
 
 export const dynamic = "force-dynamic";
@@ -146,7 +147,7 @@ function Notes({ view, courseId, conceptId }: { view: StudyNoteView; courseId: s
     <>
       {view.outOfDate && (
         <p role="status" className="notice">
-          These notes are out of date: you have learned more since they were written.
+          These notes are out of date. Rewrite them to use your latest materials and progress.
         </p>
       )}
       {c.fallback && (
@@ -178,6 +179,7 @@ function Notes({ view, courseId, conceptId }: { view: StudyNoteView; courseId: s
           </p>
         </section>
       )}
+      {c.schemaVersion === 2 && <NoteCitations citations={c.citations} />}
       {c.pitfalls.length > 0 && (
         <section aria-labelledby="pitfalls-heading" className="notes-card notes-mistake">
           <h3 id="pitfalls-heading">{c.pitfalls.length === 1 ? "Common mistake" : "Common mistakes"}</h3>
