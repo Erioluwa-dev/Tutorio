@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull } from "drizzle-orm";
+import { and, asc, desc, eq, getTableColumns, inArray, isNotNull, isNull, or } from "drizzle-orm";
 import {
   answersAgree,
   legacyKeyClass,
@@ -23,7 +23,9 @@ import { newId } from "./ids";
  * stored key are recomputed here from the evidence and the open wrong-answer reports, through core `resolveKey`.
  */
 
-export type KeyEvidenceRow = typeof questionKeyEvidence.$inferSelect;
+const { legacyBaseline: _legacyBaseline, ...evidenceColumns } = getTableColumns(questionKeyEvidence);
+export type KeyEvidenceRow = Omit<typeof questionKeyEvidence.$inferSelect, "legacyBaseline">;
+type LegacyBaseline = NonNullable<typeof questionKeyEvidence.$inferSelect["legacyBaseline"]>;
 
 export interface NewKeyEvidence {
   questionId: string;
@@ -110,7 +112,10 @@ interface Recomputed extends KeyRecompute {
  * Recomputes one question's key inside an open transaction (the caller's). Locks the question row, so concurrent
  * evidence on one question is applied one at a time. Aliases of the question (D-21) are recomputed after it.
  */
-export async function recomputeKeyStatusTx(tx: Db, questionId: string, now: Date, visited: Set<string> = new Set()): Promise<Recomputed> {
+export async function recomputeKeyStatusTx(
+  tx: Db, questionId: string, now: Date, options: { visited?: Set<string>; legacyBaseline?: LegacyBaseline } = {},
+): Promise<Recomputed> {
+  const visited = options.visited ?? new Set<string>();
   visited.add(questionId);
   const [q] = await tx
     .select({
@@ -125,7 +130,7 @@ export async function recomputeKeyStatusTx(tx: Db, questionId: string, now: Date
     })
     .from(question)
     .where(eq(question.id, questionId))
-    .for("update");
+    .for("no key update");
   if (q === undefined) throw new Error("question not found");
 
   // An alias resolves from its target's evidence and reports (and keeps any open reports of its own).
@@ -141,7 +146,7 @@ export async function recomputeKeyStatusTx(tx: Db, questionId: string, now: Date
 
   const legacy = !(EXTRACTED_SOURCES as readonly string[]).includes(q.source);
   const evidence = await tx
-    .select()
+    .select(evidenceColumns)
     .from(questionKeyEvidence)
     .where(and(eq(questionKeyEvidence.questionId, source), isNull(questionKeyEvidence.withdrawnAt)))
     .orderBy(asc(questionKeyEvidence.createdAt), asc(questionKeyEvidence.id));
@@ -159,10 +164,11 @@ export async function recomputeKeyStatusTx(tx: Db, questionId: string, now: Date
     sameAnswer: (a, b) => answersAgree({ answer_type: q.answerType, ...(grading !== undefined && { grading }) }, a, b),
   });
 
-  // A null key leaves the stored key as it is (a legacy question keeps its authored key).
+  // A null key keeps the stored value unless the reviewer just cleared a legacy override.
   const key = resolution.key;
-  const expectedAnswer = key?.kind === "answer" ? key.answer : q.expectedAnswer;
-  const rubric = key?.kind === "marking" ? toRubric(key.scheme) : q.rubric;
+  const baseline = legacy && options.legacyBaseline !== undefined ? options.legacyBaseline : q;
+  const expectedAnswer = key?.kind === "answer" ? key.answer : baseline.expectedAnswer;
+  const rubric = key?.kind === "marking" ? toRubric(key.scheme) : baseline.rubric;
   const keyChanged = expectedAnswer !== q.expectedAnswer || stableJson(rubric) !== stableJson(q.rubric);
   const changed = keyChanged || resolution.status !== q.keyStatus;
   const version = changed ? q.keyVersion + 1 : q.keyVersion;
@@ -176,7 +182,7 @@ export async function recomputeKeyStatusTx(tx: Db, questionId: string, now: Date
 
   const aliases = await tx.select({ id: pastQuestion.questionId }).from(pastQuestion).where(eq(pastQuestion.aliasOf, questionId));
   for (const a of aliases) {
-    if (!visited.has(a.id)) await recomputeKeyStatusTx(tx, a.id, now, visited);
+    if (!visited.has(a.id)) await recomputeKeyStatusTx(tx, a.id, now, { visited });
   }
   return { status: resolution.status, version, changed, resolution };
 }
@@ -188,35 +194,66 @@ export async function recomputeKeyStatus(db: Db, questionId: string, now: Date):
 }
 
 /** Appends one evidence row (stamped with the current key version) and recomputes, in one transaction. */
-export async function addKeyEvidence(db: Db, input: NewKeyEvidence, now: Date): Promise<{ evidenceId: string; resolution: KeyResolution; versionChanged: boolean }> {
+export function addKeyEvidence(db: Db, input: NewKeyEvidence, now: Date): Promise<{ evidenceId: string; resolution: KeyResolution; versionChanged: boolean }> {
+  return db.transaction((tx) => addKeyEvidenceTx(tx, input, now));
+}
+
+/** Adds evidence inside a caller transaction that also changes reports or sharing state. */
+export async function addKeyEvidenceTx(tx: Db, input: NewKeyEvidence, now: Date, evidenceId = newId()): Promise<{ evidenceId: string; resolution: KeyResolution; versionChanged: boolean }> {
   checkEvidence(input);
-  return db.transaction(async (tx) => {
-    const [q] = await tx.select({ keyVersion: question.keyVersion }).from(question).where(eq(question.id, input.questionId)).for("update");
-    if (q === undefined) throw new Error("question not found");
-    const value = input.value ?? null;
-    const evidenceId = newId();
-    await tx.insert(questionKeyEvidence).values({
-      id: evidenceId,
-      questionId: input.questionId,
-      keyVersion: q.keyVersion,
-      source: input.source,
-      verdict: input.verdict,
-      answer: value?.kind === "answer" ? value.answer : null,
-      marking: value?.kind === "marking" ? value.scheme : null,
-      targetKey: input.targetKey ?? null,
-      provider: input.provider ?? null,
-      model: input.model ?? null,
-      traceId: input.traceId ?? null,
-      actorId: input.actorId ?? null,
-      actorRole: input.actorRole ?? null,
-      uploadId: input.uploadId ?? null,
-      note: input.note ?? null,
-      confidence: input.confidence ?? null,
-      createdAt: now,
-    });
-    const r = await recomputeKeyStatusTx(tx, input.questionId, now);
-    return { evidenceId, resolution: r.resolution, versionChanged: r.changed };
+  const [q] = await tx.select({
+    keyVersion: question.keyVersion, source: question.source, expectedAnswer: question.expectedAnswer, rubric: question.rubric,
+  }).from(question).where(eq(question.id, input.questionId)).for("no key update");
+  if (q === undefined) throw new Error("question not found");
+  const value = input.value ?? null;
+  let legacyBaseline: LegacyBaseline | null = null;
+  if (input.source === "human" && input.verdict === "verify" && value !== null &&
+    !(EXTRACTED_SOURCES as readonly string[]).includes(q.source)) {
+    const [prior] = await tx.select({ id: questionKeyEvidence.id }).from(questionKeyEvidence).where(and(
+      eq(questionKeyEvidence.questionId, input.questionId), eq(questionKeyEvidence.source, "human"), eq(questionKeyEvidence.verdict, "verify"),
+      isNull(questionKeyEvidence.withdrawnAt), or(isNotNull(questionKeyEvidence.answer), isNotNull(questionKeyEvidence.marking)),
+    )).limit(1);
+    if (prior === undefined) legacyBaseline = { expectedAnswer: q.expectedAnswer, rubric: q.rubric };
+  }
+  await tx.insert(questionKeyEvidence).values({
+    id: evidenceId,
+    questionId: input.questionId,
+    keyVersion: q.keyVersion,
+    source: input.source,
+    verdict: input.verdict,
+    answer: value?.kind === "answer" ? value.answer : null,
+    marking: value?.kind === "marking" ? value.scheme : null,
+    legacyBaseline,
+    targetKey: input.targetKey ?? null,
+    provider: input.provider ?? null,
+    model: input.model ?? null,
+    traceId: input.traceId ?? null,
+    actorId: input.actorId ?? null,
+    actorRole: input.actorRole ?? null,
+    uploadId: input.uploadId ?? null,
+    note: input.note ?? null,
+    confidence: input.confidence ?? null,
+    createdAt: now,
   });
+  const r = await recomputeKeyStatusTx(tx, input.questionId, now);
+  return { evidenceId, resolution: r.resolution, versionChanged: r.changed };
+}
+
+/** Withdraws all human evidence with the question already locked, keeping its audit history. */
+export async function clearHumanKeyEvidenceTx(tx: Db, questionId: string, now: Date): Promise<KeyStatus | null> {
+  const withdrawn = await tx.update(questionKeyEvidence).set({ withdrawnAt: now })
+    .where(and(eq(questionKeyEvidence.questionId, questionId), eq(questionKeyEvidence.source, "human"), isNull(questionKeyEvidence.withdrawnAt)))
+    .returning({ legacyBaseline: questionKeyEvidence.legacyBaseline });
+  const baseline = withdrawn.find((row) => row.legacyBaseline !== null)?.legacyBaseline;
+  return (await recomputeKeyStatusTx(tx, questionId, now, baseline == null ? {} : { legacyBaseline: baseline })).status;
+}
+
+/** Orders mutations serialized on the question even if their clocks tie or arrive out of order. */
+export async function afterLastHumanDecision(tx: Db, questionId: string, now: Date): Promise<Date> {
+  const [last] = await tx.select({ at: questionKeyEvidence.createdAt }).from(questionKeyEvidence)
+    .where(and(eq(questionKeyEvidence.questionId, questionId), eq(questionKeyEvidence.source, "human")))
+    .orderBy(desc(questionKeyEvidence.createdAt)).limit(1);
+  return last !== undefined && last.at >= now ? new Date(last.at.getTime() + 1) : now;
 }
 
 /**
@@ -240,7 +277,7 @@ export async function withdrawKeyEvidence(db: Db, where: { uploadId: string } | 
 /** Every evidence row of a question, withdrawn ones included, oldest first. */
 export async function listKeyEvidence(db: Db, questionId: string): Promise<KeyEvidenceRow[]> {
   return db
-    .select()
+    .select(evidenceColumns)
     .from(questionKeyEvidence)
     .where(eq(questionKeyEvidence.questionId, questionId))
     .orderBy(asc(questionKeyEvidence.createdAt), asc(questionKeyEvidence.id));
@@ -250,6 +287,6 @@ export async function listKeyEvidence(db: Db, questionId: string): Promise<KeyEv
 export async function recomputeKeyStatusesTx(tx: Db, questionIds: readonly string[], now: Date): Promise<void> {
   const visited = new Set<string>();
   for (const id of [...new Set(questionIds)].sort()) {
-    if (!visited.has(id)) await recomputeKeyStatusTx(tx, id, now, visited);
+    if (!visited.has(id)) await recomputeKeyStatusTx(tx, id, now, { visited });
   }
 }
