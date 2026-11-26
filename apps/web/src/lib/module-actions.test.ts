@@ -1,6 +1,10 @@
 import { expect, test } from "bun:test";
-import type { ExternalPrerequisiteView, LearningService, ModuleService } from "@tutorio/learning";
-import { startExternalPrerequisiteFlow } from "./module-actions";
+import { recursionCurriculum, unilagCs100FirstSemester } from "@tutorio/content";
+import { cancelJob, enqueueJob, enrolInModule, listModules, seedModules, storeModuleMap, unenrolFromModule, user } from "@tutorio/db";
+import { createTestDb } from "@tutorio/db/testing";
+import { JOB_GENERATE_CONCEPT, type ExternalPrerequisiteView, type LearningService, type ModuleService } from "@tutorio/learning";
+import { jobStatusFlow, startExternalPrerequisiteFlow } from "./module-actions";
+import { waitForModuleJob } from "./module-job-poll";
 
 test("starts the offered concept only while the student can still take that route", async () => {
   const requested = { sessionId: "origin-session", moduleId: "sta111", conceptId: "basic-concepts" };
@@ -32,4 +36,36 @@ test("starts the offered concept only while the student can still take that rout
   view.destination = null;
   expect(await startExternalPrerequisiteFlow(learning, modules, "alice", requested)).toMatchObject({ ok: false });
   expect(calls).toEqual([["alice", "sta111", "basic-concepts"]]);
+});
+
+test("an enrolled student can watch shared concept preparation, including cancellation", async () => {
+  const db = await createTestDb();
+  const now = new Date("2026-11-26T12:00:00Z");
+  await db.insert(user).values(["alice", "bob"].map((id) => ({ id, name: id, email: `${id}@example.com` })));
+  await seedModules(db, unilagCs100FirstSemester);
+  const mod = (await listModules(db, { institution: "UNILAG", level: 100, semester: "first" })).find((entry) => entry.code === "STA111");
+  if (mod === undefined) throw new Error("expected STA111");
+  await storeModuleMap(db, { moduleId: mod.id, curriculum: recursionCurriculum, builtBy: "alice", builtFrom: { outline: true, syllabusFiles: 0, notesFiles: 0 }, outlineTopics: new Map() });
+  const conceptId = "base-case";
+  const shared = await enqueueJob(db, { kind: JOB_GENERATE_CONCEPT, userId: "alice", dedupeKey: conceptId, payload: { moduleId: mod.id, conceptId } }, now);
+  expect(await jobStatusFlow(db, "bob", { jobId: shared.id })).toMatchObject({ ok: false });
+  await enrolInModule(db, "bob", mod.id);
+  expect(await jobStatusFlow(db, "bob", { jobId: shared.id })).toEqual({ ok: true, value: { status: "queued", code: null } });
+  const privateJob = await enqueueJob(db, { kind: "module.map_chunks", userId: "alice", dedupeKey: conceptId, payload: { moduleId: mod.id, conceptId } }, now);
+  expect(await jobStatusFlow(db, "bob", { jobId: privateJob.id })).toMatchObject({ ok: false });
+  await cancelJob(db, shared.id, now);
+  expect(await jobStatusFlow(db, "bob", { jobId: shared.id })).toEqual({ ok: true, value: { status: "cancelled", code: null } });
+  await unenrolFromModule(db, "bob", mod.id);
+  expect(await jobStatusFlow(db, "bob", { jobId: shared.id })).toMatchObject({ ok: false });
+});
+
+test("job polling returns control when a preparation is cancelled or its status cannot be read", async () => {
+  let reads = 0;
+  const hasLeft = () => false;
+  const delay = () => Promise.resolve();
+  expect(await waitForModuleJob(() => Promise.resolve({ ok: true, value: { status: ++reads === 1 ? "queued" : "cancelled", code: null } }), hasLeft, delay))
+    .toBe("cancelled");
+  expect(await waitForModuleJob(() => Promise.resolve({ ok: false, message: "unavailable" }), hasLeft, delay)).toBe("unavailable");
+  expect(await waitForModuleJob(() => Promise.reject(new Error("network")), hasLeft, delay)).toBe("unavailable");
+  expect(await waitForModuleJob(() => Promise.resolve({ ok: true, value: { status: "succeeded", code: null } }), hasLeft, delay)).toBe("succeeded");
 });

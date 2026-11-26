@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { modulePrerequisites, unilagCs100FirstSemester } from "@tutorio/content";
 import { createSession as newSessionState } from "@tutorio/core";
 import {
+  claimJobs,
   courseGenerationAttempt,
   createSession,
   crossConceptPrerequisite,
@@ -37,7 +38,7 @@ import type { Result } from "../types";
 import type { ModulePlannerOutput } from "./agents";
 import { JOB_BUILD_MAP, JOB_GENERATE_CONCEPT, JOB_MAP_CHUNKS } from "./env";
 import { createModuleJobHandlers } from "./jobs";
-import { moduleLinkSweep } from "./links";
+import { JOB_LINK_MODULES, moduleLinkSweep } from "./links";
 import { createModuleService } from "./service";
 
 const HOUR = 3_600_000;
@@ -108,20 +109,28 @@ describe("module concept map", () => {
     await seedModulePrerequisites(h.db, modulePrerequisites);
     const prerequisite = await enrol(h, "alice", "STA111");
     const target = await enrol(h, "alice", "LAG-CYB105");
-    h.fake.script("module.linker", { out: agentOutput({ links: [{ concept: "b1", prerequisite: "a1", confidence: 0.9 }] }) });
+    h.fake.script("module.linker", "fail", { out: agentOutput({ links: [{ concept: "b1", prerequisite: "a1", confidence: 0.9 }] }) });
 
     await build(h, "alice", prerequisite);
     expect(h.fake.callsFor("module.linker")).toHaveLength(0);
     await build(h, "alice", target);
     expect(h.fake.callsFor("module.linker")).toHaveLength(1);
     expect(h.fake.callsFor("module.linker")[0]?.user).toContain("<<<DATA prerequisite-map>>>\nSTA111");
+    h.clock.t += 60_001;
+    expect(await h.tick()).toMatchObject({ swept: 0, ran: 1, failed: 0 });
+    expect(h.fake.callsFor("module.linker")).toHaveLength(2);
 
-    // A catalog pair added after both maps were built still gets a job, and a failed result waits for a map change.
+    // A catalog pair added after both maps were built still gets a job. An interrupted first claim can be recovered,
+    // with only one call in the final attempt. The same map version is then terminal.
     await seedModulePrerequisites(h.db, [{ institution: "UNILAG", code: "STA111", prerequisiteCode: "LAG-CYB105" }]);
-    h.fake.script("module.linker", "fail", "fail");
+    h.fake.script("module.linker", "fail");
     h.clock.t += 60_001;
-    expect(await h.tick()).toMatchObject({ swept: 1, ran: 1, failed: 1 });
-    h.clock.t += 60_001;
+    const now = () => new Date(h.clock.t);
+    await moduleLinkSweep.run({ db: h.db, now, enqueue: (input) => enqueueJob(h.db, input, now()) });
+    expect(await claimJobs(h.db, { kinds: [JOB_LINK_MODULES], limit: 1, now: now(), leaseMs: 1000 })).toHaveLength(1);
+    h.clock.t += 1001;
+    expect(await h.tick()).toMatchObject({ swept: 0, ran: 1, failed: 1 });
+    h.clock.t += 600_001;
     expect(await h.tick()).toMatchObject({ swept: 0, ran: 0 });
     expect(h.fake.callsFor("module.linker")).toHaveLength(3);
   });
@@ -386,7 +395,10 @@ describe("module sessions and concept questions", () => {
     await seedModulePrerequisites(h.db, modulePrerequisites);
     const prerequisite = await enrol(h, "alice", "STA111");
     const target = await enrol(h, "alice", "LAG-CYB105");
-    h.fake.script("module.linker", { out: agentOutput({ links: [{ concept: "b2", prerequisite: "a1", confidence: 0.9 }] }) });
+    h.fake.script("module.linker", { out: agentOutput({ links: [
+      { concept: "b2", prerequisite: "a1", confidence: 0.9 },
+      { concept: "b9", prerequisite: "a1", confidence: 0.9 },
+    ] }) });
     await build(h, "alice", prerequisite);
     await build(h, "alice", target);
 
@@ -409,6 +421,17 @@ describe("module sessions and concept questions", () => {
       destination: { moduleCode: "STA111", conceptId: "mod-unilag-sta111--topic-1" },
     });
     expect(expectOk(await h.learning.continue("alice", session.id))).toMatchObject({ kind: "teaching", sessionId: session.id, conceptId: second });
+
+    const last = "mod-unilag-lag-cyb105--topic-9";
+    await h.db.insert(masteryRecord).values([
+      { id: "alice-previous", userId: "alice", conceptId: "mod-unilag-lag-cyb105--topic-8", state: "PROFICIENT" },
+      { id: "alice-last", userId: "alice", conceptId: last, state: "PROFICIENT" },
+    ]);
+    const completing = expectOk(await h.learning.startSession("alice", { courseId, targetConceptId: last }));
+    expect(expectOk(await h.learning.getView("alice", completing))).toMatchObject({ kind: "external_prerequisite", conceptId: last });
+    const dashboard = await h.learning.getDashboard("alice");
+    expect(dashboard.nextRecommendedAction).toMatchObject({ sessionId: completing, conceptId: last, action: "prerequisite_check" });
+    expect(dashboard.resumableSessions.find((item) => item.sessionId === completing)).toMatchObject({ externalPrerequisitePending: true });
   });
 
   test("finishes a local diagnostic, offers a different module and continues the same concept", async () => {
@@ -443,6 +466,9 @@ describe("module sessions and concept questions", () => {
       destination: { conceptId: prerequisiteConcept, moduleId: prerequisite, moduleCode: "STA111", canStart: true },
     });
     expect((await h.learning.getDashboard("alice")).nextRecommendedAction).toMatchObject({ sessionId: started.sessionId, conceptId: targetConcept });
+    await h.db.insert(masteryRecord).values({ id: "alice-sta", userId: "alice", conceptId: prerequisiteConcept, state: "DEVELOPING" });
+    expect(expectOk(await h.learning.getView("alice", started.sessionId))).toMatchObject({ kind: "external_prerequisite", destination: null });
+    await h.db.delete(masteryRecord).where(eq(masteryRecord.id, "alice-sta"));
     await unenrolFromModule(h.db, "alice", prerequisite);
     expect(expectOk(await h.learning.getView("alice", started.sessionId))).toMatchObject({ destination: { canStart: false } });
     expect(expectFail(await h.svc.startModuleSession("alice", prerequisite, prerequisiteConcept)).code).toBe("not_found");

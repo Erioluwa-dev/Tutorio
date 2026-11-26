@@ -24,6 +24,8 @@ const stateOf = (m: NextActionInput["mastery"], id: string): MasteryState => m[i
 const WEAK: readonly MasteryState[] = ["UNKNOWN", "INTRODUCED", "REGRESSED"];
 const AT_LEAST_DEVELOPING: readonly MasteryState[] = ["DEVELOPING", "PROFICIENT", "MASTERED"];
 
+export const isWeakPrerequisite = (state: MasteryState | undefined): boolean => WEAK.includes(state ?? "UNKNOWN");
+
 export function recommendNextAction(input: NextActionInput): NextAction {
   const { curriculum, targetConceptId, mastery } = input;
   const index = curriculum.concepts.findIndex((c) => c.id === targetConceptId);
@@ -32,14 +34,14 @@ export function recommendNextAction(input: NextActionInput): NextAction {
 
   for (const prereqId of target.prerequisite_concept_ids) {
     const s = stateOf(mastery, prereqId);
-    if (WEAK.includes(s)) {
+    if (isWeakPrerequisite(s)) {
       return { action: "prerequisite_check", concept_id: prereqId, reason: `prerequisite ${prereqId} is ${s}` };
     }
   }
 
   for (const prerequisite of input.externalPrerequisites?.[targetConceptId] ?? []) {
     const s = stateOf(mastery, prerequisite.conceptId);
-    if (WEAK.includes(s)) {
+    if (isWeakPrerequisite(s)) {
       return {
         action: "prerequisite_check",
         concept_id: prerequisite.conceptId,

@@ -120,6 +120,13 @@ export const emptyExt = (): Ext => ({
   budgetExceeded: false,
 });
 
+/** The external destination currently offered by a learning session. */
+export function activeExternalPrerequisite(state: SessionState, ext: Ext): { conceptId: string; moduleId: string } | null {
+  const choice = ext.prerequisite;
+  if (state.mode === "review" || (state.status !== "TEACHING" && state.status !== "PREREQUISITE_CHECK") || choice?.moduleId === undefined) return null;
+  return { conceptId: choice.conceptId, moduleId: choice.moduleId };
+}
+
 /** Drops step content that belongs to the phase being left; keeps session-wide fields. */
 export const cleared = (ext: Ext): Ext => ({
   ...withoutClaim(ext),

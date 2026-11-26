@@ -58,12 +58,15 @@ describe("job queue", () => {
 
   test("an expired lease is reclaimed, and a job out of attempts fails instead", async () => {
     const db = await setup();
-    const { id } = await enqueueJob(db, { kind: "k", maxAttempts: 2 }, T0);
+    const { id } = await enqueueJob(db, { kind: "k", maxAttempts: 2, userId: "alice" }, T0);
     expect(await claimJobs(db, { kinds: ["k"], limit: 1, now: T0, leaseMs: 1000 })).toHaveLength(1);
     // Lease still held: nobody else gets it.
     expect(await claimJobs(db, { kinds: ["k"], limit: 1, now: at(500), leaseMs: 1000 })).toHaveLength(0);
     const second = await claimJobs(db, { kinds: ["k"], limit: 1, now: at(1500), leaseMs: 1000 });
     expect(second.map((j) => [j.id, j.attempts])).toEqual([[id, 2]]);
+    await failJob(db, id, "expired_worker", at(1600), 0, 1);
+    await completeJob(db, id, { expired: true }, at(1700), 1);
+    expect(await getUserJob(db, "alice", id)).toMatchObject({ status: "running", attempts: 2, result: null });
     // Dies again with both attempts used.
     expect(await claimJobs(db, { kinds: ["k"], limit: 1, now: at(3000), leaseMs: 1000 })).toHaveLength(0);
     const [row] = await db.select().from(job).where(eq(job.id, id));

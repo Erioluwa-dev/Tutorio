@@ -4,6 +4,7 @@ import type { Db } from "../client";
 import { concept, conceptPrerequisite, module, moduleEnrolment } from "../schema";
 import { crossConceptPrerequisite, modulePrerequisite } from "../schema/module-links";
 import { moduleConcept, moduleCourse, moduleCurriculum } from "../schema/modules-map";
+import { lockJobAttempt, type JobRow } from "./jobs";
 
 interface ModulePrerequisiteSeed {
   institution: string;
@@ -99,12 +100,13 @@ function reaches(graph: Graph, start: string, target: string): boolean {
 }
 
 /** Validates the batch against current maps and the combined graph, under one lock shared by all link writers. */
-export async function storeModuleConceptLinks(db: Db, pair: ModuleLinkPair, proposals: readonly ModuleLinkProposal[]): Promise<number> {
+export async function storeModuleConceptLinks(db: Db, pair: ModuleLinkPair, proposals: readonly ModuleLinkProposal[], claim?: Pick<JobRow, "id" | "attempts">): Promise<number> {
   const candidates = proposals.filter((link) => link.confidence >= 0.6 && link.confidence <= 1);
   if (candidates.length === 0) return 0;
   return db.transaction(async (tx) => {
     // A lock on just these two modules would miss cycles spanning simultaneous jobs for other pairs.
     await tx.execute(sql`lock table ${crossConceptPrerequisite} in share row exclusive mode`);
+    if (claim !== undefined && !(await lockJobAttempt(tx, claim))) return 0;
     const version = moduleLinkPairKey(pair);
     const current = await listReadyModuleLinkPairs(tx, { moduleId: pair.target.moduleId });
     if (!current.some((candidate) => moduleLinkPairKey(candidate) === version)) return 0;

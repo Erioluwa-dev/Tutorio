@@ -69,7 +69,7 @@ import {
   type FreeTextGrade,
 } from "./content";
 import { curriculumLoader, fail, ok, type Env, type ProseSink, type Scope } from "./env";
-import { cleared, emptyExt, readExt, withExt, withoutClaim, type Ext } from "./ext";
+import { activeExternalPrerequisite, cleared, emptyExt, readExt, withExt, withoutClaim, type Ext } from "./ext";
 import {
   applyFor,
   computeFor,
@@ -133,6 +133,12 @@ interface Step {
   state: SessionState;
   ext: Ext;
   taught?: string;
+}
+
+function prerequisiteOfferRecommendation(s: Step): NextAction | null {
+  if (activeExternalPrerequisite(s.state, s.ext) === null) return null;
+  // Today resumes the local session where the student can choose either direction.
+  return { action: "prerequisite_check", concept_id: s.state.concept_id, reason: "Choose how to continue with your course prerequisite." };
 }
 
 function step(state: SessionState, event: SessionEvent): SessionState {
@@ -256,10 +262,11 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
   async function commitStep(ctx: Ctx, scope: Scope, s: Step): Promise<Result<SessionView>> {
     const committed = await commit(ctx, scope, async (tx) => {
       if (s.taught !== undefined) await applyFor(env, tx, ctx.userId, s.taught, true);
-      if (s.ext.prerequisite?.moduleId !== undefined && ctx.ext.prerequisite?.moduleId === undefined) {
-        // Today resumes this session, where both directions are available.
-        const local = recommend(ctx.curriculum, s.state.concept_id, await masteryMap(tx, ctx.userId));
-        await storeRecommendation(tx, ctx.userId, ctx.stored.id, local);
+      const offer = prerequisiteOfferRecommendation(s);
+      if (offer !== null && ctx.ext.prerequisite?.moduleId === undefined) {
+        await storeRecommendation(tx, ctx.userId, ctx.stored.id, offer);
+      } else if (s.ext.prerequisite?.moduleId === undefined && ctx.ext.prerequisite?.moduleId !== undefined) {
+        await storeRecommendation(tx, ctx.userId, ctx.stored.id, recommend(ctx.curriculum, s.state.concept_id, await masteryMap(tx, ctx.userId)));
       }
       return { state: s.state, ext: s.ext, value: undefined };
     });
@@ -678,7 +685,8 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
         for (const id of new Set((diag?.items ?? []).map((i) => i.conceptId))) {
           await applyFor(env, tx, userId, id, false);
         }
-        await storeRecommendation(tx, userId, sessionId, recommend(ctx.curriculum, ctx.stored.targetConceptId, await masteryMap(tx, userId)));
+        const rec = prerequisiteOfferRecommendation(next) ?? recommend(ctx.curriculum, ctx.stored.targetConceptId, await masteryMap(tx, userId));
+        await storeRecommendation(tx, userId, sessionId, rec);
         if (next.taught !== undefined) await applyFor(env, tx, userId, next.taught, true);
         return { state: next.state, ext: next.ext, value: undefined };
       }
@@ -1333,6 +1341,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
           conceptId: s.state.concept_id,
           conceptName: nameOf(s.state.concept_id),
           startedAt: s.startedAt.toISOString(),
+          ...(activeExternalPrerequisite(s.state, readExt(s.state)) !== null && { externalPrerequisitePending: true as const }),
         })),
     };
   }

@@ -56,6 +56,11 @@ export function pickStartHere(dashboard: Dashboard | null, modules: readonly Tod
       const same = due.filter((d) => d.courseId === first.courseId);
       return { kind: "review", courseId: first.courseId, courseTitle: first.courseTitle, concepts: same.map((d) => d.conceptName) };
     }
+    const offer = dashboard.resumableSessions.find((s) => s.externalPrerequisitePending === true);
+    if (offer !== undefined) return {
+      kind: "resume", sessionId: offer.sessionId, heading: `Continue ${offer.conceptName}`, courseTitle: offer.courseTitle,
+      reason: "Your course has a prerequisite to consider.",
+    };
     const rec = dashboard.nextRecommendedAction;
     if (rec !== null && rec.action !== "complete") {
       const heading = `${ACTIONS[rec.action] ?? "Continue with"} ${rec.conceptName}`;

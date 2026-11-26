@@ -389,6 +389,7 @@ export interface DashboardSession {
   courseId: string;
   courseTitle: string;
   mode: "learning" | "review";
+  externalPrerequisitePending?: true;
   status: string;
   conceptId: string;
   conceptName: string;

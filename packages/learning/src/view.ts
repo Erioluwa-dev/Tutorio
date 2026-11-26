@@ -4,6 +4,7 @@ import {
   describeReviewResult,
   evidenceSentence,
   explainNextAction,
+  isWeakPrerequisite,
   remainingGaps,
   REVIEW_HINT_CAP,
   summarizeEvidence,
@@ -26,7 +27,7 @@ import { conceptOf } from "./content";
 import { masteryMap } from "./progress";
 import type { Env } from "./env";
 import { looksLikeMaths } from "./maths-checker";
-import type { Ext } from "./ext";
+import { activeExternalPrerequisite, type Ext } from "./ext";
 import type { ContextInput } from "./context";
 import type { WorkedExample } from "./agents";
 import type {
@@ -157,10 +158,11 @@ export async function buildView(env: Env, input: ViewInput): Promise<SessionView
   });
   const questionById = (id: string): Question | null => curriculum.questions.find((q) => q.id === id) ?? null;
 
-  const external = ext.prerequisite;
-  if ((state.status === "TEACHING" || state.status === "PREREQUISITE_CHECK") && external?.moduleId !== undefined) {
+  const external = activeExternalPrerequisite(state, ext);
+  if (external !== null) {
     const links = await listExternalPrerequisites(env.db, stored.userId, stored.courseId, state.concept_id);
-    const destination = links.find((link) => link.moduleId === external.moduleId && link.conceptId === external.conceptId) ?? null;
+    const link = links.find((candidate) => candidate.moduleId === external.moduleId && candidate.conceptId === external.conceptId);
+    const destination = link !== undefined && isWeakPrerequisite((await getMasteryRecord(env.db, stored.userId, link.conceptId))?.state) ? link : null;
     const frame = base(["continue", "pause"]);
     return {
       ...frame,
