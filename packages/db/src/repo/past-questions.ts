@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNotNull, isNull, ne, or, sql, type SQL } from "drizzle-orm";
+import { and, asc, eq, gte, inArray, isNotNull, isNull, ne, or, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import {
   answerTypeFor,
@@ -1005,7 +1005,7 @@ export async function countRoleCallsSince(db: Db, userId: string, role: string, 
   const [row] = await db
     .select({ n: sql<string>`count(distinct ${agentRun.traceId})` })
     .from(agentRun)
-    .where(and(eq(agentRun.userId, userId), eq(agentRun.role, role), sql`${agentRun.createdAt} >= ${since}`));
+    .where(and(eq(agentRun.userId, userId), eq(agentRun.role, role), gte(agentRun.createdAt, since)));
   return Number(row?.n ?? 0);
 }
 
