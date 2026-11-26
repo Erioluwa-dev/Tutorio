@@ -81,6 +81,7 @@ import {
   recommend,
   recommendAvoidingExhausted,
   recommendWithModuleLinks,
+  studyPrioritiesForCourse,
   reviewableConcepts,
   routeFor,
   seenQuestions,
@@ -311,7 +312,8 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     const mastery = await masteryMap(db, ctx.userId);
     const seen = await seenQuestions(db, ctx.userId);
     const due = await reviewableConcepts(db, ctx.userId, env.now(), ctx.curriculum, seen, ctx.retiredTemplateIds);
-    const rec = recommendAvoidingExhausted(ctx.curriculum, ctx.stored.targetConceptId, mastery, seen, due, ctx.retiredTemplateIds);
+    const priorities = await studyPrioritiesForCourse(db, ctx.userId, ctx.stored.courseId, mastery);
+    const rec = recommendAvoidingExhausted(ctx.curriculum, ctx.stored.targetConceptId, mastery, seen, due, ctx.retiredTemplateIds, priorities);
     const events = await listMasteryEvents(db, ctx.userId, conceptId);
     const last = events.at(-1);
     return {
@@ -390,7 +392,8 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     const events = await listMasteryEvents(db, ctx.userId, conceptId);
     const last = events.at(-1);
     const due = await reviewableConcepts(db, ctx.userId, env.now(), ctx.curriculum, await seenQuestions(db, ctx.userId), ctx.retiredTemplateIds);
-    const rec = recommend(ctx.curriculum, ctx.stored.targetConceptId, mastery, due);
+    const priorities = await studyPrioritiesForCourse(db, ctx.userId, ctx.stored.courseId, mastery);
+    const rec = recommend(ctx.curriculum, ctx.stored.targetConceptId, mastery, due, priorities);
     return {
       state,
       ext: {

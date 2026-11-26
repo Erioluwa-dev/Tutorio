@@ -9,6 +9,7 @@ import {
   listUserAttempts,
   listRetiredQuestionIds,
   listRetiredTemplateIds,
+  moduleOfCourse,
   setNextReview,
   type Db,
   type StoredSession,
@@ -22,6 +23,7 @@ import {
   selectQuestion,
   selectReviewQuestion,
   servableCurriculum,
+  studyPriority,
   type Curriculum,
   type MasteryAttempt,
   type MasteryResult,
@@ -31,6 +33,7 @@ import {
   type SelectionPurpose,
 } from "@tutorio/core";
 import type { Env } from "./env";
+import { moduleBlueprint } from "./blueprint";
 
 export type MasteryMap = Record<string, MasteryState>;
 
@@ -115,13 +118,22 @@ export function pickReviewQuestion(
   });
 }
 
-export function recommend(curriculum: Curriculum, targetConceptId: string, mastery: MasteryMap, dueForReview: readonly string[] = []): NextAction {
-  return recommendNextAction({ curriculum, targetConceptId, mastery, dueForReview });
+export function recommend(curriculum: Curriculum, targetConceptId: string, mastery: MasteryMap, dueForReview: readonly string[] = [], priorities?: Readonly<Record<string, number>>): NextAction {
+  return recommendNextAction({ curriculum, targetConceptId, mastery, dueForReview, ...(priorities === undefined ? {} : { priorities }) });
 }
 
-export async function recommendWithModuleLinks(db: Db, userId: string, courseId: string, curriculum: Curriculum, targetConceptId: string, mastery: MasteryMap): Promise<NextAction> {
+export async function recommendWithModuleLinks(db: Db, userId: string, courseId: string, curriculum: Curriculum, targetConceptId: string, mastery: MasteryMap, priorities?: Readonly<Record<string, number>>): Promise<NextAction> {
   const links = await listExternalPrerequisites(db, userId, courseId, targetConceptId);
-  return recommendNextAction({ curriculum, targetConceptId, mastery, externalPrerequisites: { [targetConceptId]: links } });
+  return recommendNextAction({ curriculum, targetConceptId, mastery, externalPrerequisites: { [targetConceptId]: links }, ...(priorities === undefined ? {} : { priorities }) });
+}
+
+/** Study priorities exist only on module courses; standalone topic courses keep the ordinary curriculum order. */
+export async function studyPrioritiesForCourse(db: Db, userId: string, courseId: string, mastery: MasteryMap): Promise<Readonly<Record<string, number>> | undefined> {
+  const mod = await moduleOfCourse(db, userId, courseId);
+  if (mod === null) return undefined;
+  const blueprint = await moduleBlueprint(db, userId, mod.id);
+  if (blueprint.concepts.length === 0) return undefined;
+  return Object.fromEntries(blueprint.concepts.map((concept) => [concept.conceptId, studyPriority(concept.weight, mastery[concept.conceptId] ?? "UNKNOWN")]));
 }
 
 export async function findWeakExternalPrerequisite(
@@ -203,11 +215,12 @@ export function recommendAvoidingExhausted(
   seen: { ids: string[]; groups: string[] },
   dueForReview: readonly string[] = [],
   excludedTemplateIds: ReadonlySet<string> = new Set(),
+  priorities?: Readonly<Record<string, number>>,
 ): NextAction {
   const adjusted: MasteryMap = { ...mastery };
   for (const c of curriculum.concepts) {
     const exhausted = pickQuestion(curriculum, c.id, "practice", seen, excludedTemplateIds) === null;
     if (exhausted && adjusted[c.id] !== "MASTERED") adjusted[c.id] = "PROFICIENT";
   }
-  return recommendNextAction({ curriculum, targetConceptId, mastery: adjusted, dueForReview });
+  return recommendNextAction({ curriculum, targetConceptId, mastery: adjusted, dueForReview, ...(priorities === undefined ? {} : { priorities }) });
 }
