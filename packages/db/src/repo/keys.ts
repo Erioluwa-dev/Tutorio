@@ -19,6 +19,7 @@ import { pastQuestion, questionKeyEvidence } from "../schema/past-questions";
 import { EXTRACTED_SOURCES } from "./curriculum";
 import { newId } from "./ids";
 import { lockModuleRowsTx } from "./modules";
+import { clearAgentRunOutput } from "./telemetry";
 
 /**
  * Evidence on a question's key (C-4, E-006). Callers only ever add or withdraw evidence; the status, rule, version and
@@ -335,6 +336,14 @@ export async function withdrawKeyEvidence(db: Db, where: { uploadId: string } | 
     await recomputeKeyStatusesTx(tx, rows.map((r) => r.questionId), now, { clearMissingKey: true });
     return rows.length;
   });
+}
+
+/** Scrub old payloads while the uploaded evidence still links the file to its extracted questions. */
+export async function clearExtractedUploadRunOutput(tx: Db, uploadId: string): Promise<void> {
+  const rows = await tx.selectDistinct({ questionId: question.id }).from(questionKeyEvidence)
+    .innerJoin(question, eq(question.id, questionKeyEvidence.questionId))
+    .where(and(eq(questionKeyEvidence.uploadId, uploadId), inArray(question.source, [...EXTRACTED_SOURCES])));
+  await clearAgentRunOutput(tx, [`upload:${uploadId}`, `material:${uploadId}`, ...rows.map(({ questionId }) => `question:${questionId}`)]);
 }
 
 /** Every evidence row of a question, withdrawn ones included, oldest first. */

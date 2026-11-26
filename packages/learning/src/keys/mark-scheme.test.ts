@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-  addKeyEvidence, agentRun, getMarkSchemeLink, getPracticeItem, job, listKeyEvidence, listPaperItems, materialChunk,
+  addKeyEvidence, agentRun, deleteMaterialUpload, getMarkSchemeLink, getPracticeItem, insertAgentRun, job, listKeyEvidence, listPaperItems, materialChunk,
   materialUpload, moduleEnrolment, pastPaper, pastQuestion, pastQuestionContribution, setPaperSharing, type JobRow,
 } from "@tutorio/db";
 import { eq } from "drizzle-orm";
@@ -131,6 +131,15 @@ describe("matching a mark scheme", () => {
     const [run] = await f.db.select().from(agentRun).where(eq(agentRun.role, KEY_ROLES.markSchemeExtract));
     expect(run).toMatchObject({ output: { confidence: 0.9 }, confidence: 0.9 });
     expect(JSON.stringify(run?.output)).not.toContain("42");
+    const legacy = await insertAgentRun(f.db, {
+      userId: "alice", sessionId: null, traceId: "old-review", role: KEY_ROLES.reviewer, tier: "reasoning",
+      provider: "fake", model: "test", status: "succeeded", inputReference: `question:${copy.practiceId}`,
+      latencyMs: 4, tokensIn: 5, tokensOut: 8, costEstimate: 0, output: { result: { reason: "File text" } }, confidence: 0.9,
+    });
+    await deleteMaterialUpload(f.db, "alice", "up-ms", f.now());
+    const [cleared] = await f.db.select().from(agentRun).where(eq(agentRun.id, legacy.id));
+    expect(cleared).toMatchObject({ output: null, tokensOut: 8, confidence: 0.9 });
+    expect((await getPracticeItem(f.db, "alice", copy.practiceId))?.question.expected_answer).toBeUndefined();
   });
 
   test("matched items get mark_scheme evidence; a wrong MCQ letter, too many points and unknown numbers are unmatched", async () => {

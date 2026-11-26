@@ -25,7 +25,7 @@ import { moduleConcept } from "../schema/modules-map";
 import { pastPaper, pastQuestion, pastQuestionContribution, questionKeyEvidence, questionStem } from "../schema/past-questions";
 import { EXTRACTED_SOURCES, toCoreQuestion } from "./curriculum";
 import { newId } from "./ids";
-import { addKeyEvidenceTx, lockKeyQuestionRowsTx, questionFamily, recomputeKeyStatusTx, withdrawKeyEvidence } from "./keys";
+import { addKeyEvidenceTx, clearExtractedUploadRunOutput, lockKeyQuestionRowsTx, questionFamily, recomputeKeyStatusTx, withdrawKeyEvidence } from "./keys";
 import { lockModuleRowsTx } from "./modules";
 import { clearAgentRunOutput } from "./telemetry";
 
@@ -1155,7 +1155,7 @@ export async function releaseUploadItems(db: Db, userId: string, uploadId: strin
       const schemes = await tx.select({ id: markSchemeLink.uploadId }).from(markSchemeLink).where(eq(markSchemeLink.paperId, paper.id));
       for (const scheme of schemes) {
         await withdrawKeyEvidence(tx, { uploadId: scheme.id }, now);
-        await clearAgentRunOutput(tx, [`upload:${scheme.id}`, `material:${scheme.id}`]);
+        await clearExtractedUploadRunOutput(tx, scheme.id);
       }
     }
     if (rows.length > 0 || paper !== undefined) {

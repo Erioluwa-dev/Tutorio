@@ -2,11 +2,10 @@ import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import type { Db } from "../client";
 import { concept, course, materialChunk, materialChunkConcept, materialUpload, materialUploadLog, moduleEnrolment } from "../schema";
 import { newId } from "./ids";
-import { withdrawKeyEvidence } from "./keys";
+import { clearExtractedUploadRunOutput, withdrawKeyEvidence } from "./keys";
 import { lockModuleRowsTx } from "./modules";
 import { releaseUploadItems } from "./past-questions";
 import { reserveRollingQuota } from "./quota";
-import { clearAgentRunOutput } from "./telemetry";
 
 export type MaterialUploadRow = typeof materialUpload.$inferSelect;
 type MaterialStatus = MaterialUploadRow["status"];
@@ -174,7 +173,7 @@ async function deleteUploads(db: Db, userId: string, scope: ReturnType<typeof an
       if (upload.kind === "past_paper") await releaseUploadItems(tx, userId, upload.id, now);
       else {
         await withdrawKeyEvidence(tx, { uploadId: upload.id }, now);
-        await clearAgentRunOutput(tx, [`upload:${upload.id}`, `material:${upload.id}`]);
+        await clearExtractedUploadRunOutput(tx, upload.id);
       }
     }
     const removed = await tx.delete(materialUpload).where(and(
