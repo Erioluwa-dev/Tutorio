@@ -194,7 +194,7 @@ export function createAssignmentService(options: PastPaperOptions): AssignmentSe
       if (link === null) return ok(fallback);
       const seen = new Set((await listAssignmentItems(db, userId, assignmentId)).map((i) => i.questionId));
       let candidate = undefined as (typeof source.question) | undefined;
-      for (const option of await listVisibleExtraQuestions(db, userId, link.curriculumId, { countingOnly: true })) {
+      for (const option of await listVisibleExtraQuestions(db, userId, link.curriculumId, { countingOnly: true, includeAssignments: false })) {
         if (seen.has(option.id) || option.source === "assignment" || !option.concept_ids.includes(conceptId) || option.key_status !== "verified") continue;
         if ((await latestAttemptResponse(db, userId, option.id)) !== null) continue;
         candidate = option;

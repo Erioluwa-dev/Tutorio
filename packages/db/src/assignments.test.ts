@@ -49,7 +49,7 @@ describe("assignment persistence", () => {
     if (item === undefined) return;
     expect(await getPracticeItem(db, "alice", item.questionId)).not.toBeNull();
     expect(await getPracticeItem(db, "bob", item.questionId)).toBeNull();
-    expect(await listVisibleExtraQuestions(db, "alice", CURRICULUM.id)).toEqual([]);
+    expect(await listVisibleExtraQuestions(db, "alice", CURRICULUM.id, { includeAssignments: false })).toEqual([]);
     expect(await updateAssignmentMode(db, "alice", created.id, "help", new Date("2026-01-03T00:00:00Z"))).toBe(true);
     expect(await markAssignmentHelpViewed(db, "alice", created.id, item.questionId, { steps: ["step"], finalAnswer: "answer", verified: false, keyVersion: 0, keyStatus: "unkeyed" }, new Date("2026-01-04T00:00:00Z"))).toBe(true);
     expect(await updateAssignmentMode(db, "alice", created.id, "guided", new Date("2026-01-05T00:00:00Z"))).toBe(true);

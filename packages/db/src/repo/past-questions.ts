@@ -56,8 +56,7 @@ export async function listVisibleExtraQuestions(db: Db, userId: string, curricul
     .from(pastQuestion)
     .innerJoin(question, eq(question.id, pastQuestion.questionId))
     .leftJoin(questionStem, eq(questionStem.id, pastQuestion.stemId))
-    // Assignment items are practised only through their assignment page; never inject them into a generic module session.
-    .where(and(eq(question.curriculumId, curriculumId), inArray(question.source, opts.includeAssignments === true ? [...EXTRACTED_SOURCES] : ["past_paper"]), visibleTo(userId)))
+    .where(and(eq(question.curriculumId, curriculumId), inArray(question.source, opts.includeAssignments === false ? ["past_paper"] : [...EXTRACTED_SOURCES]), visibleTo(userId)))
     .orderBy(asc(question.position), asc(question.id));
   return rows
     .filter((r) => r.q.conceptIds.length > 0)
