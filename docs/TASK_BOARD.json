@@ -1026,7 +1026,7 @@
       "depends_on": [
         "T-003"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "CSC104 web: SQL and JavaScript in the sandbox"
     },
     {

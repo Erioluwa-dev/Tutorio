@@ -374,7 +374,7 @@ Semester plan: a `timetable` upload type, an exam date per module, and study pri
 CSC106 in Python and C: the student chooses a language; code questions exist in both languages; algorithm trace questions are language-neutral and verified against a reference implementation in the sandbox. Done: Enrolled students can choose and change Python or C. The course bank tags each language and includes neutral algorithm traces verified by reference programs. An isolated CSC106 fixture verifies generation, selection and choice without seeding an unconfirmed course.
 
 ### E-022
-CSC104 web: SQL questions run in SQLite inside the sandbox; JavaScript questions run in their own sandbox under the G-010 limits; HTML, CSS and PHP questions are keyed by grounding and agreement.
+CSC104 web: SQL questions run in SQLite inside the sandbox; JavaScript questions run in their own sandbox under the G-010 limits; HTML, CSS and PHP questions are keyed by grounding and agreement. Done: Added packaged SQLite and QuickJS runners, canonical SQL table grading and a multiline answer form. Drafts use independent solve evidence if a runtime is unavailable. HTML, CSS and PHP remain non-executed.
 
 ### E-023
 Follow-ups from E-006: merge visible past items into the diagnostic chosen at session start and into the reload after a generated top-up (today only `loadCtx` merges them); and stop a re-seed of an authored curriculum from overwriting a human-verified `expected_answer`. Done: Initial diagnostics and post-generation reloads use visible past papers for each learner. Authored re-seeding preserves a human-verified key and marking data.
