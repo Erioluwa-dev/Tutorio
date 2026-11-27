@@ -88,6 +88,23 @@ export function RetryButton({ moduleId, paperId }: { moduleId: string; paperId: 
   );
 }
 
+/** Status filters for the confirmed question list, using only statuses returned for this paper. */
+export function PaperStatusFilters({ counts, children }: { counts: { verified: number; proposed: number; unkeyed: number; disputed: number }; children: React.ReactNode }) {
+  const [filter, setFilter] = useState<string>("all");
+  useEffect(() => {
+    document.querySelectorAll<HTMLElement>("[data-paper-question-status]").forEach((item) => {
+      item.hidden = filter !== "all" && item.dataset.paperQuestionStatus !== filter;
+    });
+  }, [filter, children]);
+  const labels = [["verified", "Verified", counts.verified], ["proposed", "Proposed", counts.proposed], ["unkeyed", "No answer", counts.unkeyed], ["disputed", "Disputed", counts.disputed]] as const;
+  return <div className="paper-question-list">
+    <div className="paper-status-filters" role="group" aria-label="Filter questions by answer status">
+      {labels.map(([value, label, count]) => <button key={value} type="button" className={`paper-filter paper-filter-${value}`} aria-pressed={filter === value} onClick={() => setFilter(filter === value ? "all" : value)}><span>{count}</span><small>{label}</small></button>)}
+    </div>
+    <div data-paper-filter={filter}>{children}</div>
+  </div>;
+}
+
 export function ConfirmPaperButton({ moduleId, paperId, disabledReason }: { moduleId: string; paperId: string; disabledReason: string | null }) {
   const { busy, message, act } = useAct();
   return (
@@ -148,7 +165,7 @@ export function ReviewItemCard({
     );
 
   return (
-    <li className="highlight-card" data-testid="paper-item">
+    <li className="paper-question" data-paper-question-status={item.keyStatus ?? "unkeyed"} data-testid="paper-item">
       <h3>
         Question {item.number} {item.marks !== null && <span className="muted">({item.marks} marks)</span>}
       </h3>

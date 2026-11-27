@@ -1,8 +1,9 @@
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
+import "./paper.css";
 import { getAuth, getPastPapers } from "@/lib/server";
 import { BackButton } from "../../../../_components/row-icons";
-import { AutoRefresh, ConfirmPaperButton, RetryButton, ReviewItemCard } from "../_backend/review";
+import { AutoRefresh, ConfirmPaperButton, PaperStatusFilters, RetryButton, ReviewItemCard } from "../_backend/review";
 
 export const dynamic = "force-dynamic";
 
@@ -20,9 +21,12 @@ export default async function PaperPage({ params }: { params: Promise<{ moduleId
   const untagged = paper.items.filter((i) => i.needsTag).length;
 
   return (
-    <div className="module-page">
-      <BackButton href={`/semester/${moduleId}`} label="Back to the course" />
-      <h1>{title}</h1>
+    <div className="module-page paper-page">
+      <header className="paper-header"><BackButton href={`/semester/${moduleId}`} label="Back to the course" /><span>Past papers</span>{paper.status === "review" && <a className="btn btn-secondary btn-sm" href="#paper-items">Check the split</a>}</header>
+      <main className="paper-main">
+      <div className="paper-title"><h1>{title}</h1>
+      {paper.status === "confirmed" && <p>{paper.itemCount} questions found. Only verified answers count toward mastery.</p>}
+      {paper.status === "review" && <p>{paper.items.length} questions found. Fix anything that looks wrong, then confirm. Nothing is practised or checked until you confirm.</p>}</div>
       <AutoRefresh active={reading} />
       {paper.status === "awaiting_map" && <p role="status">This paper will be read as soon as the course map is built.</p>}
       {paper.status === "extracting" && <p role="status">We&apos;re reading this paper. This takes a minute or two.</p>}
@@ -47,8 +51,8 @@ export default async function PaperPage({ params }: { params: Promise<{ moduleId
           {paper.counts.verified} verified · {paper.counts.proposed} proposed · {paper.counts.unkeyed} with no answer yet · {paper.counts.disputed} disputed
         </p>
       )}
-      <a href={`/semester/${moduleId}/${paper.uploadId}/file`}>Open the original file</a>
-      <ol className="plain" data-testid="paper-items">
+      <a className="btn btn-secondary paper-file" href={`/semester/${moduleId}/${paper.uploadId}/file`}>Open the original file</a>
+      {paper.status === "confirmed" ? <PaperStatusFilters counts={paper.counts}><ol className="plain paper-items" data-testid="paper-items">
         {paper.items.map((item, i) => (
           <ReviewItemCard
             key={item.questionId}
@@ -59,10 +63,14 @@ export default async function PaperPage({ params }: { params: Promise<{ moduleId
             nextId={!item.confirmed && drafts.some((d) => d.questionId === paper.items[i + 1]?.questionId) ? (paper.items[i + 1]?.questionId ?? null) : null}
           />
         ))}
-      </ol>
+      </ol></PaperStatusFilters> : <ol className="plain paper-items" data-testid="paper-items">
+        {paper.items.map((item, i) => <ReviewItemCard key={item.questionId} moduleId={moduleId} paperId={paperId} item={{ ...item, conceptIds: item.concepts.map((c) => c.id) }} concepts={paper.concepts} nextId={!item.confirmed && drafts.some((d) => d.questionId === paper.items[i + 1]?.questionId) ? (paper.items[i + 1]?.questionId ?? null) : null} />)}
+      </ol>}
       {paper.status === "review" && (
         <ConfirmPaperButton moduleId={moduleId} paperId={paperId} disabledReason={untagged > 0 ? `${String(untagged)} question${untagged === 1 ? "" : "s"} still need a topic.` : null} />
       )}
+      </main>
     </div>
   );
 }
+
