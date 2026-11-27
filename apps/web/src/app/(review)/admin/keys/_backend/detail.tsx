@@ -1,19 +1,16 @@
 import Link from "next/link";
 import type { KeyValue, MarkingScheme } from "@tutorio/core";
-import { REVIEW_REDACTION, type KeyReviewItem } from "@tutorio/db";
+import { REVIEW_REDACTION, type KeyQueueItem, type KeyReviewItem } from "@tutorio/db";
 import { KeyStatusBadge } from "@/app/(app)/_backend/key-status-badge";
 import { DecisionForm } from "./decision-form";
-import { ReviewTime, reviewTitle } from "./queue";
-
-const grid = { display: "grid", gridTemplateColumns: "repeat(auto-fit,minmax(min(100%,20rem),1fr))", gap: "var(--s-4)" };
-const plainText = { whiteSpace: "pre-wrap", overflowWrap: "anywhere" } as const;
+import { KeyQueueItems, ReviewTime, reviewTitle } from "./queue";
 
 function KeyContents({ value }: { value: KeyValue | null }) {
   if (value === null) return null;
-  if (value.kind === "answer") return <p style={plainText}>{value.answer}</p>;
+  if (value.kind === "answer") return <p className="key-review-prewrap">{value.answer}</p>;
   return (
     <>
-      <ul>{value.scheme.points.map((point) => <li key={point.id}>{point.description} ({point.marks} marks)</li>)}</ul>
+      <ul className="key-review-points">{value.scheme.points.map((point) => <li key={point.id}><span>{point.description}</span><strong>{point.marks} marks</strong></li>)}</ul>
       <p className="help">Points needed for partial credit · {value.scheme.partial_min}</p>
     </>
   );
@@ -24,7 +21,7 @@ const verifyPrefill = (value: string | null | undefined) => value?.includes(REVI
 function VerifyFields({ item, marking }: { item: KeyReviewItem; marking: MarkingScheme | null }) {
   if (item.keyClass === "open") {
     return (
-      <fieldset style={{ minWidth: 0 }}>
+      <fieldset className="key-review-marking-fields">
         <legend>Marking points</legend>
         <input name="answerKind" type="hidden" value="marking" />
         {item.marks !== null && <p className="help">Points must total {item.marks} marks.</p>}
@@ -68,10 +65,9 @@ function DecisionPanel({ item, marking, admin }: { item: KeyReviewItem; marking:
   const { questionId } = item;
   return (
     <>
-      <h2>Review decision</h2>
-      <p>Affected students&apos; attempts will be re-marked when automatic re-marking becomes available.</p>
-      <div style={grid}>
-        <section className="panel" aria-label="Verify answer">
+      <p className="key-review-remarking">A decision is saved as key evidence. Past attempts are not re-marked automatically yet.</p>
+      <div className="key-review-decision-grid">
+        <section className="key-review-form" aria-label="Verify answer">
           <DecisionForm questionId={questionId} requestId={crypto.randomUUID()} kind="verify" label="Verify" buttonClass="btn-primary">
             <VerifyFields item={item} marking={marking} />
             <div className="field">
@@ -86,7 +82,7 @@ function DecisionPanel({ item, marking, admin }: { item: KeyReviewItem; marking:
             ) : <p className="help">Pinning is available for past-paper questions already shared by a student.</p>}
           </DecisionForm>
         </section>
-        <section className="panel" aria-label="Keep answer disputed">
+        <section className="key-review-form" aria-label="Keep answer disputed">
           <DecisionForm questionId={questionId} requestId={crypto.randomUUID()} kind="dispute" label="Keep disputed" buttonClass="btn-secondary">
             <div className="field">
               <label htmlFor="dispute-note">Reason for keeping this answer disputed</label>
@@ -96,7 +92,7 @@ function DecisionPanel({ item, marking, admin }: { item: KeyReviewItem; marking:
         </section>
       </div>
       {admin && (
-        <div style={grid}>
+        <div className="key-review-admin-actions" aria-label="Administrator actions">
           <DecisionForm
             questionId={questionId} requestId={crypto.randomUUID()} kind="clear" label="Clear human decisions" buttonClass="btn-quiet"
             expectedLastDecisionAt={item.lastHumanDecisionAt?.toISOString() ?? null}
@@ -108,53 +104,83 @@ function DecisionPanel({ item, marking, admin }: { item: KeyReviewItem; marking:
   );
 }
 
-export function KeyReviewDetail({ item, admin }: { item: KeyReviewItem; admin: boolean }) {
+export function KeyReviewDetail({ item, queueItems, page, hasNext, admin }: {
+  item: KeyReviewItem;
+  queueItems: KeyQueueItem[];
+  page: number;
+  hasNext: boolean;
+  admin: boolean;
+}) {
   const marking = item.currentMarking;
   const current: KeyValue | null = marking !== null ? { kind: "marking", scheme: marking }
     : item.expectedAnswer !== null ? { kind: "answer", answer: item.expectedAnswer } : null;
+  const backHref = page > 1 ? `/admin/keys?page=${String(page)}` : "/admin/keys";
   return (
-    <div className="wide-page">
-      <p><Link className="btn btn-secondary btn-sm" href="/admin/keys">Back to answer key review</Link></p>
-      <h1>{reviewTitle(item)}</h1>
-      <KeyStatusBadge status={item.status} />
-      <section className="panel" aria-label="Question">
-        {item.stem !== null && <p style={plainText}>{item.stem}</p>}
-        <p style={plainText}>{item.prompt}</p>
-        {item.options !== null && <ul>{item.options.map((option, i) => <li key={i}>{option.id === null ? "" : option.id + ". "}{option.text}</li>)}</ul>}
+    <div className="wide-page key-review key-review-detail-layout">
+      <aside className="key-review-side" aria-label="Answer key review queue">
+        <div className="key-review-side-head">
+          <h2>Answers to check</h2>
+          <p>Sorted by students affected.</p>
+        </div>
+        <KeyQueueItems items={queueItems} selectedId={item.questionId} page={page} hasNext={hasNext} compact />
+      </aside>
+      <article className="key-review-detail-content">
+      <Link className="btn btn-secondary key-review-back" href={backHref}>Back to answer key review</Link>
+      <header className="key-review-detail-head">
+        <div>
+          <p className="eyebrow">{item.module === null ? "Reported question" : `${item.module.institution} · ${item.module.code}${item.number === null ? "" : ` · Question ${item.number}`}${item.year === null ? "" : ` · ${String(item.year)}`}`}</p>
+          <h1>{reviewTitle(item)}</h1>
+        </div>
+        <KeyStatusBadge status={item.status} />
+      </header>
+      <section className="key-review-card key-review-question" aria-label="Question">
+        <h2>Question</h2>
+        {item.stem !== null && <p className="key-review-prewrap">{item.stem}</p>}
+        <p className="key-review-prompt">{item.prompt}</p>
+        {item.options !== null && <ol className="key-review-options">{item.options.map((option, i) => <li key={i}>{option.id === null ? "" : option.id + ". "}{option.text}</li>)}</ol>}
       </section>
-      <section className="panel" aria-labelledby="current-key">
+      <section className="key-review-card" aria-labelledby="current-key">
         <h2 id="current-key">Current key</h2>
         {current !== null ? <KeyContents value={current} /> : item.rubric !== null ? (
           <ul>{item.rubric.must_include.map((point) => <li key={point.id}>{point.description}</li>)}</ul>
         ) : <p>No answer is stored.</p>}
         {item.rule !== null && <p className="help">Resolution rule <code>{item.rule}</code></p>}
       </section>
-      <h2>Answer evidence</h2>
+      <section className="key-review-evidence" aria-labelledby="evidence-heading">
+      <div className="key-review-section-heading">
+        <div><p className="eyebrow">How the current key was reached</p><h2 id="evidence-heading">Answer evidence</h2></div>
+        <span>{item.evidence.length} {item.evidence.length === 1 ? "record" : "records"}</span>
+      </div>
       {item.evidence.length === 0 ? <p>No evidence has been recorded.</p> : (
-        <div style={grid}>
+        <div className="key-review-evidence-grid">
           {item.evidence.map((row, i) => (
-            <article className="panel" key={i} style={row.withdrawnAt === null ? undefined : { textDecoration: "line-through" }}>
-              <h3>{row.label}</h3>
-              <p className="help">{row.verdict} · <ReviewTime date={row.createdAt} /></p>
+            <article className={`key-review-card key-review-evidence-card${row.withdrawnAt === null ? "" : " is-withdrawn"}`} key={i}>
+              <header><h3>{row.label}</h3><span className="key-review-verdict">{row.verdict}</span></header>
+              <p className="help"><ReviewTime date={row.createdAt} /></p>
               <KeyContents value={row.value} />
-              {row.note !== null && <p style={plainText}>{row.note}</p>}
+              {row.note !== null && <p className="key-review-prewrap">{row.note}</p>}
               {row.withdrawnAt !== null && <p className="help">Withdrawn <ReviewTime date={row.withdrawnAt} /></p>}
             </article>
           ))}
         </div>
       )}
-      <section className="panel" aria-labelledby="open-reports">
+      </section>
+      <section className="key-review-card" aria-labelledby="open-reports">
         <h2 id="open-reports">Open reports</h2>
         {item.reports.length === 0 ? <p>No open reports.</p> : (
           <ul>{item.reports.map((report, i) => (
             <li key={i}>
               {report.reason.replaceAll("_", " ")} · <ReviewTime date={report.createdAt} />
-              {report.note !== null && <p style={plainText}>{report.note}</p>}
+              {report.note !== null && <p className="key-review-prewrap">{report.note}</p>}
             </li>
           ))}</ul>
         )}
       </section>
-      <DecisionPanel item={item} marking={marking} admin={admin} />
+      <section className="key-review-decisions" aria-labelledby="decision-heading">
+        <div className="key-review-section-heading"><div><p className="eyebrow">Reviewer action</p><h2 id="decision-heading">Review decision</h2></div></div>
+        <DecisionPanel item={item} marking={marking} admin={admin} />
+      </section>
+      </article>
     </div>
   );
 }

@@ -101,11 +101,11 @@ function QueueList({ selection }: { selection: Selection }) {
   );
 }
 
-function AnswerEvidenceSlot() {
+function AnswerEvidenceSlot({ questionId }: { questionId: string }) {
   return (
     <section aria-labelledby="admin-evidence-heading" className="admin-evidence" data-slot="answer-evidence">
       <h3 id="admin-evidence-heading">Answer evidence</h3>
-      <Link className="btn btn-secondary btn-sm" href="/admin/keys">Open answer key review</Link>
+      <Link className="btn btn-secondary btn-sm" href={`/admin/keys/${encodeURIComponent(questionId)}`}>Open answer evidence</Link>
     </section>
   );
 }
@@ -150,7 +150,7 @@ function Detail({ item }: { item: QueueItem }) {
             )}
             <Field label="First reported">{date(r.firstReportedAt)}</Field>
           </dl>
-          <AnswerEvidenceSlot />
+          <AnswerEvidenceSlot questionId={r.questionId} />
           <div className="admin-decide">
             <QuestionDecisionButtons questionId={r.questionId} />
           </div>
@@ -197,7 +197,7 @@ function Detail({ item }: { item: QueueItem }) {
             {f.detail !== "" && <Field label="Why it was flagged">{f.detail}</Field>}
             <Field label="Flagged">{date(f.flaggedAt)}</Field>
           </dl>
-          <AnswerEvidenceSlot />
+          <AnswerEvidenceSlot questionId={f.questionId} />
           <div className="admin-decide">
             <QuestionDecisionButtons questionId={f.questionId} flagReason={f.reason} />
           </div>
@@ -222,7 +222,7 @@ function Detail({ item }: { item: QueueItem }) {
             <Field label="Fact card">{r.factCard.text}</Field>
             <Field label="Queued">{date(r.createdAt)}</Field>
           </dl>
-          <AnswerEvidenceSlot />
+          <AnswerEvidenceSlot questionId={r.question.id} />
           <div className="admin-decide">
             <ReviewButtons reviewId={r.id} />
           </div>
