@@ -368,7 +368,7 @@ C in the sandbox for LAG-CSC103: a C compiler or interpreter running in WebAssem
 Prerequisites across modules: concept-map links between modules (for example MTH102 integration → PHY102 Gauss's law), used by the diagnostic and the next-action policy, so a gap is taught from the module it belongs to. Done: Validated cross-module links show a prerequisite offer after diagnostics, repeated misses, and advances to a new concept. Students can start the destination module or continue locally. Migration 0024 backfills the first-semester pair.
 
 ### E-020
-Semester plan: a `timetable` upload type, an exam date per module, and study priority from the blueprint, weakness, credit units and how close the exam is, computed in code (D-5). Shown on the home screen.
+Semester plan: a `timetable` upload type, an exam date per module, and study priority from the blueprint, weakness, credit units and how close the exam is, computed in code (D-5). Shown on the home screen. Done: Students can confirm or edit private timetable proposals and maintain one active date per module. Today ranks ready courses by mastery, exam weight, credit units and exam urgency.
 
 ### E-021
 CSC106 in Python and C: the student chooses a language; code questions exist in both languages; algorithm trace questions are language-neutral and verified against a reference implementation in the sandbox.
@@ -377,7 +377,7 @@ CSC106 in Python and C: the student chooses a language; code questions exist in 
 CSC104 web: SQL questions run in SQLite inside the sandbox; JavaScript questions run in their own sandbox under the G-010 limits; HTML, CSS and PHP questions are keyed by grounding and agreement.
 
 ### E-023
-Follow-ups from E-006: merge visible past items into the diagnostic chosen at session start and into the reload after a generated top-up (today only `loadCtx` merges them); and stop a re-seed of an authored curriculum from overwriting a human-verified `expected_answer`.
+Follow-ups from E-006: merge visible past items into the diagnostic chosen at session start and into the reload after a generated top-up (today only `loadCtx` merges them); and stop a re-seed of an authored curriculum from overwriting a human-verified `expected_answer`. Done: Initial diagnostics and post-generation reloads use visible past papers for each learner. Authored re-seeding preserves a human-verified key and marking data.
 
 ## Phase 3h — Frontend redesign (semester-first)
 Plan and rules in `13_FRONTEND_REDESIGN.md`; reference screens in `docs/design/semester-redesign/`. V-001 first, then V-002 to V-004 in parallel. Presentation only: grading, mastery, quotas and access rules do not change, and no screen shows data the backend does not provide.

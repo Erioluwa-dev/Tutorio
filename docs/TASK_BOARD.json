@@ -1006,7 +1006,7 @@
       "depends_on": [
         "E-011"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Semester plan: exam dates, credit units, priority"
     },
     {
@@ -1036,7 +1036,7 @@
       "depends_on": [
         "E-005"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Past items in the start-of-session diagnostic, and keep human-verified keys on re-seed"
     },
     {
