@@ -1,0 +1,41 @@
+.exams-page { max-width: 58rem; margin: 0 auto; padding: var(--s-5) var(--s-4) calc(var(--s-6) + 5rem); }
+.exams-page h1 { margin: 0; }
+.exams-page h1:focus { outline: none; }
+.exams-page h1:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+.exams-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); margin-bottom: var(--s-4); }
+.exams-head .eyebrow { margin: 0 0 var(--s-1); }
+.exams-next { padding: var(--s-4) var(--s-5); margin-bottom: var(--s-4); border-radius: var(--r-l); background: var(--forest); color: var(--on-forest); }
+.exams-next h2 { margin: var(--s-2) 0; color: var(--on-forest); }
+.exams-next p { margin: var(--s-1) 0 0; }
+.exams-next .highlight-kicker { color: var(--mint); font-size: var(--t-sm); font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+.exams-focus { color: var(--mint); }
+.exams-empty { padding: var(--s-4); margin-bottom: var(--s-4); border: 1px dashed var(--line-strong); border-radius: var(--r-l); background: var(--surface); }
+.exams-empty h2 { margin-top: 0; }
+.exams-empty p { margin-bottom: 0; color: var(--ink-2); }
+.exams-list { margin-bottom: var(--s-4); }
+.exams-list h2 { margin-bottom: var(--s-2); }
+.exams-list ul { display: grid; gap: var(--s-2); padding: 0; margin: 0; list-style: none; }
+.exams-list li { display: flex; align-items: center; gap: var(--s-3); min-width: 0; padding: var(--s-3); border: 1px solid var(--line); border-radius: var(--r-l); background: var(--surface); }
+.exams-date { display: grid; place-content: center; flex: none; width: 3.5rem; min-height: 3.5rem; border-radius: 12px; background: var(--surface-2); text-align: center; text-transform: uppercase; }
+.exams-date span { font-size: var(--t-xs); }
+.exams-date strong { font-family: var(--font-display, Georgia, serif); font-size: var(--t-xl); line-height: 1.1; }
+.exams-course { display: grid; gap: 2px; min-width: 0; }
+.exams-course > span { color: var(--ink-2); font-size: var(--t-sm); overflow-wrap: anywhere; }
+.exams-date-controls .exam-dates-panel { margin: 0; }
+.exam-dates-panel h2 { margin-top: 0; }
+.exam-dates-panel ul { padding-left: 1.25rem; }
+.exam-dates-panel li { margin-bottom: var(--s-3); }
+.exam-dates-panel form { display: flex; flex-wrap: wrap; align-items: end; gap: var(--s-2); margin: var(--s-2) 0 var(--s-4); }
+.exam-dates-panel form label { display: grid; gap: var(--s-1); min-width: 8.5rem; font-size: var(--t-sm); font-weight: 600; }
+.exam-dates-panel input { width: 100%; min-height: 2.75rem; padding: 0 var(--s-2); border: 1px solid var(--line-strong); border-radius: 10px; background: var(--surface); color: var(--ink); font: inherit; }
+.semester-exams-link { margin: 0 0 var(--s-4); }
+
+@media (max-width: 24rem) {
+  .exams-page { padding-right: var(--s-3); padding-left: var(--s-3); }
+  .exams-head { align-items: flex-start; flex-direction: column; }
+  .exams-head .btn { width: 100%; }
+  .exams-next { padding: var(--s-4); }
+  .exam-dates-panel form { align-items: stretch; flex-direction: column; }
+  .exam-dates-panel form label { width: 100%; }
+  .exam-dates-panel form .btn { width: 100%; }
+}

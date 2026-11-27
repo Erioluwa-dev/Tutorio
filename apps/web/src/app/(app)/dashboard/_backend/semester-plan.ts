@@ -5,6 +5,11 @@ import type { ModuleService } from "@tutorio/learning";
 
 /** Loads only this student's enrolled modules, confirmed exam dates, blueprint and mastery. */
 export async function loadSemesterStartHere(db: Db, modules: ModuleService, userId: string, now: Date): Promise<PlanPick | null> {
+  return (await loadSemesterPlan(db, modules, userId, now)).startHere;
+}
+
+/** Loads the canonical ranked study plan for this student's enrolled modules and confirmed dates. */
+export async function loadSemesterPlan(db: Db, modules: ModuleService, userId: string, now: Date) {
   const [enrolments, exams] = await Promise.all([listEnrolments(db, userId), listExams(db, userId)]);
   const examByModule = new Map(exams.map(({ module, exam }) => [module.id, exam.examAt]));
   const inputs = await Promise.all(enrolments.map(async ({ module: mod }) => {
@@ -21,5 +26,6 @@ export async function loadSemesterStartHere(db: Db, modules: ModuleService, user
       concepts: view.value.concepts.map((concept) => ({ conceptId: concept.conceptId, name: concept.name, weight: weights.get(concept.conceptId) ?? 0, state: concept.state })),
     };
   }));
-  return semesterPlan(inputs.filter((input): input is NonNullable<typeof input> => input !== null), now).startHere;
+  const plan = semesterPlan(inputs.filter((input): input is NonNullable<typeof input> => input !== null), now);
+  return { ...plan, enrolments, exams };
 }
