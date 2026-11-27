@@ -41,6 +41,7 @@ export default async function SemesterPage({ searchParams }: { searchParams: Pro
         <h1 id="semester-heading" tabIndex={-1}>
           My semester
         </h1>
+        {enrolments.length > 0 && <Link href="/semester/exams" className="btn btn-secondary semester-exams-link">View exams and study plan</Link>}
 
         {modules.length === 0 ? (
           <section className="panel" aria-labelledby="empty-heading">
