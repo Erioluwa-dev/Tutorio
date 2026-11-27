@@ -88,6 +88,69 @@ export function RetryButton({ moduleId, paperId }: { moduleId: string; paperId: 
   );
 }
 
+const STATUS_FILTERS = [
+  ["verified", "Verified"],
+  ["proposed", "Proposed"],
+  ["unkeyed", "No answer"],
+  ["disputed", "Disputed"],
+] as const;
+type PaperStatus = (typeof STATUS_FILTERS)[number][0];
+
+export function PaperQuestions({
+  moduleId, paperId, concepts, items, counts,
+}: {
+  moduleId: string;
+  paperId: string;
+  concepts: { id: string; name: string }[];
+  items: ReviewItem[];
+  counts: Record<PaperStatus, number> | null;
+}) {
+  const [filter, setFilter] = useState<PaperStatus | null>(null);
+  const shown = filter === null || counts === null
+    ? items
+    : items.filter((item) => (item.keyStatus ?? "unkeyed") === filter);
+
+  return (
+    <div className="paper-question-list">
+      {counts !== null && (
+        <div className="paper-status-filters" role="group" aria-label="Filter questions by answer status">
+          {STATUS_FILTERS.map(([status, label]) => (
+            <button
+              key={status}
+              type="button"
+              className={`paper-filter paper-filter-${status}`}
+              aria-pressed={filter === status}
+              onClick={() => { setFilter(filter === status ? null : status); }}
+            >
+              <span>{counts[status]}</span>
+              <small>{label}</small>
+            </button>
+          ))}
+        </div>
+      )}
+      {shown.length === 0 ? (
+        <p role="status">{filter === null ? "There are no questions on this paper yet." : "No questions with this answer status."}</p>
+      ) : (
+        <ol className="plain paper-items" id="paper-items" data-testid="paper-items">
+          {shown.map((item, index) => {
+            const next = shown[index + 1];
+            return (
+              <ReviewItemCard
+                key={item.questionId}
+                moduleId={moduleId}
+                paperId={paperId}
+                item={item}
+                concepts={concepts}
+                nextId={!item.confirmed && next !== undefined && !next.confirmed ? next.questionId : null}
+              />
+            );
+          })}
+        </ol>
+      )}
+    </div>
+  );
+}
+
 export function ConfirmPaperButton({ moduleId, paperId, disabledReason }: { moduleId: string; paperId: string; disabledReason: string | null }) {
   const { busy, message, act } = useAct();
   return (
@@ -148,7 +211,7 @@ export function ReviewItemCard({
     );
 
   return (
-    <li className="highlight-card" data-testid="paper-item">
+    <li className="paper-question" data-testid="paper-item">
       <h3>
         Question {item.number} {item.marks !== null && <span className="muted">({item.marks} marks)</span>}
       </h3>
