@@ -1,6 +1,16 @@
 import { listExamProposals, listExams } from "@tutorio/db";
 import { confirmProposal, saveManualExam } from "../exams-actions";
 
+function daysLeft(date: Date): string {
+  const dayNumber = (value: Date) => {
+    const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Lagos", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(value);
+    const part = (name: string) => Number(parts.find((item) => item.type === name)?.value ?? "0");
+    return Date.UTC(part("year"), part("month") - 1, part("day"));
+  };
+  const days = Math.floor((dayNumber(date) - dayNumber(new Date())) / 86400000);
+  return days < 0 ? "exam passed" : days === 0 ? "exam today" : `${String(days)} ${days === 1 ? "day" : "days"} left`;
+}
+
 export async function ExamDates({ userId, modules, error }: { userId: string; modules: readonly { id: string; code: string }[]; error?: boolean }) {
   const [active, proposals] = await Promise.all([listExamsFor(userId), listExamProposalsFor(userId)]);
   const enrolled = new Set(modules.map((m) => m.id));
@@ -20,7 +30,7 @@ export async function ExamDates({ userId, modules, error }: { userId: string; mo
         const value = current?.exam.examAt;
         const date = value ? new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Lagos", year: "numeric", month: "2-digit", day: "2-digit" }).format(value) : "";
         const time = value ? new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Lagos", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(value) : "09:00";
-        return <li key={id}><strong>{code}</strong>{current && <span> — {current.exam.examAt.toLocaleString("en-NG", { timeZone: "Africa/Lagos", dateStyle: "medium", timeStyle: "short" })}</span>}
+        return <li key={id}><strong>{code}</strong>{current && <span> — {current.exam.examAt.toLocaleString("en-NG", { timeZone: "Africa/Lagos", dateStyle: "medium", timeStyle: "short" })} · {daysLeft(current.exam.examAt)}</span>}
           <form action={saveManualExam}><input type="hidden" name="moduleId" value={id} /><label>Date <input type="date" name="date" required defaultValue={date} /></label><label>Time <input type="time" name="time" defaultValue={time} /></label><label>Format <input name="format" maxLength={40} defaultValue={current?.exam.format ?? ""} /></label><button className="btn btn-primary" type="submit">{current ? "Replace date" : "Save date"}</button></form>
         </li>;
       })}</ul>
