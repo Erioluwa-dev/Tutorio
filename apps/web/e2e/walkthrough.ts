@@ -204,15 +204,14 @@ export async function walkthrough(browser: Browser, base: string, outDir: string
     await step("Diagnostic: wrong answers until the check ends", null, async () => {
       const checking = async (): Promise<boolean> => (await page.locator(".session-top .stage-pill").first().innerText()).toLowerCase().includes("checking");
       for (let i = 0; i < 10 && (await checking()); i++) {
-        const before = await questionText();
+        const questionId = await page.evaluate(() => document.querySelector<HTMLInputElement>('.question-box + form input[name="questionId"]')?.value ?? "");
+        if (questionId === "") throw new Error("The diagnostic question has no question ID");
         await answer("wrong", "Guessing");
-        // The screen is replaced after the server action: wait for a different question or for the lesson.
-        for (let t = 0; t < 60; t++) {
-          await page.waitForTimeout(250);
-          const now = await page.locator(".session-top .stage-pill").first().innerText().catch(() => "");
-          if (!now.toLowerCase().includes("checking")) break;
-          if ((await questionText().catch(() => before)) !== before) break;
-        }
+        await page.waitForFunction((previous) => {
+          const stage = document.querySelector(".session-top .stage-pill")?.textContent?.toLowerCase();
+          const current = document.querySelector<HTMLInputElement>('.question-box + form input[name="questionId"]')?.value;
+          return stage !== undefined && (!stage.includes("checking") || (current !== undefined && current !== previous));
+        }, questionId, { timeout: 120_000 });
       }
       await stage("Lesson");
     });
@@ -238,8 +237,9 @@ export async function walkthrough(browser: Browser, base: string, outDir: string
     await page.getByRole("button", { name: "Not yet" }).click();
     await step("Report a question: reason, note, and the promise that grades are unaffected", "report-question", async () => {
       await page.getByRole("button", { name: "Report a problem with this question" }).click();
-      await page.getByLabel("The answer key looks wrong").check();
-      await page.getByLabel("Tell us more (optional)").fill("I think the key is off by one.");
+      // A wrong-key report disputes the key (D-15). Use an ambiguity report before testing graded feedback.
+      await page.getByLabel("The question is confusing or ambiguous").check();
+      await page.getByLabel("Tell us more (optional)").fill("Please clarify which value the question asks for.");
       await click("Send report", true);
       await page.waitForSelector("text=Thanks. We will check this question");
       // The report opens in a sheet (V-003); its thanks state stays up until it is closed.
