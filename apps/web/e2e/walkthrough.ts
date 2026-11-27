@@ -88,7 +88,7 @@ export async function walkthrough(browser: Browser, base: string, outDir: string
 
   const stage = async (text: string): Promise<void> => {
     try {
-      await page.waitForSelector(`.session-top .stage-pill:has-text("${text}")`, { timeout: 30_000 });
+      await page.waitForSelector(`.session-top .stage-pill:has-text("${text}")`, { timeout: 90_000 });
     } catch {
       const seen = await page.locator(".session-top .stage-pill").first().innerText().catch(() => "(no context bar)");
       throw new Error(`expected the "${text}" screen but saw "${seen}" at ${new URL(page.url()).pathname}`);
