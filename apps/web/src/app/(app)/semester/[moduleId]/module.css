@@ -27,3 +27,12 @@
 .module-upload .kind-tile:has(input:checked) { background: var(--forest); }
 .module-group { scroll-margin-top: 4.5rem; }
 .module-backend { margin-top: var(--s-6); }
+.module-readiness { margin: var(--s-3) 0 var(--s-4); padding: var(--s-3) var(--s-4); border: 1px solid var(--line); border-radius: var(--r-l); background: var(--surface); }
+.module-readiness h3 { margin: 0; }
+.module-readiness p { margin: var(--s-1) 0 0; }
+.most-tested-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-2); }
+.most-tested-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s-2) var(--s-4); padding: var(--s-3) var(--s-4); border: 1px solid var(--line); border-radius: var(--r-l); background: var(--surface); }
+.most-tested-copy { min-width: 0; flex: 1 1 16rem; }
+.most-tested-copy h3 { margin: 0; overflow-wrap: anywhere; }
+.most-tested-meta { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-1) var(--s-3); margin: var(--s-1) 0 0; color: var(--ink-2); font-size: var(--t-sm); }
+.most-tested-row > button { flex: none; }

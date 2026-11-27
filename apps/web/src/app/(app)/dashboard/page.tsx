@@ -153,7 +153,7 @@ export default async function DashboardPage() {
       <div className="today-head">
         <div>
           <p className="eyebrow">{localDate(now, tzOffset)}</p>
-          <h1>Welcome back, {session.user.name}</h1>
+          <h1>Your plan for today</h1>
         </div>
         {semesterModules.length > 0 && (
           <Link href="/semester" className="btn btn-secondary btn-sm">

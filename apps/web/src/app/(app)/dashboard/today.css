@@ -15,6 +15,9 @@
 .today-start-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-top: var(--s-1); }
 .today-start-actions > form, .today-start-actions > .btn { flex: 1 1 12rem; }
 .today-start-actions form > .btn { width: 100%; }
+.exam-plan .today-kicker { justify-content: space-between; }
+.exam-plan .today-kicker .mint-badge { max-width: 100%; }
+.exam-plan > .btn-accent { justify-self: start; min-width: min(100%, 13rem); }
 
 .today-section > h2, .today-section-head h2 { margin: 0 0 var(--s-3); }
 .today-section-head { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); margin-bottom: var(--s-3); }
