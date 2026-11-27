@@ -26,13 +26,15 @@ export async function getModuleLanguageChoice(db: Db, userId: string, moduleId: 
 
 /** A learner may only choose an available language for a module they are currently enrolled in. */
 export async function setModuleLanguageChoice(db: Db, userId: string, moduleId: string, language: CodeLanguage): Promise<boolean> {
-  const available = await db.select({ language: moduleLanguage.language }).from(moduleLanguage)
-    .innerJoin(moduleEnrolment, and(eq(moduleEnrolment.moduleId, moduleLanguage.moduleId), eq(moduleEnrolment.userId, userId)))
-    .where(and(eq(moduleLanguage.moduleId, moduleId), eq(moduleLanguage.language, language)));
-  if (available.length === 0) return false;
-  await db.insert(moduleLanguageChoice).values({ userId, moduleId, language }).onConflictDoUpdate({
-    target: [moduleLanguageChoice.userId, moduleLanguageChoice.moduleId], set: { language, updatedAt: new Date() },
+  return db.transaction(async (tx) => {
+    const [available] = await tx.select({ language: moduleLanguage.language }).from(moduleLanguage)
+      .innerJoin(moduleEnrolment, and(eq(moduleEnrolment.moduleId, moduleLanguage.moduleId), eq(moduleEnrolment.userId, userId)))
+      .where(and(eq(moduleLanguage.moduleId, moduleId), eq(moduleLanguage.language, language)))
+      .for("key share");
+    if (available === undefined) return false;
+    await tx.insert(moduleLanguageChoice).values({ userId, moduleId, language }).onConflictDoUpdate({
+      target: [moduleLanguageChoice.userId, moduleLanguageChoice.moduleId], set: { language, updatedAt: new Date() },
+    });
+    return true;
   });
-  return true;
 }
-

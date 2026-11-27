@@ -325,7 +325,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
   async function exhaustedStep(ctx: Ctx, state: SessionState, conceptId: string): Promise<Step> {
     const mastery = await masteryMap(db, ctx.userId);
     const seen = await seenQuestions(db, ctx.userId);
-    const due = await reviewableConcepts(db, ctx.userId, env.now(), ctx.curriculum, seen, ctx.retiredTemplateIds);
+    const due = await reviewableConcepts(db, ctx.userId, env.now(), ctx.curriculum, seen, ctx.retiredTemplateIds, ctx.selectionLanguage);
     const priorities = await studyPrioritiesForCourse(db, ctx.userId, ctx.stored.courseId, mastery);
     const rec = recommendAvoidingExhausted(ctx.curriculum, ctx.stored.targetConceptId, mastery, seen, due, ctx.retiredTemplateIds, priorities, ctx.selectionLanguage);
     const events = await listMasteryEvents(db, ctx.userId, conceptId);
@@ -407,7 +407,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     const conceptId = state.concept_id;
     const events = await listMasteryEvents(db, ctx.userId, conceptId);
     const last = events.at(-1);
-    const due = await reviewableConcepts(db, ctx.userId, env.now(), ctx.curriculum, await seenQuestions(db, ctx.userId), ctx.retiredTemplateIds);
+    const due = await reviewableConcepts(db, ctx.userId, env.now(), ctx.curriculum, await seenQuestions(db, ctx.userId), ctx.retiredTemplateIds, ctx.selectionLanguage);
     const priorities = await studyPrioritiesForCourse(db, ctx.userId, ctx.stored.courseId, mastery);
     const rec = recommend(ctx.curriculum, ctx.stored.targetConceptId, mastery, due, priorities);
     return {
@@ -777,7 +777,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
       const stateBefore = reviewing ? ((await getMasteryRecord(tx, userId, conceptId))?.state ?? "UNKNOWN") : "UNKNOWN";
       const applied = await applyFor(env, tx, userId, conceptId, ctx.ext.taught.includes(conceptId));
       if (!reviewing) {
-        const due = await reviewableConcepts(tx, userId, env.now(), ctx.curriculum, await seenQuestions(tx, userId), ctx.retiredTemplateIds);
+        const due = await reviewableConcepts(tx, userId, env.now(), ctx.curriculum, await seenQuestions(tx, userId), ctx.retiredTemplateIds, ctx.selectionLanguage);
         await storeRecommendation(tx, userId, sessionId, recommend(ctx.curriculum, ctx.stored.targetConceptId, await masteryMap(tx, userId), due));
       }
       const plan = ctx.ext.review;

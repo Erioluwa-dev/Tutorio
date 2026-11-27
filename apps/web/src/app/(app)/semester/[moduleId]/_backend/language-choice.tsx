@@ -25,7 +25,7 @@ export function LanguageChoice({ moduleId, selected }: { moduleId: string; selec
   return (
     <section aria-labelledby="language-choice-heading">
       <h3 id="language-choice-heading">Programming language</h3>
-      <p>Choose the language you want to use for code questions. Algorithm traces work in either language.</p>
+      <p>Choose the language you want to use for code questions. Algorithm traces work in either language. A change applies to newly selected questions.</p>
       <label>
         Your language{" "}
         <select value={language} onChange={(event) => { setLanguage(event.currentTarget.value as "python" | "c"); }}>
