@@ -7,6 +7,9 @@ import {
   getLiveJob,
   getModule,
   getModuleCourseId,
+  getModuleLanguageChoice,
+  listModuleLanguages,
+  setModuleLanguageChoice,
   getModuleCurriculum,
   isEnrolledInModule,
   listModuleConcepts,
@@ -54,12 +57,15 @@ export interface ModuleMapView {
   concepts: ModuleMapConcept[];
   /** Where "Study this course" would start, or null when the map is not ready or nothing is left. */
   recommendedConceptId: string | null;
+  languages: import("@tutorio/core").CodeLanguage[];
+  selectedLanguage: import("@tutorio/core").CodeLanguage | null;
 }
 
 export interface ModuleService {
   getModuleMap(userId: string, moduleId: string): Promise<Result<ModuleMapView>>;
   requestModuleMap(userId: string, moduleId: string): Promise<Result<{ jobId: string } | { ready: true }>>;
   startModuleSession(userId: string, moduleId: string, conceptId?: string): Promise<Result<{ sessionId: string } | { preparingJobId: string }>>;
+  chooseLanguage(userId: string, moduleId: string, language: import("@tutorio/core").CodeLanguage): Promise<Result<{ language: import("@tutorio/core").CodeLanguage }>>;
 }
 
 const canRetry = (g: ConceptGenerationRow, now: Date): boolean =>
@@ -96,7 +102,9 @@ export function createModuleService(opts: ModuleServiceOptions): ModuleService {
   async function getModuleMap(userId: string, moduleId: string): Promise<Result<ModuleMapView>> {
     const mod = await enrolledModule(userId, moduleId);
     if (mod === null) return fail("not_found", "course not found");
-    const base = { moduleId, refusal: null, jobId: null, lastFailure: null, courseId: await getModuleCourseId(db, userId, moduleId), concepts: [], recommendedConceptId: null };
+    const languages = await listModuleLanguages(db, moduleId);
+    const selectedLanguage = await getModuleLanguageChoice(db, userId, moduleId);
+    const base = { moduleId, refusal: null, jobId: null, lastFailure: null, courseId: await getModuleCourseId(db, userId, moduleId), concepts: [], recommendedConceptId: null, languages, selectedLanguage };
     const link = await getModuleCurriculum(db, moduleId);
     if (link === null) {
       const live = await getLiveJob(db, JOB_BUILD_MAP, moduleId);
@@ -129,6 +137,12 @@ export function createModuleService(opts: ModuleServiceOptions): ModuleService {
       ];
     });
     return ok({ ...base, status: "ready", concepts, recommendedConceptId: await recommendedConcept(userId, link.slug) });
+  }
+
+  async function chooseLanguage(userId: string, moduleId: string, language: import("@tutorio/core").CodeLanguage) {
+    if (!(await enrolledModule(userId, moduleId))) return fail("not_found", "course not found");
+    if (!(await setModuleLanguageChoice(db, userId, moduleId, language))) return fail("invalid_input", "Choose a language offered by this course.");
+    return ok({ language });
   }
 
   async function requestModuleMap(userId: string, moduleId: string): Promise<Result<{ jobId: string } | { ready: true }>> {
@@ -169,6 +183,9 @@ export function createModuleService(opts: ModuleServiceOptions): ModuleService {
     conceptId?: string,
   ): Promise<Result<{ sessionId: string } | { preparingJobId: string }>> {
     if ((await enrolledModule(userId, moduleId)) === null) return fail("not_found", "course not found");
+    const languages = await listModuleLanguages(db, moduleId);
+    const language = await getModuleLanguageChoice(db, userId, moduleId);
+    if (languages.length > 1 && (language === null || !languages.includes(language))) return fail("invalid_input", "Choose your programming language before starting this course.");
     const link = await getModuleCurriculum(db, moduleId);
     if (link === null) return fail("curriculum_not_found", "Build the course map first.");
     const known = new Set((await listModuleConcepts(db, moduleId)).map((c) => c.conceptId));
@@ -195,5 +212,5 @@ export function createModuleService(opts: ModuleServiceOptions): ModuleService {
     return started.ok ? ok({ sessionId: started.value }) : started;
   }
 
-  return { getModuleMap, requestModuleMap, startModuleSession };
+  return { getModuleMap, requestModuleMap, startModuleSession, chooseLanguage };
 }

@@ -17,6 +17,8 @@ export interface SelectQuestionInput {
    * transfer items are scarce and decide PROFICIENT.
    */
   targetDifficulty?: number | undefined;
+  /** Language-aware module selection; untagged legacy items remain eligible. */
+  language?: "python" | "c" | undefined;
 }
 
 const DIAGNOSTIC_MIN = 3;
@@ -49,7 +51,7 @@ function usable(q: Question, excluded: readonly string[] | undefined): boolean {
 }
 
 export function selectQuestion(input: SelectQuestionInput): Question | null {
-  const unseen = forConcept(input.curriculum, input.conceptId).filter(
+  const unseen = forConcept(input.curriculum, input.conceptId).filter((q) => input.language === undefined || q.language_tag === undefined || q.language_tag === "neutral" || q.language_tag === input.language).filter(
     (q) => !input.seenQuestionIds.includes(q.id) && usable(q, input.excludedTemplateIds),
   );
   const freshGroup = (q: Question): boolean => !input.seenVariantGroups.includes(q.variant_group);
@@ -78,6 +80,7 @@ export function selectDiagnostic(input: {
   conceptId: string;
   seenQuestionIds?: readonly string[];
   excludedTemplateIds?: readonly string[];
+  language?: "python" | "c" | undefined;
 }): Question[] {
   const { curriculum, conceptId } = input;
   const seen = input.seenQuestionIds ?? [];
@@ -88,6 +91,7 @@ export function selectDiagnostic(input: {
   const queues = ids.map((id) => {
     const groups = new Set<string>();
     return forConcept(curriculum, id).filter((q) => {
+      if (input.language !== undefined && q.language_tag !== undefined && q.language_tag !== "neutral" && q.language_tag !== input.language) return false;
       if (q.is_transfer || seen.includes(q.id) || groups.has(q.variant_group) || !usable(q, input.excludedTemplateIds)) return false;
       groups.add(q.variant_group);
       return true;

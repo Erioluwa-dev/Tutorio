@@ -211,6 +211,13 @@
       "when": 1795736702300,
       "tag": "0029_e020_semester_plan",
       "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1795741907575,
+      "tag": "0030_e021_languages",
+      "breakpoints": true
     }
   ]
 }

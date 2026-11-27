@@ -183,3 +183,10 @@ export const modulePrerequisites = ([
   ["COS101", "CSC104"],
   ["COS101", "CYB106"],
 ] as const).map(([prerequisiteCode, code]) => ({ institution: base.institution, code, prerequisiteCode }));
+
+/** Language offerings are kept separate from confirmed catalogue rows; absent second-semester modules stay unseeded. */
+export const unilagCs100ModuleLanguages = [
+  { institution: "UNILAG", code: "CSC106", languages: ["python", "c"] },
+  { institution: "UNILAG", code: "LAG-CSC103", languages: ["c"] },
+  { institution: "UNILAG", code: "COS102", languages: ["python"] },
+] as const;

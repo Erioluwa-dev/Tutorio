@@ -95,10 +95,11 @@ export async function reviewableConcepts(
   curriculum: Curriculum,
   seen: { ids: string[]; groups: string[] },
   excludedTemplateIds: ReadonlySet<string> = new Set(),
+  language?: "python" | "c",
 ): Promise<string[]> {
   const inCourse = new Set(curriculum.concepts.map((c) => c.id));
   return (await listDueReviewConceptIds(db, userId, now)).filter(
-    (id) => inCourse.has(id) && pickReviewQuestion(curriculum, id, seen, excludedTemplateIds) !== null,
+    (id) => inCourse.has(id) && pickReviewQuestion(curriculum, id, seen, excludedTemplateIds, language) !== null,
   );
 }
 
@@ -108,6 +109,7 @@ export function pickReviewQuestion(
   conceptId: string,
   seen: { ids: string[]; groups: string[] },
   excludedTemplateIds: ReadonlySet<string> = new Set(),
+  language?: "python" | "c",
 ): Question | null {
   return selectReviewQuestion({
     curriculum: servableCurriculum(curriculum),
@@ -115,6 +117,7 @@ export function pickReviewQuestion(
     seenQuestionIds: seen.ids,
     seenVariantGroups: seen.groups,
     excludedTemplateIds: [...excludedTemplateIds],
+    ...(language === undefined ? {} : { language }),
   });
 }
 
@@ -192,11 +195,12 @@ export function pickQuestion(
   seen: { ids: string[]; groups: string[] },
   excludedTemplateIds: ReadonlySet<string> = new Set(),
   targetDifficulty?: number,
+  language?: "python" | "c",
 ): Question | null {
   const nonTransfer: Curriculum = { ...curriculum, questions: curriculum.questions.filter((q) => !q.is_transfer) };
   const excluded = [...excludedTemplateIds];
   const pick = (c: Curriculum, p: SelectionPurpose): Question | null =>
-    selectQuestion({ curriculum: c, conceptId, purpose: p, seenQuestionIds: seen.ids, seenVariantGroups: seen.groups, excludedTemplateIds: excluded, targetDifficulty });
+    selectQuestion({ curriculum: c, conceptId, purpose: p, seenQuestionIds: seen.ids, seenVariantGroups: seen.groups, excludedTemplateIds: excluded, targetDifficulty, language });
   switch (purpose) {
     case "practice":
       return pick(nonTransfer, "practice");
@@ -216,10 +220,11 @@ export function recommendAvoidingExhausted(
   dueForReview: readonly string[] = [],
   excludedTemplateIds: ReadonlySet<string> = new Set(),
   priorities?: Readonly<Record<string, number>>,
+  language?: "python" | "c",
 ): NextAction {
   const adjusted: MasteryMap = { ...mastery };
   for (const c of curriculum.concepts) {
-    const exhausted = pickQuestion(curriculum, c.id, "practice", seen, excludedTemplateIds) === null;
+    const exhausted = pickQuestion(curriculum, c.id, "practice", seen, excludedTemplateIds, undefined, language) === null;
     if (exhausted && adjusted[c.id] !== "MASTERED") adjusted[c.id] = "PROFICIENT";
   }
   return recommendNextAction({ curriculum, targetConceptId, mastery: adjusted, dueForReview, ...(priorities === undefined ? {} : { priorities }) });

@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { withUser, type Outcome } from "@/lib/learning-actions";
-import { jobStatusFlow, requestMapFlow, startExternalPrerequisiteFlow, startModuleFlow, type JobStatus, type RequestMapResult, type StartResult } from "@/lib/module-actions";
+import { chooseModuleLanguageFlow, jobStatusFlow, requestMapFlow, startExternalPrerequisiteFlow, startModuleFlow, type JobStatus, type RequestMapResult, type StartResult } from "@/lib/module-actions";
 import { getAuth, getDb, getJobRunner, getLearning, getModules } from "@/lib/server";
 
 async function authed<T>(run: (userId: string) => Promise<Outcome<T>>): Promise<Outcome<T>> {
@@ -31,6 +31,12 @@ const plain = <T>(o: Outcome<T>): ActionOutcome<T> => (o.ok ? { ok: true, value:
 export async function requestMapAction(moduleId: string): Promise<ActionOutcome<RequestMapResult>> {
   const outcome = await authed((userId) => requestMapFlow(getModules(), userId, { moduleId }));
   if (outcome.ok && "jobId" in outcome.value) kickJobs();
+  revalidatePath(`/semester/${moduleId}`);
+  return plain(outcome);
+}
+
+export async function chooseModuleLanguageAction(moduleId: string, language: "python" | "c"): Promise<ActionOutcome<{ language: "python" | "c" }>> {
+  const outcome = await authed((userId) => chooseModuleLanguageFlow(getModules(), userId, { moduleId, language }));
   revalidatePath(`/semester/${moduleId}`);
   return plain(outcome);
 }

@@ -94,4 +94,19 @@ describe("selectDiagnostic", () => {
     const served = selectDiagnostic({ curriculum, conceptId: "base-case", excludedTemplateIds: ["tpl-bad"] });
     expect(served.length).toBeGreaterThan(0);
   });
+
+  test("language choice serves its language plus neutral and legacy untagged questions", () => {
+    const ids = ["py", "c", "neutral", "legacy"];
+    const tags = ["python", "c", "neutral"] as const;
+    const questions = curriculum.questions.filter((q) => q.concept_ids.includes("base-case")).slice(0, 4).map((q, i) => {
+      const tag = tags.at(i);
+      return { ...q, id: ids.at(i) ?? "legacy", variant_group: `language-${String(i)}`, difficulty: i + 1, ...(tag === undefined ? {} : { language_tag: tag }) };
+    });
+    const taggedCurriculum = { ...curriculum, questions };
+    const select = (language: "python" | "c") => selectQuestion({ curriculum: taggedCurriculum, conceptId: "base-case", purpose: "practice", seenQuestionIds: [], seenVariantGroups: [], language })?.id;
+    expect(select("python")).toBe("py");
+    expect(selectQuestion({ curriculum: taggedCurriculum, conceptId: "base-case", purpose: "practice", seenQuestionIds: ["py"], seenVariantGroups: [], language: "python" })?.id).toBe("neutral");
+    expect(selectQuestion({ curriculum: taggedCurriculum, conceptId: "base-case", purpose: "practice", seenQuestionIds: ["py", "neutral"], seenVariantGroups: [], language: "python" })?.id).toBe("legacy");
+    expect(select("c")).toBe("c");
+  });
 });

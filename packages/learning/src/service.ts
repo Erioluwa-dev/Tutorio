@@ -45,6 +45,9 @@ import {
   listStudentMisconceptions,
   listUserAttempts,
   listVisibleExtraQuestions,
+  moduleOfCourse,
+  getModuleLanguageChoice,
+  listModuleLanguages,
   recordAttempt,
   recordErrorDiagnosis,
   recordHintEvent,
@@ -130,6 +133,7 @@ interface Ctx {
   curriculum: Curriculum;
   /** Retired template ids, fetched once per session load; their questions are never served. */
   retiredTemplateIds: ReadonlySet<string>;
+  selectionLanguage: "python" | "c" | undefined;
 }
 
 /** The state/ext to persist, plus the concepts whose "taught" flag must be applied in the same transaction. */
@@ -235,7 +239,11 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     // This student's copy: the shared curriculum plus visible past-paper items whose key counts
     // (E-006, D-14). Merged per request, never into the shared cache, so other students' private items never appear.
     const curriculum = await withVisiblePastQuestions(userId, shared);
-    return ok({ userId, stored, ext: readExt(stored.state), curriculum, retiredTemplateIds: new Set(await listExcludedIds(db)) });
+    const mod = await moduleOfCourse(db, userId, stored.courseId);
+    const languages = mod === null ? [] : await listModuleLanguages(db, mod.id);
+    const choice = mod === null ? null : await getModuleLanguageChoice(db, userId, mod.id);
+    const selectionLanguage = languages.length > 1 && choice !== null && languages.includes(choice) ? choice : undefined;
+    return ok({ userId, stored, ext: readExt(stored.state), curriculum, retiredTemplateIds: new Set(await listExcludedIds(db)), selectionLanguage });
   }
 
   async function withVisiblePastQuestions(userId: string, shared: Curriculum): Promise<Curriculum> {
@@ -319,7 +327,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     const seen = await seenQuestions(db, ctx.userId);
     const due = await reviewableConcepts(db, ctx.userId, env.now(), ctx.curriculum, seen, ctx.retiredTemplateIds);
     const priorities = await studyPrioritiesForCourse(db, ctx.userId, ctx.stored.courseId, mastery);
-    const rec = recommendAvoidingExhausted(ctx.curriculum, ctx.stored.targetConceptId, mastery, seen, due, ctx.retiredTemplateIds, priorities);
+    const rec = recommendAvoidingExhausted(ctx.curriculum, ctx.stored.targetConceptId, mastery, seen, due, ctx.retiredTemplateIds, priorities, ctx.selectionLanguage);
     const events = await listMasteryEvents(db, ctx.userId, conceptId);
     const last = events.at(-1);
     return {
@@ -361,13 +369,13 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
   ): Promise<Question | null> {
     // Aim each question at the level this learner is likely, but not certain, to get right.
     const target = targetDifficulty(estimateLearner(await listMasteryAttempts(db, scope.userId, conceptId), env.now().toISOString()));
-    const q = pickQuestion(ctx.curriculum, conceptId, purpose, seen, ctx.retiredTemplateIds, target);
+    const q = pickQuestion(ctx.curriculum, conceptId, purpose, seen, ctx.retiredTemplateIds, target, ctx.selectionLanguage);
     if (q !== null || ctx.curriculum.status !== "generated") return q;
-    if ((await topUpConcept(env, scope, ctx.curriculum, conceptId)) === 0) return null;
+    if ((await topUpConcept(env, scope, ctx.curriculum, conceptId, ctx.selectionLanguage)) === 0) return null;
     const fresh = await env.curriculum(ctx.curriculum.slug);
     if (fresh === null) return null;
     const learnerCurriculum = await withVisiblePastQuestions(scope.userId, fresh);
-    return pickQuestion(learnerCurriculum, conceptId, purpose, seen, ctx.retiredTemplateIds, target);
+    return pickQuestion(learnerCurriculum, conceptId, purpose, seen, ctx.retiredTemplateIds, target, ctx.selectionLanguage);
   }
 
   /**
@@ -506,6 +514,13 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
   ): Promise<Result<string>> {
     const course = await getCourse(db, userId, input.courseId);
     if (course === null) return fail("not_found", "course not found");
+    const moduleRow = await moduleOfCourse(db, userId, input.courseId);
+    const offeredLanguages = moduleRow === null ? [] : await listModuleLanguages(db, moduleRow.id);
+    const savedLanguage = moduleRow === null ? null : await getModuleLanguageChoice(db, userId, moduleRow.id);
+    if (offeredLanguages.length > 1 && (savedLanguage === null || !offeredLanguages.includes(savedLanguage))) {
+      return fail("invalid_input", "Choose your programming language before starting this course.");
+    }
+    const selectionLanguage = offeredLanguages.length > 1 ? savedLanguage ?? undefined : undefined;
     const curriculum = await env.curriculum(course.curriculumSlug);
     if (curriculum === null) return fail("curriculum_not_found", "curriculum not found");
     const mastery = await masteryMap(db, userId);
@@ -516,7 +531,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     const order = [target, ...(conceptOf(curriculum, target)?.prerequisite_concept_ids ?? [])];
     const retired = await listExcludedIds(db);
     const learnerCurriculum = await withVisiblePastQuestions(userId, curriculum);
-    const items = selectDiagnostic({ curriculum: learnerCurriculum, conceptId: target, seenQuestionIds: seen.ids, excludedTemplateIds: retired })
+    const items = selectDiagnostic({ curriculum: learnerCurriculum, conceptId: target, seenQuestionIds: seen.ids, excludedTemplateIds: retired, language: selectionLanguage })
       .filter((q) => q.answer_type !== "free_text")
       .map((q) => ({ questionId: q.id, conceptId: order.find((id) => q.concept_ids.includes(id)) ?? target }));
 
@@ -544,6 +559,13 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
   async function startReview(userId: string, input: { courseId: string }): Promise<Result<string>> {
     const course = await getCourse(db, userId, input.courseId);
     if (course === null) return fail("not_found", "course not found");
+    const moduleRow = await moduleOfCourse(db, userId, input.courseId);
+    const offeredLanguages = moduleRow === null ? [] : await listModuleLanguages(db, moduleRow.id);
+    const savedLanguage = moduleRow === null ? null : await getModuleLanguageChoice(db, userId, moduleRow.id);
+    if (offeredLanguages.length > 1 && (savedLanguage === null || !offeredLanguages.includes(savedLanguage))) {
+      return fail("invalid_input", "Choose your programming language before starting this course.");
+    }
+    const language = offeredLanguages.length > 1 ? savedLanguage ?? undefined : undefined;
     const curriculum = await env.curriculum(course.curriculumSlug);
     if (curriculum === null) return fail("curriculum_not_found", "curriculum not found");
     const open = (await listSessions(db, userId)).find(
@@ -553,10 +575,11 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
 
     const seen = await seenQuestions(db, userId);
     const retired = new Set(await listExcludedIds(db));
-    const due = await reviewableConcepts(db, userId, env.now(), curriculum, seen, retired);
-    const queue = planReview({ curriculum, due, seenQuestionIds: seen.ids, seenVariantGroups: seen.groups, excludedTemplateIds: [...retired] });
+    const due = await reviewableConcepts(db, userId, env.now(), curriculum, seen, retired, language);
+    const reviewCurriculum = language === undefined ? curriculum : { ...curriculum, questions: curriculum.questions.filter((q) => q.language_tag === undefined || q.language_tag === "neutral" || q.language_tag === language) };
+    const queue = planReview({ curriculum: reviewCurriculum, due, seenQuestionIds: seen.ids, seenVariantGroups: seen.groups, excludedTemplateIds: [...retired] });
     const first = queue[0];
-    const question = first === undefined ? null : pickReviewQuestion(curriculum, first, seen, retired);
+    const question = first === undefined ? null : pickReviewQuestion(curriculum, first, seen, retired, language);
     if (first === undefined || question === null) return fail("review_unavailable", "nothing is due for review right now");
 
     const started = step(newSessionState(first, "review"), { type: "start_review" });
@@ -1078,7 +1101,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
         const eq = ctx.ext.question;
         if (eq === null || eq.ungradedNotice === null) return invalid;
         const seen = await seenQuestions(db, ctx.userId);
-        const next = pickReviewQuestion(ctx.curriculum, state.concept_id, { ids: [...seen.ids, eq.id], groups: seen.groups }, ctx.retiredTemplateIds);
+        const next = pickReviewQuestion(ctx.curriculum, state.concept_id, { ids: [...seen.ids, eq.id], groups: seen.groups }, ctx.retiredTemplateIds, ctx.selectionLanguage);
         const id = next?.id ?? eq.id;
         return { state, ext: { ...ctx.ext, question: { id, purpose: "practice", hints: next === null ? eq.hints : [], ungradedNotice: null } } };
       }
@@ -1088,7 +1111,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
         // The next concept that still has something fresh to ask; ones whose bank ran dry meanwhile are skipped.
         for (let i = plan.index + 1; i < plan.queue.length; i++) {
           const conceptId = plan.queue[i];
-          const q = conceptId === undefined ? null : pickReviewQuestion(ctx.curriculum, conceptId, seen, ctx.retiredTemplateIds);
+          const q = conceptId === undefined ? null : pickReviewQuestion(ctx.curriculum, conceptId, seen, ctx.retiredTemplateIds, ctx.selectionLanguage);
           if (conceptId === undefined || q === null) continue;
           return {
             state: step(state, { type: "review_next", concept_id: conceptId }),

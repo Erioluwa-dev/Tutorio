@@ -2,6 +2,7 @@ import { and, asc, eq, inArray, max, notInArray, sql } from "drizzle-orm";
 import type { Concept, Curriculum, MisconceptionType, Question } from "@tutorio/core";
 import type { Db } from "../client";
 import { concept, conceptPrerequisite, curriculum, curriculumAlias, misconceptionType, question, questionTemplate, retiredQuestion } from "../schema";
+import { questionLanguageTag } from "../schema/languages";
 
 /** Idempotent: re-seeding replaces the curriculum's content in place, in one transaction. */
 export async function seedCurriculum(db: Db, c: Curriculum): Promise<void> {
@@ -78,17 +79,22 @@ function questionRow(curriculumId: string, q: Question, position: number) {
 /** Adds questions to an existing course after its current ones; existing ids are left untouched. */
 export async function appendQuestions(db: Db, curriculumId: string, questions: readonly Question[]): Promise<number> {
   if (questions.length === 0) return 0;
-  const [last] = await db
-    .select({ position: max(question.position) })
-    .from(question)
-    .where(eq(question.curriculumId, curriculumId));
-  const start = (last?.position ?? -1) + 1;
-  const inserted = await db
-    .insert(question)
-    .values(questions.map((q, i) => ({ id: q.id, ...questionRow(curriculumId, q, start + i) })))
-    .onConflictDoNothing()
-    .returning({ id: question.id });
-  return inserted.length;
+  return db.transaction(async (tx) => {
+    const [last] = await tx
+      .select({ position: max(question.position) })
+      .from(question)
+      .where(eq(question.curriculumId, curriculumId));
+    const start = (last?.position ?? -1) + 1;
+    const inserted = await tx
+      .insert(question)
+      .values(questions.map((q, i) => ({ id: q.id, ...questionRow(curriculumId, q, start + i) })))
+      .onConflictDoNothing()
+      .returning({ id: question.id });
+    const insertedIds = new Set(inserted.map((q) => q.id));
+    const languageTags = questions.flatMap((q) => q.language_tag === undefined || !insertedIds.has(q.id) ? [] : [{ questionId: q.id, tag: q.language_tag }]);
+    if (languageTags.length > 0) await tx.insert(questionLanguageTag).values(languageTags);
+    return inserted.length;
+  });
 }
 
 async function writeContent(tx: Db, c: Curriculum): Promise<void> {
@@ -220,7 +226,12 @@ export async function loadCurriculum(db: Db, slug: string): Promise<Curriculum |
     prerequisite_concept_ids: prereqRows.filter((p) => p.conceptId === r.id).map((p) => p.prerequisiteId),
     difficulty: r.difficulty,
   }));
-  const questions: Question[] = questionRows.map((r) => toCoreQuestion(r));
+  const tagRows = questionRows.length === 0 ? [] : await db.select().from(questionLanguageTag).where(inArray(questionLanguageTag.questionId, questionRows.map((r) => r.id)));
+  const tags = new Map(tagRows.map((t) => [t.questionId, t.tag as "python" | "c" | "neutral"]));
+  const questions: Question[] = questionRows.map((r) => {
+    const tag = tags.get(r.id);
+    return { ...toCoreQuestion(r), ...(tag === undefined ? {} : { language_tag: tag }) };
+  });
   const misconceptions: MisconceptionType[] = misRows.map((r) => ({
     id: r.id,
     concept_id: r.conceptId,
