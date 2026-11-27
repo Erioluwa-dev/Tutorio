@@ -110,6 +110,8 @@ export interface QuestionDraft {
   run_code: string;
   /** The language `run_code` is written in. Absent means Python. */
   run_language?: CodeLanguage;
+  /** Set by the generation pass, never trusted from an Examiner, to let neutral pseudocode use a hidden reference. */
+  language_tag?: "python" | "c" | "neutral";
   /**
    * Set by verification (never by the Examiner): `computed` when the key was confirmed by running code,
    * `model_agreed` when an independent solve agreed. Unset means unverified.
@@ -142,8 +144,8 @@ export function draftProblems(d: QuestionDraft, domain: Domain): string[] {
     if (d.run_language === "c" && domain !== "programming") problems.push("only programming questions can run C");
     else if (domain === "programming") {
       if (d.kind !== "exact_value") problems.push("only programming exact-value questions can be run");
-      // The student must see the program that was run, or the verified key would belong to different code.
-      else if (!squash(d.prompt).includes(squash(d.run_code))) problems.push("the program that is run must appear in the prompt");
+      // Neutral pseudocode is checked against a hidden, equivalent Python reference; language-specific code must be visible.
+      else if (d.language_tag === "neutral" ? d.run_language === "c" : !squash(d.prompt).includes(squash(d.run_code))) problems.push("the reference program must match the question language");
     } else if (isQuantitative(domain)) {
       // A hidden solution program recomputes the key. Printing a literal would "verify" any key, so it is refused.
       if (d.kind === "free_text") problems.push("only questions with a key can be computed");

@@ -18,6 +18,7 @@ import {
   getModuleCurriculum,
   listEnrolledUploaders,
   listFactCardsBySyllabus,
+  listModuleLanguages,
   listModuleUploadText,
   finishConceptGeneration,
   storeModuleMap,
@@ -187,16 +188,24 @@ export function createModuleJobHandlers(opts: ModuleServiceOptions & { materials
             text: c.text,
             version: c.version,
           }));
-    const drafts = await generateConceptQuestions(env, scope, curriculum.generation, planned, plannedFromCurriculum(curriculum, stored), factCards);
-    if (drafts === null) {
+    const offeredLanguages = await listModuleLanguages(db, moduleId);
+    const targets: ("python" | "c" | "neutral" | undefined)[] = offeredLanguages.length > 1 ? ["python", "c", "neutral"] : [undefined];
+    const generated: { draft: import("@tutorio/core").QuestionDraft; tag: "python" | "c" | "neutral" | undefined }[] = [];
+    for (const language of targets) {
+      const drafts = await generateConceptQuestions(env, scope, curriculum.generation, planned, plannedFromCurriculum(curriculum, stored), factCards, language);
+      if (drafts === null) continue;
+      generated.push(...drafts.map((draft) => ({ draft, tag: language })));
+    }
+    if (generated.length === 0 || (offeredLanguages.length > 1 && !(["python", "c", "neutral"] as const).every((tag) => generated.some((q) => q.tag === tag)))) {
       await finishConceptGeneration(db, conceptId, "failed", opts.now());
       return { ok: false, code: "concept_failed", retry: false };
     }
     const known = new Set(plannedFromCurriculum(curriculum, stored).misconceptions.map((m) => m.key));
     const start = curriculum.questions.filter((q) => q.concept_ids.includes(conceptId)).length;
-    const questions = drafts.map((d, i) =>
-      questionFromDraft(d, `${conceptId}--q${String(start + i + 1)}`, conceptId, (key) => (known.has(key) ? `${conceptId}--mis-${key}` : undefined)),
-    );
+    const questions = generated.map(({ draft, tag }, i) => ({
+      ...questionFromDraft(draft, `${conceptId}--q${String(start + i + 1)}`, conceptId, (key) => (known.has(key) ? `${conceptId}--mis-${key}` : undefined)),
+      ...(tag === undefined ? {} : { language_tag: tag }),
+    }));
     const added = await appendQuestions(db, curriculum.id, questions);
     await finishConceptGeneration(db, conceptId, "ready", opts.now());
     env.forgetCurriculum(link.slug);

@@ -9,6 +9,7 @@ const moduleSchema = z.object({ moduleId: id });
 const startSchema = z.object({ moduleId: id, conceptId: id.optional() });
 const externalStartSchema = startSchema.extend({ sessionId: id, conceptId: id });
 const jobSchema = z.object({ jobId: id });
+const languageSchema = z.object({ moduleId: id, language: z.enum(["python", "c"]) });
 
 /**
  * Module errors carry messages written for students (never provider text), so the ones a student can act on are
@@ -22,6 +23,13 @@ function failure(error: LearningError): Outcome<never> {
 
 export type RequestMapResult = { jobId: string } | { ready: true };
 export type StartResult = { sessionId: string } | { preparingJobId: string };
+
+export async function chooseModuleLanguageFlow(modules: Pick<ModuleService, "chooseLanguage">, userId: string, raw: unknown): Promise<Outcome<{ language: "python" | "c" }>> {
+  const parsed = languageSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, message: INVALID };
+  const result = await modules.chooseLanguage(userId, parsed.data.moduleId, parsed.data.language);
+  return result.ok ? { ok: true, value: result.value } : failure(result.error);
+}
 
 export async function requestMapFlow(modules: ModuleService, userId: string, raw: unknown): Promise<Outcome<RequestMapResult>> {
   const parsed = moduleSchema.safeParse(raw);

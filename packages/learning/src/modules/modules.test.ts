@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
-import { modulePrerequisites, unilagCs100FirstSemester } from "@tutorio/content";
+import { modulePrerequisites, recursionCurriculum, unilagCs100FirstSemester } from "@tutorio/content";
 import { createSession as newSessionState } from "@tutorio/core";
 import {
   claimJobs,
+  appendQuestions,
   courseGenerationAttempt,
   createSession,
   crossConceptPrerequisite,
@@ -13,6 +14,7 @@ import {
   insertAgentRun,
   job,
   getModuleCurriculum,
+  loadCurriculum,
   listModules,
   listModuleConcepts,
   materialChunkConcept,
@@ -21,6 +23,8 @@ import {
   moduleOfCourse,
   question,
   seedModules,
+  seedCurriculum,
+  seedModuleLanguages,
   seedModulePrerequisites,
   unenrolFromModule,
   user,
@@ -403,6 +407,34 @@ const examine = () => ({ out: agentOutput({ questions: DRAFTS }) });
 const solve = (answers: string[]) => ({ out: agentOutput({ answers: answers.map((answer, i) => ({ number: i + 1, answer })) }) });
 
 describe("module sessions and concept questions", () => {
+  test("an isolated CSC106 fixture requires an enrolled student's language choice and permits changing it", async () => {
+    const h = await harness();
+    await seedModules(h.db, [{
+      institution: "UNILAG", programme: "Computer Science", level: 100, semester: "second", code: "CSC106",
+      title: "Fixture: Programming Languages", units: null, kind: null, topics: ["Algorithms"], domain: "programming",
+    }]);
+    await seedModuleLanguages(h.db, [{ institution: "UNILAG", code: "CSC106", languages: ["python", "c"] }]);
+    const [fixture] = await listModules(h.db, { institution: "UNILAG", level: 100, semester: "second" });
+    if (fixture === undefined) throw new Error("CSC106 test fixture was not created");
+    await enrolInModule(h.db, "alice", fixture.id);
+    await enrolInModule(h.db, "bob", fixture.id);
+    await seedCurriculum(h.db, recursionCurriculum);
+    const template = recursionCurriculum.questions.at(0);
+    if (template === undefined) throw new Error("expected a reference question");
+    await appendQuestions(h.db, recursionCurriculum.id, [{ ...template, id: "language-tag-atomic", language_tag: "neutral" }]);
+    expect((await loadCurriculum(h.db, recursionCurriculum.slug))?.questions.find((q) => q.id === "language-tag-atomic")?.language_tag).toBe("neutral");
+    const view = expectOk(await h.svc.getModuleMap("alice", fixture.id));
+    expect(view.languages).toEqual(["python", "c"]);
+    expect(view.selectedLanguage).toBeNull();
+    expect(expectFail(await h.svc.startModuleSession("alice", fixture.id)).message).toContain("Choose your programming language");
+    expect(expectFail(await h.svc.chooseLanguage("carol", fixture.id, "python")).code).toBe("not_found");
+    expectOk(await h.svc.chooseLanguage("alice", fixture.id, "c"));
+    expect(expectOk(await h.svc.getModuleMap("alice", fixture.id)).selectedLanguage).toBe("c");
+    expect(expectOk(await h.svc.getModuleMap("bob", fixture.id)).selectedLanguage).toBeNull();
+    expectOk(await h.svc.chooseLanguage("alice", fixture.id, "python"));
+    expect(expectOk(await h.svc.getModuleMap("alice", fixture.id)).selectedLanguage).toBe("python");
+  });
+
   test("advancing from a mastery summary offers a weak prerequisite of the new concept", async () => {
     const h = await harness();
     await seedModulePrerequisites(h.db, modulePrerequisites);

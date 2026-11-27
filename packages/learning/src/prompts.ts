@@ -338,6 +338,7 @@ export interface ExamContext {
   misconceptions: { key: string; description: string }[];
   /** Prompts already written for this concept, so a second round does not repeat them. */
   avoid: string[];
+  language?: "python" | "c" | "neutral";
 }
 
 /** Topics that call for statistics guidance: descriptive statistics and the SPSS-style outputs of LAG-CYB105. */
@@ -362,15 +363,21 @@ const STATISTICS_GUIDANCE = [
 /** Domain-specific part of the examiner's instructions: what to write and what run_code means there. */
 function examinerDomainGuidance(c: ExamContext): string[] {
   if (c.domain === "programming") {
+    const language = c.language ?? (courseIsC(c.topic) ? "c" : "python");
+    if (language === "neutral") return [
+      "Write algorithm tracing questions in language-neutral pseudocode. The prompt must show pseudocode, and must not assume Python or C syntax.",
+      "For deterministic output questions, put an equivalent complete Python reference program in run_code (it is hidden from the student), set run_language to python, and make expected_answer exactly its output. Use no input(), files, randomness or external libraries.",
+      "Otherwise leave run_code empty. Tagging and reference execution distinguish neutral algorithm traces from either course language.",
+    ];
     return [
       [
-        "Put code in fenced code blocks, in Python unless the topic names another language. Output-prediction questions must be fully deterministic.",
-        "run_code: for an exact_value question asking what a Python program prints, the complete program exactly as shown in the prompt, using only the standard library and no input(); it is run to check your answer, which must be its whole printed output. Otherwise an empty string.",
-        "run_language: the language of run_code, python or c. Use c when the topic is C (for example UNILAG CSC103 or CSC106), python otherwise.",
+        `Put code in fenced code blocks in ${language === "c" ? "C" : "Python"}. Output-prediction questions must be fully deterministic.`,
+        `run_code: for an exact_value question asking what a ${language === "c" ? "C" : "Python"} program prints, the complete program exactly as shown in the prompt; it is run to check your answer. Otherwise an empty string.`,
+        `run_language: ${language}.`,
         "For a C question, run_code is the complete program as shown in the prompt: every #include, int main(void), standard library only, no scanf or other input, no files, no time or rand. It must be fully deterministic and well defined, and must not depend on the platform: never print sizeof of long, size_t or a pointer, never print an address (%p), never rely on plain char being signed, and never read an uninitialised variable, go out of bounds or overflow a signed integer. The code is compiled with clang -Wall -std=gnu17 on a 32-bit target, and any warning about undefined behaviour rejects the question.",
       ].join("\n"),
-      ...(courseIsC(c.topic)
-        ? ["This course is taught in C. Every program in a question is C: set run_language to c, show the C source in a ```c block, and never write a Python program for it."]
+      ...(language === "c"
+        ? ["This pass is for C-language questions. Every program in a question is C: set run_language to c, show the C source in a ```c block, and never write a Python program for it."]
         : []),
     ];
   }

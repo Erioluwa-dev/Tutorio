@@ -2,6 +2,7 @@ import { getModule } from "@tutorio/db";
 import { getDb, getModules } from "@/lib/server";
 import { MasteryBadge } from "../../../_components/mastery-badge";
 import { BuildMapButton, StudyButton } from "./map-controls";
+import { LanguageChoice } from "./language-choice";
 
 const GENERATION_TEXT = { pending: "", generating: "Preparing questions", ready: "Questions ready", failed: "Couldn't prepare questions yet" } as const;
 
@@ -18,6 +19,7 @@ export async function ModuleMapSection({ moduleId, userId }: { moduleId: string;
   return (
     <div data-testid="course-map">
       <h2 id="course-map-heading">Course map</h2>
+      {map.languages.length > 1 && <LanguageChoice moduleId={moduleId} selected={map.selectedLanguage} />}
       {map.status === "refused" && map.refusal !== null && (
         <p role="status" data-testid="map-refused">
           {map.refusal.message}

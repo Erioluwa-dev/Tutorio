@@ -310,8 +310,9 @@ export function generateConceptQuestions(
    * to is written from those cards through the grounded path (D-25); without cards it is examiner plus independent solve.
    */
   factCards: readonly FactCard[] = [],
+  language?: "python" | "c" | "neutral",
 ): Promise<QuestionDraft[] | null> {
-  return verifiedQuestions(env, scope, ctx, all, concept, NEW_COURSE, emptyStats(), factCards);
+  return verifiedQuestions(env, scope, ctx, all, concept, NEW_COURSE, emptyStats(), factCards, language);
 }
 
 const WORD = /[a-z0-9]{4,}/g;
@@ -340,6 +341,7 @@ async function verifiedQuestions(
   plan: Rounds,
   stats: GenerationStats = emptyStats(),
   factCards: readonly FactCard[] = [],
+  language?: "python" | "c" | "neutral",
 ): Promise<QuestionDraft[] | null> {
   const kept: QuestionDraft[] = [];
   const misKeys = new Map(concept.misconceptions.map((m) => [m.key, m.key]));
@@ -360,6 +362,7 @@ async function verifiedQuestions(
         prerequisites: concept.prerequisite_keys.flatMap((k) => all.filter((c) => c.key === k).map((c) => `${c.name}: ${c.description}`)),
         misconceptions: concept.misconceptions,
         avoid: [...plan.existing, ...kept.map((q) => q.prompt)],
+        ...(language === undefined ? {} : { language }),
       }),
       schema: ExaminerSchema,
       inputReference: `course-concept:${concept.key}`,
@@ -369,9 +372,10 @@ async function verifiedQuestions(
     stats.drafts += out.result.questions.length;
     const seenPrompts = new Set([...plan.existing, ...kept.map((q) => q.prompt)].map(normalizedPrompt));
     // A course taught in C has C programs only: a Python program would be run, and its key trusted, as the wrong language.
-    const wrongLanguage = (d: QuestionDraft): boolean => courseIsC(ctx.topic) && d.run_code.trim() !== "" && runLanguage(d) !== "c";
+    const wanted = language ?? (courseIsC(ctx.topic) ? "c" : undefined);
+    const wrongLanguage = (d: QuestionDraft): boolean => wanted !== undefined && d.run_code.trim() !== "" && runLanguage(d) !== (wanted === "neutral" ? "python" : wanted);
     const wellFormed = out.result.questions
-      .map((q) => toDraft(q, misKeys))
+      .map((q) => ({ ...toDraft(q, misKeys), ...(language === "neutral" ? { language_tag: "neutral" as const } : {}) }))
       .filter((d) => draftProblems(d, ctx.domain).length === 0 && !wrongLanguage(d));
     stats.structuralRejects += out.result.questions.length - wellFormed.length;
     const drafts = wellFormed
@@ -407,12 +411,12 @@ async function verifiedQuestions(
     stats.solverChecked += toSolve.length;
     stats.solverAgreed += agreed.length;
     for (const d of keyed.filter(
-      (d) => (!runnable.includes(d) || run.unavailable.includes(d) || executed.includes(d)) && (!needsSolve(d) || agreed.includes(d)),
+      (d) => (!runnable.includes(d) || run.unavailable.includes(d) || executed.includes(d)) && (!needsSolve(d) || agreed.includes(d)) && (language !== "neutral" || executed.includes(d)),
     )) {
       d.verification_tier = executed.includes(d) ? "computed" : "model_agreed";
       kept.push(d);
     }
-    const freeText = drafts.filter((d) => d.kind === "free_text");
+    const freeText = language === "neutral" ? [] : drafts.filter((d) => d.kind === "free_text");
     const room = MAX_FREE_TEXT - kept.filter((q) => q.kind === "free_text").length;
     kept.push(...freeText.slice(0, Math.max(0, room)));
   }
@@ -660,7 +664,7 @@ function plannedFromStored(curriculum: Curriculum, concept: Concept): PlannedCon
  * Writes and verifies more questions for a generated concept that has run out (G-008), with the same checks as
  * a new course. Returns how many were added; 0 for authored courses, a concept at its cap, or a failed round.
  */
-export async function topUpConcept(env: Env, scope: Scope, curriculum: Curriculum, conceptId: string): Promise<number> {
+export async function topUpConcept(env: Env, scope: Scope, curriculum: Curriculum, conceptId: string, language?: "python" | "c"): Promise<number> {
   const context = curriculum.generation;
   const stored = curriculum.concepts.find((c) => c.id === conceptId);
   if (curriculum.status !== "generated" || context === undefined || stored === undefined) return 0;
@@ -670,17 +674,22 @@ export async function topUpConcept(env: Env, scope: Scope, curriculum: Curriculu
 
   const planned = curriculum.concepts.map((c) => plannedFromStored(curriculum, c));
   const concept = plannedFromStored(curriculum, stored);
-  const drafts = await verifiedQuestions(env, scope, context, planned, concept, {
-    rounds: 1,
-    enough: (kept) => kept.length > 0,
-    existing: existing.map((q) => q.prompt),
-  });
-  if (drafts === null) return 0;
-
+  const generated: { draft: QuestionDraft; tag: "python" | "c" | "neutral" | undefined }[] = [];
+  for (const tag of language === undefined ? [undefined] : [language, "neutral" as const]) {
+    if (generated.length >= room) break;
+    const drafts = await verifiedQuestions(env, scope, context, planned, concept, {
+      rounds: 1,
+      enough: (kept) => kept.length > 0,
+      existing: [...existing, ...generated.map((q) => q.draft)].map((q) => q.prompt),
+    }, emptyStats(), [], tag);
+    if (drafts !== null) generated.push(...drafts.slice(0, room - generated.length).map((draft) => ({ draft, tag })));
+  }
+  if (generated.length === 0) return 0;
   const known = new Set(concept.misconceptions.map((m) => m.key));
-  const questions = drafts
-    .slice(0, room)
-    .map((d) => questionFromDraft(d, `${conceptId}--t-${env.newId()}`, conceptId, (key) => (known.has(key) ? `${conceptId}--mis-${key}` : undefined)));
+  const questions = generated.map(({ draft, tag }) => ({
+    ...questionFromDraft(draft, `${conceptId}--t-${env.newId()}`, conceptId, (key) => (known.has(key) ? `${conceptId}--mis-${key}` : undefined)),
+    ...(tag === undefined ? {} : { language_tag: tag }),
+  }));
   const added = await appendQuestions(env.db, curriculum.id, questions);
   env.forgetCurriculum(curriculum.slug);
   return added;

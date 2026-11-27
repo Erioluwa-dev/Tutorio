@@ -84,6 +84,8 @@ export const QuestionSchema = z.object({
   params: z.record(z.string(), z.unknown()).optional(),
   /** For `code` answers: the language the student's program is written and run in. Absent means Python. */
   language: CodeLanguageSchema.optional(),
+  /** Module-level audience tag. Missing tags remain visible for legacy and single-language content. */
+  language_tag: z.enum(["python", "c", "neutral"]).optional(),
   /** For `code` answers: text fed to the program's standard input (scanf). */
   code_input: z.string().max(CODE_INPUT_MAX_CHARS).optional(),
   /** For `code` answers: files visible to the program in its in-memory file system (fopen). */

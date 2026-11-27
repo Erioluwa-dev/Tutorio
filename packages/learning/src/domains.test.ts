@@ -464,8 +464,13 @@ describe("LAG-CSC103 is taught in C (E-016)", () => {
       misconceptions: [],
       avoid: [],
     }).system;
-    expect(system).toContain("This course is taught in C");
+    expect(system).toContain("This pass is for C-language questions");
     expect(examinerPrompt({ domain: "programming", topic: "recursion", goal: "class", level: "beginner", concept: { key: "r", name: "R", description: "R" }, prerequisites: [], misconceptions: [], avoid: [] }).system).not.toContain("This course is taught in C");
+    const common = { domain: "programming" as const, topic: "CSC106", goal: "exam", level: "intermediate", concept: { key: "a", name: "Algorithms", description: "Tracing." }, prerequisites: [], misconceptions: [], avoid: [] };
+    expect(examinerPrompt({ ...common, language: "python" }).system).toContain("run_language: python");
+    expect(examinerPrompt({ ...common, language: "c" }).system).toContain("run_language: c");
+    expect(examinerPrompt({ ...common, language: "neutral" }).system).toContain("language-neutral pseudocode");
+    expect(examinerPrompt({ ...common, language: "neutral" }).system).toContain("complete Python reference program");
   });
 
   test("code drafts generated for it carry run_language c; a Python program in a C course is dropped", async () => {
@@ -503,6 +508,33 @@ describe("LAG-CSC103 is taught in C (E-016)", () => {
     expect(drafts?.every((d) => d.verification_tier === "computed")).toBe(true);
     expect(ran).not.toContain("print(7)");
   });
+
+  test("neutral trace drafts survive only when the real Python reference program confirms their key", async () => {
+    const db: Db = await createTestDb();
+    const fake = createFakeGateway();
+    const pythonRunner = createPyodideRunner();
+    const env: Env = {
+      db, gateway: fake.gateway, now: () => new Date("2026-01-01T00:00:00Z"), newId: () => crypto.randomUUID(),
+      maxLlmCalls: 100, runs: undefined, defaultSlug: undefined, curriculum: () => Promise.resolve(null),
+      forgetCurriculum: () => undefined, codeRunner: pythonRunner === null ? null : {
+        supports: (language) => language === "python",
+        run: async (programs, options) => {
+          const result = await pythonRunner.run(programs, options);
+          return result;
+        },
+      }, onGenerationStats: undefined,
+    };
+    const trace = (id: number, expression: string, answer: string, is_transfer = false) => draft({
+      kind: "exact_value", prompt: `Trace pseudocode ${String(id)}: calculate ${expression}. What value is stored?`, answer,
+      run_code: `print(${expression})`, run_language: "python", is_transfer,
+    });
+    const generated = [trace(1, "3 + 2 * 2", "7"), trace(2, "8 - 3", "5"), trace(3, "4 * 2", "8"), trace(4, "12 / 3", "4", true)];
+    fake.script("examiner", examine(generated));
+    const concept: PlannedConcept = { key: "trace", name: "Tracing", description: "Track values through algorithms.", prerequisite_keys: [], difficulty: 2, misconceptions: [] };
+    const result = await generateConceptQuestions(env, { userId: "alice", sessionId: null, budgetExceeded: false }, { domain: "programming", topic: "CSC106", goal: "exam", level: "intermediate" }, [concept], concept, [], "neutral");
+    expect(result).toHaveLength(4);
+    expect(result?.every((q) => q.language_tag === "neutral" && q.verification_tier === "computed")).toBe(true);
+  }, 90_000);
 });
 
 describe("the benchmark (G-009)", () => {
