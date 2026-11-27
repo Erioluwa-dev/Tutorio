@@ -33,6 +33,7 @@ import {
 import { createTestDb } from "@tutorio/db/testing";
 import { eq } from "drizzle-orm";
 import { emptyExt, withExt } from "../ext";
+import type { CodeRunner } from "../sandbox";
 import { createJobRunner } from "../jobs";
 import { makePdf } from "../materials/fixtures";
 import { createMaterialsService } from "../materials/service";
@@ -48,7 +49,10 @@ import { createModuleService } from "./service";
 
 const HOUR = 3_600_000;
 
-async function harness(generation: Parameters<typeof createModuleService>[0]["generation"] = {}) {
+async function harness(
+  generation: Parameters<typeof createModuleService>[0]["generation"] = {},
+  codeRunner?: CodeRunner,
+) {
   const db: Db = await createTestDb();
   await seedModules(db, unilagCs100FirstSemester);
   for (const id of ["alice", "bob", "carol"]) await db.insert(user).values({ id, name: id, email: `${id}@example.com` });
@@ -58,7 +62,7 @@ async function harness(generation: Parameters<typeof createModuleService>[0]["ge
   const learning = createLearningService({ db, gateway: fake.gateway, now });
   const materials = createMaterialsService({ db, gateway: fake.gateway, store: createMemoryObjectStore(), now });
   const jobs = { enqueue: (input: Parameters<typeof enqueueJob>[1]) => enqueueJob(db, input, now()) };
-  const base = { db, gateway: fake.gateway, learning, jobs, now, generation };
+  const base = { db, gateway: fake.gateway, learning, jobs, now, generation, ...(codeRunner === undefined ? {} : { codeRunner }) };
   const svc = createModuleService(base);
   const handlers = createModuleJobHandlers({ ...base, materials });
   const runner = createJobRunner({ db, now, handlers, sweeps: [moduleLinkSweep] });
@@ -433,6 +437,70 @@ describe("module sessions and concept questions", () => {
     expect(expectOk(await h.svc.getModuleMap("bob", fixture.id)).selectedLanguage).toBeNull();
     expectOk(await h.svc.chooseLanguage("alice", fixture.id, "python"));
     expect(expectOk(await h.svc.getModuleMap("alice", fixture.id)).selectedLanguage).toBe("python");
+  });
+
+  test("a CSC106 concept job stores three language banks and the new session serves the saved language", async () => {
+    const outputByProgram = new Map<string, string>();
+    const h = await harness({}, {
+      supports: (language) => language === "python" || language === "c",
+      run: (programs) => Promise.resolve(programs.map((program) => {
+        const stdout = outputByProgram.get(typeof program === "string" ? program : program.source);
+        return stdout === undefined ? { ok: false, error: "unexpected program" } : { ok: true, stdout };
+      })),
+    });
+    await seedModules(h.db, [{
+      institution: "UNILAG", programme: "Computer Science", level: 100, semester: "second", code: "CSC106",
+      title: "Fixture: Programming Languages", units: null, kind: null,
+      topics: Array.from({ length: 9 }, (_, i) => `Algorithm topic ${String(i + 1)}`), domain: "programming",
+    }]);
+    await seedModuleLanguages(h.db, [{ institution: "UNILAG", code: "CSC106", languages: ["python", "c"] }]);
+    const [fixture] = await listModules(h.db, { institution: "UNILAG", level: 100, semester: "second" });
+    if (fixture === undefined) throw new Error("expected the CSC106 fixture");
+    await enrolInModule(h.db, "alice", fixture.id);
+    await enrolInModule(h.db, "bob", fixture.id);
+    await build(h, "alice", fixture.id);
+    expectOk(await h.svc.chooseLanguage("alice", fixture.id, "c"));
+    expectOk(await h.svc.chooseLanguage("bob", fixture.id, "python"));
+    expect(expectOk(await h.svc.startModuleSession("alice", fixture.id))).toHaveProperty("preparingJobId");
+
+    const tags = ["python", "c", "neutral"] as const;
+    const replies = tags.map((tag, bank) => {
+      const questions = Array.from({ length: 4 }, (_, i) => {
+        const value = String(bank * 10 + i + 1);
+        const run_code = tag === "c"
+          ? `#include <stdio.h>
+int main(void) { printf("%d", ${value}); return 0; }`
+          : `print(${value})`;
+        outputByProgram.set(run_code, value);
+        const shown = tag === "neutral" ? `SET result TO ${value}` : run_code;
+        return keyed(`What value does this ${tag} program produce?\n${shown}`, value, {
+          run_code, run_language: tag === "c" ? "c" : "python", is_transfer: i === 3,
+        });
+      });
+      return { out: agentOutput({ questions }) };
+    });
+    h.fake.script("examiner", ...replies);
+    expect(await h.tick()).toMatchObject({ ran: 1, failed: 0 });
+    const map = await getModuleCurriculum(h.db, fixture.id);
+    if (map === null) throw new Error("expected a module map");
+    const stored = await loadCurriculum(h.db, map.slug);
+    expect(stored?.questions.map((q) => q.language_tag).sort()).toEqual(tags.flatMap((tag) => Array.from({ length: 4 }, () => tag)).sort());
+    expect(h.fake.callsFor("examiner")).toHaveLength(3);
+
+    for (const [userId, tag] of [["alice", "c"], ["bob", "python"]] as const) {
+      const started = expectOk(await h.svc.startModuleSession(userId, fixture.id));
+      if (!("sessionId" in started)) throw new Error("expected a study session");
+      let view = expectOk(await h.learning.getView(userId, started.sessionId));
+      expect(view.kind).toBe("diagnostic_question");
+      while (view.kind === "diagnostic_question") {
+        const questionId = view.question.id;
+        const questionTag = stored?.questions.find((q) => q.id === questionId)?.language_tag;
+        expect(questionTag === tag || questionTag === "neutral").toBe(true);
+        view = expectOk(await h.learning.submitAnswer(userId, started.sessionId, {
+          questionId: view.question.id, response: "", dontKnow: true, selfReportedConfidence: "low",
+        }));
+      }
+    }
   });
 
   test("advancing from a mastery summary offers a weak prerequisite of the new concept", async () => {
