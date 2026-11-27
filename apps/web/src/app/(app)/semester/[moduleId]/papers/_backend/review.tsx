@@ -88,20 +88,67 @@ export function RetryButton({ moduleId, paperId }: { moduleId: string; paperId: 
   );
 }
 
-/** Status filters for the confirmed question list, using only statuses returned for this paper. */
-export function PaperQuestions({ moduleId, paperId, concepts, items, counts }: { moduleId: string; paperId: string; concepts: { id: string; name: string }[]; items: ReviewItem[]; counts: { verified: number; proposed: number; unkeyed: number; disputed: number } | null }) {
-  const [filter, setFilter] = useState<string>("all");
-  const labels = counts === null ? [] : [["verified", "Verified", counts.verified], ["proposed", "Proposed", counts.proposed], ["unkeyed", "No answer", counts.unkeyed], ["disputed", "Disputed", counts.disputed]] as const;
-  const filtered = filter === "all" || counts === null ? items : items.filter((item) => (item.keyStatus ?? "unkeyed") === filter);
-  return <div className="paper-question-list">
-    {counts !== null && <div className="paper-status-filters" role="group" aria-label="Filter questions by answer status">
-      {labels.map(([value, label, count]) => <button key={value} type="button" className={`paper-filter paper-filter-${value}`} aria-pressed={filter === value} onClick={() => { setFilter(filter === value ? "all" : value); }}><span>{count}</span><small>{label}</small></button>)}
-    </div>}
-    {filtered.length === 0 ? <p className="paper-empty" role="status">No questions with this answer status.</p> : <ol className="plain paper-items" id="paper-items" data-testid="paper-items">{filtered.map((item, index) => {
-      const next = filtered[index + 1];
-      return <ReviewItemCard key={item.questionId} moduleId={moduleId} paperId={paperId} item={item} concepts={concepts} nextId={!item.confirmed && next !== undefined && !next.confirmed ? next.questionId : null} />;
-    })}</ol>}
-  </div>;
+const STATUS_FILTERS = [
+  ["verified", "Verified"],
+  ["proposed", "Proposed"],
+  ["unkeyed", "No answer"],
+  ["disputed", "Disputed"],
+] as const;
+type PaperStatus = (typeof STATUS_FILTERS)[number][0];
+
+export function PaperQuestions({
+  moduleId, paperId, concepts, items, counts,
+}: {
+  moduleId: string;
+  paperId: string;
+  concepts: { id: string; name: string }[];
+  items: ReviewItem[];
+  counts: Record<PaperStatus, number> | null;
+}) {
+  const [filter, setFilter] = useState<PaperStatus | null>(null);
+  const shown = filter === null || counts === null
+    ? items
+    : items.filter((item) => (item.keyStatus ?? "unkeyed") === filter);
+
+  return (
+    <div className="paper-question-list">
+      {counts !== null && (
+        <div className="paper-status-filters" role="group" aria-label="Filter questions by answer status">
+          {STATUS_FILTERS.map(([status, label]) => (
+            <button
+              key={status}
+              type="button"
+              className={`paper-filter paper-filter-${status}`}
+              aria-pressed={filter === status}
+              onClick={() => { setFilter(filter === status ? null : status); }}
+            >
+              <span>{counts[status]}</span>
+              <small>{label}</small>
+            </button>
+          ))}
+        </div>
+      )}
+      {shown.length === 0 ? (
+        <p role="status">{filter === null ? "There are no questions on this paper yet." : "No questions with this answer status."}</p>
+      ) : (
+        <ol className="plain paper-items" id="paper-items" data-testid="paper-items">
+          {shown.map((item, index) => {
+            const next = shown[index + 1];
+            return (
+              <ReviewItemCard
+                key={item.questionId}
+                moduleId={moduleId}
+                paperId={paperId}
+                item={item}
+                concepts={concepts}
+                nextId={!item.confirmed && next !== undefined && !next.confirmed ? next.questionId : null}
+              />
+            );
+          })}
+        </ol>
+      )}
+    </div>
+  );
 }
 
 export function ConfirmPaperButton({ moduleId, paperId, disabledReason }: { moduleId: string; paperId: string; disabledReason: string | null }) {

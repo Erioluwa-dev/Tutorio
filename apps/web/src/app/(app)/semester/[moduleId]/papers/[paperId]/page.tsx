@@ -7,7 +7,7 @@ import { AutoRefresh, ConfirmPaperButton, PaperQuestions, RetryButton } from "..
 
 export const dynamic = "force-dynamic";
 
-/** One past paper: while it is read, then "Check the split" (review), then the confirmed questions.  */
+/** One past paper: while it is read, then "Check the split" (review), then the confirmed questions. */
 export default async function PaperPage({ params }: { params: Promise<{ moduleId: string; paperId: string }> }) {
   const { moduleId, paperId } = await params;
   const session = await getAuth().api.getSession({ headers: await headers() });
@@ -22,29 +22,48 @@ export default async function PaperPage({ params }: { params: Promise<{ moduleId
 
   return (
     <div className="module-page paper-page">
-      <header className="paper-header"><BackButton href={`/semester/${moduleId}`} label="Back to the course" /><span>Past papers</span>{paper.status === "review" && <a className="btn btn-secondary btn-sm" href="#paper-items">Check the split</a>}</header>
-      <section className="paper-main">
-      <div className="paper-title"><h1>{title}</h1>
-      {paper.status === "confirmed" && <p>{paper.itemCount} questions found. Only verified answers count toward mastery.</p>}
-      {paper.status === "review" && <p>{paper.items.length} questions found. Fix anything that looks wrong, then confirm. Nothing is practised or checked until you confirm.</p>}</div>
-      <AutoRefresh active={reading} />
-      {paper.status === "awaiting_map" && <p role="status">This paper will be read as soon as the course map is built.</p>}
-      {paper.status === "extracting" && <p role="status">We&apos;re reading this paper. This takes a minute or two.</p>}
-      {paper.status === "failed" && (
-        <>
-          <p role="alert" className="error">
-            {paper.message}
-          </p>
-          <RetryButton moduleId={moduleId} paperId={paperId} />
-        </>
-      )}
-      <a className="btn btn-secondary paper-file" href={`/semester/${moduleId}/${paper.uploadId}/file`}>Open the original file</a>
-      {(paper.status === "confirmed" || paper.status === "review") && <PaperQuestions moduleId={moduleId} paperId={paperId} concepts={paper.concepts} items={items} counts={paper.status === "confirmed" ? paper.counts : null} />}
-      {paper.status === "review" && (
-        <ConfirmPaperButton moduleId={moduleId} paperId={paperId} disabledReason={untagged > 0 ? `${String(untagged)} question${untagged === 1 ? "" : "s"} still need a topic.` : null} />
-      )}
-      </section>
+      <header className="paper-header">
+        <BackButton href={`/semester/${moduleId}`} label="Back to the course" />
+        <span>Past papers</span>
+        {paper.status === "review" && items.length > 0 && (
+          <a className="btn btn-secondary btn-sm" href="#paper-items">Check the split</a>
+        )}
+      </header>
+      <div className="paper-main">
+        <div className="paper-title">
+          <h1>{title}</h1>
+          {paper.status === "confirmed" && <p>{paper.itemCount} questions found. Only verified answers count toward mastery.</p>}
+          {paper.status === "review" && (
+            <p>We found {paper.items.length} questions. Review the split and correct any issues before confirming.</p>
+          )}
+        </div>
+        <AutoRefresh active={reading} />
+        {paper.status === "awaiting_map" && <p role="status">This paper will be read as soon as the course map is built.</p>}
+        {paper.status === "extracting" && <p role="status">We&apos;re reading this paper. This takes a minute or two.</p>}
+        {paper.status === "failed" && (
+          <>
+            <p role="alert" className="error">{paper.message}</p>
+            <RetryButton moduleId={moduleId} paperId={paperId} />
+          </>
+        )}
+        <a className="btn btn-secondary paper-file" href={`/semester/${moduleId}/${paper.uploadId}/file`}>Open the original file</a>
+        {(paper.status === "confirmed" || paper.status === "review") && (
+          <PaperQuestions
+            moduleId={moduleId}
+            paperId={paperId}
+            concepts={paper.concepts}
+            items={items}
+            counts={paper.status === "confirmed" ? paper.counts : null}
+          />
+        )}
+        {paper.status === "review" && (
+          <ConfirmPaperButton
+            moduleId={moduleId}
+            paperId={paperId}
+            disabledReason={untagged > 0 ? `${String(untagged)} question${untagged === 1 ? "" : "s"} still need a topic.` : null}
+          />
+        )}
+      </div>
     </div>
   );
 }
-
