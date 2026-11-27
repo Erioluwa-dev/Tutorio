@@ -511,7 +511,7 @@ function toDraft(q: ExaminerOutput["result"]["questions"][number], misKeys: Read
     kind: q.kind,
     prompt: q.prompt.trim(),
     options: q.kind === "multiple_choice" ? q.options.map((o) => ({ id: o.id.trim().toLowerCase(), text: o.text.trim() })) : [],
-    answer: q.kind === "multiple_choice" ? q.answer.trim().toLowerCase() : q.answer.trim(),
+    answer: q.kind === "multiple_choice" ? q.answer.trim().toLowerCase() : q.run_language === "sql" ? q.answer : q.answer.trim(),
     rubric:
       q.kind === "free_text"
         ? {
@@ -546,6 +546,7 @@ function asQuestion(d: QuestionDraft): Question {
     difficulty: d.difficulty,
     answer_type: d.kind,
     prompt: d.prompt,
+    ...(d.run_language === "sql" && { language: "sql" as const }),
     ...(d.kind === "multiple_choice" && { options: d.options }),
     ...(d.kind !== "free_text" && { expected_answer: d.answer }),
     ...(d.rubric !== null && { rubric: d.rubric }),
@@ -564,8 +565,8 @@ const runLanguage = (d: QuestionDraft): CodeLanguage => d.run_language ?? "pytho
 /** Whether the runner can run this language at all; a runner that does not say is taken to run Python only. */
 const canRun = (runner: CodeRunner | null, language: CodeLanguage): boolean => runner !== null && (runner.supports?.(language) ?? language === "python");
 
-/** The program to run for a draft: bare Python source (the original form), or a C program with no input. */
-const programOf = (d: QuestionDraft): Program => (runLanguage(d) === "python" ? d.run_code : { language: "c", source: d.run_code });
+/** The program to run for a draft: bare Python source (the original form), or an explicitly routed language. */
+const programOf = (d: QuestionDraft): Program => runLanguage(d) === "python" ? d.run_code : { language: runLanguage(d), source: d.run_code };
 
 interface RunOutcome {
   /** Drafts whose key is exactly what their program prints. */
@@ -576,15 +577,16 @@ interface RunOutcome {
   unsafe: QuestionDraft[];
 }
 
-/** A Python program that imports mpmath (statistics) needs the sandbox's wheels loaded; the rest run without them. */
-const usesMpmath = (d: QuestionDraft): boolean => runLanguage(d) === "python" && /^\s*(import|from)\s+(mpmath|sympy)\b/m.test(d.run_code);
+/** Programs needing an installed wheel must load wheels in the shared Pyodide runner. */
+const needsWheels = (d: QuestionDraft): boolean => runLanguage(d) === "sql" || (runLanguage(d) === "python" && /^\s*(import|from)\s+(mpmath|sympy)\b/m.test(d.run_code));
 
 async function runPrograms(runner: CodeRunner, drafts: readonly QuestionDraft[]): Promise<RunResult[]> {
   const results: (RunResult | undefined)[] = [];
   for (const wheels of [false, true]) {
-    const group = drafts.flatMap((d, i) => (usesMpmath(d) === wheels ? [i] : []));
+    const group = drafts.flatMap((d, i) => (needsWheels(d) === wheels ? [i] : []));
     if (group.length === 0) continue;
-    const ran = await runner.run(group.map((i) => programOf(drafts[i] as QuestionDraft)), wheels ? { sympy: true } : undefined);
+    const groupDrafts = group.map((i) => drafts[i] as QuestionDraft);
+    const ran = await runner.run(groupDrafts.map(programOf), wheels ? { sympy: groupDrafts.some((d) => runLanguage(d) === "python"), sqlite: groupDrafts.some((d) => runLanguage(d) === "sql") } : undefined);
     group.forEach((i, k) => {
       results[i] = ran[k];
     });

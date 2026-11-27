@@ -34,6 +34,8 @@
     "@yowasp/clang": "21.1.4-3",
     "fflate": "^0.8.3",
     "pyodide": "0.29.4",
+    "@jitl/quickjs-wasmfile-release-sync": "0.32.0",
+    "quickjs-emscripten-core": "0.32.0",
     "unpdf": "^2.1.0",
     "zod": "^4"
   },

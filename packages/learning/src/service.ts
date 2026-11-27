@@ -240,9 +240,9 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     // (E-006, D-14). Merged per request, never into the shared cache, so other students' private items never appear.
     const curriculum = await withVisiblePastQuestions(userId, shared);
     const mod = await moduleOfCourse(db, userId, stored.courseId);
-    const languages = mod === null ? [] : await listModuleLanguages(db, mod.id);
+    const languages = mod === null ? [] : (await listModuleLanguages(db, mod.id)).filter((language): language is "python" | "c" => language === "python" || language === "c");
     const choice = mod === null ? null : await getModuleLanguageChoice(db, userId, mod.id);
-    const selectionLanguage = languages.length > 1 && choice !== null && languages.includes(choice) ? choice : undefined;
+    const selectionLanguage = languages.length > 1 && (choice === "python" || choice === "c") && languages.includes(choice) ? choice : undefined;
     return ok({ userId, stored, ext: readExt(stored.state), curriculum, retiredTemplateIds: new Set(await listExcludedIds(db)), selectionLanguage });
   }
 
@@ -515,12 +515,12 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     const course = await getCourse(db, userId, input.courseId);
     if (course === null) return fail("not_found", "course not found");
     const moduleRow = await moduleOfCourse(db, userId, input.courseId);
-    const offeredLanguages = moduleRow === null ? [] : await listModuleLanguages(db, moduleRow.id);
+    const offeredLanguages = moduleRow === null ? [] : (await listModuleLanguages(db, moduleRow.id)).filter((language): language is "python" | "c" => language === "python" || language === "c");
     const savedLanguage = moduleRow === null ? null : await getModuleLanguageChoice(db, userId, moduleRow.id);
-    if (offeredLanguages.length > 1 && (savedLanguage === null || !offeredLanguages.includes(savedLanguage))) {
+    if (offeredLanguages.length > 1 && (savedLanguage !== "python" && savedLanguage !== "c" || !offeredLanguages.includes(savedLanguage))) {
       return fail("invalid_input", "Choose your programming language before starting this course.");
     }
-    const selectionLanguage = offeredLanguages.length > 1 ? savedLanguage ?? undefined : undefined;
+    const selectionLanguage = offeredLanguages.length > 1 && (savedLanguage === "python" || savedLanguage === "c") ? savedLanguage : undefined;
     const curriculum = await env.curriculum(course.curriculumSlug);
     if (curriculum === null) return fail("curriculum_not_found", "curriculum not found");
     const mastery = await masteryMap(db, userId);
@@ -560,12 +560,12 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     const course = await getCourse(db, userId, input.courseId);
     if (course === null) return fail("not_found", "course not found");
     const moduleRow = await moduleOfCourse(db, userId, input.courseId);
-    const offeredLanguages = moduleRow === null ? [] : await listModuleLanguages(db, moduleRow.id);
+    const offeredLanguages = moduleRow === null ? [] : (await listModuleLanguages(db, moduleRow.id)).filter((language): language is "python" | "c" => language === "python" || language === "c");
     const savedLanguage = moduleRow === null ? null : await getModuleLanguageChoice(db, userId, moduleRow.id);
-    if (offeredLanguages.length > 1 && (savedLanguage === null || !offeredLanguages.includes(savedLanguage))) {
+    if (offeredLanguages.length > 1 && (savedLanguage !== "python" && savedLanguage !== "c" || !offeredLanguages.includes(savedLanguage))) {
       return fail("invalid_input", "Choose your programming language before starting this course.");
     }
-    const language = offeredLanguages.length > 1 ? savedLanguage ?? undefined : undefined;
+    const language = offeredLanguages.length > 1 && (savedLanguage === "python" || savedLanguage === "c") ? savedLanguage : undefined;
     const curriculum = await env.curriculum(course.curriculumSlug);
     if (curriculum === null) return fail("curriculum_not_found", "curriculum not found");
     const open = (await listSessions(db, userId)).find(
@@ -648,7 +648,6 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
       return fail("wrong_question", "that is not the current question");
     }
     const dontKnow = input.dontKnow === true;
-    const response = dontKnow ? DONT_KNOW_RESPONSE : input.response;
     if (!dontKnow && (input.response.trim() === "" || input.response.length > MAX_RESPONSE_CHARS)) {
       return fail("invalid_input", "response must be between 1 and 4000 characters");
     }
@@ -668,6 +667,8 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
       ...(liveKey.rubric !== null && { rubric: liveKey.rubric }),
       ...(liveKey.status !== null && { key_status: liveKey.status }),
     };
+    const preservesTable = q.answer_type === "exact_value" && q.language === "sql";
+    const response = dontKnow ? DONT_KNOW_RESPONSE : preservesTable ? input.response : input.response.trim();
     const keyWithheld = liveKey !== null && liveKey.status !== null && liveKey.status !== "verified";
     if (q.expected_answer !== cached.expected_answer || JSON.stringify(q.rubric) !== JSON.stringify(cached.rubric) || q.key_status !== cached.key_status) {
       // Refresh later views in this process. Submit uses the live fields even across independent processes.

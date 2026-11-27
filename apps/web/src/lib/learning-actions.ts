@@ -156,7 +156,7 @@ const answerSchema = z.union([
     .transform((v) => ({ questionId: v.questionId, response: "", selfReportedConfidence: "low" as const, dontKnow: true })),
   z.object({
     questionId: id,
-    response: z.string().trim().min(1).max(4000),
+    response: z.string().max(4000).refine((value) => value.trim() !== ""),
     selfReportedConfidence: confidence,
     // Optional working, one step per line (T-010); the service caps lines and length again.
     working: z.string().max(5000).optional(),

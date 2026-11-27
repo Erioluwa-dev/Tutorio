@@ -113,6 +113,14 @@ describe("flows", () => {
     expect(calls[0]?.args[1]).toEqual({ questionId: "q1", response: "", selfReportedConfidence: "low", dontKnow: true });
   });
 
+  test("preserves an empty last column in a submitted answer table", async () => {
+    const calls: Call[] = [];
+    const response = "id\tname\r\n1\t";
+    const answer = { questionId: "q1", response, selfReportedConfidence: "low" };
+    expect((await submitAnswerFlow(fakeService(calls), "u1", "s1", answer)).ok).toBe(true);
+    expect(calls[0]?.args[1]).toEqual(answer);
+  });
+
   test("a client-supplied userId is ignored", async () => {
     const calls: Call[] = [];
     const out = await submitAnswerFlow(fakeService(calls), "u-session", "s1", {

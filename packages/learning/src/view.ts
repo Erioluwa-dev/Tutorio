@@ -61,6 +61,7 @@ export function toQuestionView(q: Question, hints: { level: number; text: string
     maxHintLevel,
     acceptsWorking: acceptsWorking(q),
     ...(q.answer_type === "code" && { codeLanguage: q.language ?? "python" }),
+    ...(q.answer_type === "exact_value" && q.language === "sql" && { sqlOutput: true }),
   };
 }
 

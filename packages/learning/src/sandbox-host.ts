@@ -19,11 +19,18 @@ export function findNode(): string | null {
 
 /** The file a bare package name resolves to (its entry point), or null when it is not installed. */
 export function packageEntry(name: string): string | null {
-  for (const base of [import.meta.url, pathToFileURL(join(/* turbopackIgnore: true */ process.cwd(), "package.json")).href]) {
+  const cwdBase = pathToFileURL(join(/* turbopackIgnore: true */ process.cwd(), "package.json")).href;
+  for (const base of [import.meta.url, cwdBase]) {
+    const resolve = createRequire(base).resolve;
     try {
-      return createRequire(base).resolve(name);
+      return resolve(name);
     } catch {
-      // Not resolvable from this base; try the next one.
+      // Bundled server code resolves workspace-only runtime packages from the learning manifest.
+      try {
+        return createRequire(resolve("@tutorio/learning/package.json")).resolve(name);
+      } catch {
+        // Not resolvable from this base; try the next one.
+      }
     }
   }
   return null;

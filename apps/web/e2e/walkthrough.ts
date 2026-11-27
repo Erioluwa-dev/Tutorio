@@ -208,7 +208,7 @@ export async function walkthrough(browser: Browser, base: string, outDir: string
         if (questionId === "") throw new Error("The diagnostic question has no question ID");
         await answer("wrong", "Guessing");
         await page.waitForFunction((previous) => {
-          const stage = document.querySelector(".session-top .stage-pill")?.textContent?.toLowerCase();
+          const stage = document.querySelector(".session-top .stage-pill")?.textContent.toLowerCase();
           const current = document.querySelector<HTMLInputElement>('.question-box + form input[name="questionId"]')?.value;
           return stage !== undefined && (!stage.includes("checking") || (current !== undefined && current !== previous));
         }, questionId, { timeout: 120_000 });

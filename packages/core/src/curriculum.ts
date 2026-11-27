@@ -6,8 +6,8 @@ export const AnswerTypeSchema = z.enum(["multiple_choice", "exact_value", "free_
 /** `code`: the student writes a program (in the question's `language`); its printed output is compared with `expected_answer`. */
 export type AnswerType = z.infer<typeof AnswerTypeSchema>;
 
-/** Languages the sandbox can run (E-018). Python is the default wherever a language is not stated. */
-export const CodeLanguageSchema = z.enum(["python", "c"]);
+/** Languages the sandbox can run. Python is the default wherever a language is not stated. */
+export const CodeLanguageSchema = z.enum(["python", "c", "sql", "javascript"]);
 export type CodeLanguage = z.infer<typeof CodeLanguageSchema>;
 export const DEFAULT_CODE_LANGUAGE: CodeLanguage = "python";
 
