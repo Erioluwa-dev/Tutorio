@@ -89,7 +89,7 @@ pub(crate) fn spawn(
     launch: Launch,
     events: UnboundedSender<AgentEvent>,
 ) -> Result<Handle, ContractError> {
-    let mut cmd = Command::new(&launch.program);
+    let mut cmd = Command::new(contracts::exe::program_path(&launch.program));
     cmd.args(&launch.args)
         .current_dir(&launch.cwd)
         .stdin(Stdio::piped())

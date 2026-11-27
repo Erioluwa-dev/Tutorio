@@ -6,7 +6,6 @@ pub mod config;
 mod stream;
 
 use std::io::{BufRead, BufReader, Read, Write};
-use std::path::Path;
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, channel};
@@ -174,11 +173,7 @@ pub fn is_available() -> bool {
 }
 
 fn which(name: &str) -> bool {
-    if name.contains('/') {
-        return Path::new(name).is_file();
-    }
-    std::env::var_os("PATH")
-        .is_some_and(|p| std::env::split_paths(&p).any(|d| d.join(name).is_file()))
+    contracts::exe::find_program(name).is_some()
 }
 
 impl AgentDriver for ClaudeDriver {
@@ -209,7 +204,7 @@ impl AgentDriver for ClaudeDriver {
             self.resume.as_deref(),
             &mcp_path.to_string_lossy(),
         );
-        let mut cmd = Command::new(&program);
+        let mut cmd = Command::new(contracts::exe::program_path(&program));
         cmd.args(&args)
             .current_dir(&config.cwd)
             .stdin(Stdio::piped())
@@ -412,7 +407,7 @@ impl ClaudeSolver {
         std::fs::create_dir_all(&cwd)
             .map_err(|e| ContractError::Io(format!("could not create solver dir: {e}")))?;
         let result = (|| {
-            let mut cmd = Command::new(&program);
+            let mut cmd = Command::new(contracts::exe::program_path(&program));
             cmd.args(build_solver_args(cfg.model.as_deref()))
                 .current_dir(&cwd)
                 .stdin(Stdio::piped())

@@ -18,6 +18,10 @@ pub fn config_dir() -> PathBuf {
     if let Some(x) = std::env::var_os("XDG_CONFIG_HOME").filter(|v| !v.is_empty()) {
         return PathBuf::from(x).join("tutorio-shell");
     }
+    #[cfg(windows)]
+    if let Some(x) = std::env::var_os("APPDATA").filter(|v| !v.is_empty()) {
+        return PathBuf::from(x).join("tutorio-shell");
+    }
     let home = std::env::var_os("HOME")
         .map(PathBuf::from)
         .unwrap_or_else(std::env::temp_dir);
@@ -115,6 +119,7 @@ pub fn load() -> Result<AgentConfig, ContractError> {
 }
 
 /// The file names a key variable, so it must not be readable by other users.
+#[cfg(unix)]
 fn check_private(path: &Path) -> Result<(), ContractError> {
     use std::os::unix::fs::PermissionsExt;
     let mode = std::fs::metadata(path)
@@ -131,19 +136,30 @@ fn check_private(path: &Path) -> Result<(), ContractError> {
     Ok(())
 }
 
-/// Write the config with mode 0600.
+/// Windows has no mode bits to check. The files live under the user's profile (`%APPDATA%`,
+/// `%LOCALAPPDATA%`), whose inherited ACL already denies other non-admin users.
+#[cfg(windows)]
+fn check_private(path: &Path) -> Result<(), ContractError> {
+    std::fs::metadata(path)
+        .map(|_| ())
+        .map_err(|e| ContractError::Io(format!("{}: {e}", path.display())))
+}
+
+/// Write the config with mode 0600 (on Windows, the profile directory's ACL does that job).
 pub fn write_to(path: &Path, json: &str) -> Result<(), ContractError> {
     use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)
             .map_err(|e| ContractError::Io(format!("{}: {e}", dir.display())))?;
     }
-    let mut f = std::fs::OpenOptions::new()
-        .write(true)
-        .create(true)
-        .truncate(true)
-        .mode(0o600)
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut f = opts
         .open(path)
         .map_err(|e| ContractError::Io(format!("{}: {e}", path.display())))?;
     f.write_all(json.as_bytes())
@@ -233,6 +249,18 @@ mod tests {
         assert!(env_ops(&cfg, &[], &lookup).is_err());
     }
 
+    #[cfg(windows)]
+    #[test]
+    fn written_file_round_trips() {
+        let dir = std::env::temp_dir().join(format!("tutorio-cfg-{}", uuid::Uuid::new_v4()));
+        let p = dir.join("agent.json");
+        assert!(write_to(&p, r#"{"auth":"login"}"#).is_ok());
+        assert!(load_from(&p).is_ok());
+        assert!(load_from(&dir.join("missing.json")).is_ok());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
     #[test]
     fn written_file_is_private_and_loose_files_are_refused() {
         use std::os::unix::fs::PermissionsExt;

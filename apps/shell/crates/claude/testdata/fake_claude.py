@@ -48,7 +48,8 @@ if mcp_arg.lstrip().startswith("{"):
         fail("--mcp-config with servers must be a 0600 file, not inline JSON (tokens show in ps)")
 else:
     import stat
-    if stat.S_IMODE(os.stat(mcp_arg).st_mode) != 0o600:
+    # Windows has no mode bits; the file's privacy comes from the profile directory's ACL.
+    if os.name != "nt" and stat.S_IMODE(os.stat(mcp_arg).st_mode) != 0o600:
         fail("--mcp-config file must be mode 0600")
     with open(mcp_arg) as f:
         mcp = json.load(f)

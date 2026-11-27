@@ -12,11 +12,29 @@ use contracts::{
 };
 use tokio::sync::mpsc::{UnboundedReceiver, unbounded_channel};
 
+fn script_py() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("testdata/fake_claude.py")
+}
+
+#[cfg(unix)]
 fn script() -> String {
-    PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("testdata/fake_claude.py")
-        .to_string_lossy()
-        .into_owned()
+    script_py().to_string_lossy().into_owned()
+}
+
+/// Windows cannot run a `.py` file through its shebang, so the fake is wrapped in a `.cmd` shim,
+/// the same shape npm uses for real CLIs.
+#[cfg(windows)]
+fn script() -> String {
+    let python = contracts::exe::find_program(contracts::exe::PYTHON).expect("python on PATH");
+    let shim = std::env::temp_dir().join(format!("fake-claude-{}.cmd", uuid::Uuid::new_v4()));
+    let body = format!(
+        "@\"{}\" -u \"{}\" %*
+",
+        python.display(),
+        script_py().display()
+    );
+    std::fs::write(&shim, body).expect("write shim");
+    shim.to_string_lossy().into_owned()
 }
 
 fn config(env: Vec<(String, String)>) -> DriverConfig {

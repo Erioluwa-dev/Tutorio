@@ -9,7 +9,6 @@
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::OnceLock;
 use std::time::Duration;
 
 use contracts::{Language, SourceFile, TestRun};
@@ -49,6 +48,9 @@ impl Sandbox {
     pub fn describe(self) -> &'static str {
         match self {
             Sandbox::Bubblewrap => "ran under bubblewrap (no network, read-only system)",
+            Sandbox::None if cfg!(windows) => {
+                "ran without a sandbox (none is available on Windows); only the temp dir, timeout, cleared environment and output cap applied"
+            }
             Sandbox::None => {
                 "ran without a sandbox (bubblewrap unavailable); only the temp dir, timeout, cleared environment and output cap applied"
             }
@@ -80,7 +82,7 @@ pub enum RunError {
 /// The program each language's runner needs on PATH.
 pub fn toolchain_program(language: Language) -> &'static str {
     match language {
-        Language::Python => "python3",
+        Language::Python => contracts::exe::PYTHON,
         Language::TypeScript | Language::JavaScript => "bun",
         Language::Rust => "cargo",
         Language::Go => "go",
@@ -88,13 +90,7 @@ pub fn toolchain_program(language: Language) -> &'static str {
 }
 
 fn find_on_path(program: &str) -> Option<PathBuf> {
-    use std::os::unix::fs::PermissionsExt;
-    let path = std::env::var_os("PATH")?;
-    std::env::split_paths(&path)
-        .map(|d| d.join(program))
-        .find(|p| {
-            std::fs::metadata(p).is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
-        })
+    contracts::exe::find_program(program)
 }
 
 pub fn toolchain_available(language: Language) -> bool {
@@ -103,8 +99,14 @@ pub fn toolchain_available(language: Language) -> bool {
 
 /// bwrap is only used if a trivial sandboxed command works: some hosts ship it but forbid
 /// unprivileged user namespaces, and a broken sandbox would fail every task.
+#[cfg(windows)]
 fn bwrap_usable() -> Option<PathBuf> {
-    static USABLE: OnceLock<Option<PathBuf>> = OnceLock::new();
+    None
+}
+
+#[cfg(unix)]
+fn bwrap_usable() -> Option<PathBuf> {
+    static USABLE: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
     USABLE
         .get_or_init(|| {
             let bwrap = find_on_path("bwrap")?;
@@ -167,15 +169,48 @@ fn environment(language: Language, root: &Path, home: &Path) -> Vec<(OsString, O
         ("LANG".into(), "C.UTF-8".into()),
     ];
     let mut set = |k: &str, v: OsString| env.push((k.into(), v));
+    // Windows programs fail in odd ways without these (Python cannot seed `random`, rustc cannot
+    // find Visual Studio and falls back to whatever `link` is on PATH). They name system
+    // folders, not secrets; the profile-like ones point into the temp dir instead.
+    if cfg!(windows) {
+        for k in [
+            "SystemRoot",
+            "windir",
+            "PATHEXT",
+            "COMSPEC",
+            "NUMBER_OF_PROCESSORS",
+            "ProgramData",
+            "ProgramFiles",
+            "ProgramFiles(x86)",
+            "ProgramW6432",
+        ] {
+            if let Some(v) = std::env::var_os(k) {
+                set(k, v);
+            }
+        }
+        let tmp = root.join("tmp");
+        set("TEMP", tmp.clone().into_os_string());
+        set("TMP", tmp.into_os_string());
+        set("USERPROFILE", home.as_os_str().to_owned());
+        set(
+            "APPDATA",
+            home.join("AppData").join("Roaming").into_os_string(),
+        );
+        set(
+            "LOCALAPPDATA",
+            home.join("AppData").join("Local").into_os_string(),
+        );
+    }
     match language {
         Language::Python => set("PYTHONDONTWRITEBYTECODE", "1".into()),
         Language::TypeScript | Language::JavaScript => set("DO_NOT_TRACK", "1".into()),
         Language::Rust => {
             // The rustup proxy needs to find the installed toolchains (read-only); everything
             // cargo writes goes to the temp dir.
+            let user_home = if cfg!(windows) { "USERPROFILE" } else { "HOME" };
             let rustup = std::env::var_os("RUSTUP_HOME")
                 .map(PathBuf::from)
-                .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".rustup")));
+                .or_else(|| std::env::var_os(user_home).map(|h| PathBuf::from(h).join(".rustup")));
             if let Some(r) = rustup {
                 set("RUSTUP_HOME", r.into_os_string());
             }
@@ -211,6 +246,7 @@ async fn drain<R: tokio::io::AsyncRead + Unpin>(mut r: R) -> Vec<u8> {
     kept
 }
 
+#[cfg(unix)]
 fn kill_group(pid: Option<u32>) {
     let Some(pid) = pid.and_then(|p| i32::try_from(p).ok()) else {
         return;
@@ -220,6 +256,27 @@ fn kill_group(pid: Option<u32>) {
         nix::unistd::Pid::from_raw(pid),
         nix::sys::signal::Signal::SIGKILL,
     );
+}
+
+/// Windows has no process groups to signal; `taskkill /T` walks the tree by parent pid instead.
+/// The caller still holds the child's handle, so the pid cannot have been reused by now.
+/// Without a Job Object (which needs `unsafe`), descendants whose parent already exited are
+/// out of reach; the drain grace period bounds how long they can hold the pipes open.
+#[cfg(windows)]
+fn kill_group(pid: Option<u32>) {
+    let Some(pid) = pid else {
+        return;
+    };
+    let status = std::process::Command::new("taskkill")
+        .args(["/T", "/F", "/PID", &pid.to_string()])
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+    // A non-zero exit just means the tree was already gone.
+    if let Err(e) = status {
+        tracing::warn!("could not run taskkill for pid {pid}: {e}");
+    }
 }
 
 /// Runs the language's fixed test command over `files` in a fresh temp directory.
@@ -244,7 +301,7 @@ pub async fn run_tests(
     let root = tmp.path().to_path_buf();
     let work = root.join("work");
     let home = root.join("home");
-    for d in [&work, &home] {
+    for d in [&work, &home, &root.join("tmp")] {
         std::fs::create_dir_all(d)
             .map_err(|e| RunError::Io(format!("create {}: {e}", d.display())))?;
     }
@@ -286,9 +343,10 @@ pub async fn run_tests(
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
-        .kill_on_drop(true)
-        // Own process group, so a timeout can kill everything the tests spawned.
-        .process_group(0);
+        .kill_on_drop(true);
+    // Own process group, so a timeout can kill everything the tests spawned.
+    #[cfg(unix)]
+    cmd.process_group(0);
 
     let mut child = cmd
         .spawn()
@@ -567,7 +625,10 @@ mod tests {
 
     #[test]
     fn toolchain_programs_are_fixed() {
-        assert_eq!(toolchain_program(Language::Python), "python3");
+        assert_eq!(
+            toolchain_program(Language::Python),
+            if cfg!(windows) { "python" } else { "python3" }
+        );
         assert_eq!(toolchain_program(Language::TypeScript), "bun");
         assert_eq!(toolchain_program(Language::JavaScript), "bun");
         assert_eq!(toolchain_program(Language::Rust), "cargo");

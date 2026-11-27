@@ -437,7 +437,7 @@ async fn runs_with_a_cleared_environment() {
     }
     let files = vec![f(
         "test_env.py",
-        "import os, unittest\nclass T(unittest.TestCase):\n    def test_env(self):\n        allowed = {'PATH', 'HOME', 'LANG', 'PYTHONDONTWRITEBYTECODE', 'LC_CTYPE', 'PWD'}\n        extra = set(os.environ) - allowed\n        self.assertEqual(extra, set())\n        self.assertTrue(os.environ['HOME'].endswith('/home'))\n        self.assertTrue(os.getcwd().endswith('/work'))\n",
+        "import os, unittest\nclass T(unittest.TestCase):\n    def test_env(self):\n        allowed = {'PATH', 'HOME', 'LANG', 'PYTHONDONTWRITEBYTECODE', 'LC_CTYPE', 'PWD'}\n        if os.name == 'nt':\n            allowed = {k.upper() for k in allowed} | {'SYSTEMROOT', 'WINDIR', 'PATHEXT', 'COMSPEC', 'NUMBER_OF_PROCESSORS', 'PROGRAMDATA', 'PROGRAMFILES', 'PROGRAMFILES(X86)', 'PROGRAMW6432', 'TEMP', 'TMP', 'USERPROFILE', 'APPDATA', 'LOCALAPPDATA'}\n        extra = set(os.environ) - allowed\n        self.assertEqual(extra, set())\n        self.assertEqual(os.path.basename(os.environ['HOME']), 'home')\n        self.assertEqual(os.path.basename(os.getcwd()), 'work')\n",
     )];
     let out = run_tests(Language::Python, &files, &tight(20))
         .await
@@ -459,7 +459,7 @@ async fn timeout_kills_the_whole_process_group() {
     // group kill the runner would wait for the pipes to close for the full 60 seconds.
     let files = vec![f(
         "test_hang.py",
-        "import subprocess, time, unittest\nclass T(unittest.TestCase):\n    def test_hang(self):\n        subprocess.Popen(['sleep', '60'])\n        time.sleep(60)\n",
+        "import subprocess, sys, time, unittest\nclass T(unittest.TestCase):\n    def test_hang(self):\n        subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(60)'])\n        time.sleep(60)\n",
     )];
     let started = std::time::Instant::now();
     let out = run_tests(Language::Python, &files, &tight(1))

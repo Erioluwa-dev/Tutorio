@@ -443,12 +443,15 @@ async fn full_flow_outline_lesson_exercise_submit_grade() {
     // The agent can read the learner's work and the hidden test result, nothing else.
     let secret = h.dir.path().join("outside-secret.txt");
     std::fs::write(&secret, "do not leak").expect("secret");
+    // Creating symlinks on Windows needs Developer Mode or admin rights.
+    #[cfg(unix)]
     std::os::unix::fs::symlink(&secret, workspace.join("link.txt")).expect("symlink");
     let read = h.ok("read_workspace", json!({"exercise_id": ex_id})).await;
     let files = read["files"].as_array().expect("files");
     assert_eq!(files.len(), 1);
     assert_eq!(files[0]["path"], "add.py");
     assert!(!read.to_string().contains("do not leak"));
+    #[cfg(unix)]
     assert!(read["notes"].to_string().contains("symlink"));
     assert!(
         read["pending_submission"]["tests"]["failed"]
@@ -456,6 +459,7 @@ async fn full_flow_outline_lesson_exercise_submit_grade() {
             .expect("failed")
             > 0
     );
+    #[cfg(unix)]
     std::fs::remove_file(workspace.join("link.txt")).expect("rm link");
 
     // Failing tests are Incorrect whatever the agent says.

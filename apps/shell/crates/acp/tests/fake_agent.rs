@@ -22,7 +22,7 @@ fn script() -> String {
 fn config(env: Vec<(String, String)>) -> DriverConfig {
     DriverConfig {
         kind: AgentKind::Codex,
-        program: Some("python3".into()),
+        program: Some(contracts::exe::PYTHON.into()),
         args: vec!["-u".into(), script()],
         model: None,
         system_prompt: "BE A TUTOR".into(),
@@ -195,8 +195,8 @@ async fn missing_program_is_a_clear_error() {
 
 #[tokio::test]
 async fn solver_collects_text_with_no_mcp_and_denies_permissions() {
-    let solver =
-        AcpSolver::new(AgentKind::Codex).with_command("python3", vec!["-u".into(), script()]);
+    let solver = AcpSolver::new(AgentKind::Codex)
+        .with_command(contracts::exe::PYTHON, vec!["-u".into(), script()]);
     let out = solver
         .solve(SolveRequest {
             prompt: "hello mcpinfo tool".into(),
@@ -212,8 +212,8 @@ async fn solver_collects_text_with_no_mcp_and_denies_permissions() {
 
 #[tokio::test]
 async fn solver_times_out() {
-    let solver =
-        AcpSolver::new(AgentKind::Codex).with_command("python3", vec!["-u".into(), script()]);
+    let solver = AcpSolver::new(AgentKind::Codex)
+        .with_command(contracts::exe::PYTHON, vec!["-u".into(), script()]);
     let err = solver
         .solve(SolveRequest {
             prompt: "wait".into(),

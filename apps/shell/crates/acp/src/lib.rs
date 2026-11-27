@@ -9,7 +9,7 @@
 mod proto;
 mod session;
 
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::time::Duration;
 
 use contracts::{
@@ -23,13 +23,7 @@ pub use proto::{PermissionPolicy, auth_message, is_auth_error, permission_result
 
 /// Find `name` on PATH (or accept it when it already contains a separator).
 pub fn which(name: &str) -> Option<PathBuf> {
-    if name.contains('/') {
-        return Path::new(name).is_file().then(|| PathBuf::from(name));
-    }
-    let path = std::env::var_os("PATH")?;
-    std::env::split_paths(&path)
-        .map(|d| d.join(name))
-        .find(|p| p.is_file())
+    contracts::exe::find_program(name)
 }
 
 /// The command that starts an ACP agent of this kind, or `None` for kinds that are not ACP.

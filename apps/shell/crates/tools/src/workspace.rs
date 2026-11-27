@@ -155,6 +155,8 @@ mod tests {
         assert!(!dir.path().join("evil").exists());
     }
 
+    // Creating symlinks on Windows needs Developer Mode or admin rights.
+    #[cfg(unix)]
     #[test]
     fn symlinks_are_not_followed_and_junk_dirs_are_skipped() {
         let dir = tempfile::tempdir().expect("tmp");

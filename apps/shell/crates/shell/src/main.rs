@@ -52,16 +52,20 @@ fn open_editor(term: &mut tui::Term, paused: &AtomicBool, workspace: &std::path:
         .unwrap_or_default();
     let mut parts = spec.split_whitespace();
     let Some(program) = parts.next() else {
-        return Msg::EditorClosed(Err(
-            "Set $EDITOR (for example `export EDITOR=vim`) to edit exercises.".into(),
-        ));
+        let hint = if cfg!(windows) {
+            "Set $env:EDITOR (for example `$env:EDITOR = \"code --wait\"`) to edit exercises."
+        } else {
+            "Set $EDITOR (for example `export EDITOR=vim`) to edit exercises."
+        };
+        return Msg::EditorClosed(Err(hint.into()));
     };
     paused.store(true, Ordering::SeqCst);
     // Let the input thread finish a poll in flight before the editor starts reading keys.
     std::thread::sleep(Duration::from_millis(120));
     let result = (|| -> Result<(), String> {
         tui::leave().map_err(|e| format!("could not leave the terminal: {e}"))?;
-        let status = Command::new(program)
+        // Resolved first so `.cmd` editors such as VS Code's `code` work on Windows.
+        let status = Command::new(contracts::exe::program_path(program))
             .args(parts)
             .arg(".")
             .current_dir(workspace)
