@@ -4,7 +4,6 @@ import { PapersSection } from "../papers/_backend/papers-section";
 import { ModuleMapSection } from "./map-section";
 import { MarkSchemeLinkSection } from "./mark-scheme-link";
 import { AssignmentsSection } from "./assignments-section";
-import { MostTestedSection } from "./most-tested";
 
 /** A backend-owned section of the course page. Each task adds one entry (docs/14, rule 4). */
 export interface ModuleSection {
@@ -27,5 +26,4 @@ export const moduleSections: ModuleSection[] = [
   { id: "module-notes", render: (moduleId, userId) => <ModuleNotesSection moduleId={moduleId} userId={userId} /> },
   { id: "mark-schemes", render: (moduleId, userId) => <MarkSchemeLinkSection moduleId={moduleId} userId={userId} /> },
   { id: "assignments", render: (moduleId, userId) => <AssignmentsSection moduleId={moduleId} userId={userId} /> },
-  { id: "most-tested", render: (moduleId, userId) => <MostTestedSection moduleId={moduleId} userId={userId} /> },
 ];

@@ -10,6 +10,7 @@ import { MaterialItem } from "../../_components/material-item";
 import { BackButton, Icon } from "../../_components/row-icons";
 import { EnrolToggleForm } from "../../_components/semester-forms";
 import { moduleSections } from "./_backend/sections";
+import { MostTestedSection } from "./_backend/most-tested";
 import { deleteModuleMaterialAction, uploadModuleMaterialAction } from "./actions";
 import { renderModuleSections } from "./module-sections";
 import "./module.css";
@@ -58,6 +59,8 @@ export default async function ModuleMaterialsPage({ params }: { params: Promise<
           <EnrolToggleForm moduleId={moduleId} code={mod.code} enrolled={false} toggle={false} />
         </section>
       )}
+
+      <MostTestedSection moduleId={moduleId} userId={session.user.id} />
 
       <section aria-labelledby="topics-heading">
         <h2 id="topics-heading">
