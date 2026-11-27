@@ -511,7 +511,7 @@ function toDraft(q: ExaminerOutput["result"]["questions"][number], misKeys: Read
     kind: q.kind,
     prompt: q.prompt.trim(),
     options: q.kind === "multiple_choice" ? q.options.map((o) => ({ id: o.id.trim().toLowerCase(), text: o.text.trim() })) : [],
-    answer: q.kind === "multiple_choice" ? q.answer.trim().toLowerCase() : q.answer.trim(),
+    answer: q.kind === "multiple_choice" ? q.answer.trim().toLowerCase() : q.run_language === "sql" ? q.answer : q.answer.trim(),
     rubric:
       q.kind === "free_text"
         ? {
@@ -548,7 +548,7 @@ function asQuestion(d: QuestionDraft): Question {
     prompt: d.prompt,
     ...(d.run_language === "sql" && { language: "sql" as const }),
     ...(d.kind === "multiple_choice" && { options: d.options }),
-    ...(d.kind !== "free_text" && { expected_answer: d.run_language === "sql" ? d.answer.replace(/\r\n/g, "\n").replace(/\n$/, "") : d.answer }),
+    ...(d.kind !== "free_text" && { expected_answer: d.answer }),
     ...(d.rubric !== null && { rubric: d.rubric }),
     is_transfer: d.is_transfer,
     source: "generated",

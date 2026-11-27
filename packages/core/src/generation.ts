@@ -231,7 +231,7 @@ export function questionFromDraft(
     answer_type: d.kind,
     prompt: d.prompt,
     ...(d.kind === "multiple_choice" && { options: d.options }),
-    ...(d.kind !== "free_text" && { expected_answer: d.run_language === "sql" ? d.answer.replace(/\r\n/g, "\n").replace(/\n$/, "") : d.answer.trim() }),
+    ...(d.kind !== "free_text" && { expected_answer: d.run_language === "sql" ? d.answer : d.answer.trim() }),
     ...(d.run_language === "sql" && { language: "sql" as const }),
     ...(rubric !== undefined && { rubric }),
     authored_hints: d.hints,

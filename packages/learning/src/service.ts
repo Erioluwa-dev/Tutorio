@@ -648,7 +648,6 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
       return fail("wrong_question", "that is not the current question");
     }
     const dontKnow = input.dontKnow === true;
-    const response = dontKnow ? DONT_KNOW_RESPONSE : input.response;
     if (!dontKnow && (input.response.trim() === "" || input.response.length > MAX_RESPONSE_CHARS)) {
       return fail("invalid_input", "response must be between 1 and 4000 characters");
     }
@@ -668,6 +667,8 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
       ...(liveKey.rubric !== null && { rubric: liveKey.rubric }),
       ...(liveKey.status !== null && { key_status: liveKey.status }),
     };
+    const preservesTable = q.answer_type === "exact_value" && q.language === "sql";
+    const response = dontKnow ? DONT_KNOW_RESPONSE : preservesTable ? input.response : input.response.trim();
     const keyWithheld = liveKey !== null && liveKey.status !== null && liveKey.status !== "verified";
     if (q.expected_answer !== cached.expected_answer || JSON.stringify(q.rubric) !== JSON.stringify(cached.rubric) || q.key_status !== cached.key_status) {
       // Refresh later views in this process. Submit uses the live fields even across independent processes.
