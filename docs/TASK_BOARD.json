@@ -1084,7 +1084,7 @@
       "depends_on": [
         "E-005"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Past paper screen: extracted questions with answer status, check-the-split, sharing switch"
     },
     {
@@ -1134,7 +1134,7 @@
       "depends_on": [
         "E-008"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Reviewer evidence view in the admin review queue"
     },
     {

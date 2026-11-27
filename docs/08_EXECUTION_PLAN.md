@@ -395,7 +395,7 @@ Learning screens: teaching, practice, feedback (working checked line by line), t
 Me and the admin review queue: `/settings` becomes "Me" (progress per course and settings); `/admin` becomes a desktop review queue over question reports, content reports and flags, with the existing decisions. Page styles in their own CSS file. Done: Me shows the session's name and email, the existing streak, progress per course and enrolled modules ("Not started" until E-004), an admin-only review-queue row with the real open count, and the existing settings as rows. /admin is a three-column queue (question reports, content reports, flagged questions, fact checks, retired questions) with selection in the URL, the existing decisions, and a reserved, empty answer-evidence area for E-006 to E-008. /review uses the button system.
 
 ### V-005
-Past paper screen: extracted questions with answer status, check-the-split, sharing switch. Built by a frontend agent after E-005 merges, to the reference screen in `docs/design/semester-redesign/` and the rules in `13_FRONTEND_REDESIGN.md`.
+Past paper screen: extracted questions with answer status, check-the-split, sharing switch. Built by a frontend agent after E-005 merges, to the reference screen in `docs/design/semester-redesign/` and the rules in `13_FRONTEND_REDESIGN.md`. Done: Styled the draft and confirmed past-paper screens, added filtering by real key status, and verified splitting, confirmation, practice and private access. The consent toggle follows E-010.
 
 ### V-006
 Assignment screen: Guided and Help modes. Built by a frontend agent after E-013 merges, to the reference screen in `docs/design/semester-redesign/` and the rules in `13_FRONTEND_REDESIGN.md`.
@@ -410,7 +410,7 @@ Mock CBT screen: timer, options, flags and question grid. Built by a frontend ag
 Mock results screen: score, readiness by topic and plan. Built by a frontend agent after E-015 merges, to the reference screen in `docs/design/semester-redesign/` and the rules in `13_FRONTEND_REDESIGN.md`.
 
 ### V-010
-Reviewer evidence view in the admin review queue. Built by a frontend agent after E-008 merges, to the reference screen in `docs/design/semester-redesign/` and the rules in `13_FRONTEND_REDESIGN.md`.
+Reviewer evidence view in the admin review queue. Built by a frontend agent after E-008 merges, to the reference screen in `docs/design/semester-redesign/` and the rules in `13_FRONTEND_REDESIGN.md`. Done: Added a scoped reviewer queue alongside answer evidence and decisions, with direct evidence links from admin reports and responsive layouts.
 
 ### V-011
 Today "Start here" by exam priority, and the course page's most-tested list and readiness. Built by a frontend agent after E-011 merges, to the reference screen in `docs/design/semester-redesign/` and the rules in `13_FRONTEND_REDESIGN.md`.
