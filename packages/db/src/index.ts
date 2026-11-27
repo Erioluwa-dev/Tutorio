@@ -36,3 +36,5 @@ export * from "./repo/roles";
 export * from "./repo/review-queue";
 export * from "./schema/assignments";
 export * from "./repo/assignments";
+export * from "./schema/exams";
+export * from "./repo/exams";

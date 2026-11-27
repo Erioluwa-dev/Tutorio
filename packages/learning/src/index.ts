@@ -20,3 +20,4 @@ export * from "./assignments";
 export { moduleBlueprint } from "./blueprint";
 export * from "./keys";
 export { createModuleSheetService, type ModuleSheetService, type ModuleSheetView } from "./notes/sheets";
+export * from "./semester";

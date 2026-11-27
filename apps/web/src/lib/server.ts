@@ -24,6 +24,7 @@ import {
   createQuestionPracticeService,
   createAssignmentService,
   createAssignmentUploadHandler,
+  createTimetableHandler,
   type AssignmentService,
   type PastPaperService,
   type QuestionPracticeService,
@@ -307,6 +308,9 @@ export function getAssignmentUploadHandler(): MaterialKindHandler {
     codeRunner: getCodeRunner(),
     mathChecker: createMathChecker(getCodeRunner()),
   });
+}
+export function getTimetableHandler(): MaterialKindHandler {
+  return createTimetableHandler({ db: getDb(), gateway: getAi().gateway, jobs: { enqueue: (input) => enqueueJob(getDb(), input, new Date()) }, now: () => new Date(), runs: getAi().runs, onTelemetryError });
 }
 export const getPastPaperUploadHandler = (): MaterialKindHandler => getPastPaperParts().upload;
 export const getPastPaperJobs = (): Record<string, JobHandler> => getPastPaperParts().jobs;

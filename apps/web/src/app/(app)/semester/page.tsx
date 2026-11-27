@@ -7,15 +7,17 @@ import { getAuth, getDb, getMaterials } from "@/lib/server";
 import { SemesterSetup } from "./semester-setup";
 import { SemesterCourseRow, SemesterSummaryCard } from "./semester-view";
 import "./semester.css";
+import { ExamDates } from "./_backend/exam-dates";
 
 export const dynamic = "force-dynamic";
 
 /** "My semester": the courses of the student's semester, with enrolment and the units they add up to. */
-export default async function SemesterPage() {
+export default async function SemesterPage({ searchParams }: { searchParams: Promise<{ examError?: string }> }) {
   // Re-checked here: layouts don't re-render on every navigation, so the page must not rely on them.
   const session = await getAuth().api.getSession({ headers: await headers() });
   if (!session) redirect("/sign-in");
   const db = getDb();
+  const params = await searchParams;
   const [modules, enrolments, fileCounts] = await Promise.all([
     listModules(db, semesterFilter),
     listEnrolments(db, session.user.id),
@@ -48,6 +50,7 @@ export default async function SemesterPage() {
         ) : (
           <>
             <SemesterSummaryCard summary={summary} />
+            <ExamDates userId={session.user.id} modules={enrolments.map((e) => ({ id: e.module.id, code: e.module.code }))} error={params.examError === "1"} />
             <ul className="sem-courses" aria-label="First semester courses">
               {modules.map((m) => (
                 <SemesterCourseRow key={m.id} m={m} enrolled={enrolledIds.has(m.id)} files={fileCounts.get(m.id) ?? 0} />

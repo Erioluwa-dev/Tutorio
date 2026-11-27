@@ -204,6 +204,13 @@
       "when": 1795726870237,
       "tag": "0028_e013_assignment_daily_usage",
       "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1795736702300,
+      "tag": "0029_e020_semester_plan",
+      "breakpoints": true
     }
   ]
 }
