@@ -83,7 +83,8 @@ function runChild(node: string, { core, variant, roots }: NonNullable<ReturnType
     // This grants read access only to installed dependency packages. Guest code still has no Node bridge or host globals.
     const storePermission = basename(store) === ".bun" ? `--allow-fs-read=${join(store, "*", "node_modules", "**")}` : "";
     const child = spawn(node, ["--permission", ...(storePermission === "" ? [] : [storePermission]), ...roots.flatMap((root) => [`--allow-fs-read=${root}`, `--allow-fs-read=${join(root, "*")}`]), "--max-old-space-size=256", "--input-type=module", "-e", WORKER], {
-      env: {}, stdio: ["pipe", "pipe", "ignore"],
+      // eslint-disable-next-line @typescript-eslint/no-unnecessary-type-assertion -- Next augments ProcessEnv; this child starts with an empty environment.
+      env: {} as NodeJS.ProcessEnv, stdio: ["pipe", "pipe", "ignore"],
     });
     let buffer = "";
     let running = false;
