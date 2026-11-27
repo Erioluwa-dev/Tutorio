@@ -26,7 +26,7 @@ export async function createAssignmentAction(moduleId: string, form: FormData): 
   redirect(`/semester/${moduleId}/assignments/${result.outcome.value.id}`);
 }
 
-export async function confirmAssignmentAction(moduleId: string, assignmentId: string): Promise<void> {
+export async function confirmAssignmentAction(moduleId: string, assignmentId: string) {
   const result = await withUser(async () => getAuth().api.getSession({ headers: await headers() }), async (userId) => {
     const r = await getAssignments().confirm(userId, assignmentId);
     return r.ok ? { ok: true as const, value: null } : { ok: false as const, message: r.error.message };
@@ -36,9 +36,10 @@ export async function confirmAssignmentAction(moduleId: string, assignmentId: st
     revalidatePath(`/semester/${moduleId}/assignments/${assignmentId}`);
     redirect(`/semester/${moduleId}/assignments/${assignmentId}`);
   }
+  return result.outcome;
 }
 
-export async function setAssignmentModeAction(moduleId: string, assignmentId: string, form: FormData): Promise<{ ok: boolean; message?: string }> {
+export async function setAssignmentModeAction(moduleId: string, assignmentId: string, form: FormData) {
   const mode = formText(form, "mode") === "help" ? "help" : "guided";
   const result = await withUser(async () => getAuth().api.getSession({ headers: await headers() }), async (userId) => {
     const r = await getAssignments().setMode(userId, assignmentId, mode);
@@ -47,10 +48,6 @@ export async function setAssignmentModeAction(moduleId: string, assignmentId: st
   if (!result.authenticated) redirect("/sign-in");
   if (result.outcome.ok) revalidatePath(`/semester/${moduleId}/assignments/${assignmentId}`);
   return result.outcome;
-}
-
-export async function saveAssignmentModeAction(moduleId: string, assignmentId: string, form: FormData): Promise<void> {
-  await setAssignmentModeAction(moduleId, assignmentId, form);
 }
 
 export async function submitAssignmentAction(moduleId: string, assignmentId: string, questionId: string, form: FormData) {
