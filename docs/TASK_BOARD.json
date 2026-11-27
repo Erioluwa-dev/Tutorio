@@ -1016,7 +1016,7 @@
       "depends_on": [
         "E-018"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "CSC106 in Python and C"
     },
     {

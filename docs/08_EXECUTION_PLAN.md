@@ -371,7 +371,7 @@ Prerequisites across modules: concept-map links between modules (for example MTH
 Semester plan: a `timetable` upload type, an exam date per module, and study priority from the blueprint, weakness, credit units and how close the exam is, computed in code (D-5). Shown on the home screen. Done: Students can confirm or edit private timetable proposals and maintain one active date per module. Today ranks ready courses by mastery, exam weight, credit units and exam urgency.
 
 ### E-021
-CSC106 in Python and C: the student chooses a language; code questions exist in both languages; algorithm trace questions are language-neutral and verified against a reference implementation in the sandbox.
+CSC106 in Python and C: the student chooses a language; code questions exist in both languages; algorithm trace questions are language-neutral and verified against a reference implementation in the sandbox. Done: Enrolled students can choose and change Python or C. The course bank tags each language and includes neutral algorithm traces verified by reference programs. An isolated CSC106 fixture verifies generation, selection and choice without seeding an unconfirmed course.
 
 ### E-022
 CSC104 web: SQL questions run in SQLite inside the sandbox; JavaScript questions run in their own sandbox under the G-010 limits; HTML, CSS and PHP questions are keyed by grounding and agreement.
