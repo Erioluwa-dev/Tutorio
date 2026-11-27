@@ -3,11 +3,11 @@ import { notFound, redirect } from "next/navigation";
 import "./paper.css";
 import { getAuth, getPastPapers } from "@/lib/server";
 import { BackButton } from "../../../../_components/row-icons";
-import { AutoRefresh, ConfirmPaperButton, PaperStatusFilters, RetryButton, ReviewItemCard } from "../_backend/review";
+import { AutoRefresh, ConfirmPaperButton, PaperQuestions, RetryButton } from "../_backend/review";
 
 export const dynamic = "force-dynamic";
 
-/** One past paper: while it is read, then "Check the split" (review), then the confirmed questions. Plain backend UI (V-005 restyles it). */
+/** One past paper: while it is read, then "Check the split" (review), then the confirmed questions.  */
 export default async function PaperPage({ params }: { params: Promise<{ moduleId: string; paperId: string }> }) {
   const { moduleId, paperId } = await params;
   const session = await getAuth().api.getSession({ headers: await headers() });
@@ -17,13 +17,13 @@ export default async function PaperPage({ params }: { params: Promise<{ moduleId
   const paper = result.value;
   const title = paper.label ?? paper.fileName;
   const reading = paper.status === "extracting" || paper.status === "awaiting_map";
-  const drafts = paper.items.filter((i) => !i.confirmed);
   const untagged = paper.items.filter((i) => i.needsTag).length;
+  const items = paper.items.map((item) => ({ ...item, conceptIds: item.concepts.map((concept) => concept.id) }));
 
   return (
     <div className="module-page paper-page">
       <header className="paper-header"><BackButton href={`/semester/${moduleId}`} label="Back to the course" /><span>Past papers</span>{paper.status === "review" && <a className="btn btn-secondary btn-sm" href="#paper-items">Check the split</a>}</header>
-      <main className="paper-main">
+      <section className="paper-main">
       <div className="paper-title"><h1>{title}</h1>
       {paper.status === "confirmed" && <p>{paper.itemCount} questions found. Only verified answers count toward mastery.</p>}
       {paper.status === "review" && <p>{paper.items.length} questions found. Fix anything that looks wrong, then confirm. Nothing is practised or checked until you confirm.</p>}</div>
@@ -38,38 +38,12 @@ export default async function PaperPage({ params }: { params: Promise<{ moduleId
           <RetryButton moduleId={moduleId} paperId={paperId} />
         </>
       )}
-      {paper.status === "review" && (
-        <>
-          <h2>Check the split</h2>
-          <p>
-            We found {paper.items.length} questions. Fix anything that looks wrong, then confirm. Nothing is practised or checked until you confirm, and they stay private to you.
-          </p>
-        </>
-      )}
-      {paper.status === "confirmed" && (
-        <p>
-          {paper.counts.verified} verified · {paper.counts.proposed} proposed · {paper.counts.unkeyed} with no answer yet · {paper.counts.disputed} disputed
-        </p>
-      )}
       <a className="btn btn-secondary paper-file" href={`/semester/${moduleId}/${paper.uploadId}/file`}>Open the original file</a>
-      {paper.status === "confirmed" ? <PaperStatusFilters counts={paper.counts}><ol className="plain paper-items" data-testid="paper-items">
-        {paper.items.map((item, i) => (
-          <ReviewItemCard
-            key={item.questionId}
-            moduleId={moduleId}
-            paperId={paperId}
-            item={{ ...item, conceptIds: item.concepts.map((c) => c.id) }}
-            concepts={paper.concepts}
-            nextId={!item.confirmed && drafts.some((d) => d.questionId === paper.items[i + 1]?.questionId) ? (paper.items[i + 1]?.questionId ?? null) : null}
-          />
-        ))}
-      </ol></PaperStatusFilters> : <ol className="plain paper-items" data-testid="paper-items">
-        {paper.items.map((item, i) => <ReviewItemCard key={item.questionId} moduleId={moduleId} paperId={paperId} item={{ ...item, conceptIds: item.concepts.map((c) => c.id) }} concepts={paper.concepts} nextId={!item.confirmed && drafts.some((d) => d.questionId === paper.items[i + 1]?.questionId) ? (paper.items[i + 1]?.questionId ?? null) : null} />)}
-      </ol>}
+      {(paper.status === "confirmed" || paper.status === "review") && <PaperQuestions moduleId={moduleId} paperId={paperId} concepts={paper.concepts} items={items} counts={paper.status === "confirmed" ? paper.counts : null} />}
       {paper.status === "review" && (
         <ConfirmPaperButton moduleId={moduleId} paperId={paperId} disabledReason={untagged > 0 ? `${String(untagged)} question${untagged === 1 ? "" : "s"} still need a topic.` : null} />
       )}
-      </main>
+      </section>
     </div>
   );
 }
