@@ -1,4 +1,4 @@
-import type { MasteryState } from "@tutorio/core";
+import type { CodeLanguage, MasteryState } from "@tutorio/core";
 import {
   ensureModuleCourse,
   finishConceptGeneration,
@@ -57,15 +57,17 @@ export interface ModuleMapView {
   concepts: ModuleMapConcept[];
   /** Where "Study this course" would start, or null when the map is not ready or nothing is left. */
   recommendedConceptId: string | null;
-  languages: import("@tutorio/core").CodeLanguage[];
-  selectedLanguage: import("@tutorio/core").CodeLanguage | null;
+  languages: StudentLanguage[];
+  selectedLanguage: StudentLanguage | null;
 }
+
+type StudentLanguage = Extract<CodeLanguage, "python" | "c">;
 
 export interface ModuleService {
   getModuleMap(userId: string, moduleId: string): Promise<Result<ModuleMapView>>;
   requestModuleMap(userId: string, moduleId: string): Promise<Result<{ jobId: string } | { ready: true }>>;
   startModuleSession(userId: string, moduleId: string, conceptId?: string): Promise<Result<{ sessionId: string } | { preparingJobId: string }>>;
-  chooseLanguage(userId: string, moduleId: string, language: import("@tutorio/core").CodeLanguage): Promise<Result<{ language: import("@tutorio/core").CodeLanguage }>>;
+  chooseLanguage(userId: string, moduleId: string, language: StudentLanguage): Promise<Result<{ language: StudentLanguage }>>;
 }
 
 const canRetry = (g: ConceptGenerationRow, now: Date): boolean =>
@@ -102,8 +104,9 @@ export function createModuleService(opts: ModuleServiceOptions): ModuleService {
   async function getModuleMap(userId: string, moduleId: string): Promise<Result<ModuleMapView>> {
     const mod = await enrolledModule(userId, moduleId);
     if (mod === null) return fail("not_found", "course not found");
-    const languages = await listModuleLanguages(db, moduleId);
-    const selectedLanguage = await getModuleLanguageChoice(db, userId, moduleId);
+    const languages = (await listModuleLanguages(db, moduleId)).filter((language): language is StudentLanguage => language === "python" || language === "c");
+    const selected = await getModuleLanguageChoice(db, userId, moduleId);
+    const selectedLanguage: StudentLanguage | null = selected === "python" || selected === "c" ? selected : null;
     const base = { moduleId, refusal: null, jobId: null, lastFailure: null, courseId: await getModuleCourseId(db, userId, moduleId), concepts: [], recommendedConceptId: null, languages, selectedLanguage };
     const link = await getModuleCurriculum(db, moduleId);
     if (link === null) {
@@ -139,7 +142,7 @@ export function createModuleService(opts: ModuleServiceOptions): ModuleService {
     return ok({ ...base, status: "ready", concepts, recommendedConceptId: await recommendedConcept(userId, link.slug) });
   }
 
-  async function chooseLanguage(userId: string, moduleId: string, language: import("@tutorio/core").CodeLanguage) {
+  async function chooseLanguage(userId: string, moduleId: string, language: StudentLanguage) {
     if (!(await enrolledModule(userId, moduleId))) return fail("not_found", "course not found");
     if (!(await setModuleLanguageChoice(db, userId, moduleId, language))) return fail("invalid_input", "Choose a language offered by this course.");
     return ok({ language });

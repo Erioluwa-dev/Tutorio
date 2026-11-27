@@ -189,7 +189,11 @@ export function QuestionForm({
       <form action={action} aria-describedby={state.error ? errorId : helpId}>
         <input type="hidden" name="questionId" value={question.id} />
         <p id={helpId} className="help">
-          {question.answerType === "code" && question.codeLanguage === "c" ? "Write a C program. Its printed output is checked against the expected output." : ANSWER_HELP[question.answerType]}
+          {question.sqlOutput
+            ? "Enter the complete SQL result table as tab-separated text, including its header and rows. Keep capitalization and row order."
+            : question.answerType === "code" && question.codeLanguage === "c"
+              ? "Write a C program. Its printed output is checked against the expected output."
+              : ANSWER_HELP[question.answerType]}
         </p>
         {question.answerType === "multiple_choice" && question.options ? (
           <fieldset>
@@ -206,8 +210,14 @@ export function QuestionForm({
         ) : question.answerType === "exact_value" ? (
           <div className="field">
             <label htmlFor="response">Your answer</label>
-            <input id="response" name="response" type="text" required autoComplete="off" maxLength={500} />
-            <VoiceInputButton targetId="response" />
+            {question.sqlOutput ? (
+              <textarea id="response" name="response" rows={8} required maxLength={4000} />
+            ) : (
+              <>
+                <input id="response" name="response" type="text" required autoComplete="off" maxLength={500} />
+                <VoiceInputButton targetId="response" />
+              </>
+            )}
           </div>
         ) : (
           <div className="field">

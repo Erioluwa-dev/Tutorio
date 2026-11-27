@@ -117,6 +117,8 @@ export interface QuestionView {
   acceptsWorking: boolean;
   /** For code questions: the language the student writes in (E-018). Absent on other questions. */
   codeLanguage?: CodeLanguage;
+  /** Exact-value SQL keys are TSV result sets and need multiline, case-sensitive entry. */
+  sqlOutput?: boolean;
 }
 
 export interface AttemptEvidence {

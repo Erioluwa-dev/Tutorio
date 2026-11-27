@@ -141,11 +141,11 @@ export function draftProblems(d: QuestionDraft, domain: Domain): string[] {
   if (!Number.isInteger(d.difficulty) || d.difficulty < 1 || d.difficulty > 5) problems.push("difficulty out of range");
   if (d.hints.length < 1 || d.hints.length > 3 || d.hints.some((h) => h.trim() === "")) problems.push("needs 1-3 non-empty hints");
   if (d.run_code.trim() !== "") {
-    if (d.run_language === "c" && domain !== "programming") problems.push("only programming questions can run C");
+    if (["c", "sql", "javascript"].includes(d.run_language ?? "") && domain !== "programming") problems.push("only programming questions can run code");
     else if (domain === "programming") {
       if (d.kind !== "exact_value") problems.push("only programming exact-value questions can be run");
       // Neutral pseudocode is checked against a hidden, equivalent Python reference; language-specific code must be visible.
-      else if (d.language_tag === "neutral" ? d.run_language === "c" : !squash(d.prompt).includes(squash(d.run_code))) problems.push("the reference program must match the question language");
+      else if (d.language_tag === "neutral" ? d.run_language !== "python" : !squash(d.prompt).includes(squash(d.run_code))) problems.push("the program that is run must appear in the prompt");
     } else if (isQuantitative(domain)) {
       // A hidden solution program recomputes the key. Printing a literal would "verify" any key, so it is refused.
       if (d.kind === "free_text") problems.push("only questions with a key can be computed");
@@ -163,7 +163,8 @@ export function draftProblems(d: QuestionDraft, domain: Domain): string[] {
     if (new Set(ids).size !== ids.length || new Set(texts).size !== texts.length) problems.push("duplicate options");
     if (!ids.includes(d.answer)) problems.push("answer is not one of the options");
   } else if (d.kind === "exact_value") {
-    if (d.answer.trim() === "" || /\s/.test(d.answer.trim())) problems.push("exact answer must be a single token");
+    if (d.answer.trim() === "" || ((d.run_language ?? "python") !== "sql" && /\s/.test(d.answer.trim()))) problems.push("exact answer must be a single token");
+    else if (d.run_language === "sql" && d.answer.length > 4000) problems.push("SQL result is too long to enter");
     else if (isQuantitative(domain) && !NUMBER.test(d.answer.trim())) problems.push("a numeric exact answer must be a plain number");
   } else {
     if (d.rubric === null) problems.push("free text needs a rubric");
@@ -230,7 +231,8 @@ export function questionFromDraft(
     answer_type: d.kind,
     prompt: d.prompt,
     ...(d.kind === "multiple_choice" && { options: d.options }),
-    ...(d.kind !== "free_text" && { expected_answer: d.answer.trim() }),
+    ...(d.kind !== "free_text" && { expected_answer: d.run_language === "sql" ? d.answer.replace(/\r\n/g, "\n").replace(/\n$/, "") : d.answer.trim() }),
+    ...(d.run_language === "sql" && { language: "sql" as const }),
     ...(rubric !== undefined && { rubric }),
     authored_hints: d.hints,
     is_transfer: d.is_transfer,

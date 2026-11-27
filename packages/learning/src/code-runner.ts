@@ -1,6 +1,8 @@
 import { SANDBOX_UNAVAILABLE_ERROR, type CodeLanguage, type Program } from "@tutorio/core";
 import { createCRunner, type CRunnerOptions } from "./sandbox-c";
 import { createPyodideRunner, type CodeRunner, type PyodideRunnerOptions, type RunResult } from "./sandbox";
+import { createSqlRunner } from "./sandbox-sql";
+import { createJsRunner } from "./sandbox-js";
 
 /** The language a program is written in: a bare string is Python. */
 export const languageOf = (p: Program): CodeLanguage => (typeof p === "string" ? "python" : p.language);
@@ -19,18 +21,19 @@ export interface LanguageRunner extends CodeRunner {
 export function combineRunners(runners: Partial<Record<CodeLanguage, CodeRunner | null>>): LanguageRunner | null {
   const python = runners.python ?? null;
   const c = runners.c ?? null;
-  if (python === null && c === null) return null;
+  const sql = runners.sql ?? null;
+  const javascript = runners.javascript ?? null;
+  if (python === null && c === null && sql === null && javascript === null) return null;
   const unavailable: RunResult = { ok: false, error: SANDBOX_UNAVAILABLE_ERROR };
   return {
-    supports: (language) => (language === "python" ? python !== null : c !== null),
+    supports: (language) => ({ python, c, sql, javascript })[language] !== null,
     async run(programs, options) {
       const results: RunResult[] = programs.map(() => unavailable);
-      const groups: [CodeRunner | null, number[]][] = [
-        [python, []],
-        [c, []],
-      ];
+      const routes: Record<"python" | "c" | "sql" | "javascript", CodeRunner | null> = { python, c, sql, javascript };
+      const groups = Object.entries(routes).map(([language, runner]) => [runner, [] as number[], language] as const);
       programs.forEach((p, i) => {
-        groups[languageOf(p) === "python" ? 0 : 1]?.[1].push(i);
+        const group = groups.find(([, , language]) => language === languageOf(p));
+        group?.[1].push(i);
       });
       await Promise.all(
         groups.map(async ([runner, indexes]) => {
@@ -58,5 +61,11 @@ export interface CodeRunnerOptions {
 
 /** The production runner: Pyodide for Python and clang-in-WebAssembly for C, either of which may be absent. */
 export function createCodeRunner(opts: CodeRunnerOptions = {}): LanguageRunner | null {
-  return combineRunners({ python: createPyodideRunner(opts.python), c: opts.enableC === false ? null : createCRunner(opts.c) });
+  const python = createPyodideRunner(opts.python);
+  return combineRunners({
+    python,
+    c: opts.enableC === false ? null : createCRunner(opts.c),
+    sql: createSqlRunner(python),
+    javascript: createJsRunner(),
+  });
 }

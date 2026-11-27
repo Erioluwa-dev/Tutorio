@@ -363,6 +363,12 @@ const STATISTICS_GUIDANCE = [
 /** Domain-specific part of the examiner's instructions: what to write and what run_code means there. */
 function examinerDomainGuidance(c: ExamContext): string[] {
   if (c.domain === "programming") {
+    if (/\bCSC104\b/i.test(c.topic)) return [
+      "CSC104 web programming: write questions about SQL or JavaScript, plus factual HTML/CSS/PHP questions. Never execute HTML, CSS, PHP, or DOM code; these are grounded or independently solved.",
+      "For deterministic JavaScript output, show the exact JavaScript in a fenced js block, set run_code to that same source and run_language to javascript, and make answer exactly the text printed by console.log. The sandbox provides only console.log; no browser or Node APIs.",
+      "For deterministic SQL output, show a complete runnable SQLite script in a fenced sql block, set run_code to that same script and run_language to sql, and make answer exactly the tab-separated result including the header row (NULL for null). Setup statements may precede the final SELECT. Use a small in-memory schema and dataset; no file or extension features.",
+      "Questions without deterministic output leave run_code empty and use run_language python. Exact answers may contain spaces, tabs and newlines only when run_language is sql.",
+    ];
     const language = c.language ?? (courseIsC(c.topic) ? "c" : "python");
     if (language === "neutral") return [
       "Write algorithm tracing questions in language-neutral pseudocode. The prompt must show pseudocode, and must not assume Python or C syntax.",

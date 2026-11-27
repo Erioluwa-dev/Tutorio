@@ -173,6 +173,13 @@ describe("practice by answer type", () => {
     expect(code).toContain("<textarea");
   });
 
+  test("SQL exact-value results use a multiline, case-sensitive TSV entry box", () => {
+    const html = renderToStaticMarkup(<PracticeQuestion view={practice(question({ sqlOutput: true }))} />);
+    expect(html).toMatch(/<textarea id="response"[^>]*name="response"/);
+    expect(html).toContain("tab-separated text, including its header and rows");
+    expect(html).not.toContain('type="text"');
+  });
+
   test("confidence is asked and a skip is offered, but no show-solution shortcut exists", () => {
     const html = renderToStaticMarkup(<PracticeQuestion view={practice(question())} />);
     expect(html).toContain("How sure are you?");

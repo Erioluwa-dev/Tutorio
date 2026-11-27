@@ -187,7 +187,7 @@ export async function gradeAnswer(question: Question, response: string, deps: Gr
       ? { kind: "graded", outcome: "correct" }
       : first;
   const checker = deps.mathChecker;
-  const isMaths = question.answer_type === "exact_value" && question.expected_answer !== undefined && rule?.formula !== true;
+  const isMaths = question.answer_type === "exact_value" && question.expected_answer !== undefined && rule?.formula !== true && question.language !== "sql";
   if (!isMaths || checker === undefined || checker === null || question.expected_answer === undefined) return det;
   const formStrict = rule?.form !== undefined && rule.form !== "any";
   const keys = [question.expected_answer, ...accepted];

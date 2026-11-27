@@ -16,6 +16,16 @@ const required = ["pyodide.asm.wasm", "python_stdlib.zip", ...WHEELS.map((w) => 
 for (const name of required) {
   if (!files.some((file) => file.endsWith(`/${name}`))) throw new Error(`Sandbox asset missing from route trace: ${name}`);
 }
+const QUICKJS_ROUTES = ["learn/[sessionId]", "courses/new", "dashboard", "semester/[moduleId]", "api/jobs/tick", "semester/[moduleId]/papers/practice/[questionId]"];
+for (const route of QUICKJS_ROUTES) {
+  const routeTrace = route === "api/jobs/tick"
+    ? join(appRoot, `.next/server/app/${route}/route.js.nft.json`)
+    : join(appRoot, `.next/server/app/(app)/${route}/page.js.nft.json`);
+  const filesForRoute = JSON.parse(await readFile(routeTrace, "utf8")) as { files: string[] };
+  for (const marker of ["quickjs-emscripten", "quickjs-wasmfile-release-sync"]) {
+    if (!filesForRoute.files.some((file) => file.includes(marker))) throw new Error(`QuickJS asset ${marker} missing from route trace: ${route}`);
+  }
+}
 
 // The C toolchain (clang compiled to WebAssembly, E-018) is traced only into the routes that run code, so every
 // route that needs it must carry it, and a route that does not run code must not. Print what it costs.
@@ -92,9 +102,14 @@ const runner = createCodeRunner();
 assert.ok(runner, 'Packaged sandbox runtimes must resolve');
 assert.ok(runner.supports('python'), 'Packaged Pyodide runtime must resolve');
 assert.ok(runner.supports('c'), 'Packaged C toolchain must resolve');
-const [code, blocked] = await runner.run(['print(6 * 7)', 'import js']);
+assert.ok(runner.supports('sql'), 'Packaged SQLite runner must resolve');
+assert.ok(runner.supports('javascript'), 'Packaged QuickJS runner must resolve');
+const [code, blocked, js] = await runner.run(['print(6 * 7)', 'import js', { language: 'javascript', source: 'console.log(6 * 7)' }]);
 assert.deepEqual(code, { ok: true, stdout: '42\\n' });
 assert.equal(blocked.ok, false, 'Host bridge import must be blocked');
+assert.deepEqual(js, { ok: true, stdout: '42\\n' });
+const [sql] = await runner.run([{ language: 'sql', source: 'SELECT id, name FROM people ORDER BY id;', files: { 'schema.sql': 'CREATE TABLE people(id INTEGER, name TEXT);', 'data.sql': "INSERT INTO people VALUES(2, 'Bola'), (1, 'Ada');" } }]);
+assert.deepEqual(sql, { ok: true, stdout: 'id\\tname\\n1\\tAda\\n2\\tBola\\n' });
 assert.equal(await createMathChecker(runner).check({ expected: '2x+2', response: '2(x+1)' }), 'equivalent');
 // C: compile and run with stdin and a virtual file, then a compile error that shows only path-free diagnostics.
 const [c, bad] = await runner.run([
@@ -106,7 +121,7 @@ assert.equal(c.stdout, '42 hi\\n');
 assert.equal(bad.ok, false);
 assert.equal(bad.error, 'compile error');
 assert.ok(bad.diagnostics.length > 0 && bad.diagnostics.every((d) => /^line \\d+: /.test(d) && !d.includes('/')), 'Diagnostics must be path-free');
-console.log('Packaged sandbox: Python and C execution, bridge isolation and SymPy equivalence passed.');
+console.log('Packaged sandbox: Python, C, SQL and JavaScript execution, isolation and SymPy equivalence passed.');
 `);
   const run = spawnSync("node", [smoke], { cwd: packagedApp, encoding: "utf8", timeout: 120_000 });
   if (run.stdout) process.stdout.write(run.stdout);

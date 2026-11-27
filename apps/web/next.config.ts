@@ -21,6 +21,10 @@ const assetGlob = (dir: string, suffix: string): string => `${path.relative(appR
 // C (E-018) is clang compiled to WebAssembly (about 100 MB) plus a pure-JS WASI shim. Their entry points sit one folder
 // below the package root (gen/bundle.js, dist/index.js); a package's `exports` may hide its package.json.
 const packageRootOf = (name: string): string => path.dirname(path.dirname(createRequire(import.meta.url).resolve(name)));
+const learningRequire = createRequire(path.join(repoRoot, "packages", "learning", "package.json"));
+const learningPackageRootOf = (name: string): string => path.dirname(path.dirname(learningRequire.resolve(name)));
+const quickjsRequire = createRequire(learningRequire.resolve("quickjs-emscripten"));
+const quickjsPackageRootOf = (name: string): string => path.dirname(path.dirname(quickjsRequire.resolve(name)));
 const cToolchain = [
   assetGlob(packageRootOf("@yowasp/clang"), "**/*"),
   assetGlob(packageRootOf("@bjorn3/browser_wasi_shim"), "**/*"),
@@ -28,8 +32,13 @@ const cToolchain = [
   "./node_modules/@yowasp/clang/**/*",
   "./node_modules/@bjorn3/browser_wasi_shim/**/*",
 ];
-// Route keys are globs, so the brackets of a dynamic segment are escaped.
-const C_ROUTES = ["/learn/\\[sessionId\\]", "/courses/new", "/dashboard"];
+const quickjsToolchain = [
+  assetGlob(learningPackageRootOf("quickjs-emscripten"), "**/*"),
+  ...["quickjs-emscripten-core", "@jitl/quickjs-wasmfile-release-sync", "@jitl/quickjs-ffi-types"].map((name) => assetGlob(quickjsPackageRootOf(name), "**/*")),
+];
+// Route keys are globs, so the brackets of a dynamic segment are escaped. Include actual generation, job and grading routes.
+const CODE_ROUTES = ["/learn/\\[sessionId\\]", "/courses/new", "/dashboard", "/semester/\\[moduleId\\]", "/api/jobs/tick"];
+const PAST_PAPER_PRACTICE_ROUTE = "/semester/\\[moduleId\\]/papers/practice/\\[questionId\\]";
 
 const config: NextConfig = {
   // The workspace db package ships TypeScript sources.
@@ -44,6 +53,7 @@ const config: NextConfig = {
       assetGlob(pyodideRoot, "**/*"),
       "../../packages/learning/package.json",
       "../../packages/learning/vendor/pyodide/*.whl",
+      "../../packages/learning/node_modules/quickjs-emscripten/**/*",
       // Retain the package links used by Node's runtime resolver with Bun workspaces.
       "./node_modules/pyodide/**/*",
       "./node_modules/@tutorio/learning/package.json",
@@ -51,7 +61,8 @@ const config: NextConfig = {
     // The C toolchain is traced only into the routes that run code: answers are graded and generated questions are
     // verified in the learning session and in course creation (the dashboard also starts courses). A page that starts
     // running code must be added to C_ROUTES; `check:sandbox-package` fails when a route that needs C lacks it.
-    ...Object.fromEntries(C_ROUTES.map((route) => [route, cToolchain])),
+    ...Object.fromEntries(CODE_ROUTES.map((route) => [route, [...cToolchain, ...quickjsToolchain]])),
+    [PAST_PAPER_PRACTICE_ROUTE]: [...cToolchain, ...quickjsToolchain],
   },
   // Uploads (T-005) arrive through a server action; files are capped at 10 MB, plus form overhead.
   experimental: { serverActions: { bodySizeLimit: "11mb" } },
