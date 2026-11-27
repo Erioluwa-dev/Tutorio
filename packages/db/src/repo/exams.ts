@@ -23,17 +23,38 @@ export async function confirmExamProposal(db: Db, userId: string, proposalId: st
   return db.transaction(async (tx) => {
     const [proposal] = await tx.select().from(examProposal).where(and(eq(examProposal.id, proposalId), eq(examProposal.userId, userId))).for("update");
     if (!proposal) return false;
-    const [enrolled] = await tx.select({ id: moduleEnrolment.id }).from(moduleEnrolment).where(and(eq(moduleEnrolment.userId, userId), eq(moduleEnrolment.moduleId, proposal.moduleId)));
-    if (!enrolled) return false;
-    const saved = await upsertExam(tx, { userId, moduleId: proposal.moduleId, examAt: update?.examAt ?? proposal.examAt, format: update?.format ?? proposal.format, source: "timetable", uploadId: proposal.uploadId });
+    const saved = await saveExam(tx, {
+      userId, moduleId: proposal.moduleId, examAt: update?.examAt ?? proposal.examAt,
+      format: update?.format === undefined ? proposal.format : update.format, source: "timetable", uploadId: proposal.uploadId,
+    });
     if (!saved) return false;
     await tx.delete(examProposal).where(and(eq(examProposal.id, proposalId), eq(examProposal.userId, userId)));
     return true;
   });
 }
-export async function upsertExam(db: Db, input: { userId: string; moduleId: string; examAt: Date; format?: string | null; source: "timetable" | "manual"; uploadId?: string | null }) {
-  const [enrolled] = await db.select({ id: moduleEnrolment.id }).from(moduleEnrolment).where(and(eq(moduleEnrolment.userId, input.userId), eq(moduleEnrolment.moduleId, input.moduleId)));
+interface ExamInput {
+  userId: string;
+  moduleId: string;
+  examAt: Date;
+  format?: string | null;
+  source: "timetable" | "manual";
+  uploadId?: string | null;
+}
+
+export async function upsertExam(db: Db, input: ExamInput) {
+  return db.transaction((tx) => saveExam(tx, input));
+}
+
+async function saveExam(tx: Db, input: ExamInput) {
+  const [enrolled] = await tx.select({ id: moduleEnrolment.id })
+    .from(moduleEnrolment)
+    .where(and(eq(moduleEnrolment.userId, input.userId), eq(moduleEnrolment.moduleId, input.moduleId)))
+    .for("key share");
   if (!enrolled) return false;
-  await db.insert(moduleExam).values({ id: newId(), ...input, confirmedAt: new Date() }).onConflictDoUpdate({ target: [moduleExam.userId, moduleExam.moduleId], set: { examAt: input.examAt, format: input.format ?? null, source: input.source, uploadId: input.uploadId ?? null, confirmedAt: new Date(), updatedAt: new Date() } });
+  const now = new Date();
+  await tx.insert(moduleExam).values({ id: newId(), ...input, confirmedAt: now }).onConflictDoUpdate({
+    target: [moduleExam.userId, moduleExam.moduleId],
+    set: { examAt: input.examAt, format: input.format ?? null, source: input.source, uploadId: input.uploadId ?? null, confirmedAt: now, updatedAt: now },
+  });
   return true;
 }

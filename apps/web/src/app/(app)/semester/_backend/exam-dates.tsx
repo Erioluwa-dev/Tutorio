@@ -1,13 +1,9 @@
+import { daysUntilExam } from "@tutorio/core";
 import { listExamProposals, listExams } from "@tutorio/db";
 import { confirmProposal, saveManualExam } from "../exams-actions";
 
 function daysLeft(date: Date): string {
-  const dayNumber = (value: Date) => {
-    const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Lagos", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(value);
-    const part = (name: string) => Number(parts.find((item) => item.type === name)?.value ?? "0");
-    return Date.UTC(part("year"), part("month") - 1, part("day"));
-  };
-  const days = Math.floor((dayNumber(date) - dayNumber(new Date())) / 86400000);
+  const days = daysUntilExam(date, new Date());
   return days < 0 ? "exam passed" : days === 0 ? "exam today" : `${String(days)} ${days === 1 ? "day" : "days"} left`;
 }
 

@@ -14,22 +14,34 @@ export interface PlanPick {
   weight: number; state: MasteryState; units: number | null; examAt: Date | null; daysUntilExam: number | null; priority: number; reason: string;
   conceptCount: number;
 }
+const lagosDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Lagos", year: "numeric", month: "2-digit", day: "2-digit" });
+
+/** Whole calendar days in Lagos. A negative result means the exam time has passed. */
+export function daysUntilExam(examAt: Date, now: Date): number {
+  if (examAt.getTime() <= now.getTime()) return -1;
+  const dayNumber = (date: Date) => {
+    const parts = lagosDate.formatToParts(date);
+    const part = (type: string) => Number(parts.find((item) => item.type === type)?.value);
+    return Date.UTC(part("year"), part("month") - 1, part("day"));
+  };
+  return (dayNumber(examAt) - dayNumber(now)) / 86_400_000;
+}
+
 export function planReason(pick: PlanPick): string {
-  const exam = pick.daysUntilExam === null ? "no exam date" : pick.daysUntilExam === 0 ? "exam today" : `exam in ${String(pick.daysUntilExam)} days`;
-  const frequent = pick.weight >= 1.5 / Math.max(1, pick.conceptCount) ? "comes up often and " : "";
-  const weak = ["UNKNOWN", "INTRODUCED", "REGRESSED", "DEVELOPING"].includes(pick.state) ? "you're weak on it" : "you've made progress on it";
-  return `${pick.code} ${exam}, ${String(pick.units ?? 2)} units. ${pick.conceptName} ${frequent}${weak}. Start here.`;
+  const days = pick.daysUntilExam;
+  const exam = days === null ? "has no exam date" : days === 0 ? "exam today" : `exam in ${String(days)} ${days === 1 ? "day" : "days"}`;
+  const frequent = pick.weight >= 1.5 / Math.max(1, pick.conceptCount);
+  const weak = ["UNKNOWN", "INTRODUCED", "REGRESSED", "DEVELOPING"].includes(pick.state);
+  const topic = frequent
+    ? `${pick.conceptName} comes up often${weak ? " and you're weak on it" : ""}.`
+    : `${weak ? "Work on" : "Review"} ${pick.conceptName}.`;
+  return `${pick.code} ${exam}, ${String(pick.units ?? 2)} units. ${topic} Start here.`;
 }
 export function semesterPlan(modules: ModulePlanInput[], now: Date): { startHere: PlanPick | null; ranked: PlanPick[] } {
   const ranked: PlanPick[] = [];
-  const localDay = (date: Date) => {
-    const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Lagos", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(date);
-    const part = (type: string) => parts.find((item) => item.type === type)?.value ?? "00";
-    return Date.UTC(Number(part("year")), Number(part("month")) - 1, Number(part("day")));
-  };
   for (const mod of modules) {
-    if (mod.examAt !== null && mod.examAt.getTime() <= now.getTime()) continue;
-    const days = mod.examAt === null ? null : Math.floor((localDay(mod.examAt) - localDay(now)) / 86400000);
+    const days = mod.examAt === null ? null : daysUntilExam(mod.examAt, now);
+    if (days !== null && days < 0) continue;
     for (const c of mod.concepts) {
       const units = mod.units ?? 2;
       const urgency = days === null ? 0.35 : 1 / (1 + days / 7);

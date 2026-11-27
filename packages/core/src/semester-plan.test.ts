@@ -1,5 +1,5 @@
 import { describe, expect, it } from "bun:test";
-import { semesterPlan } from "./semester-plan";
+import { daysUntilExam, semesterPlan } from "./semester-plan";
 
 describe("semesterPlan", () => {
   const now = new Date("2026-01-01T12:00:00Z");
@@ -20,5 +20,9 @@ describe("semesterPlan", () => {
   });
   it("uses stable rank and no card with no concepts", () => {
     expect(semesterPlan([], now)).toEqual({ startHere: null, ranked: [] });
+  });
+  it("uses Lagos calendar dates and excludes an exam whose time has already passed", () => {
+    expect(daysUntilExam(new Date("2026-01-02T08:00:00Z"), new Date("2026-01-01T23:15:00Z"))).toBe(0);
+    expect(daysUntilExam(new Date("2026-01-02T08:00:00Z"), new Date("2026-01-02T08:01:00Z"))).toBe(-1);
   });
 });

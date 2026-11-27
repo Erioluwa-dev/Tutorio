@@ -86,7 +86,7 @@ export function BuildMapButton({ moduleId, resumeJobId, label }: { moduleId: str
 }
 
 /** "Study": starts a session; when the concept needs its questions written first, shows the generating screen until they are ready. */
-export function StudyButton({ moduleId, conceptId, title, label, secondary = false, sourceSessionId }: { moduleId: string; conceptId: string | null; title: string; label: string; secondary?: boolean; sourceSessionId?: string }) {
+export function StudyButton({ moduleId, conceptId, title, label, secondary = false, accent = false, sourceSessionId }: { moduleId: string; conceptId: string | null; title: string; label: string; secondary?: boolean; accent?: boolean; sourceSessionId?: string }) {
   const router = useRouter();
   const cancelled = useLeaveFlag();
   const [busy, setBusy] = useState(false);
@@ -138,7 +138,7 @@ export function StudyButton({ moduleId, conceptId, title, label, secondary = fal
   return (
     <>
       {preparing && <GeneratingScreen topic={title} authored={false} />}
-      <button type="button" className={secondary ? "btn btn-secondary btn-sm" : "btn btn-primary"} onClick={() => void onClick()} disabled={busy}>
+      <button type="button" className={accent ? "btn btn-accent" : secondary ? "btn btn-secondary btn-sm" : "btn btn-primary"} onClick={() => void onClick()} disabled={busy}>
         {busy ? "Starting..." : label}
       </button>
       {message !== null && (

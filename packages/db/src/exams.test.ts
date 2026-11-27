@@ -15,7 +15,10 @@ test("exam proposals are owner scoped and confirmation/replacement leaves one ac
   expect(await listExamProposals(db, "student-b")).toHaveLength(0);
   expect(await listExamProposals(db, "student-a")).toHaveLength(2);
   expect(await upsertExam(db, { userId: "student-a", moduleId: "mod", examAt: new Date("2027-02-01T08:00:00Z"), source: "manual" })).toBe(true);
+  expect(await confirmExamProposal(db, "student-b", first)).toBe(false);
+  expect((await listExams(db, "student-a"))[0]?.exam.examAt.toISOString()).toBe("2027-02-01T08:00:00.000Z");
   expect(await confirmExamProposal(db, "student-a", first)).toBe(true);
+  expect(await confirmExamProposal(db, "student-a", first)).toBe(false);
   expect(await listExamProposals(db, "student-a")).toHaveLength(1);
   expect((await listExams(db, "student-a"))[0]?.exam.examAt.toISOString()).toBe("2027-02-03T08:00:00.000Z");
   expect(await confirmExamProposal(db, "student-a", second, { examAt: new Date("2027-02-07T08:00:00Z") })).toBe(true);
