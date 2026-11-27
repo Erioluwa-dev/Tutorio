@@ -137,7 +137,8 @@ describe("evidence", () => {
   test("links to the answer key review queue from the evidence section", () => {
     const html = render({});
     expect(html).toContain('data-slot="answer-evidence"');
-    expect(html).toContain("Open answer key review");
+    expect(html).toContain('href="/admin/keys/q1"');
+    expect(html).toContain("Open answer evidence");
     expect(html).not.toMatch(/Solve 1|provider A|Supports/);
   });
 });
