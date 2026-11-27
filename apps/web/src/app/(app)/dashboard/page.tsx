@@ -4,12 +4,14 @@ import { redirect } from "next/navigation";
 import { listEnrolments } from "@tutorio/db";
 import type { Dashboard, DashboardMisconception } from "@tutorio/learning";
 import { semesterFilter } from "@/lib/semester-actions";
-import { getAuth, getDb, getLearning, getMaterials } from "@/lib/server";
+import { getAuth, getDb, getLearning, getMaterials, getModules } from "@/lib/server";
 import { FirstUseNotice } from "../_components/first-use-notice";
 import { FadingSoon, GoalStat, Milestones, StreakStat } from "../_components/progression";
 import { parseTzOffset, TZ_COOKIE } from "../_components/timezone";
 import { AlsoToday, pickStartHere, SemesterTiles, StartHereCard, type TodayModule } from "./today-view";
 import "./today.css";
+import { ExamPlanCard } from "./_backend/exam-plan";
+import { loadSemesterStartHere } from "./_backend/semester-plan";
 
 export const dynamic = "force-dynamic";
 
@@ -138,6 +140,12 @@ export default async function DashboardPage() {
   const semesterModules = mods.status === "fulfilled" ? mods.value[0].filter((e) => e.module.institution === semesterFilter.institution && e.module.level === semesterFilter.level && e.module.semester === semesterFilter.semester) : [];
   const semesterUnits = semesterModules.reduce((n, e) => n + (e.module.units ?? 0), 0);
   const start = pickStartHere(dashboard, modules);
+  let examPick = null;
+  if (mods.status === "fulfilled") {
+    try { examPick = await loadSemesterStartHere(getDb(), getModules(), userId, new Date()); }
+    catch (error) { console.error(JSON.stringify({ event: "dashboard.semester_plan_failed", message: error instanceof Error ? error.message : "unknown" })); }
+  }
+  const showExamPick = examPick !== null && (start.kind === "idle" || start.kind === "semester" || start.kind === "upload");
   const hasCourses = dashboard !== null && dashboard.courses.length > 0;
 
   return (
@@ -159,7 +167,7 @@ export default async function DashboardPage() {
       <div className={hasCourses ? "today-grid" : "today-single"}>
         <div className="today-main">
           {dashboard === null && <LoadError />}
-          <StartHereCard start={start} />
+          {showExamPick && examPick !== null ? <ExamPlanCard pick={examPick} /> : <StartHereCard start={start} />}
           {dashboard !== null && <AlsoToday dashboard={dashboard} start={start} now={now} />}
           {start.kind !== "semester" && mods.status === "fulfilled" && <SemesterTiles modules={modules} />}
 

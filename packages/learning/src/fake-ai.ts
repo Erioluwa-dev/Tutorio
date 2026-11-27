@@ -165,6 +165,14 @@ function respond(req: ProviderRequest): Json {
       }));
       return contract({ paper: { year: "2022", session: "", semester: "first", label: "Past paper 2022" }, stems: [], items });
     }
+    case "timetable_extract": {
+      const futureDate = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+      return contract({ entries: [
+        { code: "LAG-CSC103", date: futureDate(7), time: "09:00", venue: "Main Hall", format: "CBT" },
+        { code: "CSC 103", date: futureDate(9), time: "", venue: "Annex", format: "Written" },
+        { code: "UNMATCHED999", date: futureDate(10), time: "10:00", venue: "", format: "" },
+      ] });
+    }
     default:
       return sampleFromSchema(req.jsonSchema) as Json;
   }

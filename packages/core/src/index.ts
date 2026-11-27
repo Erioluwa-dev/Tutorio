@@ -24,3 +24,4 @@ export * from "./key-status";
 export * from "./past-paper";
 export * from "./blueprint";
 export * from "./reviewer-scope";
+export * from "./semester-plan";
