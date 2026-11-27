@@ -26,5 +26,6 @@ export async function loadSemesterPlan(db: Db, modules: ModuleService, userId: s
       concepts: view.value.concepts.map((concept) => ({ conceptId: concept.conceptId, name: concept.name, weight: weights.get(concept.conceptId) ?? 0, state: concept.state })),
     };
   }));
-  return semesterPlan(inputs.filter((input): input is NonNullable<typeof input> => input !== null), now);
+  const plan = semesterPlan(inputs.filter((input): input is NonNullable<typeof input> => input !== null), now);
+  return { ...plan, enrolments, exams };
 }
