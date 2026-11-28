@@ -91,7 +91,7 @@ describe("E-022 SQL and JavaScript runners", () => {
     };
     const concept = { key: "output", name: "Reading output", description: "Trace a program's result.", prerequisite_keys: [], difficulty: 2, misconceptions: [] };
     const drafts = [1, 2, 3, 4].map((value) => {
-      const language = value % 2 === 0 ? "javascript" : "sql";
+      const language: "javascript" | "sql" = value % 2 === 0 ? "javascript" : "sql";
       const runCode = language === "javascript" ? "console.log(" + String(value) + ")" : "SELECT " + String(value) + " AS number";
       const answer = language === "javascript" ? String(value) : "number\n" + String(value);
       return {
