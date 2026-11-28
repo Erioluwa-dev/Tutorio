@@ -114,7 +114,7 @@ export interface AgentCall<S extends z.ZodType<{ confidence: number }>> {
   schema: S;
   /** Opaque reference such as "question:<id>"; never prompt or answer text. */
   inputReference: string;
-  /** Shared linker results can echo input. Log the run and confidence only. */
+  /** Set false when the reply may echo private source text to log only the run and confidence. */
   recordOutput?: boolean;
   /** Targets the gateway must not use (C-6), so an answer comes from a different provider than an earlier one. */
   avoid?: readonly { provider: string; model?: string }[];

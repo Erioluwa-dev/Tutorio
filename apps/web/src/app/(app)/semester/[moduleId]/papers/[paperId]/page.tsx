@@ -4,6 +4,7 @@ import "./paper.css";
 import { getAuth, getPastPapers } from "@/lib/server";
 import { BackButton } from "../../../../_components/row-icons";
 import { AutoRefresh, ConfirmPaperButton, PaperQuestions, RetryButton } from "../_backend/review";
+import { ShareToggle } from "../_backend/share-toggle";
 
 export const dynamic = "force-dynamic";
 
@@ -56,6 +57,13 @@ export default async function PaperPage({ params }: { params: Promise<{ moduleId
             counts={paper.status === "confirmed" ? paper.counts : null}
           />
         )}
+        <ShareToggle
+          moduleId={moduleId}
+          paperId={paperId}
+          code={paper.sharingScope.code}
+          institution={paper.sharingScope.institution}
+          on={paper.shareRequested}
+        />
         {paper.status === "review" && (
           <ConfirmPaperButton
             moduleId={moduleId}

@@ -4,16 +4,15 @@ Written 2026-11-24 when the build moved from cloud sessions to local work. Branc
 
 ## Status as of 2026-11-28
 
-27 of the 34 exam-prep and frontend handoff tasks are complete in the local integration branch `tutorio/phase3g-local`. Use `TASK_BOARD.json` for current task state. The integration branch on GitHub is `claude/eloquent-noether-03p3mw`.
+28 of the 34 exam-prep and frontend handoff tasks are complete in the local integration branch `tutorio/phase3g-local`. Use `TASK_BOARD.json` for current task state. The integration branch on GitHub is `claude/eloquent-noether-03p3mw`.
 
 | Remaining tasks | What is needed |
 |---|---|
-| E-010 opt-in sharing | Human review of `origin/tutorio/e010-local` at `7295218`, then integrate the approved change and connect the V-005 consent toggle. |
-| E-009 re-marking | E-010 integration first, followed by the separate human review of correction and replay behavior. |
+| E-009 re-marking | Implement re-grading and obtain separate human review of correction and replay behavior before integration. |
 | E-015 mock exams, V-008 mock CBT, V-009 results | E-015 waits for E-009. Both screens wait for E-015. |
 | E-016 subject domains, E-017 essay marking | Real-model domain benchmarks and human review for E-016; consented essays scored by people for E-017. |
 
-The integration branch currently ends its migration sequence at `0031_e022_code_languages`. Regenerate the approved E-010 migration against that sequence when integrating it.
+The integration branch ends its migration sequence at `0031_e022_code_languages`. The project owner approved E-010 at `7295218`. Sharing uses the existing schema and is integrated with the V-005 past-paper screen.
 
 ## How to run things locally
 
@@ -65,7 +64,7 @@ Frontend screens (Opus), each after its backend merges, following `13_FRONTEND_R
 | V-007 Exams hub | E-020 |
 | V-008 Mock CBT, V-009 Results | E-015 |
 
-V-005's extraction review and confirmed-paper screens are complete. Its sharing switch follows the E-010 review.
+V-005's extraction review and confirmed-paper screens are complete. The sharing switch is available through E-010.
 
 ## Notes per task (learned in the cloud run)
 

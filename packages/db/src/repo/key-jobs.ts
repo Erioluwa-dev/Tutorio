@@ -4,6 +4,8 @@ import type { Db } from "../client";
 import { materialChunk, materialChunkConcept, materialUpload, module, question, questionReport, type QuestionOptionJson } from "../schema";
 import { keyJobState, keySpend, markSchemeLink, type MarkSchemeLinkStatus } from "../schema/key-jobs";
 import { pastPaper, pastQuestion, pastQuestionContribution, questionKeyEvidence, questionStem } from "../schema/past-questions";
+import { questionFamily } from "./keys";
+import { sharedPastQuestion } from "./past-questions";
 
 /**
  * Bookkeeping for background key resolution (E-007): the per-module daily budget (D-33), when an item may run again,
@@ -108,9 +110,9 @@ export async function listKeyCandidates(db: Db, opts: { now: Date; maxRuns: numb
   // Raw timestamps go in as ISO text with a cast: postgres-js does not bind a Date inside a raw `sql` fragment.
   const nowAt = sql`${opts.now.toISOString()}::timestamptz`;
   const windowStart = sql`${new Date(opts.now.getTime() - opts.windowMs).toISOString()}::timestamptz`;
-  const contributor = sql<string | null>`(select ${pastQuestionContribution.userId} from ${pastQuestionContribution} where ${pastQuestionContribution.questionId} = ${pastQuestion.questionId} and ${pastQuestionContribution.withdrawnAt} is null order by ${pastQuestionContribution.createdAt}, ${pastQuestionContribution.id} limit 1)`;
+  const contributor = sql<string | null>`(select ${pastQuestionContribution.userId} from ${pastQuestionContribution} where ${pastQuestionContribution.questionId} in ${questionFamily(sql`${pastQuestion.questionId}`)} and ${pastQuestionContribution.withdrawnAt} is null order by ${pastQuestionContribution.createdAt}, ${pastQuestionContribution.id} limit 1)`;
   const newMarkScheme = sql`exists (select 1 from ${questionKeyEvidence} where ${questionKeyEvidence.questionId} = ${pastQuestion.questionId} and ${questionKeyEvidence.source} = 'mark_scheme' and ${questionKeyEvidence.withdrawnAt} is null and ${questionKeyEvidence.createdAt} > ${keyJobState.lastRunAt})`;
-  const closedReport = sql`exists (select 1 from ${questionReport} where ${questionReport.questionId} = ${pastQuestion.questionId} and ${questionReport.reason} = 'wrong_answer' and ${questionReport.status} <> 'open' and ${questionReport.reviewedAt} > ${keyJobState.lastRunAt})`;
+  const closedReport = sql`exists (select 1 from ${questionReport} where ${questionReport.questionId} in ${questionFamily(sql`${pastQuestion.questionId}`)} and ${questionReport.reason} = 'wrong_answer' and ${questionReport.status} <> 'open' and ${questionReport.reviewedAt} > ${keyJobState.lastRunAt})`;
   const fresh = sql<boolean>`(${keyJobState.questionId} is not null and ${keyJobState.lastRunAt} is not null and (${keyJobState.runs} >= ${opts.maxRuns} or ${newMarkScheme} or ${closedReport}))`.mapWith((v: unknown) => v === true || v === "t" || v === "true");
   const eligible = sql`(${keyJobState.questionId} is null
     or (${keyJobState.nextEligibleAt} <= ${nowAt} and ${keyJobState.runs} < ${opts.maxRuns})
@@ -161,11 +163,13 @@ export interface KeyItem {
   confirmed: boolean;
   scrubbed: boolean;
   aliasOf: string | null;
+  shared: boolean;
+  updatedAt: Date;
 }
 
 export async function getKeyItem(db: Db, questionId: string): Promise<KeyItem | null> {
   const [r] = await db
-    .select({ q: question, pq: pastQuestion, domain: module.domain, stem: questionStem.text })
+    .select({ q: question, pq: pastQuestion, domain: module.domain, stem: questionStem.text, shared: sql<boolean>`coalesce(${sharedPastQuestion}, false)` })
     .from(pastQuestion)
     .innerJoin(question, eq(question.id, pastQuestion.questionId))
     .innerJoin(module, eq(module.id, pastQuestion.moduleId))
@@ -195,6 +199,8 @@ export async function getKeyItem(db: Db, questionId: string): Promise<KeyItem | 
     confirmed: r.pq.confirmedAt !== null,
     scrubbed: r.pq.scrubbedAt !== null,
     aliasOf: r.pq.aliasOf,
+    shared: r.shared,
+    updatedAt: r.pq.updatedAt,
   };
 }
 
@@ -203,7 +209,7 @@ export async function firstActiveContributor(db: Db, questionId: string): Promis
   const [row] = await db
     .select({ userId: pastQuestionContribution.userId })
     .from(pastQuestionContribution)
-    .where(and(eq(pastQuestionContribution.questionId, questionId), isNull(pastQuestionContribution.withdrawnAt)))
+    .where(and(sql`${pastQuestionContribution.questionId} in ${questionFamily(questionId)}`, isNull(pastQuestionContribution.withdrawnAt)))
     .orderBy(asc(pastQuestionContribution.createdAt), asc(pastQuestionContribution.id))
     .limit(1);
   return row?.userId ?? null;
@@ -311,7 +317,7 @@ export async function upsertMarkSchemeLink(db: Db, input: { uploadId: string; pa
   await db
     .insert(markSchemeLink)
     .values({ ...input, status: "pending", matched: 0, unmatched: [], createdAt: now })
-    .onConflictDoUpdate({ target: markSchemeLink.uploadId, set: { paperId: input.paperId, status: "pending", matched: 0, unmatched: [] } });
+    .onConflictDoUpdate({ target: markSchemeLink.uploadId, set: { paperId: input.paperId, status: "pending", matched: 0, unmatched: [], createdAt: now } });
 }
 
 export async function getMarkSchemeLink(db: Db, uploadId: string): Promise<MarkSchemeLinkRow | null> {
@@ -319,11 +325,16 @@ export async function getMarkSchemeLink(db: Db, uploadId: string): Promise<MarkS
   return row ?? null;
 }
 
-export async function finishMarkSchemeLink(db: Db, uploadId: string, input: { status: Exclude<MarkSchemeLinkStatus, "pending">; matched: number; unmatched: readonly string[] }): Promise<void> {
+export async function finishMarkSchemeLink(
+  db: Db, uploadId: string, input: { status: Exclude<MarkSchemeLinkStatus, "pending">; matched: number; unmatched: readonly string[] },
+  expected?: Pick<MarkSchemeLinkRow, "paperId" | "createdAt">,
+): Promise<void> {
   await db
     .update(markSchemeLink)
     .set({ status: input.status, matched: input.matched, unmatched: [...input.unmatched] })
-    .where(eq(markSchemeLink.uploadId, uploadId));
+    .where(and(eq(markSchemeLink.uploadId, uploadId), expected === undefined ? undefined : and(
+      eq(markSchemeLink.paperId, expected.paperId), eq(markSchemeLink.createdAt, expected.createdAt),
+    )));
 }
 
 export interface MarkSchemeUpload {

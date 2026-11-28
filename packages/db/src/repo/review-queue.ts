@@ -4,6 +4,8 @@ import type { Db } from "../client";
 import { attempt, module, question, questionReport, retiredQuestion } from "../schema";
 import { pastQuestion, pastQuestionContribution, questionKeyEvidence, questionStem } from "../schema/past-questions";
 import { EXTRACTED_SOURCES } from "./curriculum";
+import { questionFamily } from "./keys";
+import { activePastQuestionShare } from "./past-questions";
 import { redactMarking, reviewRedactors } from "./review-privacy";
 
 export { REVIEW_REDACTION } from "./review-privacy";
@@ -44,7 +46,7 @@ const itemMetadata = {
 };
 
 const contribution = pastQuestionContribution;
-const itemIds = sql`(select pqa.question_id from past_question pqa where pqa.alias_of = ${question.id} union all select ${question.id})`;
+const itemIds = questionFamily(sql`${question.id}`);
 // A student who contributed and attempted, including on an alias, counts once.
 const studentsAffected = sql<number>`(
   select count(*)::int from (
@@ -103,8 +105,6 @@ export async function listKeyReviewQueue(
 export async function getKeyReviewTarget(db: Db, questionId: string, scope: KeyReviewScope) {
   const humanHistory = exists(db.select({ id: questionKeyEvidence.id }).from(questionKeyEvidence)
     .where(and(eq(questionKeyEvidence.questionId, question.id), eq(questionKeyEvidence.source, "human"))));
-  const shared = exists(db.select({ id: contribution.id }).from(contribution)
-    .where(and(eq(contribution.questionId, question.id), isNotNull(contribution.sharedAt), isNull(contribution.withdrawnAt))));
   const lastHumanDecisionAt = sql<Date | null>`(
     select max(${questionKeyEvidence.createdAt}) from ${questionKeyEvidence}
     where ${questionKeyEvidence.questionId} = ${question.id} and ${questionKeyEvidence.source} = 'human'
@@ -124,7 +124,7 @@ export async function getKeyReviewTarget(db: Db, questionId: string, scope: KeyR
     rule: question.keyRule,
     marks: pastQuestion.marks,
     pinnedShared: sql<boolean>`coalesce(${pastQuestion.pinnedShared}, false)`,
-    canPin: sql<boolean>`coalesce(${pastQuestion.sourceKind} = 'past_paper' and ${shared}, false)`,
+    canPin: sql<boolean>`coalesce(${pastQuestion.sourceKind} = 'past_paper' and ${activePastQuestionShare}, false)`,
   })
     .from(question)
     .leftJoin(pastQuestion, eq(pastQuestion.questionId, question.id))
@@ -155,10 +155,13 @@ export async function getKeyReviewItem(db: Db, questionId: string, scope: KeyRev
         source: evidence.source, actorRole: evidence.actorRole,
         verdict: evidence.verdict, answer: evidence.answer, marking: evidence.marking,
         note: evidence.note, createdAt: evidence.createdAt, withdrawnAt: evidence.withdrawnAt,
-      }).from(evidence).where(eq(evidence.questionId, questionId)).orderBy(asc(evidence.createdAt), asc(evidence.id)),
+      }).from(evidence).where(or(
+        eq(evidence.questionId, questionId),
+        and(eq(evidence.source, "human"), sql`${evidence.questionId} in ${questionFamily(questionId)}`),
+      )).orderBy(asc(evidence.createdAt), asc(evidence.id)),
       tx.select({ reason: questionReport.reason, note: questionReport.note, createdAt: questionReport.createdAt })
         .from(questionReport)
-        .where(and(eq(questionReport.questionId, questionId), eq(questionReport.status, "open")))
+        .where(and(sql`${questionReport.questionId} in ${questionFamily(questionId)}`, eq(questionReport.status, "open")))
         .orderBy(asc(questionReport.createdAt), asc(questionReport.id)),
       reviewRedactors(tx, [questionId]),
     ]);

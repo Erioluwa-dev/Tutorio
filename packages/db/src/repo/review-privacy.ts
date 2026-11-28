@@ -11,6 +11,8 @@ type Redact = (text: string) => string;
 const actor = alias(user, "evidence_actor");
 const uploader = alias(user, "upload_owner");
 const contributionTarget = sql<string>`coalesce(${pastQuestion.aliasOf}, ${pastQuestion.questionId})`;
+const reportTarget = sql<string>`coalesce(${pastQuestion.aliasOf}, ${questionReport.questionId})`;
+const evidenceTarget = sql<string>`coalesce(${pastQuestion.aliasOf}, ${questionKeyEvidence.questionId})`;
 
 function createRedactor(identifiers: ReadonlySet<string>): Redact {
   const expressions = [...identifiers].sort((a, b) => b.length - a.length).map((identifier) => {
@@ -43,21 +45,23 @@ export async function reviewRedactors(db: Db, questionIds: string[]): Promise<(q
       .innerJoin(user, eq(pastQuestionContribution.userId, user.id))
       .leftJoin(materialUpload, eq(pastQuestionContribution.uploadId, materialUpload.id))
       .where(inArray(contributionTarget, questionIds)),
-    db.selectDistinct({ questionId: questionReport.questionId, id: user.id, name: user.name, email: user.email })
+    db.selectDistinct({ questionId: reportTarget, id: user.id, name: user.name, email: user.email })
       .from(questionReport)
+      .leftJoin(pastQuestion, eq(pastQuestion.questionId, questionReport.questionId))
       .innerJoin(user, eq(questionReport.userId, user.id))
-      .where(inArray(questionReport.questionId, questionIds)),
+      .where(inArray(reportTarget, questionIds)),
     db.selectDistinct({
-      questionId: questionKeyEvidence.questionId,
+      questionId: evidenceTarget,
       actorId: actor.id, actorName: actor.name, actorEmail: actor.email,
       uploaderId: uploader.id, uploaderName: uploader.name, uploaderEmail: uploader.email,
       uploadId: materialUpload.id, filename: materialUpload.fileName, storageKey: materialUpload.storageKey,
     })
       .from(questionKeyEvidence)
+      .leftJoin(pastQuestion, eq(pastQuestion.questionId, questionKeyEvidence.questionId))
       .leftJoin(actor, eq(questionKeyEvidence.actorId, actor.id))
       .leftJoin(materialUpload, eq(questionKeyEvidence.uploadId, materialUpload.id))
       .leftJoin(uploader, eq(materialUpload.userId, uploader.id))
-      .where(inArray(questionKeyEvidence.questionId, questionIds)),
+      .where(inArray(evidenceTarget, questionIds)),
   ]);
   const grouped = new Map<string, Set<string>>();
   for (const { questionId, ...fields } of [...contributors, ...reports, ...evidence]) {

@@ -2,6 +2,9 @@ import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import type { Db } from "../client";
 import { concept, course, materialChunk, materialChunkConcept, materialUpload, materialUploadLog, moduleEnrolment } from "../schema";
 import { newId } from "./ids";
+import { clearExtractedUploadRunOutput, withdrawKeyEvidence } from "./keys";
+import { lockModuleRowsTx } from "./modules";
+import { releaseUploadItems } from "./past-questions";
 import { reserveRollingQuota } from "./quota";
 
 export type MaterialUploadRow = typeof materialUpload.$inferSelect;
@@ -149,21 +152,35 @@ export async function updateMaterialUpload(db: Db, userId: string, uploadId: str
 }
 
 /** Deletes the upload; its chunks and concept links go with it (foreign keys). Returns the storage key to delete, or null if not the user's. */
-export async function deleteMaterialUpload(db: Db, userId: string, uploadId: string): Promise<string | null> {
-  const [row] = await db
-    .delete(materialUpload)
-    .where(and(eq(materialUpload.id, uploadId), eq(materialUpload.userId, userId)))
-    .returning({ key: materialUpload.storageKey });
-  return row?.key ?? null;
+export async function deleteMaterialUpload(db: Db, userId: string, uploadId: string, now = new Date()): Promise<string | null> {
+  const [key] = await deleteUploads(db, userId, eq(materialUpload.id, uploadId), now);
+  return key ?? null;
 }
 
 /** Deletes every upload of a user, or of one of their courses or modules. Returns the storage keys of the removed files. */
-export async function deleteMaterialUploads(db: Db, userId: string, owner?: MaterialOwner): Promise<string[]> {
-  const rows = await db
-    .delete(materialUpload)
-    .where(owner === undefined ? eq(materialUpload.userId, userId) : and(eq(materialUpload.userId, userId), ownerOfUpload(owner)))
-    .returning({ key: materialUpload.storageKey });
-  return rows.map((r) => r.key);
+export async function deleteMaterialUploads(db: Db, userId: string, owner?: MaterialOwner, now = new Date()): Promise<string[]> {
+  return deleteUploads(db, userId, owner === undefined ? undefined : ownerOfUpload(owner), now);
+}
+
+async function deleteUploads(db: Db, userId: string, scope: ReturnType<typeof and>, now: Date): Promise<string[]> {
+  return db.transaction(async (tx) => {
+    const uploads = await tx.select({ id: materialUpload.id, kind: materialUpload.kind, moduleId: materialUpload.moduleId })
+      .from(materialUpload).where(and(eq(materialUpload.userId, userId), scope));
+    if (uploads.length === 0) return [];
+    const keyed = uploads.filter(({ kind }) => kind === "past_paper" || kind === "mark_scheme");
+    await lockModuleRowsTx(tx, keyed.flatMap(({ moduleId }) => moduleId === null ? [] : [moduleId]));
+    for (const upload of keyed) {
+      if (upload.kind === "past_paper") await releaseUploadItems(tx, userId, upload.id, now);
+      else {
+        await withdrawKeyEvidence(tx, { uploadId: upload.id }, now);
+        await clearExtractedUploadRunOutput(tx, upload.id);
+      }
+    }
+    const removed = await tx.delete(materialUpload).where(and(
+      eq(materialUpload.userId, userId), inArray(materialUpload.id, uploads.map(({ id }) => id)),
+    )).returning({ key: materialUpload.storageKey });
+    return removed.map(({ key }) => key);
+  });
 }
 
 export interface NewMaterialChunk {

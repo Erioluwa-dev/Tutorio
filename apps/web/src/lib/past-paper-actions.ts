@@ -59,6 +59,12 @@ export async function confirmPaperFlow(svc: PastPaperService, userId: string, ra
   return p.success ? done(await svc.confirmPaper(userId, p.data.paperId)) : { ok: false, message: INVALID };
 }
 
+const sharingSchema = paperSchema.extend({ on: z.boolean() });
+export async function setPaperSharingFlow(svc: PastPaperService, userId: string, raw: unknown): Promise<Outcome<{ merged: number; split: number }>> {
+  const p = sharingSchema.safeParse(raw);
+  return p.success ? done(await svc.setPaperSharing(userId, p.data.paperId, p.data.on)) : { ok: false, message: INVALID };
+}
+
 export async function retryPaperFlow(svc: PastPaperService, userId: string, raw: unknown): Promise<Outcome<{ jobId: string }>> {
   const p = paperSchema.safeParse(raw);
   return p.success ? done(await svc.retryExtraction(userId, p.data.paperId)) : { ok: false, message: INVALID };

@@ -1,16 +1,19 @@
 import type { KeyValue, MarkingScheme } from "@tutorio/core";
 import {
-  addKeyEvidence,
+  addKeyEvidenceTx,
   finishMarkSchemeLink,
   getMarkSchemeLink,
   getMaterialUpload,
   getOwnPaper,
   listMaterialChunks,
   listKeyPaperItems,
+  lockKeyQuestionRowsTx,
+  lockModuleRowsTx,
   makeKeysEligible,
   upsertMarkSchemeLink,
   withdrawKeyEvidence,
   type KeyPaperItem,
+  type MarkSchemeLinkRow,
 } from "@tutorio/db";
 import { fail, ok } from "../env";
 import type { Result } from "../types";
@@ -31,15 +34,23 @@ const MAX_UNMATCHED = 200;
 
 /** Links the upload to the paper and, once the upload is ready, queues the matching. Re-linking withdraws earlier evidence. */
 export async function linkMarkScheme(deps: KeyDeps, userId: string, uploadId: string, paperId: string): Promise<Result<null>> {
-  const upload = await getMaterialUpload(deps.db, userId, uploadId);
-  const paper = await getOwnPaper(deps.db, userId, paperId);
-  if (upload === null || paper === null) return fail("not_found", "We could not find that file or paper.");
-  if (upload.kind !== "mark_scheme" || upload.moduleId === null || upload.moduleId !== paper.moduleId) {
-    return fail("invalid_input", "Choose a past paper from the same course as this mark scheme.");
-  }
-  await withdrawKeyEvidence(deps.db, { uploadId }, deps.now());
-  await upsertMarkSchemeLink(deps.db, { uploadId, paperId, userId }, deps.now());
-  if (upload.status === "ready") await deps.jobs.enqueue({ kind: JOB_KEYS_MARK_SCHEME, dedupeKey: uploadId, payload: { uploadId }, userId });
+  const result = await deps.db.transaction(async (tx): Promise<Result<{ ready: boolean }>> => {
+    const before = await getOwnPaper(tx, userId, paperId);
+    if (before === null) return fail("not_found", "We could not find that file or paper.");
+    await lockModuleRowsTx(tx, [before.moduleId]);
+    const upload = await getMaterialUpload(tx, userId, uploadId);
+    const paper = await getOwnPaper(tx, userId, paperId);
+    if (upload === null || paper === null) return fail("not_found", "We could not find that file or paper.");
+    if (upload.kind !== "mark_scheme" || upload.moduleId !== paper.moduleId) {
+      return fail("invalid_input", "Choose a past paper from the same course as this mark scheme.");
+    }
+    const now = deps.now();
+    await withdrawKeyEvidence(tx, { uploadId }, now);
+    await upsertMarkSchemeLink(tx, { uploadId, paperId, userId }, now);
+    return ok({ ready: upload.status === "ready" });
+  });
+  if (!result.ok) return result;
+  if (result.value.ready) await deps.jobs.enqueue({ kind: JOB_KEYS_MARK_SCHEME, dedupeKey: uploadId, payload: { uploadId }, userId });
   return ok(null);
 }
 
@@ -85,7 +96,16 @@ export function markSchemeValue(item: KeyPaperItem, entry: Entry, maxPoints: num
 export type MarkSchemeMatch =
   | { status: "matched"; matched: number; unmatched: string[] }
   | { status: "waiting" | "not_found" | "too_long" }
-  | { status: "failed"; reason: "ai_unavailable" | "budget" };
+  | { status: "failed"; reason: "ai_unavailable" | "budget"; link: Pick<MarkSchemeLinkRow, "paperId" | "createdAt"> };
+
+function byItemNumber(items: KeyPaperItem[]): Map<string, KeyPaperItem> {
+  const mapped = new Map<string, KeyPaperItem>();
+  for (const item of items) {
+    const number = normalizeItemNumber(item.number) ?? item.number;
+    if (!mapped.has(number)) mapped.set(number, item);
+  }
+  return mapped;
+}
 
 /**
  * Reads a linked mark scheme and writes its evidence. Idempotent: evidence an earlier attempt wrote for the upload is
@@ -101,29 +121,23 @@ export async function matchMarkScheme(deps: KeyDeps, uploadId: string): Promise<
   if (upload === null || paper === null || upload.moduleId === null) return { status: "not_found" };
   if (upload.status !== "ready" || paper.status !== "confirmed") return { status: "waiting" };
 
-  const items = await listKeyPaperItems(db, link.userId, link.paperId);
-  const byNumber = new Map<string, KeyPaperItem>();
-  for (const it of items) {
-    const n = normalizeItemNumber(it.number) ?? it.number;
-    if (!byNumber.has(n)) byNumber.set(n, it);
-  }
+  const byNumber = byItemNumber(await listKeyPaperItems(db, link.userId, link.paperId));
   const text = (await listMaterialChunks(db, link.userId, uploadId)).map((c) => c.text).join("\n");
   const parts = windows(text, limits.markSchemeWindowChars);
   if (parts.length > limits.markSchemeMaxWindows) {
-    await finishMarkSchemeLink(db, uploadId, { status: "failed", matched: 0, unmatched: [] });
+    await finishMarkSchemeLink(db, uploadId, { status: "failed", matched: 0, unmatched: [] }, link);
     return { status: "too_long" };
   }
 
   const w = startWork(deps, link.userId, upload.moduleId, { maxCalls: limits.markSchemeCalls, maxTokens: limits.markSchemeTokens });
   const entries = new Map<string, Entry>();
-  const unmatched: string[] = [];
   const numbers = [...byNumber.keys()];
   for (const part of parts) {
     let out = null;
     for (let attempt = 0; attempt < 2 && out === null && !w.budget; attempt++) {
       out = await budgetedCall(w, { tier: "standard", role: KEY_ROLES.markSchemeExtract, ...markSchemeExtractPrompt(part, numbers), schema: MarkSchemeExtractSchema, inputReference: `upload:${uploadId}` });
     }
-    if (out === null) return { status: "failed", reason: w.budget ? "budget" : "ai_unavailable" };
+    if (out === null) return { status: "failed", reason: w.budget ? "budget" : "ai_unavailable", link };
     for (const e of out.output.result.items) {
       const n = normalizeItemNumber(e.number);
       if (n === null) continue;
@@ -131,23 +145,43 @@ export async function matchMarkScheme(deps: KeyDeps, uploadId: string): Promise<
     }
   }
 
-  await withdrawKeyEvidence(db, { uploadId }, deps.now());
-  const matchedIds: string[] = [];
-  for (const [n, entry] of entries) {
-    const item = byNumber.get(n);
-    const value = item === undefined ? null : markSchemeValue(item, entry, limits.maxMarkingPoints);
-    if (item === undefined || value === null) {
-      if (unmatched.length < MAX_UNMATCHED) unmatched.push(n);
-      continue;
+  const saved = await db.transaction(async (tx) => {
+    await lockModuleRowsTx(tx, [paper.moduleId]);
+    const current = await getMarkSchemeLink(tx, uploadId);
+    const currentUpload = await getMaterialUpload(tx, link.userId, uploadId);
+    const currentPaper = await getOwnPaper(tx, link.userId, link.paperId);
+    if (current === null || currentUpload === null || currentPaper === null ||
+      current.paperId !== link.paperId || current.createdAt.getTime() !== link.createdAt.getTime() ||
+      current.userId !== link.userId || currentUpload.kind !== "mark_scheme" || currentUpload.status !== "ready" ||
+      currentUpload.moduleId !== paper.moduleId || currentPaper.status !== "confirmed") return null;
+
+    // The model started with paper numbers. Resolve those numbers to today's private or shared rows under the lock.
+    const latest = byItemNumber(await listKeyPaperItems(tx, link.userId, link.paperId));
+    const matchedIds: string[] = [];
+    const unmatched: string[] = [];
+    const now = deps.now();
+    await lockKeyQuestionRowsTx(tx, [...latest.values()].map(({ questionId }) => questionId));
+    await withdrawKeyEvidence(tx, { uploadId }, now);
+    for (const [n, entry] of entries) {
+      const item = latest.get(n);
+      const original = byNumber.get(n);
+      const compatible = original !== undefined && item !== undefined && original.answerType === item.answerType &&
+        original.keyClass === item.keyClass && JSON.stringify(original.options) === JSON.stringify(item.options);
+      const value = compatible ? markSchemeValue(item, entry, limits.maxMarkingPoints) : null;
+      if (item === undefined || value === null) {
+        if (unmatched.length < MAX_UNMATCHED) unmatched.push(n);
+        continue;
+      }
+      await addKeyEvidenceTx(tx, { questionId: item.questionId, source: "mark_scheme", verdict: "proposes", value, uploadId }, now);
+      matchedIds.push(item.questionId);
     }
-    await addKeyEvidence(db, { questionId: item.questionId, source: "mark_scheme", verdict: "proposes", value, uploadId }, deps.now());
-    matchedIds.push(item.questionId);
-  }
-  await finishMarkSchemeLink(db, uploadId, { status: "matched", matched: matchedIds.length, unmatched });
-  // New mark-scheme evidence makes the items eligible at once (acceptance 2).
-  await makeKeysEligible(db, matchedIds, deps.now());
-  for (const questionId of matchedIds) {
+    await finishMarkSchemeLink(tx, uploadId, { status: "matched", matched: matchedIds.length, unmatched }, link);
+    await makeKeysEligible(tx, matchedIds, now);
+    return { matchedIds, unmatched };
+  });
+  if (saved === null) return { status: "waiting" };
+  for (const questionId of saved.matchedIds) {
     await deps.jobs.enqueue({ kind: JOB_KEYS_RESOLVE, dedupeKey: questionId, payload: { questionId }, userId: link.userId });
   }
-  return { status: "matched", matched: matchedIds.length, unmatched };
+  return { status: "matched", matched: saved.matchedIds.length, unmatched: saved.unmatched };
 }

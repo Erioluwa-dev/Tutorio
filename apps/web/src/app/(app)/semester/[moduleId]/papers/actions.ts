@@ -13,6 +13,7 @@ import {
   explainFlow,
   mergeItemsFlow,
   retryPaperFlow,
+  setPaperSharingFlow,
   splitItemFlow,
   submitPracticeFlow,
 } from "@/lib/past-paper-actions";
@@ -59,6 +60,12 @@ export async function confirmPaperAction(moduleId: string, paperId: string): Pro
   const r = plain(await authed((u) => confirmPaperFlow(getPastPapers(), u, { paperId })));
   refresh(moduleId, paperId);
   return r;
+}
+
+export async function setPaperSharingAction(moduleId: string, paperId: string, on: boolean): Promise<ActionOutcome<{ merged: number; split: number }>> {
+  const result = plain(await authed((u) => setPaperSharingFlow(getPastPapers(), u, { paperId, on })));
+  if (result.ok) refresh(moduleId, paperId);
+  return result;
 }
 
 export async function retryPaperAction(moduleId: string, paperId: string): Promise<ActionOutcome<{ jobId: string }>> {

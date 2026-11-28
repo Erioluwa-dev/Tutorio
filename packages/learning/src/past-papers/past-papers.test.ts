@@ -3,6 +3,7 @@ import { unilagCs100FirstSemester } from "@tutorio/content";
 import type { Curriculum } from "@tutorio/core";
 import {
   addKeyEvidence,
+  agentRun,
   attempt,
   enqueueJob,
   enrolInModule,
@@ -170,6 +171,20 @@ describe("from upload to review", () => {
     ]);
     expect(ok(await h.svc.listModuleItems("bob", h.moduleId))).toEqual([]);
     expect(bad(await h.svc.getPaper("bob", paper?.id ?? "")).code).toBe("not_found");
+    const paperId = paper?.id ?? "";
+    expect(bad(await h.svc.setPaperSharing("bob", paperId, true)).code).toBe("not_found");
+    expect(ok(await h.svc.setPaperSharing("alice", paperId, true))).toEqual({ merged: 0, split: 0 });
+    expect(ok(await h.svc.listPapers("bob", h.moduleId))).toEqual([]);
+    const shared = ok(await h.svc.listModuleItems("bob", h.moduleId));
+    expect(shared.map(({ practiceId }) => practiceId)).toEqual(items.map(({ practiceId }) => practiceId));
+    const [firstShared] = shared;
+    if (firstShared === undefined) throw new Error("The course is missing the shared question");
+    expect(firstShared).not.toHaveProperty("paperId");
+    expect(ok(await h.practice.view("bob", firstShared.practiceId))).toMatchObject({ paperLabel: null, fileUploadId: null });
+    expect(ok(await h.practice.submit("bob", firstShared.practiceId, { response: "-1" })).outcome).toBe("correct");
+    expect(ok(await h.svc.setPaperSharing("alice", paperId, false))).toEqual({ merged: 0, split: 0 });
+    expect(ok(await h.svc.listModuleItems("bob", h.moduleId))).toEqual([]);
+    expect(bad(await h.practice.view("bob", firstShared.practiceId)).code).toBe("not_found");
   });
 
   test("a prompt injection in the paper changes nothing: every item starts unkeyed and nothing is verified", async () => {
@@ -380,6 +395,9 @@ describe("practising a confirmed item", () => {
     h.fake.script("evaluator", { out: agentOutput({ judgeable: true, criteria: [{ id: "p1", verdict: "met" }, { id: "p2", verdict: "met" }], mistakes_present: [], reasoning_quality: "clear", what_was_right: "Both points.", what_was_wrong: "" }) });
     const r = ok(await h.practice.submit("alice", ids[2] ?? "", { response: "A set is a collection of objects, such as {1, 2}." }));
     expect(r).toMatchObject({ outcome: "correct", keyStatus: "verified", right: "Both points." });
+    const [run] = await h.db.select().from(agentRun).where(eq(agentRun.role, "evaluator"));
+    expect(run?.confidence).toBeGreaterThan(0);
+    expect(JSON.stringify(run?.output)).not.toContain("Both points.");
     expect(r.notices[0]).toContain("given by AI");
     // The marking points reach the Evaluator inside a fence, with the answer.
     expect(h.fake.callsFor("evaluator")[0]?.user).toContain("<<<DATA");

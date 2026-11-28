@@ -11,7 +11,6 @@ import {
   releaseUploadItems,
   storePaperExtraction,
   updatePaperStatus,
-  withdrawKeyEvidence,
 } from "@tutorio/db";
 import type { JobHandler, JobSweep } from "../jobs/runner";
 import type { MaterialKindHandler } from "../materials/handlers";
@@ -48,7 +47,6 @@ export function createPastPaperUploadHandler(opts: PastPaperOptions): MaterialKi
         if (live !== null) await cancelJob(db, live.id, now());
       }
       // Evidence first, while the rows still point at the upload (the foreign key is ON DELETE SET NULL).
-      await withdrawKeyEvidence(db, { uploadId }, now());
       await releaseUploadItems(db, userId, uploadId, now());
     },
   };

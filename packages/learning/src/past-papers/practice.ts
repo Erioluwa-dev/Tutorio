@@ -185,6 +185,7 @@ export function createQuestionPracticeService(opts: PastPaperOptions): QuestionP
       outcome: graded.outcome,
       gradedBy: graded.gradedBy,
       mode,
+      expectedKeyVersion: item.keyVersion,
       // An answer given after a Help solution was seen locks mastery out exactly as level-5 hints do (D-18, D-28).
       maxHintLevel: mode === "assignment_help" ? 5 : (assignmentState?.hintsUsed ?? 0),
     });
@@ -226,6 +227,9 @@ export function createQuestionPracticeService(opts: PastPaperOptions): QuestionP
       inputReference: `question:${questionId}`,
     });
     if (out === null) return fail("tutor_unavailable", "We couldn't write an explanation just now. Try again in a minute.");
+    const live = await load(userId, questionId);
+    if (live === null) return fail("not_found", "question not found");
+    if (live.keyVersion !== item.keyVersion) return fail("conflict", "This question's answer changed. Reload the question and try again.");
     return ok({ explanation: out.result.explanation, caveat: item.keyStatus === "verified" ? null : item.keyStatus === "proposed" ? UNVERIFIED_LINE : NO_VERIFIED_ANSWER_CAVEAT });
   }
 

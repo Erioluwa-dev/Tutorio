@@ -15,15 +15,16 @@ const snippet = (s: string): string => (s.length > 120 ? `${s.slice(0, 117)}...`
 /** The student's past papers in the module and their confirmed questions with answer status. Loads its own data when rendered. */
 export async function PapersSection({ moduleId, userId }: { moduleId: string; userId: string }) {
   const papers = await getPastPapers().listPapers(userId, moduleId);
-  if (!papers.ok || papers.value.length === 0) return null;
+  if (!papers.ok) return null;
   const items = await getPastPapers().listModuleItems(userId, moduleId);
   const rows = items.ok ? items.value : [];
+  if (papers.value.length === 0 && rows.length === 0) return null;
 
   return (
     <div data-testid="past-papers">
       <h2 id="past-papers-heading">Past papers</h2>
       <AutoRefresh active={papers.value.some((p) => p.status === "extracting")} />
-      <ul className="plain">
+      {papers.value.length > 0 && <ul className="plain">
         {papers.value.map((p) => (
           <li key={p.id}>
             <a className="row-link" href={`/semester/${moduleId}/papers/${p.id}`}>
@@ -41,9 +42,9 @@ export async function PapersSection({ moduleId, userId }: { moduleId: string; us
             )}
           </li>
         ))}
-      </ul>
+      </ul>}
       {rows.length > 0 && (
-        <ul className="plain" data-testid="past-questions" aria-label="Your past questions">
+        <ul className="plain" data-testid="past-questions" aria-label="Past questions">
           {rows.map((i) => (
             <li key={i.practiceId}>
               <a className="row-link" href={`/semester/${moduleId}/papers/practice/${i.practiceId}`}>

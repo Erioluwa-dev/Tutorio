@@ -21,6 +21,7 @@ export interface ReviewItem {
   keyStatus: "unkeyed" | "proposed" | "verified" | "disputed" | null;
   printedAnswer: string | null;
   confirmed: boolean;
+  retired: boolean;
   merged: boolean;
 }
 
@@ -217,7 +218,8 @@ export function ReviewItemCard({
       </h3>
       <p>
         <KeyStatusBadge status={item.keyStatus} />
-        {item.merged && <span className="muted"> · You already had this question; it is kept once.</span>}
+        {item.merged && <span className="muted"> · Matched to an existing question.</span>}
+        {item.retired && <span className="muted"> · Retired</span>}
         {item.needsTag && <span role="status"> · Needs a topic</span>}
         {item.needsDiagram && <span className="muted"> · Needs a diagram{item.diagramNote === null ? "" : `: ${item.diagramNote}`}</span>}
       </p>
@@ -232,14 +234,12 @@ export function ReviewItemCard({
           ))}
         </ul>
       )}
-      {item.confirmed ? (
-        !item.merged && (
-          <a className="btn btn-secondary btn-sm" href={`/semester/${moduleId}/papers/practice/${item.practiceId}`}>
-            Practise
-          </a>
-        )
-      ) : null}
-      {!item.merged && (
+      {item.confirmed && !item.retired && (
+        <a className="btn btn-secondary btn-sm" href={`/semester/${moduleId}/papers/practice/${item.practiceId}`}>
+          Practise
+        </a>
+      )}
+      {!item.merged && !item.retired && (
         <details>
           <summary className="btn btn-quiet btn-sm">Edit</summary>
           <div className="stack">

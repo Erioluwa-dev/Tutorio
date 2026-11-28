@@ -1,5 +1,5 @@
 import type { AttemptOutcome, MasteryResult, WorkingRecord } from "@tutorio/core";
-import { canSeeQuestion, getAssignmentQuestionState, getMasteryRecord, getQuestionConceptIds, listRetiredQuestionIds, recordStandaloneAttempt, type StandaloneAttemptMode } from "@tutorio/db";
+import { canSeeQuestion, getAssignmentQuestionState, getExtractedGradingQuestion, getMasteryRecord, getQuestionConceptIds, listRetiredQuestionIds, lockPastQuestionModule, recordStandaloneAttempt, type StandaloneAttemptMode } from "@tutorio/db";
 import { fail, ok, type Env } from "./env";
 import { applyFor } from "./progress";
 import type { Result } from "./types";
@@ -22,6 +22,7 @@ export interface EvidenceAttemptInput {
   gradedBy: "deterministic" | "llm";
   mode: Exclude<AttemptMode, "session">;
   maxHintLevel: number;
+  expectedKeyVersion?: number;
   working?: WorkingRecord;
   reasoningQuality?: string;
 }
@@ -37,18 +38,24 @@ export async function recordEvidenceAttempt(env: Env, userId: string, input: Evi
   if (!Number.isInteger(input.maxHintLevel) || input.maxHintLevel < 0 || input.maxHintLevel > 5) return fail("invalid_input", "hint level must be 0 to 5");
   if (input.response.length > MAX_EVIDENCE_RESPONSE_CHARS) return fail("invalid_input", "the answer is too long");
 
-  if (!(await canSeeQuestion(env.db, userId, input.questionId))) return fail("not_found", "question not found");
-  if ((await listRetiredQuestionIds(env.db)).includes(input.questionId)) return fail("not_found", "question not found");
-  const conceptIds = await getQuestionConceptIds(env.db, input.questionId);
-  if (conceptIds === null) return fail("not_found", "question not found");
-  if (!conceptIds.includes(input.conceptId)) return fail("invalid_input", "the question is not about that concept");
-
-  const value = await env.db.transaction(async (tx) => {
-    // The Help viewer locks this same item row before writing help_viewed_at. Whichever operation wins
-    // determines whether this answer is pre- or post-solution, even if Guided grading spent time in an LLM call.
+  return env.db.transaction(async (tx) => {
+    if (input.expectedKeyVersion !== undefined) {
+      const live = await getExtractedGradingQuestion(tx, userId, input.questionId, { lock: true });
+      if (live === null) return fail("not_found", "question not found");
+      if (live.keyVersion !== input.expectedKeyVersion) return fail("conflict", "This question's answer changed. Reload the question and try again.");
+    } else {
+      await lockPastQuestionModule(tx, input.questionId);
+      if (!(await canSeeQuestion(tx, userId, input.questionId)) || (await listRetiredQuestionIds(tx)).includes(input.questionId)) {
+        return fail("not_found", "question not found");
+      }
+    }
+    const conceptIds = await getQuestionConceptIds(tx, input.questionId);
+    if (conceptIds === null) return fail("not_found", "question not found");
+    if (!conceptIds.includes(input.conceptId)) return fail("invalid_input", "the question is not about that concept");
+    // The Help viewer locks the same item before marking the solution viewed.
     const assignmentMode = input.mode === "assignment_guided" || input.mode === "assignment_help";
     const assignmentState = assignmentMode ? await getAssignmentQuestionState(tx, userId, input.questionId, true) : null;
-    if (assignmentMode && assignmentState === null) return null;
+    if (assignmentMode && assignmentState === null) return fail("not_found", "question not found");
     const mode = assignmentState === null
       ? input.mode
       : assignmentState.helpViewedAt === null ? "assignment_guided" : "assignment_help";
@@ -68,8 +75,6 @@ export async function recordEvidenceAttempt(env: Env, userId: string, input: Evi
     const mastery = mode === "assignment_help"
       ? { state: (await getMasteryRecord(tx, userId, input.conceptId))?.state ?? "UNKNOWN", event: null } as const
       : await applyFor(env, tx, userId, input.conceptId, false);
-    return { attemptId: row.id, mastery, mode };
+    return ok({ attemptId: row.id, mastery, mode });
   });
-  if (value === null) return fail("not_found", "question not found");
-  return ok(value);
 }
