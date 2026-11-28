@@ -142,7 +142,7 @@ async function fixture() {
     env,
     service,
     now,
-    advance(milliseconds: number) {
+    advance: (milliseconds: number) => {
       clock += milliseconds;
     },
   };
