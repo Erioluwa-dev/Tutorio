@@ -1,4 +1,4 @@
-import { and, asc, eq, isNull, lte } from "drizzle-orm";
+import { and, asc, desc, eq, isNull, lte } from "drizzle-orm";
 import type { MockResult } from "@tutorio/core";
 import type { Db } from "../client";
 import { attempt } from "../schema";
@@ -213,4 +213,19 @@ export async function getMockAttempt(db: Db, mockId: string, position: number) {
     .innerJoin(attempt, eq(attempt.id, mockExamItem.attemptId))
     .where(and(eq(mockExamItem.mockId, mockId), eq(mockExamItem.position, position)));
   return row?.attempt ?? null;
+}
+
+/** Latest completed result for this learner and module; never returns another student's exam. */
+export async function getLatestMockResult(db: Db, userId: string, moduleId: string) {
+  const [row] = await db
+    .select({ exam: mockExam })
+    .from(mockExam)
+    .where(and(
+      eq(mockExam.userId, userId),
+      eq(mockExam.moduleId, moduleId),
+      eq(mockExam.status, "submitted"),
+    ))
+    .orderBy(desc(mockExam.submittedAt))
+    .limit(1);
+  return row?.exam.result ?? null;
 }
