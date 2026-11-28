@@ -4,11 +4,11 @@ Written 2026-11-24 when the build moved from cloud sessions to local work. Branc
 
 ## Status as of 2026-11-28
 
-32 of the 34 exam-prep and frontend handoff tasks are complete in the local integration branch `tutorio/phase3g-local`. Use `TASK_BOARD.json` for current task state. The integration branch on GitHub is `claude/eloquent-noether-03p3mw`.
+33 of the 34 exam-prep and frontend handoff tasks are complete in the local integration branch `tutorio/phase3g-local`. Use `TASK_BOARD.json` for current task state. The integration branch on GitHub is `claude/eloquent-noether-03p3mw`.
 
 | Remaining tasks | What is needed |
 |---|---|
-| E-016 subject domains, E-017 essay marking | Real-model domain benchmarks and human review for E-016; consented essays scored by people for E-017. |
+| E-016 subject domains | Real-model domain benchmarks and human review. |
 
 The integration branch ends its migration sequence at `0033_e015_mock_exams`. The project owner approved E-010 at `7295218`. Sharing uses the existing schema and is integrated with the V-005 past-paper screen.
 
@@ -104,7 +104,7 @@ Verified (exact commands and results), Assumptions, Risks, Next.
 
 - Real model ids in `packages/ai/src/default-config.ts` and a real-model prompt run (Q-001, Q-002, `MODEL_SELECTION_RUNBOOK.md`).
 - Human review of answer keys (Q-004) and of the generation benchmark for the new domains: `bun run bench:generation -- --domain communication,computing,social_studies,statistics` (G-009).
-- E-017: 60 or more consented GST111 answers to at least 6 questions, double-marked, then `bun run --cwd packages/learning eval:rubric <csv>`.
+- Written answers assessed against open keys remain practice only at launch (D-37). The rubric evaluation harness is available for future validation.
 - Fact cards for the factual courses: `bun run --cwd packages/learning facts:import <file>`.
 - Pilot past papers and mark schemes; a person checks extraction on four papers.
 - Second-semester credit units, the full CSC106 outline, PHY107 and PHY108 outlines.

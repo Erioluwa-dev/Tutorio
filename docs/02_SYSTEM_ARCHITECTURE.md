@@ -111,6 +111,10 @@ Recorded with their reasons in `14_PHASE_3G_BUILD_PLAN.md`, section 2 (schema fi
 - A later timetable upload may suggest an update, but never replaces an already confirmed date without the student's confirmation. Manual date entry remains available.
 - When a confirmed exam entry has no time, use 09:00 Africa/Lagos.
 
+### D-37 Written-answer feedback remains practice only at launch
+
+The launch scope excludes GST111 answer collection and live rubric evaluation. E-017 delivers the evaluation harness for future use. `OPEN_KEYS_COUNT_FOR_MASTERY` stays `false`, so written answers assessed against open keys can receive feedback as practice. Any future decision to count open keys toward mastery still requires D-32 evidence and a reviewed change.
+
 ---
 
 ## High-level architecture

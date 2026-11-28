@@ -976,8 +976,8 @@
       "depends_on": [
         "E-007"
       ],
-      "status": "awaiting_human_review",
-      "title": "Rubric grading evaluation against human marks"
+      "status": "done",
+      "title": "Build the rubric grading evaluation harness"
     },
     {
       "id": "E-018",

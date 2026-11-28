@@ -151,4 +151,4 @@ The primary metric is:
 
 ## Rubric grading against human marks (E-017)
 
-The harness lives in `packages/learning/src/rubric-eval/` and runs with `bun run --cwd packages/learning eval:rubric <csv...>`. The pass bar is D-32 (`14_PHASE_3G_BUILD_PLAN.md`). Until a real double-marked set passes it, open (marking-point) keys do not count toward mastery (`OPEN_KEYS_COUNT_FOR_MASTERY` stays false). Results are recorded in `EVAL_SUMMARY.md` section 7.
+The harness lives in `packages/learning/src/rubric-eval/` and runs with `bun run --cwd packages/learning eval:rubric <csv...>`. The pass bar is D-32 (`14_PHASE_3G_BUILD_PLAN.md`). Until a real double-marked set passes it, open (marking-point) keys do not count toward mastery (`OPEN_KEYS_COUNT_FOR_MASTERY` stays false). D-37 removes GST111 answer collection and live rubric evaluation from the launch scope. Record any future results in `EVAL_SUMMARY.md` section 7.

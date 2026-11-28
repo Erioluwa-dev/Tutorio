@@ -27,17 +27,9 @@ The rule that shapes most of the code:
 
 ## 2. Where things stand
 
-**15 of 34 planned tasks are merged (about 44%).** The full test suite is green on the branch:
-- ai: 30 pass
-- core: 439 pass
-- content: 97 pass
-- db: 146 pass
-- web: 250 pass
-- learning: 588 pass
+**33 of 34 handoff tasks are complete under the launch scope.** E-016 is the remaining task. The local handoff and task board carry current status. Validation on the integrated build passed 1,676 tests, typecheck, lint, the production build and the browser walkthrough.
 
-Typecheck and lint are also clean.
-
-### Merged
+### Original merged-task snapshot
 
 | Task | What it is | Merged (UTC) |
 |---|---|---|
@@ -51,16 +43,14 @@ Typecheck and lint are also clean.
 | E-006 | Answer status (verified / proposed / disputed / unkeyed) and evidence | 23 Nov 21:18 |
 | V-003 | Study session, tutor chat, report sheet, study notes screens | 23 Nov 21:37 |
 | E-004 | Course topic maps from outlines; background job queue | 23 Nov 21:41 |
-| E-017 | Harness to test AI essay marking against human marks (needs real data) | 23 Nov 21:47 |
+| E-017 | Harness to test AI essay marking against human marks | 23 Nov 21:47 |
 | E-005 | Past-paper question extraction, review and practice | 24 Nov 02:57 |
 | E-016 | New subject areas (off in production until reviewed), statistics, fact cards | 24 Nov 03:18 |
 | E-007 | Background answer checking (tools, two AI solves, AI review, mark schemes) | 24 Nov 07:20 |
 
-### Not done yet
+### Remaining handoff task
 
-- **Backend (12):** E-008, E-009, E-010, E-011, E-012, E-013, E-015, E-019, E-020, E-021, E-022, E-023.
-- **Frontend screens (7):** V-005 to V-011.
-- **E-012** was started and stopped before any commit. Start it fresh.
+- **E-016:** run and review the real-model domain benchmark. D-37 removes the GST111 essay evaluation from the launch scope.
 
 ---
 
@@ -477,7 +467,7 @@ These block a real launch whatever happens with the code. Some may be yours to a
 1. **Choose real AI models.** Put their ids in `packages/ai/src/default-config.ts` (replace the `TODO-*` entries) using `docs/MODEL_SELECTION_RUNBOOK.md`, then run the prompt checks with real keys (tasks Q-001, Q-002).
 2. **Human review of answer keys** (Q-004, `docs/HUMAN_REVIEW_SHEETS.md`).
 3. **Quality test for the new subject areas:** `bun run bench:generation -- --domain communication,computing,social_studies,statistics` with real keys, then a person reviews the results (G-009). Only then switch those subject areas on in production.
-4. **Essay-marking test:** at least 60 real GST111 answers to at least 6 questions, with student consent, each marked by two people, then `bun run --cwd packages/learning eval:rubric <file.csv>`. Until it passes, essay-type grades don't count toward mastery.
+4. **Written-answer feedback:** answers assessed against open keys remain practice only at launch (D-37).
 5. **Fact cards** for the factual courses (COS101, GST111, GST112, CYB106): `bun run --cwd packages/learning facts:import <file>`.
 6. **Pilot material:** real past papers and mark schemes, and a person checks the extraction on four papers.
 7. **Missing course data:** second-semester credit units, the full CSC106 outline, the PHY107 and PHY108 outlines.

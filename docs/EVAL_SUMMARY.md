@@ -127,7 +127,7 @@ Nothing from this work is committed yet.
 
 ## 7. E-017 rubric grading vs human marks: not yet run
 
-The harness is built and tested with fake data. It has not been run on real answers, because no human-marked GST111 set exists yet. Nothing here says how well rubric grading works.
+The harness is built and tested with synthetic data. D-37 removes GST111 answer collection and live rubric evaluation from the launch scope. These tests verify the harness. Rubric accuracy on real answers remains unmeasured.
 
 **How to run it** (needs a provider key in `.env.local`):
 
