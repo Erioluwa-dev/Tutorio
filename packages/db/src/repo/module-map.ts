@@ -66,15 +66,15 @@ export async function ensureModuleCourse(db: Db, userId: string, moduleId: strin
 export async function listModuleConcepts(
   db: Db,
   moduleId: string,
-): Promise<{ conceptId: string; outlineTopic: number | null; generation: ConceptGenerationStatus }[]> {
+): Promise<{ conceptId: string; name:string; outlineTopic: number | null; generation: ConceptGenerationStatus }[]> {
   const rows = await db
-    .select({ conceptId: moduleConcept.conceptId, outlineTopic: moduleConcept.outlineTopic, generation: conceptGenerationState.status })
+    .select({ conceptId: moduleConcept.conceptId, name:concept.name, outlineTopic: moduleConcept.outlineTopic, generation: conceptGenerationState.status })
     .from(moduleConcept)
     .innerJoin(concept, eq(concept.id, moduleConcept.conceptId))
     .leftJoin(conceptGenerationState, eq(conceptGenerationState.conceptId, moduleConcept.conceptId))
     .where(eq(moduleConcept.moduleId, moduleId))
     .orderBy(asc(concept.position));
-  return rows.map((r) => ({ conceptId: r.conceptId, outlineTopic: r.outlineTopic, generation: r.generation ?? "pending" }));
+  return rows.map((r) => ({ conceptId: r.conceptId, name:r.name, outlineTopic: r.outlineTopic, generation: r.generation ?? "pending" }));
 }
 
 /**

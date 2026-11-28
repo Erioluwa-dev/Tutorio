@@ -956,7 +956,7 @@
       "depends_on": [
         "E-011"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Mock exams"
     },
     {
