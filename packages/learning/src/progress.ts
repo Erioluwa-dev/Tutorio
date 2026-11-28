@@ -9,6 +9,7 @@ import {
   listUserAttempts,
   listRetiredQuestionIds,
   listRetiredTemplateIds,
+  lockMasteryRecordsTx,
   moduleOfCourse,
   setNextReview,
   type Db,
@@ -77,6 +78,7 @@ export async function computeFor(
 }
 
 export async function applyFor(env: Env, db: Db, userId: string, conceptId: string, taught: boolean): Promise<MasteryResult> {
+  await lockMasteryRecordsTx(db, userId, [conceptId]);
   const { result, counted, nextReviewAt: due } = await computeFor(db, userId, conceptId, taught);
   await applyMasteryResult(db, userId, conceptId, result, env.now(), counted);
   // Passing a review keeps the state at MASTERED (no event), so the schedule is written on every evaluation.

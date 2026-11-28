@@ -42,6 +42,7 @@ test("keeps the scoped active queue beside detail and leaves admin overrides to 
   expect(teacherHtml).toContain('aria-label="Answer key review queue"');
   expect(teacherHtml).toContain('aria-current="true"');
   expect(teacherHtml).toContain("3 students affected");
+  expect(teacherHtml).toContain("When a key changes, Tutorio rechecks past attempts and notifies affected students.");
   expect(teacherHtml).not.toContain("Clear human decisions");
   expect(teacherHtml).not.toContain(">Retire</button>");
 

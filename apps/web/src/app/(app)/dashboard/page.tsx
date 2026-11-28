@@ -11,6 +11,7 @@ import { parseTzOffset, TZ_COOKIE } from "../_components/timezone";
 import { AlsoToday, pickStartHere, SemesterTiles, StartHereCard, type TodayModule } from "./today-view";
 import "./today.css";
 import { ExamPlanCard } from "./_backend/exam-plan";
+import { ProgressNotices } from "./_backend/notices";
 import { loadSemesterStartHere } from "./_backend/semester-plan";
 
 export const dynamic = "force-dynamic";
@@ -163,6 +164,7 @@ export default async function DashboardPage() {
       </div>
 
       <FirstUseNotice />
+      <ProgressNotices userId={userId} />
 
       <div className={hasCourses ? "today-grid" : "today-single"}>
         <div className="today-main">

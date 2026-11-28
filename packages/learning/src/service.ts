@@ -41,6 +41,7 @@ import {
   listCourses,
   listMasteryAttempts,
   listMasteryEvents,
+  lockMasteryRecordsTx,
   recordChatMisconceptionSignal,
   listMasteryRecords,
   listRecommendations,
@@ -773,7 +774,12 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
             value: undefined,
           };
         }
-        for (const id of new Set((diag?.items ?? []).map((i) => i.conceptId))) {
+        const diagnosticConcepts = [...new Set([
+          ...(diag?.items ?? []).map((i) => i.conceptId),
+          ...(next.taught === undefined ? [] : [next.taught]),
+        ])].sort();
+        await lockMasteryRecordsTx(tx, userId, diagnosticConcepts);
+        for (const id of diagnosticConcepts.filter((id) => (diag?.items ?? []).some((i) => i.conceptId === id))) {
           await applyFor(env, tx, userId, id, false);
         }
         const rec = prerequisiteOfferRecommendation(next) ?? recommend(ctx.curriculum, ctx.stored.targetConceptId, await masteryMap(tx, userId));

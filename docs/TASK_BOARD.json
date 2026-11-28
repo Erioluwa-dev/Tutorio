@@ -896,7 +896,7 @@
       "depends_on": [
         "E-006"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Re-grade and recompute mastery on key change"
     },
     {

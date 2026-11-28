@@ -28,6 +28,7 @@ export async function recordAttempt(db: Db, userId: string, input: AttemptInput)
     .from(learningSession)
     .where(and(eq(learningSession.id, input.sessionId), eq(learningSession.userId, userId)));
   if (owned === undefined) return null;
+  await db.select({ id: question.id }).from(question).where(eq(question.id, input.questionId)).for("no key update");
   const [row] = await db
     .insert(attempt)
     .values({
@@ -65,8 +66,8 @@ export async function listMasteryAttempts(db: Db, userId: string, conceptId: str
       outcome: attempt.outcome,
       regradedOutcome: attempt.regradedOutcome,
       voidedAt: attempt.voidedAt,
-      mode: attempt.mode,
       maxHintLevel: attempt.maxHintLevel,
+      mode: attempt.mode,
       variantGroup: question.variantGroup,
       isTransfer: question.isTransfer,
       verificationTier: question.verificationTier,
@@ -90,6 +91,7 @@ export async function listMasteryAttempts(db: Db, userId: string, conceptId: str
       id: r.id,
       outcome: r.regradedOutcome ?? r.outcome,
       max_hint_level: r.maxHintLevel,
+      mode: r.mode,
       variant_group: r.variantGroup,
       is_transfer: r.isTransfer || r.mode === "mock",
       ...(!extracted && { verification_tier: r.verificationTier }),
@@ -109,6 +111,7 @@ export interface StandaloneAttemptInput extends Omit<AttemptInput, "sessionId"> 
 
 /** An attempt made outside a session (D-18): past-paper practice, a mock, an assignment. The caller checks visibility. */
 export async function recordStandaloneAttempt(db: Db, userId: string, input: StandaloneAttemptInput): Promise<typeof attempt.$inferSelect> {
+  await db.select({ id: question.id }).from(question).where(eq(question.id, input.questionId)).for("no key update");
   const [row] = await db
     .insert(attempt)
     .values({

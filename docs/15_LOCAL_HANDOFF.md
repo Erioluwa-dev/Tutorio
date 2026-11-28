@@ -4,15 +4,14 @@ Written 2026-11-24 when the build moved from cloud sessions to local work. Branc
 
 ## Status as of 2026-11-28
 
-28 of the 34 exam-prep and frontend handoff tasks are complete in the local integration branch `tutorio/phase3g-local`. Use `TASK_BOARD.json` for current task state. The integration branch on GitHub is `claude/eloquent-noether-03p3mw`.
+29 of the 34 exam-prep and frontend handoff tasks are complete in the local integration branch `tutorio/phase3g-local`. Use `TASK_BOARD.json` for current task state. The integration branch on GitHub is `claude/eloquent-noether-03p3mw`.
 
 | Remaining tasks | What is needed |
 |---|---|
-| E-009 re-marking | Implement re-grading and obtain separate human review of correction and replay behavior before integration. |
-| E-015 mock exams, V-008 mock CBT, V-009 results | E-015 waits for E-009. Both screens wait for E-015. |
+| E-015 mock exams, V-008 mock CBT, V-009 results | Build E-015, then the live mock and results screens. |
 | E-016 subject domains, E-017 essay marking | Real-model domain benchmarks and human review for E-016; consented essays scored by people for E-017. |
 
-The integration branch ends its migration sequence at `0031_e022_code_languages`. The project owner approved E-010 at `7295218`. Sharing uses the existing schema and is integrated with the V-005 past-paper screen.
+The integration branch ends its migration sequence at `0032_e009_regrade`. The project owner approved E-010 at `7295218`. Sharing uses the existing schema and is integrated with the V-005 past-paper screen.
 
 ## How to run things locally
 

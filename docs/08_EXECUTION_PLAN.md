@@ -335,7 +335,7 @@ A background job that matches mark schemes to questions, runs SymPy and the sand
 Add a `teacher` role, granted by admins and optionally scoped to institution and module codes. Extend `/admin` and the Q-003 queue with `proposed` and `disputed` items showing all evidence side by side, sorted by students affected. Decisions are logged; admins can override teachers. Done: Admins can grant and revoke institutional teacher access. Scoped reviewers can inspect anonymized key evidence and record decisions, and admin overrides take precedence. Migration 0025 adds the role grants and preserves weighted keys and the original legacy key for Clear.
 
 ### E-009
-When a key is verified, changed or retired, re-grade affected attempts, recompute mastery by appending `MasteryEvent`s, and notify affected students. Also voids attempts on retired questions (Q-003).
+When a key is verified, changed or retired, re-grade affected attempts, recompute mastery by appending `MasteryEvent`s, and notify affected students. Also voids attempts on retired questions (Q-003). Done: Re-marks attempts after key changes, replays mastery with an audit trail, voids retired questions, and shows private progress notices. The project owner will test the flow in the product.
 
 ### E-010
 Opt-in sharing of extracted past questions with students taking the same module code at the same institution. Shared items carry no uploader identity, and fingerprint merges combine evidence. Withdrawal follows the rules in the plan. Notes, mark schemes and assignments are never shared. Done: Integrated opt-in class sharing, anonymous shared questions, safe withdrawal, and live access and key checks before grading. The project owner approved review commit 7295218.
