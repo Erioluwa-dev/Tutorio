@@ -29,7 +29,7 @@ export default async function MockEntryPage({ params, searchParams }: {
   const mastery = await Promise.all(topics.map(async (topic) => ({ topic, state: await getMasteryRecord(getDb(), session.user.id, topic.conceptId) })));
 
   return (
-    <main className="mock-entry">
+    <div className="mock-entry">
       <header className="mock-entry-head">
         <div><p className="eyebrow">Exam preparation</p><h1>Mock exams</h1></div>
         <Link className="btn btn-secondary" href="/semester/exams">All exams</Link>
@@ -62,6 +62,6 @@ export default async function MockEntryPage({ params, searchParams }: {
       <section aria-labelledby="topics-heading"><h2 id="topics-heading">Topics in this module</h2>
         {topics.length ? <ul className="mock-module-list">{topics.map(({ conceptId, name, generation }) => <li key={conceptId}><span>{name}{generation === "pending" ? " · content preparing" : ""}</span></li>)}</ul> : <p>Topic readiness will appear when course topics are available.</p>}
       </section>
-    </main>
+    </div>
   );
 }

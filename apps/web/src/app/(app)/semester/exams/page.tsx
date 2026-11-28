@@ -45,8 +45,8 @@ export default async function ExamsPage({ searchParams }: { searchParams: Promis
       {nextExam !== undefined ? (
         <section className="exams-next" aria-labelledby="next-exam-heading">
           <p className="highlight-kicker">Next confirmed exam</p>
-          <h2 id="next-exam-heading">{nextExam.module.code} Â· {nextExam.module.title}</h2>
-          <p>{examDate(nextExam.exam.examAt)} Â· Lagos time</p>
+          <h2 id="next-exam-heading">{nextExam.module.code} · {nextExam.module.title}</h2>
+          <p>{examDate(nextExam.exam.examAt)} · Lagos time</p>
           {nextFocus !== undefined ? (
             <p className="exams-focus">Study plan: focus on {nextFocus.conceptName}.</p>
           ) : <p className="exams-focus">Your study plan will appear when course progress is available.</p>}
@@ -71,7 +71,7 @@ export default async function ExamsPage({ searchParams }: { searchParams: Promis
               const focus = focusByModule.get(module.id);
               return <li key={module.id}>
                 <div className="exams-date"><span>{new Intl.DateTimeFormat("en-NG", { timeZone: "Africa/Lagos", month: "short" }).format(exam.examAt)}</span><strong>{new Intl.DateTimeFormat("en-NG", { timeZone: "Africa/Lagos", day: "numeric" }).format(exam.examAt)}</strong></div>
-                <div className="exams-course"><strong>{module.code}</strong><span>{examDate(exam.examAt)} Â· Lagos time</span>{focus && <span>Study next: {focus.conceptName}</span>}</div>
+                <div className="exams-course"><strong>{module.code}</strong><span>{examDate(exam.examAt)} · Lagos time</span>{focus && <span>Study next: {focus.conceptName}</span>}</div>
               </li>;
             })}
           </ul>
@@ -82,7 +82,7 @@ export default async function ExamsPage({ searchParams }: { searchParams: Promis
         <h2 id="past-heading">Past exams</h2>
         <ul>{past.map(({ module, exam }) => <li key={module.id}>
           <div className="exams-date"><span>{new Intl.DateTimeFormat("en-NG", { timeZone: "Africa/Lagos", month: "short" }).format(exam.examAt)}</span><strong>{new Intl.DateTimeFormat("en-NG", { timeZone: "Africa/Lagos", day: "numeric" }).format(exam.examAt)}</strong></div>
-          <div className="exams-course"><strong>{module.code}</strong><span>{examDate(exam.examAt)} Â· Lagos time</span></div>
+          <div className="exams-course"><strong>{module.code}</strong><span>{examDate(exam.examAt)} · Lagos time</span></div>
         </li>)}</ul>
       </section>}
 

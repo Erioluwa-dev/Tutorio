@@ -1,100 +1,222 @@
 "use client";
 
-import { useEffect, useRef, useState, useTransition } from "react";
+import { useCallback, useEffect, useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
 import { saveMockAnswerAction, submitMockAction, toggleMockFlagAction } from "./actions";
 import { MockCountdown } from "./countdown";
 
-type Item = { position: number; marks: number; response: string | null; flagged: boolean; stem: string | null; prompt: string; answerType: string; options: { id: string; text: string }[] | null; unavailable: boolean };
-export function MockLive({ moduleId, mockId, deadline, durationSec, items, initialPosition }: { moduleId: string; mockId: string; deadline: string; durationSec: number; items: Item[]; initialPosition: number }) {
+type Item = {
+  position: number;
+  marks: number;
+  response: string | null;
+  flagged: boolean;
+  stem: string | null;
+  prompt: string;
+  answerType: string;
+  options: { id: string; text: string }[] | null;
+  unavailable: boolean;
+};
+
+export function MockLive({ moduleId, mockId, remainingMs, items, initialPosition }: {
+  moduleId: string;
+  mockId: string;
+  remainingMs: number;
+  items: Item[];
+  initialPosition: number;
+}) {
   const router = useRouter();
   const [position, setPosition] = useState(initialPosition);
-  const [drafts, setDrafts] = useState<Record<number, string>>(() => Object.fromEntries(items.map((item) => [item.position, item.response ?? ""])));
-  const persisted = useRef<Record<number, string>>(Object.fromEntries(items.map((item) => [item.position, item.response ?? ""])));
-  const writes = useRef<Promise<void>>(Promise.resolve());
+  const [drafts, setDrafts] = useState(() => new Map(items.map((item) => [item.position, item.response ?? ""])));
+  const persisted = useRef(new Map(drafts));
+  const writes = useRef<Promise<unknown>>(Promise.resolve());
   const submitting = useRef(false);
-  const [saved, setSaved] = useState<Record<number, boolean>>(() => Object.fromEntries(items.map((item) => [item.position, Boolean(item.response?.trim())])));
-  const [flags, setFlags] = useState<Record<number, boolean>>(() => Object.fromEntries(items.map((item) => [item.position, item.flagged])));
+  const [answered, setAnswered] = useState(() => new Set(items.filter((item) => item.response?.trim()).map((item) => item.position)));
+  const [flags, setFlags] = useState(() => new Set(items.filter((item) => item.flagged).map((item) => item.position)));
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
-  const [expired, setExpired] = useState(false);
+  const [expired, setExpired] = useState(remainingMs === 0);
   const [busy, startTransition] = useTransition();
-  const item = items.find((row) => row.position === position) ?? items[0];
-  useEffect(() => { router.replace(`?q=${position}`, { scroll: false }); }, [position, router]);
-  useEffect(() => {
-    const id = window.setInterval(() => {
-      if (submitting.current) return;
-      for (const row of items) {
-        const draft = drafts[row.position] ?? "";
-        if (draft !== (persisted.current[row.position] ?? "")) void save(row.position, draft, true);
-      }
-    }, 900);
-    return () => window.clearInterval(id);
-  }, [drafts, items]);
-  function save(at: number, value: string, quiet = false): Promise<boolean> {
-    if (!quiet) { setError(""); setMessage("Saving answer…"); }
-    let result = false;
+  const item = items.find((row) => row.position === position);
+  const draft = drafts.get(position) ?? "";
+
+  const save = useCallback((at: number, value: string, announce = false) => {
     const task = writes.current.then(async () => {
-      if ((persisted.current[at] ?? "") === value) { result = true; return; }
       try {
-        const response = await saveMockAnswerAction(moduleId, mockId, at, value);
-        if (!response.ok) { setError(response.message); setMessage(""); return; }
-        persisted.current[at] = value;
-        setSaved((old) => ({ ...old, [at]: Boolean(value.trim()) }));
-        if (!quiet) setMessage("Answer saved");
-        result = true;
-      } catch { setError("We couldn’t save this answer. Check your connection and try again."); setMessage(""); }
+        if (persisted.current.get(at) !== value) {
+          const response = await saveMockAnswerAction(moduleId, mockId, at, value);
+          if (!response.ok) {
+            setError(response.message);
+            return false;
+          }
+          persisted.current.set(at, value);
+          setAnswered((current) => {
+            const next = new Set(current);
+            if (value.trim()) next.add(at);
+            else next.delete(at);
+            return next;
+          });
+        }
+        setError("");
+        if (announce) setMessage("Answer saved");
+        return true;
+      } catch {
+        setError("We couldn’t save this answer. Check your connection and try again.");
+        return false;
+      }
     });
-    writes.current = task.then(() => undefined, () => undefined);
-    return task.then(() => result);
+    writes.current = task;
+    return task;
+  }, [moduleId, mockId]);
+
+  useEffect(() => {
+    if (!item || item.unavailable || expired || busy) return;
+    const timeout = window.setTimeout(() => {
+      if (!submitting.current) void save(position, draft);
+    }, 800);
+    return () => window.clearTimeout(timeout);
+  }, [item, expired, busy, position, draft, save]);
+
+  const expire = useCallback(() => {
+    setExpired(true);
+    router.refresh();
+  }, [router]);
+
+  if (!item) return <p role="alert">No questions remain available.</p>;
+  const locked = busy || expired;
+
+  function changeDraft(value: string) {
+    setDrafts((current) => new Map(current).set(position, value));
+    setMessage("");
   }
+
   function go(next: number) {
-    const value = drafts[item.position] ?? "";
-    startTransition(async () => { if (value !== (persisted.current[item.position] ?? "") && !(await save(item.position, value))) return; setPosition(next); setMessage(""); });
-  }
-  function flag() {
-    const next = !flags[position];
-    startTransition(() => {
-      const task = writes.current.then(async () => {
-        const result = await toggleMockFlagAction(moduleId, mockId, position, next);
-        if (!result.ok) { setError(result.message); return; }
-        setFlags((old) => ({ ...old, [position]: next })); setError("");
-      });
-      writes.current = task.then(() => undefined, () => undefined);
-      return task;
+    if (next === position || locked || submitting.current) return;
+    startTransition(async () => {
+      if (!item?.unavailable && !(await save(position, draft))) return;
+      const url = new URL(window.location.href);
+      url.searchParams.set("q", String(next));
+      window.history.replaceState(null, "", url);
+      setPosition(next);
+      setMessage("");
+      document.getElementById("question-title")?.focus();
     });
-  }  function submit() {
-    const dirty = items.filter((row) => (drafts[row.position] ?? "") !== (persisted.current[row.position] ?? ""));
+  }
+
+  function flag() {
+    const next = !flags.has(position);
+    startTransition(async () => {
+      const task = writes.current.then(async () => {
+        try {
+          const result = await toggleMockFlagAction(moduleId, mockId, position, next);
+          if (!result.ok) {
+            setError(result.message);
+            return;
+          }
+          setFlags((current) => {
+            const updated = new Set(current);
+            if (next) updated.add(position);
+            else updated.delete(position);
+            return updated;
+          });
+          setError("");
+        } catch {
+          setError("We couldn’t update the flag. Try again.");
+        }
+      });
+      writes.current = task;
+      await task;
+    });
+  }
+
+  function submit() {
+    if (submitting.current) return;
     submitting.current = true;
     startTransition(async () => {
-      for (const row of dirty) if (!(await save(row.position, drafts[row.position] ?? ""))) { submitting.current = false; return; }
-      await writes.current;
-      const result = await submitMockAction(moduleId, mockId);
-      if (!result.ok) { submitting.current = false; setError(result.message); return; }
-      router.refresh();
+      try {
+        // Queue the final answer for every available question after any pending saves.
+        for (const row of items) {
+          if (!row.unavailable && !(await save(row.position, drafts.get(row.position) ?? ""))) return;
+        }
+        const result = await submitMockAction(moduleId, mockId);
+        if (result.ok) router.refresh();
+        else setError(result.message);
+      } catch {
+        setError("We couldn’t submit your mock. Try again.");
+      } finally {
+        submitting.current = false;
+      }
     });
   }
-  if (!item) return <p role="alert">No questions remain available.</p>;
-  const answeredCount = Object.values(saved).filter(Boolean).length;
-  const remaining = Math.max(0, new Date(deadline).getTime() - Date.now());
-  const elapsed = Math.max(0, durationSec - remaining / 1000);
-  const mins = Math.floor(elapsed / 60);
-  const durationMins = Math.ceil(durationSec / 60);
-  return <main className="mock-live">
-    <header className="mock-live-head"><div><p className="eyebrow">Timed mock exam</p><h1>Mock CBT</h1><p>No hints or tutor in exam mode</p></div><MockCountdown deadline={deadline} onExpire={() => { submitting.current = true; setExpired(true); }} /></header>
-    <section className="mock-question" aria-labelledby="question-title">
-      <div className="mock-live-top"><p>Question {position} of {items.length} · {item.marks} {item.marks === 1 ? "mark" : "marks"}</p>{!item.unavailable && <button className="btn btn-secondary" type="button" onClick={flag} aria-pressed={flags[position]} disabled={busy || expired}>{flags[position] ? "Remove flag" : "Flag"}</button>}</div>
-      {item.stem && <p style={{ whiteSpace: "pre-wrap" }}>{item.stem}</p>}
-      <h2 id="question-title">{item.prompt}</h2>
-      {item.unavailable ? <p role="status">This question is no longer available. Your saved answer will not be marked.</p> : item.answerType === "multiple_choice" && item.options ? <fieldset><legend>Select one answer</legend>{item.options.map((option) => <label className="mock-option" key={option.id}><input type="radio" name={`answer-${position}`} value={option.id} checked={drafts[position] === option.id} disabled={busy || expired} onChange={() => setDrafts((old) => ({ ...old, [position]: option.id }))} /><span><strong>{option.id}</strong> · {option.text}</span></label>)}</fieldset> : <label htmlFor="mock-answer">Your answer<textarea id="mock-answer" className="mock-answer" maxLength={4000} disabled={busy || expired} value={drafts[position] ?? ""} onChange={(event) => setDrafts((old) => ({ ...old, [position]: event.target.value }))} /></label>}
-      {!item.unavailable && !expired && <div className="mock-actions"><button className="btn btn-secondary" type="button" disabled={busy} onClick={() => void save(position, drafts[position] ?? "")}>Save answer</button><span role="status" aria-live="polite">{message}</span></div>}
+
+  return (
+    <div className="mock-live">
+      <header className="mock-live-head">
+        <div>
+          <p className="eyebrow">Timed mock exam</p>
+          <h1>Mock CBT</h1>
+        </div>
+        <MockCountdown remainingMs={remainingMs} onExpire={expire} />
+      </header>
+      <section className="mock-question" aria-labelledby="question-title">
+        <div className="mock-live-top">
+          <p>Question {position} of {items.length} · {item.marks} {item.marks === 1 ? "mark" : "marks"}</p>
+          {!item.unavailable && (
+            <button className="btn btn-secondary" type="button" onClick={flag} aria-pressed={flags.has(position)} disabled={locked}>
+              {flags.has(position) ? "Remove flag" : "Flag"}
+            </button>
+          )}
+        </div>
+        {item.stem && <p className="mock-stem">{item.stem}</p>}
+        <h2 id="question-title" tabIndex={-1}>{item.prompt}</h2>
+        {item.unavailable ? (
+          <p role="status">This question is no longer available. Its answer will not be marked.</p>
+        ) : item.answerType === "multiple_choice" && item.options ? (
+          <fieldset>
+            <legend>Select one answer</legend>
+            {item.options.map((option) => (
+              <label className="mock-option" key={option.id}>
+                <input type="radio" name={`answer-${position}`} value={option.id} checked={draft === option.id} disabled={locked} onChange={() => changeDraft(option.id)} />
+                <span><strong>{option.id}</strong> · {option.text}</span>
+              </label>
+            ))}
+          </fieldset>
+        ) : (
+          <label htmlFor="mock-answer">
+            Your answer
+            <textarea id="mock-answer" className="mock-answer" maxLength={4000} value={draft} disabled={locked} onChange={(event) => changeDraft(event.target.value)} />
+          </label>
+        )}
+        {!item.unavailable && !expired && (
+          <div className="mock-actions">
+            <button className="btn btn-secondary" type="button" disabled={busy} onClick={() => void save(position, draft, true)}>Save answer</button>
+            <span role="status">{message}</span>
+          </div>
+        )}
+      </section>
+      <nav className="mock-question-nav" aria-label="Question navigation">
+        <button className="btn btn-secondary" type="button" disabled={position <= 1 || locked} onClick={() => go(position - 1)}>Previous</button>
+        <span>{answered.size} answered · {flags.size} flagged</span>
+        <button className="btn btn-primary" type="button" disabled={position >= items.length || locked} onClick={() => go(position + 1)}>Next</button>
+      </nav>
+      <nav aria-label="Jump to question" className="mock-grid">
+        {items.map((row) => (
+          <button
+            key={row.position}
+            type="button"
+            aria-current={row.position === position ? "step" : undefined}
+            aria-label={`Question ${row.position}, ${answered.has(row.position) ? "answered" : "unanswered"}${flags.has(row.position) ? ", flagged" : ""}`}
+            className={`btn btn-secondary${answered.has(row.position) ? " is-answered" : ""}${flags.has(row.position) ? " is-flagged" : ""}`}
+            disabled={locked}
+            onClick={() => go(row.position)}
+          >{row.position}</button>
+        ))}
+      </nav>
       {error && <p className="mock-error" role="alert">{error}</p>}
-    </section>
-    <nav className="mock-question-nav" aria-label="Question navigation"><button className="btn btn-secondary" disabled={position <= 1 || busy || expired} onClick={() => go(position - 1)}>Previous</button><span>{answeredCount} answered · {Object.values(flags).filter(Boolean).length} flagged · {items.length - answeredCount} to go</span><button className="btn btn-primary" disabled={position >= items.length || busy || expired} onClick={() => go(position + 1)}>Next</button></nav>
-    <nav aria-label="Jump to question" className="mock-grid">{items.map((row) => <button key={row.position} type="button" aria-current={row.position === position ? "step" : undefined} aria-label={`Question ${row.position}${saved[row.position] ? ", answered" : ", unanswered"}${flags[row.position] ? ", flagged" : ""}`} className={`btn btn-secondary${saved[row.position] ? " is-answered" : ""}${flags[row.position] ? " is-flagged" : ""}`} disabled={busy || expired} onClick={() => go(row.position)}>{row.position}</button>)}</nav>
-    <p className="eyebrow">About {mins} min used of {durationMins} min · timer uses the server deadline</p>
-    {error && <p className="mock-error" role="alert">{error}</p>}
-    <button className="btn btn-secondary btn-block btn-lg" type="button" disabled={busy || expired} onClick={submit}>Submit mock</button>
-    <p>Answers are saved as you move between questions. Results and feedback appear after submission.</p>
-  </main>;
+      {expired ? (
+        <p role="status">Time is up. Your saved answers are being submitted.</p>
+      ) : (
+        <button className="btn btn-secondary btn-block btn-lg" type="button" disabled={busy} onClick={submit}>Submit mock</button>
+      )}
+    </div>
+  );
 }

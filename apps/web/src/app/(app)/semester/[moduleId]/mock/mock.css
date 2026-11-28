@@ -29,3 +29,7 @@
 .mock-plan li { padding-block:.2rem; }
 .mock-countdown { font-size:var(--t-xl); font-variant-numeric:tabular-nums; }
 @media(max-width:24rem) { .mock-entry,.mock-live,.mock-results { padding-inline:var(--s-3); } .mock-grid { grid-template-columns:repeat(5,minmax(0,1fr)); } .mock-actions .btn,.mock-result-actions .btn { flex:1 1 100%; } .mock-module-list li { align-items:stretch; flex-direction:column; } }
+.mock-stem { white-space: pre-wrap; }
+.mock-question h2, .mock-stem, .mock-option span { overflow-wrap: anywhere; }
+.mock-question fieldset { min-width: 0; border: 0; padding: 0; }
+.mock-grid [aria-current='step'] { outline: 2px solid var(--accent); outline-offset: 1px; }
