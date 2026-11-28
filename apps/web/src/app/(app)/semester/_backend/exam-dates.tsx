@@ -1,5 +1,6 @@
 import { daysUntilExam } from "@tutorio/core";
 import { listExamProposals, listExams } from "@tutorio/db";
+import Link from "next/link";
 import { confirmProposal, saveManualExam } from "../exams-actions";
 
 function daysLeft(date: Date): string {
@@ -26,7 +27,7 @@ export async function ExamDates({ userId, modules, error, returnTo = "/semester"
         const value = current?.exam.examAt;
         const date = value ? new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Lagos", year: "numeric", month: "2-digit", day: "2-digit" }).format(value) : "";
         const time = value ? new Intl.DateTimeFormat("en-GB", { timeZone: "Africa/Lagos", hour: "2-digit", minute: "2-digit", hourCycle: "h23" }).format(value) : "09:00";
-        return <li key={id}><strong>{code}</strong>{current && <span> — {current.exam.examAt.toLocaleString("en-NG", { timeZone: "Africa/Lagos", dateStyle: "medium", timeStyle: "short" })} · {daysLeft(current.exam.examAt)}</span>}
+        return <li key={id}><strong>{code}</strong>{current && <span> — {current.exam.examAt.toLocaleString("en-NG", { timeZone: "Africa/Lagos", dateStyle: "medium", timeStyle: "short" })} · {daysLeft(current.exam.examAt)}</span>} <Link className="btn btn-secondary" href={`/semester/${encodeURIComponent(id)}/mock`}>Start mock</Link>
           <form action={saveManualExam}><input type="hidden" name="moduleId" value={id} /><input type="hidden" name="returnTo" value={returnTo} /><label>Date <input type="date" name="date" required defaultValue={date} /></label><label>Time <input type="time" name="time" defaultValue={time} /></label><label>Format <input name="format" maxLength={40} defaultValue={current?.exam.format ?? ""} /></label><button className="btn btn-primary" type="submit">{current ? "Replace date" : "Save date"}</button></form>
         </li>;
       })}</ul>

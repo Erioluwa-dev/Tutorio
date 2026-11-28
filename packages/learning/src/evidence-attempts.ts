@@ -1,5 +1,7 @@
 import type { AttemptOutcome, MasteryResult, WorkingRecord } from "@tutorio/core";
 import { canSeeQuestion, getAssignmentQuestionState, getExtractedGradingQuestion, getMasteryRecord, getQuestionConceptIds, listRetiredQuestionIds, lockPastQuestionModule, recordStandaloneAttempt, type StandaloneAttemptMode } from "@tutorio/db";
+import { and, eq, isNull } from "drizzle-orm";
+import { mockExam, mockExamItem } from "@tutorio/db";
 import { fail, ok, type Env } from "./env";
 import { applyFor } from "./progress";
 import type { Result } from "./types";
@@ -25,6 +27,8 @@ export interface EvidenceAttemptInput {
   expectedKeyVersion?: number;
   working?: WorkingRecord;
   reasoningQuality?: string;
+  /** E-015 persists the evidence row and its mock-item link in one transaction. */
+  mockItem?: { mockId: string; position: number };
 }
 
 const MODES: readonly EvidenceAttemptInput["mode"][] = ["past_paper", "mock", "assignment_guided", "assignment_help"];
@@ -39,9 +43,21 @@ export async function recordEvidenceAttempt(env: Env, userId: string, input: Evi
   if (input.response.length > MAX_EVIDENCE_RESPONSE_CHARS) return fail("invalid_input", "the answer is too long");
 
   return env.db.transaction(async (tx) => {
+    if (input.mockItem !== undefined) {
+      if (input.mode !== "mock") return fail("invalid_input", "mock item evidence must use mock mode");
+      const [exam] = await tx.select({ id: mockExam.id }).from(mockExam).where(and(
+        eq(mockExam.id, input.mockItem.mockId), eq(mockExam.userId, userId), eq(mockExam.status, "submitted"),
+      )).for("key share");
+      const [stored] = await tx.select({ questionId: mockExamItem.questionId, response: mockExamItem.response, attemptId: mockExamItem.attemptId })
+        .from(mockExamItem).where(and(eq(mockExamItem.mockId, input.mockItem.mockId), eq(mockExamItem.position, input.mockItem.position))).for("update");
+      if (!exam || stored?.questionId !== input.questionId || stored.response !== input.response || stored.attemptId !== null) {
+        return fail("conflict", "This mock answer has already been recorded.");
+      }
+    }
     if (input.expectedKeyVersion !== undefined) {
       const live = await getExtractedGradingQuestion(tx, userId, input.questionId, { lock: true });
       if (live === null) return fail("not_found", "question not found");
+      if ((await listRetiredQuestionIds(tx)).includes(input.questionId)) return fail("not_found", "question not found");
       if (live.keyVersion !== input.expectedKeyVersion) return fail("conflict", "This question's answer changed. Reload the question and try again.");
     } else {
       await lockPastQuestionModule(tx, input.questionId);
@@ -72,6 +88,11 @@ export async function recordEvidenceAttempt(env: Env, userId: string, input: Evi
       ...(input.reasoningQuality !== undefined && { reasoningQuality: input.reasoningQuality }),
       createdAt: env.now(),
     });
+    if (input.mockItem !== undefined) {
+      await tx.update(mockExamItem).set({ attemptId: row.id }).where(and(
+        eq(mockExamItem.mockId, input.mockItem.mockId), eq(mockExamItem.position, input.mockItem.position), isNull(mockExamItem.attemptId),
+      ));
+    }
     const mastery = mode === "assignment_help"
       ? { state: (await getMasteryRecord(tx, userId, input.conceptId))?.state ?? "UNKNOWN", event: null } as const
       : await applyFor(env, tx, userId, input.conceptId, false);

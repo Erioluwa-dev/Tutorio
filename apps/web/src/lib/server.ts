@@ -26,9 +26,11 @@ import {
   createPastPaperUploadHandler,
   createQuestionPracticeService,
   createAssignmentService,
+  createMockService,
   createAssignmentUploadHandler,
   createTimetableHandler,
   type AssignmentService,
+  type MockService,
   type PastPaperService,
   type QuestionPracticeService,
   type JobSweep,
@@ -311,6 +313,11 @@ function getPastPaperParts(): NonNullable<typeof pastPapers> {
 
 export const getPastPapers = (): PastPaperService => getPastPaperParts().service;
 export const getQuestionPractice = (): QuestionPracticeService => getPastPaperParts().practice;
+let mocks: MockService | undefined;
+export function getMocks(): MockService {
+  mocks ??= createMockService({ db:getDb(), gateway:getAi().gateway, jobs:{enqueue:(input)=>enqueueJob(getDb(),input,new Date())}, now:()=>new Date(), runs:getAi().runs, onTelemetryError, codeRunner:getCodeRunner(), mathChecker:createMathChecker(getCodeRunner()) });
+  return mocks;
+}
 let assignments: AssignmentService | undefined;
 export function getAssignments(): AssignmentService {
   assignments ??= createAssignmentService({

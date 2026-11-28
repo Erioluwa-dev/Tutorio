@@ -42,3 +42,5 @@ export * from "./schema/languages";
 export * from "./schema/regrade";
 export * from "./repo/regrade";
 export * from "./repo/languages";
+export * from "./schema/mocks";
+export * from "./repo/mocks";

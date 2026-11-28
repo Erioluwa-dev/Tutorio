@@ -1,5 +1,5 @@
 import { AWAITING_MAP_SWEEP_MS, JOB_BUILD_MAP, JOB_EXTRACT_PAPER, JOB_GENERATE_CONCEPT, JOB_KEYS_MARK_SCHEME, JOB_KEYS_REGRADE, JOB_KEYS_RESOLVE, JOB_LINK_MODULES, JOB_MAP_CHUNKS, REGRADE_SWEEP, createKeySweep, moduleLinkSweep, type JobHandler, type JobSweep } from "@tutorio/learning";
-import { getKeyJobs, getModuleJobs, getPastPaperJobs, getPastPaperSweep, getRegradeJobs, getRegradeSweep } from "./server";
+import { getKeyJobs, getModuleJobs, getPastPaperJobs, getPastPaperSweep, getRegradeJobs, getRegradeSweep, getMocks } from "./server";
 
 /**
  * Registry of background job handlers and sweeps (contract C-2 in docs/14_PHASE_3G_BUILD_PLAN.md).
@@ -20,6 +20,7 @@ export const jobSweeps: JobSweep[] = [
   createKeySweep({}),
   { name: REGRADE_SWEEP, everyMs: 60_000, run: (ctx) => getRegradeSweep().run(ctx) },
   moduleLinkSweep,
+  { name:"mock.deadline", everyMs:30_000, run:(ctx)=>getMocks().sweep(ctx.now()) },
 ];
 
 /** One handler of a lazily created set, or a non-retried failure when the set has none for the kind. */

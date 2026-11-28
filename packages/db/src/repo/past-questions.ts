@@ -1301,6 +1301,7 @@ export interface PracticeItem {
   number: string;
   marks: number | null;
   needsDiagram: boolean;
+  needsTag: boolean;
   diagramNote: string | null;
   paperLabel: string | null;
   year: number | null;
@@ -1368,6 +1369,7 @@ export async function getPracticeItem(db: Db, userId: string, questionId: string
     number: mine?.number ?? row.pq.number,
     marks: row.pq.marks,
     needsDiagram: row.pq.needsDiagram,
+    needsTag: row.pq.needsTag,
     diagramNote: mine?.uploadId != null ? row.pq.diagramNote : null,
     paperLabel: row.pq.sourceKind === "past_paper" ? mine?.paperLabel ?? null : row.pq.paperLabel,
     year: mine?.year ?? row.pq.year,
