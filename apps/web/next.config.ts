@@ -43,7 +43,7 @@ const quickjsToolchain = [
   assetGlob(path.dirname(quickjsCore), "@jitl/quickjs-ffi-types/**/*"),
 ];
 // Route keys are globs, so the brackets of a dynamic segment are escaped. Include actual generation, job and grading routes.
-const CODE_ROUTES = ["/learn/\\[sessionId\\]", "/courses/new", "/dashboard", "/semester/\\[moduleId\\]", "/api/jobs/tick"];
+const CODE_ROUTES = ["/learn/\\[sessionId\\]", "/courses/new", "/dashboard", "/semester/\\[moduleId\\]", "/semester/\\[moduleId\\]/mock", "/semester/\\[moduleId\\]/mock/\\[mockId\\]", "/api/jobs/tick"];
 const PAST_PAPER_PRACTICE_ROUTE = "/semester/\\[moduleId\\]/papers/practice/\\[questionId\\]";
 
 const config: NextConfig = {

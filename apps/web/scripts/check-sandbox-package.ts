@@ -16,7 +16,7 @@ const required = ["pyodide.asm.wasm", "python_stdlib.zip", ...WHEELS.map((w) => 
 for (const name of required) {
   if (!files.some((file) => file.endsWith(`/${name}`))) throw new Error(`Sandbox asset missing from route trace: ${name}`);
 }
-const QUICKJS_ROUTES = ["learn/[sessionId]", "courses/new", "dashboard", "semester/[moduleId]", "api/jobs/tick", "semester/[moduleId]/papers/practice/[questionId]"];
+const QUICKJS_ROUTES = ["learn/[sessionId]", "courses/new", "dashboard", "semester/[moduleId]", "semester/[moduleId]/mock", "semester/[moduleId]/mock/[mockId]", "api/jobs/tick", "semester/[moduleId]/papers/practice/[questionId]"];
 for (const route of QUICKJS_ROUTES) {
   const routeTrace = route === "api/jobs/tick"
     ? join(appRoot, `.next/server/app/${route}/route.js.nft.json`)
@@ -30,7 +30,7 @@ for (const route of QUICKJS_ROUTES) {
 // The C toolchain (clang compiled to WebAssembly, E-018) is traced only into the routes that run code, so every
 // route that needs it must carry it, and a route that does not run code must not. Print what it costs.
 const C_ASSETS = ["llvm.core.wasm", "llvm-resources.tar", "bundle.js"];
-const C_ROUTES = ["learn/[sessionId]", "courses/new", "dashboard"];
+const C_ROUTES = ["learn/[sessionId]", "courses/new", "dashboard", "semester/[moduleId]/mock", "semester/[moduleId]/mock/[mockId]"];
 const NO_C_ROUTES = ["settings", "review", "admin"];
 const tracedBytes = async (traceFile: string, match: (file: string) => boolean): Promise<number> => {
   const { files: traced } = JSON.parse(await readFile(traceFile, "utf8")) as { files: string[] };

@@ -3,6 +3,7 @@ import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { loadSemesterPlan } from "../../dashboard/_backend/semester-plan";
 import { getAuth, getDb, getModules } from "@/lib/server";
+import { getLatestMockResult, listModuleConcepts } from "@tutorio/db";
 import { ExamDates } from "../_backend/exam-dates";
 import "./exams.css";
 
@@ -24,6 +25,10 @@ export default async function ExamsPage({ searchParams }: { searchParams: Promis
   const past = confirmed.filter(({ exam }) => exam.examAt.getTime() <= now.getTime());
   const focusByModule = new Map<string, (typeof ranked)[number]>();
   for (const pick of ranked) if (!focusByModule.has(pick.moduleId)) focusByModule.set(pick.moduleId, pick);
+  const mockModules = await Promise.all(enrolments.map(async ({ module }) => {
+    const [topics, latest] = await Promise.all([listModuleConcepts(getDb(), module.id), getLatestMockResult(getDb(), session.user.id, module.id)]);
+    return { module, topics, latest };
+  }));
   const [nextExam, ...otherUpcoming] = upcoming;
   const nextFocus = nextExam === undefined ? undefined : focusByModule.get(nextExam.module.id);
 
@@ -80,6 +85,17 @@ export default async function ExamsPage({ searchParams }: { searchParams: Promis
           <div className="exams-course"><strong>{module.code}</strong><span>{examDate(exam.examAt)} · Lagos time</span></div>
         </li>)}</ul>
       </section>}
+
+      <section className="exams-list" aria-labelledby="mock-entry-heading">
+        <h2 id="mock-entry-heading">Mock exams and readiness</h2>
+        {mockModules.length ? <ul>{mockModules.map(({ module, topics, latest }) => <li key={module.id}>
+          <div className="exams-course"><strong>{module.code} · {module.title}</strong>
+            <span>{latest ? `Latest mock readiness: ${Math.round(latest.readiness.overall * 100)}%` : `${topics.length} topics · readiness will build after your first mock`}</span>
+            {latest?.plan.topics[0] && <span>Study next: {latest.plan.topics[0].label}</span>}
+          </div>
+          <Link className="btn btn-secondary" href={`/semester/${encodeURIComponent(module.id)}/mock`}>Open mock exams</Link>
+        </li>)}</ul> : <p>Enrol in a module to see mock exams and readiness.</p>}
+      </section>
 
       <div className="exams-date-controls">
         <ExamDates userId={session.user.id} modules={enrolments.map(({ module }) => ({ id: module.id, code: module.code }))} error={params.examError === "1"} returnTo="/semester/exams" />
