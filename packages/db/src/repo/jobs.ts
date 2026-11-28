@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, lte, or } from "drizzle-orm";
+import { and, desc, eq, gt, inArray, lte, or, sql } from "drizzle-orm";
 import type { Db } from "../client";
 import { job, jobSweepState } from "../schema/jobs";
 import { newId } from "./ids";
@@ -111,11 +111,33 @@ export async function lockJobAttempt(db: Db, claim: Pick<JobRow, "id" | "attempt
   return row !== undefined;
 }
 
+/** Locks a running claim only while its lease is live, for workers that checkpoint work inside the same transaction. */
+export async function lockJobLease(db: Db, claim: Pick<JobRow, "id" | "attempts">, now: Date): Promise<boolean> {
+  const [row] = await db.select({ id: job.id }).from(job)
+    .where(and(runningAttempt(claim.id, claim.attempts), gt(job.lockedUntil, now))).for("update");
+  return row !== undefined;
+}
+
 export async function completeJob(db: Db, id: string, result: Record<string, unknown> | null, now: Date, attempt?: number): Promise<void> {
   await db
     .update(job)
     .set({ status: "succeeded", result, lockedUntil: null, lastError: null, updatedAt: now })
     .where(runningAttempt(id, attempt));
+}
+
+/** Atomically checkpoints page effects and requeues the same job, keeping continuation claims fenced. */
+export async function checkpointAndContinueJobTx(
+  tx: Db,
+  claim: Pick<JobRow, "id" | "attempts">,
+  payload: Record<string, unknown>,
+  now: Date,
+  delayMs = 60_000,
+): Promise<boolean> {
+  const [row] = await tx.update(job).set({
+    payload, status: "queued", lockedUntil: null, runAfter: new Date(now.getTime() + delayMs),
+    updatedAt: now, maxAttempts: sql`${job.maxAttempts} + 1`,
+  }).where(runningAttempt(claim.id, claim.attempts)).returning({ id: job.id });
+  return row !== undefined;
 }
 
 /** `retryInMs` null: the job fails for good. Otherwise it is queued again after that delay. `code` is a code, never content. */

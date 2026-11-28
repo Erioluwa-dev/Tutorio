@@ -186,7 +186,7 @@ export function toCoreQuestion(r: typeof question.$inferSelect, extra: { keyClas
 export async function getLegacyGradingKey(db: Db, curriculumId: string, questionId: string, lock = false) {
   const match = and(eq(question.id, questionId), eq(question.curriculumId, curriculumId), notInArray(question.source, [...EXTRACTED_SOURCES]));
   // Take the lock in a separate statement so a concurrent retirement is visible to the subsequent read.
-  if (lock) await db.select({ id: question.id }).from(question).where(match).for("share");
+  if (lock) await db.select({ id: question.id }).from(question).where(match).for("no key update");
   const [row] = await db.select({
     expectedAnswer: question.expectedAnswer,
     rubric: question.rubric,

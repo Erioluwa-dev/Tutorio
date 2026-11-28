@@ -39,4 +39,6 @@ export * from "./repo/assignments";
 export * from "./schema/exams";
 export * from "./repo/exams";
 export * from "./schema/languages";
+export * from "./schema/regrade";
+export * from "./repo/regrade";
 export * from "./repo/languages";

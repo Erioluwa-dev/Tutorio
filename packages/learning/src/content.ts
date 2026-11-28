@@ -244,14 +244,16 @@ export const UNGRADED_NOTICE = "We couldn't grade this reliably, so it won't cou
  * Standard tier first; one escalation to reasoning on low confidence or an incomplete judgement; otherwise
  * insufficient_evidence, which never moves mastery.
  */
-export async function gradeFreeText(env: Env, scope: Scope, q: Question, response: string, mode: GradingMode): Promise<FreeTextGrade> {
+export async function gradeFreeText(
+  env: Env, scope: Scope, q: Question, response: string, mode: GradingMode, options: { recordOutput?: boolean } = {},
+): Promise<FreeTextGrade> {
   const insufficient: FreeTextGrade = { outcome: "insufficient_evidence", reasoningQuality: null, right: null, wrong: null, misconceptionId: null };
   const rubric = q.rubric;
   if (rubric === undefined) return insufficient;
   const prompt = evaluatorPrompt(q, rubric, response, mode);
   const base = {
     role: ROLES.evaluator, ...prompt, schema: EvaluatorSchema, inputReference: `question:${q.id}`,
-    recordOutput: !isExtractedQuestionSource(q.source),
+    recordOutput: options.recordOutput ?? !isExtractedQuestionSource(q.source),
   };
   const judge = async (tier: "standard" | "reasoning") => {
     const out = await runAgent(env, scope, { tier, ...base });

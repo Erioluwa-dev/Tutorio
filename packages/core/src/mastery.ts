@@ -27,6 +27,8 @@ export interface MasteryAttempt {
    * (`keyCountsForMastery`), or the attempt was voided. Absent means it counts, as before D-10.
    */
   key_counts?: boolean;
+  /** Source path matters for assignment Help: its stored answer is not applied to mastery live. */
+  mode?: "session" | "past_paper" | "mock" | "assignment_guided" | "assignment_help";
 }
 
 /**

@@ -2,11 +2,13 @@ import { claimJobs, claimSweep, completeJob, enqueueJob, failJob, type Db, type 
 
 export type JobOutcome =
   | { ok: true; result?: Record<string, unknown> }
+  | { ok: true; continueAfterMs: number; result?: Record<string, unknown> }
   | { ok: false; code: string; retry: boolean; retryInMs?: number };
 
 export interface JobContext {
   db: Db;
   now: () => Date;
+  remainingBudgetMs?: () => number;
   enqueue(input: NewJob): Promise<{ id: string; created: boolean }>;
 }
 
@@ -38,11 +40,11 @@ export function createJobRunner(opts: {
 }): { tick(o: { limit: number; budgetMs: number }): Promise<{ ran: number; failed: number; swept: number }> } {
   const { db, now } = opts;
   const leaseMs = opts.leaseMs ?? DEFAULT_LEASE_MS;
-  const ctx: JobContext = { db, now, enqueue: (input) => enqueueJob(db, input, now()) };
+  const baseContext = { db, now, enqueue: (input: NewJob) => enqueueJob(db, input, now()) };
   const kinds = Object.keys(opts.handlers);
 
   /** Runs one claimed job. A handler that throws is a retryable failure; its message is never stored. */
-  async function runOne(row: JobRow): Promise<boolean> {
+  async function runOne(row: JobRow, ctx: JobContext): Promise<boolean> {
     const handler = opts.handlers[row.kind];
     let outcome: JobOutcome;
     if (handler === undefined) outcome = { ok: false, code: "no_handler", retry: false };
@@ -52,6 +54,9 @@ export function createJobRunner(opts: {
       } catch {
         outcome = { ok: false, code: "handler_threw", retry: true };
       }
+    }
+    if (outcome.ok && "continueAfterMs" in outcome) {
+      return true;
     }
     if (outcome.ok) {
       await completeJob(db, row.id, outcome.result ?? null, now(), row.attempts);
@@ -65,6 +70,8 @@ export function createJobRunner(opts: {
   return {
     async tick({ limit, budgetMs }) {
       const started = now().getTime();
+      const deadline = started + budgetMs;
+      const ctx: JobContext = { ...baseContext, remainingBudgetMs: () => Math.max(0, deadline - now().getTime()) };
       let ran = 0;
       let failed = 0;
       let swept = 0;
@@ -79,7 +86,7 @@ export function createJobRunner(opts: {
       while (ran < limit && now().getTime() - started < budgetMs) {
         const claimed = await claimJobs(db, { kinds, limit: Math.min(limit - ran, 5), now: now(), leaseMs });
         if (claimed.length === 0) break;
-        const results = await Promise.all(claimed.map(runOne));
+        const results = await Promise.all(claimed.map((row) => runOne(row, ctx)));
         ran += claimed.length;
         failed += results.filter((r) => !r).length;
       }

@@ -10,9 +10,12 @@ import {
   createCodeRunner,
   createJobRunner,
   createKeyJobHandlers,
+  createRegradeJobHandlers,
+  createRegradeSweep,
   createMarkSchemeHandler,
   createModuleJobHandlers,
   type KeyDeps,
+  type RegradeDeps,
   type MaterialKindHandler,
   createModuleService,
   createModuleSheetService,
@@ -244,6 +247,31 @@ function getKeyParts(): { deps: KeyDeps; jobs: Record<string, JobHandler>; markS
 export const getKeyDeps = (): KeyDeps => getKeyParts().deps;
 export const getKeyJobs = (): Record<string, JobHandler> => getKeyParts().jobs;
 export const getKeyMarkSchemeHandler = (): MaterialKindHandler => getKeyParts().markScheme;
+
+let regrade: { deps: RegradeDeps; jobs: Record<string, JobHandler>; sweep: JobSweep } | undefined;
+
+function getRegradeParts(): NonNullable<typeof regrade> {
+  if (regrade === undefined) {
+    const now = () => new Date();
+    const runner = getCodeRunner();
+    const db = getDb();
+    const { gateway, runs } = getAi();
+    const deps: RegradeDeps = {
+      db,
+      env: {
+        db, gateway, now, newId: () => crypto.randomUUID(), maxLlmCalls: 100, runs,
+        defaultSlug: undefined, curriculum: async () => null, codeRunner: runner,
+        mathChecker: createMathChecker(runner), onGenerationStats: undefined,
+        forgetCurriculum: () => undefined, onTelemetryError,
+      },
+    };
+    regrade = { deps, jobs: createRegradeJobHandlers(deps), sweep: createRegradeSweep({ db }) };
+  }
+  return regrade;
+}
+
+export const getRegradeJobs = (): Record<string, JobHandler> => getRegradeParts().jobs;
+export const getRegradeSweep = (): JobSweep => getRegradeParts().sweep;
 
 let jobRunner: ReturnType<typeof createJobRunner> | undefined;
 
