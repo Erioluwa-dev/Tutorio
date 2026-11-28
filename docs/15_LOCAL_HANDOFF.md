@@ -4,11 +4,10 @@ Written 2026-11-24 when the build moved from cloud sessions to local work. Branc
 
 ## Status as of 2026-11-28
 
-30 of the 34 exam-prep and frontend handoff tasks are complete in the local integration branch `tutorio/phase3g-local`. Use `TASK_BOARD.json` for current task state. The integration branch on GitHub is `claude/eloquent-noether-03p3mw`.
+32 of the 34 exam-prep and frontend handoff tasks are complete in the local integration branch `tutorio/phase3g-local`. Use `TASK_BOARD.json` for current task state. The integration branch on GitHub is `claude/eloquent-noether-03p3mw`.
 
 | Remaining tasks | What is needed |
 |---|---|
-| V-008 mock CBT and V-009 results | Design and validate the full exam flow with E-015's live data. |
 | E-016 subject domains, E-017 essay marking | Real-model domain benchmarks and human review for E-016; consented essays scored by people for E-017. |
 
 The integration branch ends its migration sequence at `0033_e015_mock_exams`. The project owner approved E-010 at `7295218`. Sharing uses the existing schema and is integrated with the V-005 past-paper screen.
@@ -63,7 +62,7 @@ Frontend screens (Opus), each after its backend merges, following `13_FRONTEND_R
 | V-007 Exams hub | E-020 |
 | V-008 Mock CBT, V-009 Results | E-015 |
 
-V-005's extraction review and confirmed-paper screens are complete. The sharing switch is available through E-010.
+V-005's extraction review and confirmed-paper screens are complete. The sharing switch is available through E-010. The Exams hub links to Mock Start, Live Mock, and Results.
 
 ## Notes per task (learned in the cloud run)
 
@@ -110,5 +109,4 @@ Verified (exact commands and results), Assumptions, Risks, Next.
 - Pilot past papers and mark schemes; a person checks extraction on four papers.
 - Second-semester credit units, the full CSC106 outline, PHY107 and PHY108 outlines.
 - Production setup: `JOBS_SECRET`, a cron calling `POST /api/jobs/tick` every minute, migrations 0016 to 0022 (and later ones) applied before deploying, `bun run db:seed` for the UNILAG modules.
-- Update CLAUDE.md: the gateway also has a CleanAPIs provider (the verifier tier), alongside OpenRouter and Gemini.
 - The O-011 MVP go/no-go.

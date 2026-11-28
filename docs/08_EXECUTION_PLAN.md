@@ -404,10 +404,10 @@ Assignment screen: Guided and Help modes. Built by a frontend agent after E-013 
 Exams hub: exam dates, readiness and mock entry. Built by a frontend agent after E-020 merges, to the reference screen in `docs/design/semester-redesign/` and the rules in `13_FRONTEND_REDESIGN.md`. Done: Added the Exams hub with upcoming and past confirmed dates, manual entry, and private timetable suggestions that require confirmation. Mock entry follows E-015.
 
 ### V-008
-Mock CBT screen: timer, options, flags and question grid. Built by a frontend agent after E-015 merges, to the reference screen in `docs/design/semester-redesign/` and the rules in `13_FRONTEND_REDESIGN.md`.
+Mock CBT screen: timer, options, flags and question grid. Built by a frontend agent after E-015 merges, to the reference screen in `docs/design/semester-redesign/` and the rules in `13_FRONTEND_REDESIGN.md`. Done: Built the Exams entry, mock start and focused CBT with a deadline timer, saved answers, flags, question navigation, and submission.
 
 ### V-009
-Mock results screen: score, readiness by topic and plan. Built by a frontend agent after E-015 merges, to the reference screen in `docs/design/semester-redesign/` and the rules in `13_FRONTEND_REDESIGN.md`.
+Mock results screen: score, readiness by topic and plan. Built by a frontend agent after E-015 merges, to the reference screen in `docs/design/semester-redesign/` and the rules in `13_FRONTEND_REDESIGN.md`. Done: Built results from saved scores, topic readiness, a study plan, and review for missed or unanswered questions the learner can still access.
 
 ### V-010
 Reviewer evidence view in the admin review queue. Built by a frontend agent after E-008 merges, to the reference screen in `docs/design/semester-redesign/` and the rules in `13_FRONTEND_REDESIGN.md`. Done: Added a scoped reviewer queue alongside answer evidence and decisions, with direct evidence links from admin reports and responsive layouts.

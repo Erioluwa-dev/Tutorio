@@ -1114,7 +1114,7 @@
       "depends_on": [
         "E-015"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Mock CBT screen: timer, options, flags and question grid"
     },
     {
@@ -1124,7 +1124,7 @@
       "depends_on": [
         "E-015"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Mock results screen: score, readiness by topic and plan"
     },
     {
