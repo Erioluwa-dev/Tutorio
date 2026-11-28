@@ -14,12 +14,12 @@ export function MockCountdown({ remainingMs, onExpire }: { remainingMs: number; 
         onExpire();
       }
     }, 250);
-    return () => window.clearInterval(timer);
+    return () => { window.clearInterval(timer); };
   }, [remainingMs, onExpire]);
 
   return (
     <p className="mock-countdown" role="timer" aria-live="off">
-      <strong>Time remaining:</strong> {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
+      <span className="sr-only">Time remaining:</span> {Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}
     </p>
   );
 }

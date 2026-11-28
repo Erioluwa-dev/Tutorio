@@ -90,7 +90,7 @@ export default async function ExamsPage({ searchParams }: { searchParams: Promis
         <h2 id="mock-entry-heading">Mock exams and readiness</h2>
         {mockModules.length ? <ul>{mockModules.map(({ module, topics, latest }) => <li key={module.id}>
           <div className="exams-course"><strong>{module.code} · {module.title}</strong>
-            <span>{latest ? `Latest mock readiness: ${Math.round(latest.readiness.overall * 100)}%` : `${topics.length} topics · readiness will build after your first mock`}</span>
+            <span>{latest ? `Latest mock readiness: ${String(Math.round(latest.readiness.overall * 100))}%` : `${String(topics.length)} topics · readiness will build after your first mock`}</span>
             {latest?.plan.topics[0] && <span>Study next: {latest.plan.topics[0].label}</span>}
           </div>
           <Link className="btn btn-secondary" href={`/semester/${encodeURIComponent(module.id)}/mock`}>Open mock exams</Link>

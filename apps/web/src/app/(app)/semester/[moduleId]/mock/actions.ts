@@ -4,7 +4,6 @@ import { getAuth, getDb, getJobRunner, getMocks, getModules } from "@/lib/server
 import { getMock } from "@tutorio/db";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { revalidatePath } from "next/cache";
 import { startModuleFlow } from "@/lib/module-actions";
 import { after } from "next/server";
 
@@ -14,7 +13,6 @@ export async function saveMockAnswerAction(moduleId: string, mockId: string, pos
   const stored = await getMock(getDb(), session.user.id, mockId);
   if (!stored || stored.exam.moduleId !== moduleId) redirect("/semester");
   const result = await getMocks().saveAnswer(session.user.id, mockId, position, response);
-  revalidatePath(`/semester/${moduleId}/mock/${mockId}`);
   return result.ok ? { ok: true as const } : { ok: false as const, message: result.error.message };
 }
 
@@ -24,7 +22,6 @@ export async function toggleMockFlagAction(moduleId: string, mockId: string, pos
   const stored = await getMock(getDb(), session.user.id, mockId);
   if (!stored || stored.exam.moduleId !== moduleId) redirect("/semester");
   const result = await getMocks().toggleFlag(session.user.id, mockId, position, flagged);
-  revalidatePath(`/semester/${moduleId}/mock/${mockId}`);
   return result.ok ? { ok: true as const } : { ok: false as const, message: result.error.message };
 }
 
@@ -34,7 +31,6 @@ export async function submitMockAction(moduleId: string, mockId: string) {
   const stored = await getMock(getDb(), session.user.id, mockId);
   if (!stored || stored.exam.moduleId !== moduleId) redirect("/semester");
   const result = await getMocks().submit(session.user.id, mockId);
-  revalidatePath(`/semester/${moduleId}/mock/${mockId}`);
   return result.ok ? { ok: true as const } : { ok: false as const, message: result.error.message };
 }
 

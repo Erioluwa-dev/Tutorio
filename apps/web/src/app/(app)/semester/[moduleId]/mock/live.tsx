@@ -17,10 +17,11 @@ type Item = {
   unavailable: boolean;
 };
 
-export function MockLive({ moduleId, mockId, remainingMs, items, initialPosition }: {
+export function MockLive({ moduleId, mockId, remainingMs, moduleCode, items, initialPosition }: {
   moduleId: string;
   mockId: string;
   remainingMs: number;
+  moduleCode: string | null;
   items: Item[];
   initialPosition: number;
 }) {
@@ -73,7 +74,7 @@ export function MockLive({ moduleId, mockId, remainingMs, items, initialPosition
     const timeout = window.setTimeout(() => {
       if (!submitting.current) void save(position, draft);
     }, 800);
-    return () => window.clearTimeout(timeout);
+    return () => { window.clearTimeout(timeout); };
   }, [item, expired, busy, position, draft, save]);
 
   const expire = useCallback(() => {
@@ -152,8 +153,8 @@ export function MockLive({ moduleId, mockId, remainingMs, items, initialPosition
     <div className="mock-live">
       <header className="mock-live-head">
         <div>
-          <p className="eyebrow">Timed mock exam</p>
-          <h1>Mock CBT</h1>
+          <h1>{moduleCode ? `${moduleCode} · Mock CBT` : "Mock CBT"}</h1>
+          <p>No hints or tutor in exam mode</p>
         </div>
         <MockCountdown remainingMs={remainingMs} onExpire={expire} />
       </header>
@@ -175,7 +176,7 @@ export function MockLive({ moduleId, mockId, remainingMs, items, initialPosition
             <legend>Select one answer</legend>
             {item.options.map((option) => (
               <label className="mock-option" key={option.id}>
-                <input type="radio" name={`answer-${position}`} value={option.id} checked={draft === option.id} disabled={locked} onChange={() => changeDraft(option.id)} />
+                <input type="radio" name="mock-answer-choice" value={option.id} checked={draft === option.id} disabled={locked} onChange={() => { changeDraft(option.id); }} />
                 <span><strong>{option.id}</strong> · {option.text}</span>
               </label>
             ))}
@@ -183,7 +184,7 @@ export function MockLive({ moduleId, mockId, remainingMs, items, initialPosition
         ) : (
           <label htmlFor="mock-answer">
             Your answer
-            <textarea id="mock-answer" className="mock-answer" maxLength={4000} value={draft} disabled={locked} onChange={(event) => changeDraft(event.target.value)} />
+            <textarea id="mock-answer" className={item.answerType === "exact_value" ? "mock-answer" : "mock-answer mock-answer-long"} maxLength={4000} value={draft} disabled={locked} onChange={(event) => { changeDraft(event.target.value); }} />
           </label>
         )}
         {!item.unavailable && !expired && (
@@ -194,20 +195,20 @@ export function MockLive({ moduleId, mockId, remainingMs, items, initialPosition
         )}
       </section>
       <nav className="mock-question-nav" aria-label="Question navigation">
-        <button className="btn btn-secondary" type="button" disabled={position <= 1 || locked} onClick={() => go(position - 1)}>Previous</button>
-        <span>{answered.size} answered · {flags.size} flagged</span>
-        <button className="btn btn-primary" type="button" disabled={position >= items.length || locked} onClick={() => go(position + 1)}>Next</button>
+        <button className="btn btn-secondary" type="button" disabled={position <= 1 || locked} onClick={() => { go(position - 1); }}>Previous</button>
+        <button className="btn btn-primary" type="button" disabled={position >= items.length || locked} onClick={() => { go(position + 1); }}>Next</button>
       </nav>
+      <p className="mock-summary">{answered.size} answered · {flags.size} flagged · {items.length - answered.size} to go</p>
       <nav aria-label="Jump to question" className="mock-grid">
         {items.map((row) => (
           <button
             key={row.position}
             type="button"
             aria-current={row.position === position ? "step" : undefined}
-            aria-label={`Question ${row.position}, ${answered.has(row.position) ? "answered" : "unanswered"}${flags.has(row.position) ? ", flagged" : ""}`}
+            aria-label={`Question ${String(row.position)}, ${answered.has(row.position) ? "answered" : "unanswered"}${flags.has(row.position) ? ", flagged" : ""}`}
             className={`btn btn-secondary${answered.has(row.position) ? " is-answered" : ""}${flags.has(row.position) ? " is-flagged" : ""}`}
             disabled={locked}
-            onClick={() => go(row.position)}
+            onClick={() => { go(row.position); }}
           >{row.position}</button>
         ))}
       </nav>

@@ -1,4 +1,4 @@
-import { getAuth, getDb, getMocks } from "@/lib/server";
+import { getAuth, getDb } from "@/lib/server";
 import { getActiveMock, getLatestMockResult, getMasteryRecord, isEnrolledInModule, listExams, listModuleConcepts } from "@tutorio/db";
 import { headers } from "next/headers";
 import Link from "next/link";

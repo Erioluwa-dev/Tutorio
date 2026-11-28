@@ -12,6 +12,7 @@ import {
   confirmPaper,
   createPastPaper,
   enqueueJob,
+  getLatestMockResult,
   isEnrolledInModule,
   listModuleConcepts,
   listUserAttempts,
@@ -159,11 +160,15 @@ describe("mock exams", () => {
     const { db, service } = await fixture();
     const started = await startMock(service);
     expect(started).toMatchObject({ itemCount: 12, durationSec: 840 });
+    expect(await getLatestMockResult(db, "mock-user", "mock-module")).toBeNull();
     expect((await service.saveAnswer("mock-user", started.mockId, 1, "A")).ok).toBe(true);
     expect((await service.toggleFlag("mock-user", started.mockId, 2, true)).ok).toBe(true);
 
     const submitted = await service.submit("mock-user", started.mockId);
     expect(submitted).toMatchObject({ ok: true, value: { score: 1, maxScore: 12, percentage: 8 } });
+    expect(await getLatestMockResult(db, "mock-user", "mock-module")).toMatchObject({ score: 1, maxScore: 12 });
+    expect(await getLatestMockResult(db, "another-user", "mock-module")).toBeNull();
+    expect(await getLatestMockResult(db, "mock-user", "another-module")).toBeNull();
     const attempts = await listUserAttempts(db, "mock-user");
     expect(attempts).toHaveLength(1);
     expect(attempts[0]?.mode).toBe("mock");
