@@ -65,7 +65,7 @@ function DecisionPanel({ item, marking, admin }: { item: KeyReviewItem; marking:
   const { questionId } = item;
   return (
     <>
-      <p className="key-review-remarking">A decision is saved as key evidence. Past attempts are not re-marked automatically yet.</p>
+      <p className="key-review-remarking">A decision is saved as key evidence. When a key changes, Tutorio rechecks past attempts and notifies affected students.</p>
       <div className="key-review-decision-grid">
         <section className="key-review-form" aria-label="Verify answer">
           <DecisionForm questionId={questionId} requestId={crypto.randomUUID()} kind="verify" label="Verify" buttonClass="btn-primary">
