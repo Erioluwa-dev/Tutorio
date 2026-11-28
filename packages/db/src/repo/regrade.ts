@@ -1,7 +1,7 @@
 import { and, asc, eq, gt, isNull, or, sql } from "drizzle-orm";
 import type { AttemptOutcome, MasteryEvent, MasteryState } from "@tutorio/core";
 import type { Db } from "../client";
-import { attempt, masteryEvent, masteryRecord, module, question } from "../schema";
+import { attempt, learningSession, masteryEvent, masteryRecord, module, question } from "../schema";
 import { job } from "../schema/jobs";
 import { pastQuestion } from "../schema/past-questions";
 import { attemptRegrade, questionRegradeState, studentNotice, type StudentNoticePayload } from "../schema/regrade";
@@ -51,7 +51,7 @@ export async function getQuestionNoticeLabel(db: Db, questionId: string): Promis
   const [row] = await db.select({ number: pastQuestion.number, year: pastQuestion.year, code: module.code })
     .from(question).leftJoin(pastQuestion, eq(pastQuestion.questionId, question.id))
     .leftJoin(module, eq(module.id, pastQuestion.moduleId)).where(eq(question.id, questionId));
-  if (row?.code && row.year !== null && row.number) return `${row.code} ${row.year} Q${row.number}`;
+  if (row?.code && row.year !== null && row.number) return `${row.code} ${String(row.year)} Q${row.number}`;
   return "a question you attempted";
 }
 
@@ -115,6 +115,13 @@ export async function saveQuestionRegradeState(db: Db, input: { questionId: stri
 export async function listUnreadNotices(db: Db, userId: string, limit: number) {
   return db.select().from(studentNotice).where(and(eq(studentNotice.userId, userId), isNull(studentNotice.readAt)))
     .orderBy(asc(studentNotice.createdAt)).limit(limit);
+}
+
+/** Lesson exposure is durable in the owner-scoped session extension even when an attempt already caused INTRODUCED. */
+export async function hasTaughtSession(db: Db, userId: string, conceptId: string): Promise<boolean> {
+  const [row] = await db.select({ id: learningSession.id }).from(learningSession)
+    .where(and(eq(learningSession.userId, userId), sql`coalesce(${learningSession.sessionData} #> '{ext,taught}', '[]'::jsonb) ? ${conceptId}`)).limit(1);
+  return row !== undefined;
 }
 
 export async function upsertStudentNotice(db: Db, input: {

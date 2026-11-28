@@ -9,9 +9,11 @@ const attempt = (id: string, outcome: MasteryAttempt["outcome"], day: number, tr
 
 describe("mastery replay for corrections", () => {
   test("replays ordered history so a corrected key can lower a previously proficient state", () => {
-    const history = [attempt("a", "correct", 1), attempt("b", "correct", 2, true)];
+    const first = attempt("a", "correct", 1);
+    const second = attempt("b", "correct", 2, true);
+    const history = [first, second];
     expect(replayMastery(history, false).state).toBe("PROFICIENT");
-    const corrected = replayMastery([history[0]!, { ...history[1]!, outcome: "incorrect" }], false);
+    const corrected = replayMastery([first, { ...second, outcome: "incorrect" }], false);
     expect(corrected.state).toBe("DEVELOPING");
     expect(correctionEvent("PROFICIENT", corrected, "key_corrected", ["b"])).toMatchObject({
       from_state: "PROFICIENT", to_state: "DEVELOPING", rule: "regrade.key_corrected", evidence_attempt_ids: ["b"],
@@ -29,6 +31,12 @@ describe("mastery replay for corrections", () => {
   test("does not append a correction event when replay leaves state unchanged", () => {
     const replayed = replayMastery([attempt("a", "incorrect", 1)], false);
     expect(correctionEvent("INTRODUCED", replayed, "question_retired", ["a"])).toBeNull();
+  });
+
+  test("replays the two-consecutive-error regression rule", () => {
+    const history = [attempt("a", "correct", 1), attempt("b", "correct", 2, true),
+      attempt("c", "incorrect", 3), attempt("d", "incorrect", 4)];
+    expect(replayMastery(history, false).state).toBe("REGRESSED");
   });
 
   test("replay mirrors live recording by skipping the prefix ending in an assignment Help submission", () => {

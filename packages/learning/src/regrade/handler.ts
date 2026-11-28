@@ -3,7 +3,7 @@ import { eq } from "drizzle-orm";
 import {
   applyAttemptRegradeTx, applyMasteryCorrectionTx, checkpointAndContinueJobTx, getMasteryRecord,
   concept, getQuestionNoticeLabel, getQuestionRegradeState, getRegradeQuestion, listAttemptsForRegrade, listMasteryAttempts,
-  listMasteryEvents, listQuestionAttemptGroups, listQuestionAttemptIds, listRegradeAuditAttemptIds, listRegradeTargets, lockKeyQuestionRowsTx,
+  hasTaughtSession, listMasteryEvents, listQuestionAttemptGroups, listQuestionAttemptIds, listRegradeAuditAttemptIds, listRegradeTargets, lockKeyQuestionRowsTx,
   lockJobLease, lockMasteryRecordsTx, lockPastQuestionModule, saveQuestionRegradeState, toCoreQuestion, upsertStudentNotice, type Db,
 } from "@tutorio/db";
 import type { JobContext, JobHandler, JobSweep } from "../jobs/runner";
@@ -91,27 +91,27 @@ export function createRegradeHandler(deps: RegradeDeps): JobHandler {
     }
     const nextId = rows[processed - 1]?.id ?? afterId;
     const now = ctx.now();
-    let stale = false;
-    const saved = await deps.db.transaction(async (tx) => {
-      if (!(await lockJobLease(tx, job, now))) return false;
+    const checkpoint = await deps.db.transaction(async (tx) => {
+      if (!(await lockJobLease(tx, job, now))) return { saved: false, stale: false, delay: 0 };
       await lockPastQuestionModule(tx, questionId);
       await lockKeyQuestionRowsTx(tx, [questionId]);
       const live = await getRegradeQuestion(tx, questionId);
-      if (!live) return false;
+      if (!live) return { saved: false, stale: false, delay: 0 };
       if (live.keyVersion !== version || live.retired !== retired) {
-        stale = true;
-        return checkpointAndContinueJobTx(tx, job, nextPayload(job, questionId, live.keyVersion, null, live.retired), now, 0);
+        const saved = await checkpointAndContinueJobTx(tx, job, nextPayload(job, questionId, live.keyVersion, null, live.retired), now, 0);
+        return { saved, stale: true, delay: 0 };
       }
       for (const item of updates) await applyAttemptRegradeTx(tx, {
         attemptId: item.id, to: item.to,
         keyVersion: version, reason: item.reason, now,
       });
       const delay = rows.length < REGRADE_BATCH && processed === rows.length ? 0 : CONTINUE_DELAY_MS;
-      return checkpointAndContinueJobTx(tx, job, nextPayload(job, questionId, version, nextId, retired), now, delay);
+      const saved = await checkpointAndContinueJobTx(tx, job, nextPayload(job, questionId, version, nextId, retired), now, delay);
+      if (!saved) throw new Error("job_lease_lost_before_checkpoint");
+      return { saved, stale: false, delay };
     });
-    if (!saved) return { ok: false, code: "stale_lease", retry: true };
-    const delay = rows.length < REGRADE_BATCH && processed === rows.length ? 0 : CONTINUE_DELAY_MS;
-    return { ok: true, continueAfterMs: stale ? 0 : delay, result: { processed, evaluatorCalls: spend.calls } };
+    if (!checkpoint.saved) return { ok: false, code: "stale_lease", retry: true };
+    return { ok: true, continueAfterMs: checkpoint.stale ? 0 : checkpoint.delay, result: { processed, evaluatorCalls: spend.calls } };
   };
 }
 
@@ -139,7 +139,8 @@ async function finalizeQuestion(
       const current = (await getMasteryRecord(tx, group.userId, group.conceptId))?.state ?? "UNKNOWN";
       const attempts = await listMasteryAttempts(tx, group.userId, group.conceptId);
       const history = await listMasteryEvents(tx, group.userId, group.conceptId);
-      const taught = history.some((event) => event.rule === "introduced.taught_or_attempted" && event.evidenceAttemptIds.length === 0);
+      const taught = history.some((event) => event.rule === "introduced.taught_or_attempted" && event.evidenceAttemptIds.length === 0) ||
+        await hasTaughtSession(tx, group.userId, group.conceptId);
       const replayed = replayMastery(attempts, taught);
       const allIds = await listQuestionAttemptIds(tx, questionId, group.userId, group.conceptId);
       const auditedIds = await listRegradeAuditAttemptIds(tx, questionId, group.userId, group.conceptId, version);

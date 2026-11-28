@@ -96,16 +96,17 @@ describe("job queue", () => {
   test("successful cursor pages preserve the retry budget and checkpoint before a later failure", async () => {
     const db = await setup();
     const { id } = await enqueueJob(db, { kind: "cursor", maxAttempts: 3 }, T0);
-    let now = T0;
+    const now = T0;
     for (let page = 1; page <= 4; page++) {
       const [claim] = await claimJobs(db, { kinds: ["cursor"], limit: 1, now, leaseMs: 1000 });
-      expect(claim).toBeDefined();
-      await db.transaction((tx) => checkpointAndContinueJobTx(tx, { id, attempts: claim!.attempts }, { afterId: `a${String(page)}` }, now, 0));
+      if (claim === undefined) throw new Error("continued job was not claimable");
+      await db.transaction((tx) => checkpointAndContinueJobTx(tx, { id, attempts: claim.attempts }, { afterId: `a${String(page)}` }, now, 0));
     }
-    const [claim] = await claimJobs(db, { kinds: ["cursor"], limit: 1, now, leaseMs: 1000 });
-    expect(claim?.attempts).toBe(5);
-    expect(claim?.payload).toEqual({ afterId: "a4" });
-    await failJob(db, id, "evaluator_failed", now, 0, claim?.attempts);
+    const [lastClaim] = await claimJobs(db, { kinds: ["cursor"], limit: 1, now, leaseMs: 1000 });
+    if (lastClaim === undefined) throw new Error("job was not claimable after its successful pages");
+    expect(lastClaim.attempts).toBe(5);
+    expect(lastClaim.payload).toEqual({ afterId: "a4" });
+    await failJob(db, id, "evaluator_failed", now, 0, lastClaim.attempts);
     const retry = await claimJobs(db, { kinds: ["cursor"], limit: 1, now, leaseMs: 1000 });
     expect(retry.map((row) => [row.attempts, row.payload])).toEqual([[6, { afterId: "a4" }]]);
   });

@@ -260,7 +260,7 @@ function getRegradeParts(): NonNullable<typeof regrade> {
       db,
       env: {
         db, gateway, now, newId: () => crypto.randomUUID(), maxLlmCalls: 100, runs,
-        defaultSlug: undefined, curriculum: async () => null, codeRunner: runner,
+        defaultSlug: undefined, curriculum: () => Promise.resolve(null), codeRunner: runner,
         mathChecker: createMathChecker(runner), onGenerationStats: undefined,
         forgetCurriculum: () => undefined, onTelemetryError,
       },
