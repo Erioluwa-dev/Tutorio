@@ -1094,7 +1094,7 @@
       "depends_on": [
         "E-013"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Assignment screen: Guided and Help modes"
     },
     {
@@ -1104,7 +1104,7 @@
       "depends_on": [
         "E-020"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Exams hub: exam dates, readiness and mock entry"
     },
     {
@@ -1144,7 +1144,7 @@
       "depends_on": [
         "E-011"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Today \"Start here\" by exam priority, and the course page's most-tested list and readiness"
     },
     {

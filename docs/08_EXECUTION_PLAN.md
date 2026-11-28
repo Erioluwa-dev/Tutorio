@@ -398,10 +398,10 @@ Me and the admin review queue: `/settings` becomes "Me" (progress per course and
 Past paper screen: extracted questions with answer status, check-the-split, sharing switch. Built by a frontend agent after E-005 merges, to the reference screen in `docs/design/semester-redesign/` and the rules in `13_FRONTEND_REDESIGN.md`. Done: Styled the draft and confirmed past-paper screens, added filtering by real key status, and verified splitting, confirmation, practice and private access. The consent toggle follows E-010.
 
 ### V-006
-Assignment screen: Guided and Help modes. Built by a frontend agent after E-013 merges, to the reference screen in `docs/design/semester-redesign/` and the rules in `13_FRONTEND_REDESIGN.md`.
+Assignment screen: Guided and Help modes. Built by a frontend agent after E-013 merges, to the reference screen in `docs/design/semester-redesign/` and the rules in `13_FRONTEND_REDESIGN.md`. Done: Styled the private assignment review and study screens with Guided and Help controls, real pending and error states, and assisted practice feedback.
 
 ### V-007
-Exams hub: exam dates, readiness and mock entry. Built by a frontend agent after E-020 merges, to the reference screen in `docs/design/semester-redesign/` and the rules in `13_FRONTEND_REDESIGN.md`.
+Exams hub: exam dates, readiness and mock entry. Built by a frontend agent after E-020 merges, to the reference screen in `docs/design/semester-redesign/` and the rules in `13_FRONTEND_REDESIGN.md`. Done: Added the Exams hub with upcoming and past confirmed dates, manual entry, and private timetable suggestions that require confirmation. Mock entry follows E-015.
 
 ### V-008
 Mock CBT screen: timer, options, flags and question grid. Built by a frontend agent after E-015 merges, to the reference screen in `docs/design/semester-redesign/` and the rules in `13_FRONTEND_REDESIGN.md`.
@@ -413,7 +413,7 @@ Mock results screen: score, readiness by topic and plan. Built by a frontend age
 Reviewer evidence view in the admin review queue. Built by a frontend agent after E-008 merges, to the reference screen in `docs/design/semester-redesign/` and the rules in `13_FRONTEND_REDESIGN.md`. Done: Added a scoped reviewer queue alongside answer evidence and decisions, with direct evidence links from admin reports and responsive layouts.
 
 ### V-011
-Today "Start here" by exam priority, and the course page's most-tested list and readiness. Built by a frontend agent after E-011 merges, to the reference screen in `docs/design/semester-redesign/` and the rules in `13_FRONTEND_REDESIGN.md`.
+Today "Start here" by exam priority, and the course page's most-tested list and readiness. Built by a frontend agent after E-011 merges, to the reference screen in `docs/design/semester-redesign/` and the rules in `13_FRONTEND_REDESIGN.md`. Done: Presented the real Today exam-priority pick, confirmed-paper topics and the mastery breakdown near the course title. Both study actions open the selected concept.
 
 ## Phase 4 — Scout: focused implementation support
 

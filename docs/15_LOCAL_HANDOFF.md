@@ -2,20 +2,22 @@
 
 Written 2026-11-24 when the build moved from cloud sessions to local work. Branch: `claude/eloquent-noether-03p3mw`. The detailed specs are in `14_PHASE_3G_BUILD_PLAN.md` (contracts, file ownership, data models, decisions D-12 to D-33); decisions D-34 and D-35 are in `02_SYSTEM_ARCHITECTURE.md`. This file is the order of work, the lessons from the cloud run, and a prompt you can paste into a local agent for each task.
 
-## Status
+## Status as of 2026-11-28
 
-| | Tasks |
+27 of the 34 exam-prep and frontend handoff tasks are complete in the local integration branch `tutorio/phase3g-local`. Use `TASK_BOARD.json` for current task state. The integration branch on GitHub is `claude/eloquent-noether-03p3mw`.
+
+| Remaining tasks | What is needed |
 |---|---|
-| Merged | E-001 to E-007, E-014, E-016 (built, awaiting G-009 review), E-017 (built, awaiting real marks), E-018, V-001 to V-004 |
-| Started then stopped | E-012 (no commits; start fresh) |
-| Not started | E-008, E-009, E-010, E-011, E-012, E-013, E-015, E-019, E-020, E-021, E-022, E-023, V-005 to V-011 |
-| Migrations used | 0016 to 0022. The next new migration is 0023. |
+| E-010 opt-in sharing | Human review of `origin/tutorio/e010-local` at `7295218`, then integrate the approved change and connect the V-005 consent toggle. |
+| E-009 re-marking | E-010 integration first, followed by the separate human review of correction and replay behavior. |
+| E-015 mock exams, V-008 mock CBT, V-009 results | E-015 waits for E-009. Both screens wait for E-015. |
+| E-016 subject domains, E-017 essay marking | Real-model domain benchmarks and human review for E-016; consented essays scored by people for E-017. |
 
-About 44% of the 34 planned tasks are merged (15 of 34 counting E-007).
+The integration branch currently ends its migration sequence at `0031_e022_code_languages`. Regenerate the approved E-010 migration against that sequence when integrating it.
 
 ## How to run things locally
 
-- Install: `bun install` (Bun 1.3+). The SymPy and mpmath wheels download on install and are hash-checked.
+- Install: `bun install` (Bun 1.3+). The SQLite, SymPy and mpmath wheels download on install and are hash-checked.
 - Checks every task must pass: `bun run typecheck`, `bun run lint`, `bun run test`. The learning suite takes about 11 minutes.
 - Real Postgres: in-memory PGlite hides some bugs (E-007 found one: postgres-js will not bind a `Date` inside a raw `sql` fragment). For any task with db changes, run its db tests against Postgres: `TEST_DATABASE_URL=postgres://USER:PASS@localhost:5432/postgres bun test --timeout 60000 <files>` in `packages/db`, or `bun run test:pg` with a `.env.local`.
 - Browser check: `TUTORIO_E2E_FAKE=1` dev mode with the fake provider. The full walkthrough is `bun run --cwd apps/web e2e` (39 steps; it writes `docs/e2e-<date>/` and `docs/E2E_VALIDATION_<date>.json`: commit those only for a deliberate validation run).
@@ -63,7 +65,7 @@ Frontend screens (Opus), each after its backend merges, following `13_FRONTEND_R
 | V-007 Exams hub | E-020 |
 | V-008 Mock CBT, V-009 Results | E-015 |
 
-V-005 can start now if the sharing switch is left for later.
+V-005's extraction review and confirmed-paper screens are complete. Its sharing switch follows the E-010 review.
 
 ## Notes per task (learned in the cloud run)
 
