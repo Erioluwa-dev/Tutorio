@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mock CBT in progress</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&amp;family=Instrument+Sans:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#1530c4}a:hover{color:#16130d}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 18px;border-radius:999px;font:inherit;font-weight:600;font-size:15px;text-decoration:none;box-sizing:border-box;cursor:pointer;border:1px solid transparent}
+.btn-primary{background:#16130d;color:#faf8f2}.btn-primary:hover{background:#2d2920;color:#faf8f2}
+.btn-secondary{background:#fff;color:#16130d;border-color:#8a8577}.btn-secondary:hover{background:#f2eee2;color:#16130d}
+.btn-sm{min-height:44px;padding:0 14px;font-size:14px}
+.cell{display:flex;align-items:center;justify-content:center;height:30px;border-radius:8px;font-size:12px;font-weight:600}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #faf8f2; color: #16130d; font-family: 'Instrument Sans', system-ui, sans-serif; display: flex; flex-direction: column; overflow: hidden">
+
+  <header style="display: flex; align-items: center; gap: 10px; padding: 14px 20px 10px; background: #12291c; color: #f5f1e6">
+    <div style="flex: 1">
+      <span style="display: block; font-size: 13px; font-weight: 600">STA111 · Mock CBT</span>
+      <span style="display: block; font-size: 12px; color: #d9d4c6">No hints or tutor in exam mode</span>
+    </div>
+    <span role="timer" aria-label="22 minutes 14 seconds left" style="font-family: ui-monospace, Menlo, monospace; font-size: 18px; font-weight: 600; background: #1c3d2a; border-radius: 999px; padding: 6px 12px">22:14</span>
+  </header>
+
+  <main style="flex: 1; display: flex; flex-direction: column; gap: 14px; padding: 14px 20px 18px; overflow: hidden">
+    <div style="display: flex; justify-content: space-between; align-items: center">
+      <span style="font-size: 14px; font-weight: 600">Question 17 of 40</span>
+      <button type="button" onClick="{{toggleFlag}}" aria-pressed="{{flagPressed}}" class="btn btn-secondary btn-sm" style="{{flagStyle}}">
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 21V4h11l-2 4 2 4H5"></path></svg>{{flagText}}</button>
+    </div>
+
+    <h1 style="margin: 0; font-family: Fraunces, Georgia, serif; font-size: 20px; line-height: 1.35; font-weight: 600">The prices of a basket rose from ₦4,000 in 2020 to ₦5,200 in 2023. Using 2020 as the base year, what is the price index for 2023?</h1>
+
+    <fieldset style="border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px">
+      <legend style="position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0)">Choose one answer</legend>
+      <sc-for list="{{options}}" as="o" hint-placeholder-count="4">
+        <button type="button" onClick="{{o.pick}}" aria-pressed="{{o.pressed}}" style="{{o.style}}">
+          <span style="{{o.badge}}">{{o.letter}}</span><span>{{o.text}}</span>
+        </button>
+      </sc-for>
+    </fieldset>
+
+    <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px">
+      <button type="button" class="btn btn-secondary">Previous</button>
+      <button type="button" class="btn btn-primary">Next</button>
+    </div>
+
+    <section aria-labelledby="pal" style="display: flex; flex-direction: column; gap: 8px">
+      <h2 id="pal" style="margin: 0; font-size: 13px; font-weight: 600; color: #57534a">16 answered · 1 flagged · 23 to go</h2>
+      <div aria-hidden="true" style="display: grid; grid-template-columns: repeat(10, minmax(0, 1fr)); gap: 4px">
+        <sc-for list="{{cells}}" as="c" hint-placeholder-count="40">
+          <span class="cell" style="{{c.style}}">{{c.n}}</span>
+        </sc-for>
+      </div>
+    </section>
+
+    <div style="flex: 1"></div>
+    <a href="MockExam.dc.html" class="btn btn-secondary">Submit exam</a>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { pick: 'B', flag: false };
+  }
+  renderVals() {
+    const opts = [
+      { letter: 'A', text: '76.9' },
+      { letter: 'B', text: '130' },
+      { letter: 'C', text: '120' },
+      { letter: 'D', text: '1,200' },
+    ];
+    const base = 'font: inherit; display: flex; align-items: center; gap: 12px; text-align: left; min-height: 56px; padding: 0 14px; border-radius: 14px; cursor: pointer; font-size: 16px; box-sizing: border-box;';
+    const badge = 'width: 30px; height: 30px; flex: none; border-radius: 999px; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700;';
+    const options = opts.map((o) => {
+      const on = o.letter === this.state.pick;
+      return {
+        ...o,
+        pressed: on ? 'true' : 'false',
+        style: base + (on ? ' background: #e8edff; border: 2px solid #1530c4; color: #16130d;' : ' background: #ffffff; border: 1px solid #8a8577; color: #16130d;'),
+        badge: badge + (on ? ' background: #1530c4; color: #ffffff;' : ' background: #f2eee2; color: #16130d;'),
+        pick: () => this.setState({ pick: o.letter }),
+      };
+    });
+    const cells = [];
+    for (let i = 1; i <= 40; i++) {
+      let s = 'background: #e9e3d3; color: #57534a;';
+      if (i < 17) s = 'background: #12291c; color: #f5f1e6;';
+      if (i === 9 || (i === 17 && this.state.flag)) s = 'background: #fff4d6; color: #6b4a00; outline: 1px solid #e3c36a;';
+      if (i === 17 && !this.state.flag) s = 'background: #ffffff; color: #1530c4; outline: 2px solid #1530c4;';
+      cells.push({ n: String(i), style: s });
+    }
+    const f = this.state.flag;
+    return {
+      options,
+      cells,
+      flagPressed: f ? 'true' : 'false',
+      flagText: f ? 'Flagged' : 'Flag',
+      flagStyle: f ? 'background: #fff4d6; border-color: #e3c36a; color: #6b4a00;' : '',
+      toggleFlag: () => this.setState({ flag: !f }),
+    };
+  }
+}
+</script>
+</body>
+</html>

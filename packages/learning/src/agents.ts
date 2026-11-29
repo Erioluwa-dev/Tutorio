@@ -72,7 +72,7 @@ export type ErrorAnalyzerOutput = z.infer<typeof ErrorAnalyzerSchema>;
 
 export const PlannerSchema = contract(
   z.object({
-    domain: z.enum(["programming", "math", "physics", "chemistry", "other"]),
+    domain: z.enum(["programming", "math", "physics", "chemistry", "communication", "computing", "social_studies", "other"]),
     /** Non-empty when the request is not a learnable topic or must not be taught. */
     refusal: z.string(),
     canonical_topic: z.string(),
@@ -108,6 +108,7 @@ export const ExaminerSchema = contract(
         rubric_no_credit: z.array(z.string()),
         rubric_partial_min: z.number(),
         run_code: z.string(),
+        run_language: z.enum(["python", "c", "sql", "javascript"]),
       }),
     ),
   }),

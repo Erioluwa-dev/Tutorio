@@ -156,7 +156,7 @@ const answerSchema = z.union([
     .transform((v) => ({ questionId: v.questionId, response: "", selfReportedConfidence: "low" as const, dontKnow: true })),
   z.object({
     questionId: id,
-    response: z.string().trim().min(1).max(4000),
+    response: z.string().max(4000).refine((value) => value.trim() !== ""),
     selfReportedConfidence: confidence,
     // Optional working, one step per line (T-010); the service caps lines and length again.
     working: z.string().max(5000).optional(),
@@ -181,6 +181,17 @@ const reportSchema = z.object({
   reason: z.enum(["wrong_answer", "unclear", "typo", "other"]),
   note: z.string().trim().max(500).optional(),
 });
+
+const contentReportCommon = {
+  reason: z.enum(["incorrect", "unclear", "other"]),
+  note: z.string().trim().max(500).optional(),
+  // The service cuts this to its own cap; this only rejects an absurd payload.
+  excerpt: z.string().trim().max(4000).optional(),
+};
+const contentReportSchema = z.discriminatedUnion("kind", [
+  z.object({ kind: z.enum(["teaching", "feedback", "tutor"]), sessionId: id, conceptId: id, ...contentReportCommon }),
+  z.object({ kind: z.literal("notes"), courseId: id, conceptId: id, ...contentReportCommon }),
+]);
 
 /** Empty form fields arrive as "" and mean "not provided". */
 export function formToObject(form: FormData): Record<string, unknown> {
@@ -302,6 +313,19 @@ export async function reportQuestionFlow(
   return fromResult(await learning.reportQuestion(userId, sid.data, { questionId, reason, ...(note === undefined || note === "" ? {} : { note }) }), () => null);
 }
 
+/** A report of a mistake in teaching, feedback, a tutor reply or a study note. Only known fields reach the service. */
+export async function reportContentFlow(learning: LearningService, userId: string, raw: unknown): Promise<Outcome<null>> {
+  const parsed = contentReportSchema.safeParse(raw);
+  if (!parsed.success) return invalid();
+  const { note, excerpt, reason } = parsed.data;
+  const extras = { reason, ...(note === undefined || note === "" ? {} : { note }), ...(excerpt === undefined || excerpt === "" ? {} : { excerpt }) };
+  const input =
+    parsed.data.kind === "notes"
+      ? { kind: "notes" as const, courseId: parsed.data.courseId, conceptId: parsed.data.conceptId, ...extras }
+      : { kind: parsed.data.kind, sessionId: parsed.data.sessionId, conceptId: parsed.data.conceptId, ...extras };
+  return fromResult(await learning.reportContent(userId, input), () => null);
+}
+
 export type SessionStep = "continue" | "pause" | "resume";
 
 export async function requestNotesFlow(
@@ -321,7 +345,11 @@ export async function regenerateNotesFlow(
 ): Promise<Outcome<null>> {
   const parsed = notesSchema.safeParse(raw);
   if (!parsed.success) return invalid();
-  return fromResult(await learning.regenerateStudyNote(userId, parsed.data.courseId, parsed.data.conceptId), () => null);
+  const result = await learning.regenerateStudyNote(userId, parsed.data.courseId, parsed.data.conceptId);
+  if (!result.ok && result.error.code === "generation_failed") {
+    return { ok: false, message: "The rebuild failed. Your saved notes are still available." };
+  }
+  return fromResult(result, () => null);
 }
 
 export async function sessionStepFlow(

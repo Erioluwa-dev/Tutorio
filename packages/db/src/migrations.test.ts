@@ -2,9 +2,60 @@ import { expect, test } from "bun:test";
 import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { sql } from "drizzle-orm";
-import { courseGenerationAttempt, curriculum, insertAgentRun, reserveWorkingPhoto, user, workingPhotoAttempt } from "./index";
+import { eq, sql } from "drizzle-orm";
+import { courseGenerationAttempt, curriculum, insertAgentRun, materialChunk, materialUpload, reserveWorkingPhoto, user, workingPhotoAttempt } from "./index";
 import { createTestDb, migrateTestDb } from "./testing";
+
+test("material_kind migration backfills existing T-005 uploads as notes and keeps them valid", async () => {
+  const source = join(import.meta.dirname, "../drizzle");
+  const folder = await mkdtemp(join(tmpdir(), "tutorio-migrations-kind-"));
+  const journal = JSON.parse(await readFile(join(source, "meta/_journal.json"), "utf8")) as { entries: { idx: number; tag: string }[] };
+  const before = journal.entries.findIndex((e) => e.tag.endsWith("_material_kind")) - 1;
+  try {
+    await mkdir(join(folder, "meta"));
+    for (const entry of journal.entries) await copyFile(join(source, `${entry.tag}.sql`), join(folder, `${entry.tag}.sql`));
+    const through = async (idx: number) => {
+      await writeFile(join(folder, "meta/_journal.json"), JSON.stringify({ ...journal, entries: journal.entries.filter((e) => e.idx <= idx) }));
+    };
+    expect(before).toBeGreaterThan(0);
+    await through(before);
+    const db = await createTestDb(folder);
+    // The T-005 shape: a course owner, no kind, no module column yet.
+    await db.execute(sql`insert into "user" (id, name, email) values ('alice', 'Alice', 'alice@example.com')`);
+    await db.execute(sql`insert into curriculum (id, slug, title, version, status, created_by) values ('cur', 'cur', 'Cur', '1', 'generated', 'alice')`);
+    await db.execute(sql`insert into course (id, user_id, curriculum_id) values ('c1', 'alice', 'cur')`);
+    for (const [id, status] of [["m1", "ready"], ["m2", "failed"], ["m3", "processing"]] as const) {
+      await db.execute(
+        sql`insert into material_upload (id, user_id, course_id, file_name, mime_type, size_bytes, storage_key, status) values (${id}, 'alice', 'c1', 'notes.pdf', 'application/pdf', 10, ${`k-${id}`}, ${status}::material_status)`,
+      );
+    }
+    await db.execute(sql`insert into material_chunk (id, upload_id, user_id, course_id, position, text) values ('ch1', 'm1', 'alice', 'c1', 0, 'recursion needs a base case')`);
+
+    await through(before + 1);
+    await migrateTestDb(db, folder);
+
+    const uploads = await db.select({ id: materialUpload.id, kind: materialUpload.kind, courseId: materialUpload.courseId, moduleId: materialUpload.moduleId }).from(materialUpload).orderBy(materialUpload.id);
+    expect(uploads).toEqual([
+      { id: "m1", kind: "notes", courseId: "c1", moduleId: null },
+      { id: "m2", kind: "notes", courseId: "c1", moduleId: null },
+      { id: "m3", kind: "notes", courseId: "c1", moduleId: null },
+    ]);
+    const chunks = await db.select({ courseId: materialChunk.courseId, moduleId: materialChunk.moduleId }).from(materialChunk);
+    expect(chunks).toEqual([{ courseId: "c1", moduleId: null }]);
+    // The new constraints are live on the migrated database, and search still finds the old chunk.
+    let refused = false;
+    try {
+      await db.update(materialUpload).set({ courseId: null }).where(eq(materialUpload.id, "m1"));
+    } catch {
+      refused = true;
+    }
+    expect(refused).toBe(true);
+    const found = await db.select({ id: materialChunk.id }).from(materialChunk).where(sql`${materialChunk.search} @@ websearch_to_tsquery('english', 'base case')`);
+    expect(found).toHaveLength(1);
+  } finally {
+    await rm(folder, { recursive: true, force: true });
+  }
+}, 60000);
 
 test("upgrade from main through PR #2 preserves quota usage and applies every combined migration", async () => {
   const source = join(import.meta.dirname, "../drizzle");

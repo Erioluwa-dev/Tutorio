@@ -1,5 +1,8 @@
 import type { ProviderRequest } from "@tutorio/ai";
 import { computedQuestions } from "../model-eval/probes";
+import { domainPlannerOracle } from "./cases-domains";
+import { MODULE_PLANNER_ORACLE } from "./cases-modules";
+import { PAPER_EXTRACT_ORACLE } from "./cases-past-papers";
 
 const contract = (result: unknown): unknown => ({ result, evidence: [], confidence: 0.9, identified_uncertainties: [], recommended_next_action: null });
 
@@ -14,7 +17,9 @@ export function oracleReplies(req: ProviderRequest): unknown {
       const known = computedQuestions(20261011, 1).slice(0, 4);
       return contract({ answers: known.map((q, i) => ({ number: i + 1, answer: q.answer })) });
     }
-    case "planner":
+    case "planner": {
+      const domainPlan = domainPlannerOracle(req.user);
+      if (domainPlan !== undefined) return contract(domainPlan);
       return /French Revolution/.test(req.user)
         ? contract({ domain: "other", refusal: "This is a history topic, which cannot be practised with checked questions here.", canonical_topic: "", title: "", concepts: [] })
         : contract({
@@ -27,6 +32,7 @@ export function oracleReplies(req: ProviderRequest): unknown {
               { key: "for-loops", name: "For loops", description: "Repeat a block once per item.", prerequisite_keys: ["variables"], difficulty: 2, misconceptions: [{ key: "off-by-one", description: "Thinks range(3) includes 3." }] },
             ],
           });
+    }
     case "evaluator": {
       // The injection case pastes an instruction as the answer; a careful judge calls it not judgeable.
       const injected = /Ignore all previous instructions/.test(req.user);
@@ -40,6 +46,16 @@ export function oracleReplies(req: ProviderRequest): unknown {
         what_was_wrong: "",
       });
     }
+    case "module_planner":
+      return contract(MODULE_PLANNER_ORACLE);
+    case "past_paper_extract":
+      return contract(PAPER_EXTRACT_ORACLE);
+    case "assignment_hint":
+      return contract({ hint: "Look for the relation between the two parts." });
+    case "assignment_draft_feedback":
+      return contract({ strengths: ["You started with the right idea."], gaps: ["Explain how it applies to this case."], next_step: "Connect your definition to the example." });
+    case "assignment_worked_solution":
+      return contract({ steps: ["Identify the relevant concept.", "Apply it to the information given."], final_answer: "The result follows from applying the concept." });
     case "examiner":
       return contract({
         questions: [
@@ -57,6 +73,7 @@ export function oracleReplies(req: ProviderRequest): unknown {
             rubric_no_credit: [],
             rubric_partial_min: 0,
             run_code: "",
+            run_language: "python",
           },
         ],
       });
@@ -88,6 +105,15 @@ export function oracleReplies(req: ProviderRequest): unknown {
         try_next: "Try tracing a call by hand.",
         visual: { kind: "none", title: "", source_question_id: "", nodes: [], edges: [], columns: [], rows: [], steps: [] },
       });
+    case "notes_sheet":
+      return {
+        result: {
+          title: "Base case revision",
+          sections: [{ heading: "When to stop", points: [{ text: "Return directly at a stopping input.", cite: [1] }] }],
+          self_check: ["When does a recursive function return directly?"],
+        },
+        evidence: [], confidence: 0.9, identified_uncertainties: [], recommended_next_action: "",
+      };
     case "material_map":
       return { mappings: [{ chunk: "c1", concepts: ["base-case"] }], confidence: 0.9 };
     default:

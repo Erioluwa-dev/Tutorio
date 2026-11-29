@@ -47,6 +47,16 @@ describe("leakingTargets", () => {
     expect(leakingTargets("the answer is 5", targets, "strict")).toEqual(["t2"]);
   });
 
+  test("sheet cues match a complete short key while preserving terms with the same numeric prefix", () => {
+    const example = leakTargets([q("short", "What does solve(8) return?", "1")]);
+    const options = { explicitShortKeys: true };
+    expect(leakingTargets("The output is 1.", example, "standard", options)).toEqual(["short"]);
+    expect(leakingTargets("The answer is 1.0.", example, "standard", options)).toEqual(["short"]);
+    expect(leakingTargets("The solution is 1.", example, "standard", options)).toEqual(["short"]);
+    expect(leakingTargets("The solution is 1-based indexing.", example, "standard", options)).toEqual([]);
+    expect(leakingTargets("The output is -1.", example, "standard", options)).toEqual([]);
+  });
+
   test("matches multiple-choice option text, not the option id", () => {
     expect(leakingTargets("choose b", targets, "strict")).toEqual([]);
     expect(leakingTargets("the loop should return when n reaches zero", targets, "standard")).toEqual(["t3"]);

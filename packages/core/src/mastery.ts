@@ -22,11 +22,24 @@ export interface MasteryAttempt {
   self_reported_confidence?: "low" | "medium" | "high" | null;
   /** The question's authored difficulty, 1 (easiest) to 5. */
   difficulty?: number;
+  /**
+   * False when the attempt must never count (E-006): its question's key does not count for mastery
+   * (`keyCountsForMastery`), or the attempt was voided. Absent means it counts, as before D-10.
+   */
+  key_counts?: boolean;
+  /** Source path matters for assignment Help: its stored answer is not applied to mastery live. */
+  mode?: "session" | "past_paper" | "mock" | "assignment_guided" | "assignment_help";
 }
 
-function isCounted(a: MasteryAttempt): boolean {
-  return a.outcome !== "insufficient_evidence" && a.verification_tier !== "unverified";
+/**
+ * The one test of whether an attempt is evidence for mastery: a decisive or partial outcome, a question whose tier is
+ * not `unverified`, and a key that counts. Every caller that counts evidence uses this.
+ */
+export function countsAsEvidence(a: MasteryAttempt): boolean {
+  return a.outcome !== "insufficient_evidence" && a.verification_tier !== "unverified" && a.key_counts !== false;
 }
+
+const isCounted = countsAsEvidence;
 
 export interface MasteryInput {
   concept_id: string;

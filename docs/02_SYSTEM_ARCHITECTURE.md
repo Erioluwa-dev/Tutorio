@@ -36,7 +36,7 @@ Reason: a generated question with a wrong answer key produces false mastery upda
 ### D-3 No execution of student code
 The MVP does not run student code. Programming questions use answer types that can be graded without execution: multiple choice, predict-the-output, fill-in-the-blank with an exact expected value, and short free-text explanations.
 
-Generated questions are different (G-010): a generated predict-the-output question carries its Python program, which is run before any student sees it, and kept only if the program prints exactly the key. The program runs in Pyodide (CPython in WebAssembly) inside a child Node process under the permission model (read access to the Pyodide package only, no writes, no child processes), with an empty environment, no bridge modules to JavaScript, a timeout and an output cap. Where Node or Pyodide is unavailable, these questions fall back to the independent solve. Running student-submitted code stays post-MVP.
+Generated questions are different (G-010): a generated predict-the-output question carries its Python program, which is run before any student sees it, and kept only if the program prints exactly the key. The program runs in Pyodide (CPython in WebAssembly) inside a child Node process under the permission model (read access to the Pyodide package only, no writes, no child processes), with an empty environment, no bridge modules to JavaScript, a timeout and an output cap. Where Node or Pyodide is unavailable, these questions fall back to the independent solve. Student code (T-003) runs in the same sandbox. C (E-018, for UNILAG CSC103) runs the same way behind the same executor interface: clang compiled to WebAssembly in its own child process, with the same layers and fallbacks (see "C sandbox" in `11_INPUT_OUTPUT_AND_TOOLS.md`).
 
 ### D-8 Any topic: generated, verified, reused courses
 A student can ask to learn any topic. If no course exists for that request, Tutorio generates one and stores it as an ordinary curriculum (`status: generated`), so the whole learning loop (diagnostic, teaching, practice, mastery) runs on it unchanged.
@@ -78,6 +78,53 @@ Application code requests a tier (`fast`, `standard`, `reasoning`) and a role, n
 Each tier tries its targets in order. A target that fails repeatedly (errors, timeouts, invalid output) is marked down for a cool-off period and skipped. A tier may opt into `rotate`, which spreads load across healthy targets of the same tier while keeping failover.
 
 Reason: round robin across different models makes grading inconsistent for the same student. Every target in a tier must pass the evaluator benchmark (`06_EVALUATION.md`) before it is added, so failover never lowers grading quality.
+
+---
+
+### D-9 University modules grounded in the student's materials
+A module (institution + code, e.g. MTH101) contains a student's uploads, a concept map built from its syllabus and notes, a private question bank, an exam blueprint and assignments. The D-8 planner runs on uploaded text, which is fenced as untrusted data. Generated questions still pass D-8 verification. Domains stay gated by the generation benchmark. See `12_MATERIALS_AND_EXAM_PREP.md`.
+
+### D-10 Past questions carry an answer status; only verified questions move mastery
+Extracted past questions start private and `unkeyed`, and move through `proposed` to `verified` (or `disputed`) as evidence arrives: mark scheme, tool, two independent solves on different gateway targets, an AI reviewer, or a human reviewer. The AI reviewer never verifies alone. Open questions are keyed by marking points, and only a mark scheme or a human can verify those. Code decides key status. When a key changes, past attempts are re-graded and mastery is recomputed from evidence by appending events, never editing them. Sharing a question with other students requires the uploader's opt-in.
+
+Reason: students' past papers rarely come with keys, and a wrong key produces false mastery (D-2). Storing questions now and verifying later keeps the material without trusting unverified keys.
+
+### D-11 Assignment modes: Guided (default) and Help
+Guided explains, gives hints and checks the student's own working. Help gives a full worked solution, and the attempt is recorded as assisted, so it does not raise mastery. The mode is a per-assignment toggle that is remembered. The data leaves room for a teacher lock.
+
+---
+
+### D-12 to D-33 Phase 3g build decisions
+Recorded with their reasons in `14_PHASE_3G_BUILD_PLAN.md`, section 2 (schema files, module concept maps, past-paper items as questions, key-status rules, re-grading, attempts outside sessions, the job queue, sharing merges, priority and mock formulas, teacher scope, the E-017 pass bar, budgets).
+
+---
+
+### D-34 E-006 clarifications
+- Legacy means a question whose source is authored or generated; it stays legacy after a human decision. Legacy questions count with a null key class, so the open-key gate does not apply to them.
+- `verification_tier` applies only when key status is null. Past-paper and assignment items are governed by key status alone.
+- A provider that is unknown never counts as "different" for the two-provider rule.
+- A null key in a resolution keeps the stored key; nothing grades against a disputed or unkeyed key.
+- AI marking points are capped at 6 (the rubric's `must_include` limit); marks per point stay in the evidence row (E-007).
+
+---
+
+### D-35 E-005 and E-007 decisions
+- Past-paper model calls record runs without their output, so nothing about a student's file outlives its deletion (D-21).
+- A duplicate merged at confirm becomes a hidden alias of the earlier item and counts as a holder; confirming requires every item to have a topic.
+- A code item's program is the last fenced block of its prompt.
+- Marking points are capped at 6 for AI drafts and for mark schemes; a mark scheme's `partial_min` is `max(1, ceil(n/2))`.
+- A closed item with a mark scheme gets one independent solve; key resolution runs at most 3 times per item per 24 hours.
+- E-016: factual concepts with fact cards use grounded practice questions plus an examiner-and-solver transfer item; `GENERATION_EXTRA_DOMAINS` is ignored when `NODE_ENV=production` (so it does not work on a staging deployment built with `next build`); programs importing `mpmath` or `sympy` run with the maths stack loaded.
+
+### D-36 Exam dates belong to each student's course schedule
+- Timetable extraction proposes dates for matching enrolled modules at the same institution. The student chooses among multiple proposals for one module and confirms or edits the selected date.
+- Each student has one active exam date per module. They can replace it when the schedule changes.
+- A later timetable upload may suggest an update, but never replaces an already confirmed date without the student's confirmation. Manual date entry remains available.
+- When a confirmed exam entry has no time, use 09:00 Africa/Lagos.
+
+### D-37 Written-answer feedback remains practice only at launch
+
+The launch scope excludes GST111 answer collection and live rubric evaluation. E-017 delivers the evaluation harness for future use. `OPEN_KEYS_COUNT_FOR_MASTERY` stays `false`, so written answers assessed against open keys can receive feedback as practice. Any future decision to count open keys toward mastery still requires D-32 evidence and a reviewed change.
 
 ---
 

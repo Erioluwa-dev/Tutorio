@@ -1,6 +1,6 @@
 import { asc, eq, gt, sql } from "drizzle-orm";
 import type { Db } from "../client";
-import { agentRun, course, entailmentReview, factCard, learningSession, question, questionFlag, questionReport, user } from "../schema";
+import { agentRun, course, entailmentReview, factCard, learningSession, question, questionFlag, questionReport, user, contentReport } from "../schema";
 
 /** Totals for the internal admin screen. Counts only: no user content, no names or emails. */
 export interface AdminOverview {
@@ -12,6 +12,8 @@ export interface AdminOverview {
   /** Questions with open student reports, and open automatic flags (Q-003). */
   reportedQuestions: number;
   flaggedQuestions: number;
+  /** Open reports about teaching, feedback, tutor replies and study notes (E-014). */
+  contentReports: number;
   /** Provider attempts in the window, by status, with summed token and cost estimates. */
   agentRuns: { calls: number; failed: number; tokens: number; cost: number };
 }
@@ -19,7 +21,7 @@ export interface AdminOverview {
 const n = sql<number>`count(*)::int`;
 
 export async function adminOverview(db: Db, since: Date): Promise<AdminOverview> {
-  const [[users], [courses], [sessions], [active], [pending], [reported], [flagged], [runs]] = await Promise.all([
+  const [[users], [courses], [sessions], [active], [pending], [reported], [flagged], [contentReports], [runs]] = await Promise.all([
     db.select({ n }).from(user),
     db.select({ n }).from(course),
     db.select({ n }).from(learningSession),
@@ -27,6 +29,7 @@ export async function adminOverview(db: Db, since: Date): Promise<AdminOverview>
     db.select({ n }).from(entailmentReview).where(eq(entailmentReview.status, "pending")),
     db.select({ n: sql<number>`count(distinct ${questionReport.questionId})::int` }).from(questionReport).where(eq(questionReport.status, "open")),
     db.select({ n }).from(questionFlag).where(eq(questionFlag.status, "open")),
+    db.select({ n }).from(contentReport).where(eq(contentReport.status, "open")),
     db
       .select({
         calls: n,
@@ -45,6 +48,7 @@ export async function adminOverview(db: Db, since: Date): Promise<AdminOverview>
     pendingReviews: pending?.n ?? 0,
     reportedQuestions: reported?.n ?? 0,
     flaggedQuestions: flagged?.n ?? 0,
+    contentReports: contentReports?.n ?? 0,
     agentRuns: { calls: runs?.calls ?? 0, failed: runs?.failed ?? 0, tokens: runs?.tokens ?? 0, cost: runs?.cost ?? 0 },
   };
 }

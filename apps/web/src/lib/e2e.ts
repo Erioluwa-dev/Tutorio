@@ -1,6 +1,6 @@
 import path from "node:path";
-import { recursionCurriculum } from "@tutorio/content";
-import { seedCurriculum } from "@tutorio/db";
+import { modulePrerequisites, recursionCurriculum, unilagCs100FirstSemester } from "@tutorio/content";
+import { seedCurriculum, seedModulePrerequisites, seedModules } from "@tutorio/db";
 import { createTestDb } from "@tutorio/db/testing";
 import type { Provider, ProviderRequest } from "@tutorio/ai";
 import { createFakeProviders } from "@tutorio/learning/testing";
@@ -15,6 +15,8 @@ export async function bootstrapE2E(): Promise<void> {
   const migrations = path.resolve(process.cwd(), "../../packages/db/drizzle");
   const db = await createTestDb(migrations);
   await seedCurriculum(db, recursionCurriculum);
+  await seedModules(db, unilagCs100FirstSemester);
+  await seedModulePrerequisites(db, modulePrerequisites);
   setE2EState({ db, providers: e2eProviders() });
 }
 
@@ -24,6 +26,55 @@ const wait = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(
 const requestedTopic = (req: ProviderRequest): string => /<<<DATA requested-topic>>>\n([\s\S]*?)\n<<<END requested-topic>>>/.exec(req.user)?.[1] ?? "";
 
 const contract = (result: unknown): unknown => ({ result, evidence: [], confidence: 0.9, identified_uncertainties: [], recommended_next_action: null });
+
+const routingQuestions = [
+  {
+    code: "STA111", concept: "Basic concepts",
+    items: [
+      ["A survey records one age for each of 12 people. How many observations are there?", "12"],
+      ["A class of 30 students is the population. You survey 8 of them. What is the sample size?", "8"],
+      ["A chart compares red, blue and green responses. How many categories are compared?", "3"],
+      ["A study records age and height for each participant. How many variables are recorded per participant?", "2"],
+      ["A school samples 5 students from each of 4 classes. How many students are in the sample?", "20"],
+    ],
+  },
+  {
+    code: "LAG-CYB105", concept: "Introduction to SPSS",
+    items: [
+      ["SPSS Data View has one row for each of 15 people. How many cases are in the file?", "15"],
+      ["SPSS Data View contains columns for age, height and year. How many variables are in the file?", "3"],
+      ["An SPSS file starts with 7 cases. You add 4 cases. How many cases are in the file now?", "11"],
+      ["An SPSS frequency table shows 6 respondents in one category and 9 in another. How many respondents are counted?", "15"],
+      ["You combine survey files for two classes with 18 and 23 distinct students. How many rows should the combined SPSS file contain?", "41"],
+    ],
+  },
+] as const;
+
+/** Replies used by the two real module preparation jobs in the prerequisite browser walkthrough. */
+function moduleRoutingReply(req: ProviderRequest): unknown {
+  if (req.schemaName === "module_linker" && req.user.includes("<<<DATA prerequisite-map>>>\nSTA111\n") && req.user.includes("<<<DATA target-map>>>\nLAG-CYB105\n")) {
+    return contract({ links: [{ concept: "b1", prerequisite: "a1", confidence: 0.9 }] });
+  }
+  if (req.schemaName === "examiner") {
+    const course = routingQuestions.find((entry) => req.user.includes(`<<<DATA course-topic>>>\n${entry.code} `) && req.user.includes(`<<<DATA concept>>>\n${entry.concept}:`));
+    if (course !== undefined) return contract({ questions: course.items.map(([prompt, answer], i) => ({
+      kind: "exact_value", prompt: `${prompt} Enter a whole number.`, options: [], answer,
+      hints: ["Identify what is being counted.", "Use the quantities in the question.", "Check that each item is counted once."],
+      difficulty: 2, is_transfer: i === course.items.length - 1, wrong_answer_misconceptions: [],
+      rubric_criteria: [], rubric_mistakes: [], rubric_no_credit: [], rubric_partial_min: 0, run_code: "", run_language: "python",
+    })) });
+  }
+  if (req.schemaName === "solver") {
+    const items = [...req.user.matchAll(/^Question (\d+):\n(.+)$/gm)];
+    const questions = routingQuestions.flatMap((entry): readonly (readonly [string, string])[] => entry.items);
+    const answers = items.flatMap(([, number, prompt]) => {
+      const question = questions.find(([text]) => `${text} Enter a whole number.` === prompt);
+      return question === undefined ? [] : [{ number: Number(number), answer: question[1] }];
+    });
+    if (items.length > 0 && items.length === answers.length) return contract({ answers });
+  }
+  return undefined;
+}
 
 /**
  * Fake providers for the walkthrough. The planner slows down for one topic so the generating screen can be seen,
@@ -40,6 +91,12 @@ function e2eProviders(): Provider[] {
   });
   return createFakeProviders({
     override: (req) => {
+      if (req.schemaName === "past_paper_extract" && /university assignment/i.test(req.system)) {
+        return contract({ paper: { year: "", session: "", semester: "", label: "" }, stems: [], items: [{ number: "1", parent: "", stem_key: "", prompt: "Explain the main idea in this question.", item_type: "short_answer", marks: "2", options: [], code: "", code_language: "", diagram_note: "", concept_labels: ["c1"], printed_answer: "" }] });
+      }
+      if (req.schemaName === "assignment_hint") return contract({ hint: "Identify the concept that is being tested." });
+      if (req.schemaName === "assignment_draft_feedback") return contract({ strengths: ["You have started with a relevant idea."], gaps: ["Connect the idea to the question."], next_step: "Explain how the concept applies here." });
+      if (req.schemaName === "assignment_worked_solution") return contract({ steps: ["Identify the concept.", "Apply it to the question.", "Check the result."], final_answer: "A clear explanation of the concept." });
       if (req.schemaName === "planner" && /castle/i.test(requestedTopic(req))) {
         return contract({ domain: "other", refusal: "History is outside what can be practised here.", canonical_topic: "", title: "", concepts: [] });
       }
@@ -47,10 +104,21 @@ function e2eProviders(): Provider[] {
         // Any other topic: a plan with no concepts, which the service reports as a failed build.
         return contract({ domain: "programming", refusal: "", canonical_topic: "", title: "", concepts: [] });
       }
+      const hasExcerpts = req.user.includes("<<<DATA uploaded-notes>>>\n[1]");
+      if (req.schemaName === "notes_sheet") {
+        return {
+          result: {
+            title: req.user.includes("<<<DATA outline-topic>>>") ? "Topic revision sheet" : "Module summary sheet",
+            sections: [{ heading: "What to review", points: [{ text: "Explain the main idea in your own words.", cite: hasExcerpts ? [1] : [] }] }],
+            self_check: ["How would you explain this topic to someone new?"],
+          },
+          evidence: [], confidence: 0.9, identified_uncertainties: [], recommended_next_action: "",
+        };
+      }
       if (req.schemaName === "teacher_notes") {
         return contract({
           tldr: "A function takes inputs, does some work and gives back a value with return.",
-          key_ideas: ["Calling a function runs its body with the values you pass in.", "return sends a value back to the caller and ends the function.", "A function with no return gives back None."],
+          key_ideas: ["Calling a function runs its body with the values you pass in." + (hasExcerpts ? " [1]" : ""), "return sends a value back to the caller and ends the function.", "A function with no return gives back None."],
           worked_example_prompt: "",
           worked_example_answer: "",
           worked_example_steps: [],
@@ -60,7 +128,7 @@ function e2eProviders(): Provider[] {
           visual: { kind: "none", title: "", source_question_id: "", nodes: [], edges: [], columns: [], rows: [], steps: [] },
         });
       }
-      return undefined;
+      return moduleRoutingReply(req);
     },
   }).map(wrap);
 }

@@ -1,5 +1,5 @@
 import { gradeFromRubric, type Concept, type Curriculum, type GradingMode, type MisconceptionType, type Question, type WorkingRecord } from "@tutorio/core";
-import { listMasteryAttempts, listStudentMisconceptions } from "@tutorio/db";
+import { isExtractedQuestionSource, listMasteryAttempts, listStudentMisconceptions } from "@tutorio/db";
 import {
   ErrorAnalyzerSchema,
   EvaluatorSchema,
@@ -183,6 +183,7 @@ export async function diagnose(
     ...errorAnalyzerPrompt({ concept, question: q, response, catalog, working }),
     schema: ErrorAnalyzerSchema,
     inputReference: `question:${q.id}`,
+    recordOutput: !isExtractedQuestionSource(q.source),
   });
   if (out === null) return fallback;
   const id = out.result.misconception_type_id;
@@ -217,6 +218,7 @@ export async function generateReteach(
     ...reteachPrompt({ ...ctx, question: q, response, diagnosis }),
     schema: TeacherExplanationSchema,
     inputReference: `question:${q.id}`,
+    recordOutput: !isExtractedQuestionSource(q.source),
   } as const;
   const out = sink === undefined ? await runAgent(env, scope, call) : await runAgentStreaming(env, scope, call, sink);
   if (out === null) {
@@ -242,12 +244,17 @@ export const UNGRADED_NOTICE = "We couldn't grade this reliably, so it won't cou
  * Standard tier first; one escalation to reasoning on low confidence or an incomplete judgement; otherwise
  * insufficient_evidence, which never moves mastery.
  */
-export async function gradeFreeText(env: Env, scope: Scope, q: Question, response: string, mode: GradingMode): Promise<FreeTextGrade> {
+export async function gradeFreeText(
+  env: Env, scope: Scope, q: Question, response: string, mode: GradingMode, options: { recordOutput?: boolean } = {},
+): Promise<FreeTextGrade> {
   const insufficient: FreeTextGrade = { outcome: "insufficient_evidence", reasoningQuality: null, right: null, wrong: null, misconceptionId: null };
   const rubric = q.rubric;
   if (rubric === undefined) return insufficient;
   const prompt = evaluatorPrompt(q, rubric, response, mode);
-  const base = { role: ROLES.evaluator, ...prompt, schema: EvaluatorSchema, inputReference: `question:${q.id}` };
+  const base = {
+    role: ROLES.evaluator, ...prompt, schema: EvaluatorSchema, inputReference: `question:${q.id}`,
+    recordOutput: options.recordOutput ?? !isExtractedQuestionSource(q.source),
+  };
   const judge = async (tier: "standard" | "reasoning") => {
     const out = await runAgent(env, scope, { tier, ...base });
     if (out === null || out.confidence < EVALUATOR_MIN_CONFIDENCE || !out.result.judgeable) return null;
@@ -294,6 +301,7 @@ export async function generateHint(
     ...hintPrompt({ concept, question: q, level, previousHints: previous }),
     schema: TeacherHintSchema,
     inputReference: `question:${q.id}`,
+    recordOutput: !isExtractedQuestionSource(q.source),
   });
   if (out === null) return fallback();
   if (level < 5 && leaksAnswer(q, out.result.hint)) return fallback();
@@ -329,6 +337,7 @@ export async function generateTutorReply(
     ...tutorPrompt({ concept, question, history, message, misconceptions }),
     schema: TutorReplySchema,
     inputReference: question === null ? `concept:${concept.id}` : `question:${question.id}`,
+    recordOutput: question === null || !isExtractedQuestionSource(question.source),
   });
   if (out === null) return null;
   const said = out.result.observed_misconception_id;

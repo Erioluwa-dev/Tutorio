@@ -31,6 +31,7 @@ const keyed = (prompt: string, answer: string, isTransfer = false) => ({
   rubric_no_credit: [],
   rubric_partial_min: 0,
   run_code: "",
+  run_language: "python",
 });
 
 const DRAFTS = [keyed('How many lines does "for i in range(3): print(i)" print?', "3"), keyed("What is len(range(5))?", "5"), keyed("Last i in range(4)?", "3"), keyed("Shelves 3 x items 5?", "15", true)];

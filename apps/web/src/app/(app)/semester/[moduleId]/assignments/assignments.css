@@ -1,0 +1,354 @@
+/* V-006: assignment screen styles stay within this route's named surface. */
+.assignment-page {
+  display: grid;
+  gap: var(--s-4);
+  min-width: 0;
+}
+
+.assignment-header {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: var(--s-2) var(--s-3);
+  min-width: 0;
+}
+
+.assignment-back {
+  grid-row: span 2;
+  justify-self: start;
+  min-width: 44px;
+  min-height: 44px;
+}
+
+.assignment-meta,
+.assignment-header h1,
+.assignment-copy,
+.assignment-review p,
+.assignment-draft p,
+.assignment-private-note,
+.assignment-guided-note,
+.assignment-help-note {
+  margin: 0;
+}
+
+.assignment-meta {
+  align-self: end;
+  color: var(--ink-2);
+  font-size: var(--t-sm);
+  font-weight: 600;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.assignment-header h1 {
+  align-self: start;
+  font-size: clamp(1.4rem, 6vw, 1.75rem);
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.assignment-review,
+.assignment-mode,
+.assignment-empty,
+.assignment-load-error {
+  display: grid;
+  gap: var(--s-3);
+  min-width: 0;
+  padding: var(--s-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  background: var(--surface);
+}
+
+.assignment-review h2,
+.assignment-empty h2,
+.assignment-load-error h2 {
+  margin: 0;
+  font-size: var(--t-lg);
+  line-height: 1.3;
+}
+
+.assignment-copy,
+.assignment-private-note,
+.assignment-guided-note,
+.assignment-help-note {
+  color: var(--ink-2);
+  font-size: var(--t-sm);
+  line-height: 1.5;
+}
+
+.assignment-eyebrow,
+.assignment-question-number {
+  margin: 0;
+  color: var(--ink-2);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.assignment-drafts,
+.assignment-questions {
+  display: grid;
+  gap: var(--s-3);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.assignment-draft {
+  display: grid;
+  gap: var(--s-2);
+  min-width: 0;
+  padding: var(--s-3) var(--s-4);
+  border: 1px solid var(--line);
+  border-radius: var(--r-l);
+  background: var(--bg);
+  overflow-wrap: anywhere;
+}
+
+.assignment-draft > ul {
+  display: grid;
+  gap: var(--s-1);
+  margin: 0;
+  padding-left: var(--s-4);
+}
+
+.assignment-private-note {
+  border-top: 1px solid var(--line);
+  padding-top: var(--s-3);
+}
+
+.assignment-confirm {
+  display: grid;
+  gap: var(--s-2);
+}
+
+.assignment-confirm .btn,
+.assignment-question .btn,
+.assignment-load-error .btn {
+  min-height: 44px;
+}
+
+.assignment-toggle {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border-radius: var(--r-pill);
+  background: var(--surface-3);
+}
+
+.assignment-toggle-option {
+  min-width: 0;
+  min-height: 44px;
+  padding: var(--s-2) var(--s-3);
+  border: 0;
+  border-radius: var(--r-pill);
+  background: transparent;
+  color: var(--ink-2);
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.assignment-toggle-option.is-active {
+  background: var(--ink);
+  color: var(--on-ink);
+}
+
+.assignment-toggle-option:disabled {
+  cursor: wait;
+  opacity: 0.7;
+}
+
+.assignment-mode .assignment-copy {
+  min-height: 2.8em;
+}
+
+.assignment-questions > li {
+  min-width: 0;
+}
+
+.assignment-question {
+  display: grid;
+  gap: var(--s-3);
+  min-width: 0;
+  margin: 0;
+  padding: var(--s-4);
+  overflow-wrap: anywhere;
+}
+
+.assignment-question > h2 {
+  margin: 0;
+  font-family: var(--font-serif, Georgia, serif);
+  font-size: clamp(1.25rem, 5vw, 1.55rem);
+  line-height: 1.2;
+  overflow-wrap: anywhere;
+}
+
+.assignment-options {
+  display: grid;
+  gap: var(--s-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.assignment-guided-note {
+  padding: var(--s-3);
+  border-radius: var(--r-s);
+  background: var(--surface-2);
+}
+
+.assignment-help-note {
+  padding: var(--s-3);
+  border: 1px solid var(--warn-line);
+  border-radius: var(--r-s);
+  background: var(--warn-wash);
+  color: var(--warn);
+}
+
+.assignment-form {
+  display: grid;
+  gap: var(--s-3);
+  min-width: 0;
+}
+
+.assignment-form label {
+  display: grid;
+  gap: var(--s-1);
+  font-size: var(--t-sm);
+  font-weight: 700;
+}
+
+.assignment-form textarea,
+.assignment-form input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  padding: var(--s-3);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-s);
+  background: var(--bg);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 400;
+  line-height: 1.45;
+}
+
+.assignment-form textarea {
+  min-height: 7rem;
+  resize: vertical;
+}
+
+.assignment-form .btn {
+  justify-self: start;
+  min-height: 44px;
+}
+
+.assignment-response,
+.assignment-solution {
+  display: grid;
+  gap: var(--s-2);
+  min-width: 0;
+  padding: var(--s-3);
+  border: 1px solid var(--line);
+  border-radius: var(--r-s);
+  background: var(--surface-2);
+  overflow-wrap: anywhere;
+}
+
+.assignment-response > :first-child,
+.assignment-solution > :first-child {
+  margin-top: 0;
+}
+
+.assignment-response > :last-child,
+.assignment-solution > :last-child {
+  margin-bottom: 0;
+}
+
+.assignment-response pre,
+.assignment-solution pre {
+  max-width: 100%;
+  margin: 0;
+  padding: var(--s-3);
+  border-radius: var(--r-s);
+  background: var(--ink);
+  color: var(--on-ink);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.assignment-solution h3 {
+  margin: 0;
+  font-size: var(--t-base);
+}
+
+.assignment-solution h3 span {
+  color: var(--ink-2);
+  font-size: var(--t-sm);
+  font-weight: 500;
+}
+
+.assignment-pending,
+.assignment-error {
+  margin: 0;
+  font-size: var(--t-sm);
+  line-height: 1.45;
+}
+
+.assignment-pending {
+  color: var(--ink-2);
+}
+
+.assignment-error,
+.assignment-load-error {
+  color: var(--danger);
+}
+
+.assignment-load-error {
+  align-items: start;
+  color: var(--ink);
+  background: var(--danger-wash);
+  border-color: var(--danger-line);
+}
+
+.assignment-load-error p,
+.assignment-error {
+  color: var(--danger);
+}
+
+.assignment-similar {
+  display: grid;
+  gap: var(--s-2);
+  border-top: 1px solid var(--line);
+  padding-top: var(--s-3);
+}
+
+.assignment-similar > form > .btn {
+  width: 100%;
+}
+
+.assignment-empty p {
+  margin: 0;
+  color: var(--ink-2);
+}
+
+.assignment-footer {
+  padding-top: var(--s-1);
+}
+
+@media (min-width: 48rem) {
+  .assignment-page {
+    gap: var(--s-5);
+  }
+
+  .assignment-review,
+  .assignment-mode,
+  .assignment-question {
+    padding: var(--s-5);
+  }
+}

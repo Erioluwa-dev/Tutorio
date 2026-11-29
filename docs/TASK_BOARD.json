@@ -811,6 +811,343 @@
       "title": "Fading-soon forecast on the Today page"
     },
     {
+      "id": "E-001",
+      "owner": "architect",
+      "phase": 3.95,
+      "depends_on": [],
+      "status": "done",
+      "title": "Record D-9 to D-11 and the materials and exam-prep plan"
+    },
+    {
+      "id": "E-002",
+      "owner": "builder",
+      "phase": 3.95,
+      "depends_on": [
+        "E-001"
+      ],
+      "status": "done",
+      "title": "Modules and enrolment; seed UNILAG CS 100L (both semesters)"
+    },
+    {
+      "id": "E-003",
+      "owner": "builder",
+      "phase": 3.95,
+      "depends_on": [
+        "E-002"
+      ],
+      "status": "done",
+      "title": "Upload types on materials"
+    },
+    {
+      "id": "E-004",
+      "owner": "builder",
+      "phase": 3.95,
+      "depends_on": [
+        "E-003"
+      ],
+      "status": "done",
+      "title": "Syllabus and notes to module concept map"
+    },
+    {
+      "id": "E-005",
+      "owner": "builder",
+      "phase": 3.95,
+      "depends_on": [
+        "E-003",
+        "E-004"
+      ],
+      "status": "done",
+      "title": "Extract past-paper questions into a private bank"
+    },
+    {
+      "id": "E-006",
+      "owner": "builder",
+      "phase": 3.95,
+      "depends_on": [
+        "E-005"
+      ],
+      "status": "done",
+      "title": "Answer status and key evidence"
+    },
+    {
+      "id": "E-007",
+      "owner": "builder",
+      "phase": 3.95,
+      "depends_on": [
+        "E-006"
+      ],
+      "status": "done",
+      "title": "Background key resolution"
+    },
+    {
+      "id": "E-008",
+      "owner": "builder",
+      "phase": 3.95,
+      "depends_on": [
+        "E-006"
+      ],
+      "status": "done",
+      "title": "Reviewer roles and review queue"
+    },
+    {
+      "id": "E-009",
+      "owner": "builder",
+      "phase": 3.95,
+      "depends_on": [
+        "E-006"
+      ],
+      "status": "done",
+      "title": "Re-grade and recompute mastery on key change"
+    },
+    {
+      "id": "E-010",
+      "owner": "builder",
+      "phase": 3.95,
+      "depends_on": [
+        "E-005",
+        "E-006"
+      ],
+      "status": "done",
+      "title": "Private-first sharing with consent"
+    },
+    {
+      "id": "E-011",
+      "owner": "builder",
+      "phase": 3.95,
+      "depends_on": [
+        "E-005",
+        "E-006"
+      ],
+      "status": "done",
+      "title": "Exam blueprint and priority"
+    },
+    {
+      "id": "E-012",
+      "owner": "builder",
+      "phase": 3.95,
+      "depends_on": [
+        "E-003"
+      ],
+      "status": "done",
+      "title": "Notes grounded in the student's uploads"
+    },
+    {
+      "id": "E-013",
+      "owner": "builder",
+      "phase": 3.95,
+      "depends_on": [
+        "E-003"
+      ],
+      "status": "done",
+      "title": "Assignment modes: Guided (default) and Help"
+    },
+    {
+      "id": "E-014",
+      "owner": "builder",
+      "phase": 3.95,
+      "depends_on": [],
+      "status": "done",
+      "title": "AI notice and report a mistake"
+    },
+    {
+      "id": "E-015",
+      "owner": "builder",
+      "phase": 3.95,
+      "depends_on": [
+        "E-011"
+      ],
+      "status": "done",
+      "title": "Mock exams"
+    },
+    {
+      "id": "E-016",
+      "owner": "builder",
+      "phase": 3.95,
+      "depends_on": [
+        "E-004"
+      ],
+      "status": "awaiting_human_review",
+      "title": "Open domains for the CS 100L modules"
+    },
+    {
+      "id": "E-017",
+      "owner": "builder",
+      "phase": 3.95,
+      "depends_on": [
+        "E-007"
+      ],
+      "status": "done",
+      "title": "Build the rubric grading evaluation harness"
+    },
+    {
+      "id": "E-018",
+      "owner": "builder",
+      "phase": 3.95,
+      "depends_on": [
+        "T-003"
+      ],
+      "status": "done",
+      "title": "C execution in the sandbox for LAG-CSC103"
+    },
+    {
+      "id": "E-019",
+      "owner": "builder",
+      "phase": 3.95,
+      "depends_on": [
+        "E-004"
+      ],
+      "status": "done",
+      "title": "Prerequisites across modules"
+    },
+    {
+      "id": "E-020",
+      "owner": "builder",
+      "phase": 3.95,
+      "depends_on": [
+        "E-011"
+      ],
+      "status": "done",
+      "title": "Semester plan: exam dates, credit units, priority"
+    },
+    {
+      "id": "E-021",
+      "owner": "builder",
+      "phase": 3.95,
+      "depends_on": [
+        "E-018"
+      ],
+      "status": "done",
+      "title": "CSC106 in Python and C"
+    },
+    {
+      "id": "E-022",
+      "owner": "builder",
+      "phase": 3.95,
+      "depends_on": [
+        "T-003"
+      ],
+      "status": "done",
+      "title": "CSC104 web: SQL and JavaScript in the sandbox"
+    },
+    {
+      "id": "E-023",
+      "owner": "builder",
+      "phase": 3.95,
+      "depends_on": [
+        "E-005"
+      ],
+      "status": "done",
+      "title": "Past items in the start-of-session diagnostic, and keep human-verified keys on re-seed"
+    },
+    {
+      "id": "V-001",
+      "owner": "builder",
+      "phase": 3.97,
+      "depends_on": [],
+      "status": "done",
+      "title": "Design system and app shell (semester-first)"
+    },
+    {
+      "id": "V-002",
+      "owner": "builder",
+      "phase": 3.97,
+      "depends_on": [
+        "V-001"
+      ],
+      "status": "done",
+      "title": "Semester screens: Today, My semester, course page, upload"
+    },
+    {
+      "id": "V-003",
+      "owner": "builder",
+      "phase": 3.97,
+      "depends_on": [
+        "V-001"
+      ],
+      "status": "done",
+      "title": "Learning screens: teaching, practice, feedback, tutor, report, notes"
+    },
+    {
+      "id": "V-004",
+      "owner": "builder",
+      "phase": 3.97,
+      "depends_on": [
+        "V-001"
+      ],
+      "status": "done",
+      "title": "Me and the admin review queue"
+    },
+    {
+      "id": "V-005",
+      "owner": "builder",
+      "phase": 3.97,
+      "depends_on": [
+        "E-005"
+      ],
+      "status": "done",
+      "title": "Past paper screen: extracted questions with answer status, check-the-split, sharing switch"
+    },
+    {
+      "id": "V-006",
+      "owner": "builder",
+      "phase": 3.97,
+      "depends_on": [
+        "E-013"
+      ],
+      "status": "done",
+      "title": "Assignment screen: Guided and Help modes"
+    },
+    {
+      "id": "V-007",
+      "owner": "builder",
+      "phase": 3.97,
+      "depends_on": [
+        "E-020"
+      ],
+      "status": "done",
+      "title": "Exams hub: exam dates, readiness and mock entry"
+    },
+    {
+      "id": "V-008",
+      "owner": "builder",
+      "phase": 3.97,
+      "depends_on": [
+        "E-015"
+      ],
+      "status": "done",
+      "title": "Mock CBT screen: timer, options, flags and question grid"
+    },
+    {
+      "id": "V-009",
+      "owner": "builder",
+      "phase": 3.97,
+      "depends_on": [
+        "E-015"
+      ],
+      "status": "done",
+      "title": "Mock results screen: score, readiness by topic and plan"
+    },
+    {
+      "id": "V-010",
+      "owner": "builder",
+      "phase": 3.97,
+      "depends_on": [
+        "E-008"
+      ],
+      "status": "done",
+      "title": "Reviewer evidence view in the admin review queue"
+    },
+    {
+      "id": "V-011",
+      "owner": "builder",
+      "phase": 3.97,
+      "depends_on": [
+        "E-011"
+      ],
+      "status": "done",
+      "title": "Today \"Start here\" by exam priority, and the course page's most-tested list and readiness"
+    },
+    {
       "id": "H-006",
       "owner": "scout",
       "phase": 4,

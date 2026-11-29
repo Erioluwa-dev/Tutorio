@@ -6,7 +6,7 @@ import { seedCurriculum, user } from "@tutorio/db";
 import { createTestDb } from "@tutorio/db/testing";
 import { z } from "zod";
 import { leaksAnswer } from "../checks";
-import { createLearningService, createPyodideRunner, createRunBuffer, type Result, type SessionView } from "../index";
+import { createLearningService, createCodeRunner, createRunBuffer, type Result, type SessionView } from "../index";
 
 // Audit only: isolated in-memory database, real configured model providers.
 // From packages/learning: bun --env-file=../../.env.local src/audit/runtime.ts
@@ -38,7 +38,7 @@ const gateway = createGateway({
 const db = await createTestDb();
 await seedCurriculum(db, recursionCurriculum);
 await db.insert(user).values({ id: USER, name: "Audit", email: "audit@example.invalid" });
-const runner = createPyodideRunner();
+const runner = createCodeRunner();
 const svc = createLearningService({
   db,
   gateway,

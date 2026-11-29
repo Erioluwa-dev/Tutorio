@@ -113,6 +113,132 @@
       "when": 1794498158340,
       "tag": "0015_tutor_chat_signals",
       "breakpoints": true
+    },
+    {
+      "idx": 16,
+      "version": "7",
+      "when": 1795380286885,
+      "tag": "0016_modules",
+      "breakpoints": true
+    },
+    {
+      "idx": 17,
+      "version": "7",
+      "when": 1795383386260,
+      "tag": "0017_question_language",
+      "breakpoints": true
+    },
+    {
+      "idx": 18,
+      "version": "7",
+      "when": 1795384186897,
+      "tag": "0018_material_kind",
+      "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1795384207714,
+      "tag": "0019_content_reports",
+      "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1795450795655,
+      "tag": "0020_e006_key_status",
+      "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1795468868527,
+      "tag": "0021_e004_module_maps",
+      "breakpoints": true
+    },
+    {
+      "idx": 22,
+      "version": "7",
+      "when": 1795470977567,
+      "tag": "0022_e007_key_jobs",
+      "breakpoints": true
+    },
+    {
+      "idx": 23,
+      "version": "7",
+      "when": 1795651169404,
+      "tag": "0023_e012_grounded_notes",
+      "breakpoints": true
+    },
+    {
+      "idx": 24,
+      "version": "7",
+      "when": 1795652395351,
+      "tag": "0024_e019_module_links",
+      "breakpoints": true
+    },
+    {
+      "idx": 25,
+      "version": "7",
+      "when": 1795673318836,
+      "tag": "0025_e008_teacher_roles",
+      "breakpoints": true
+    },
+    {
+      "idx": 26,
+      "version": "7",
+      "when": 1795722769434,
+      "tag": "0026_e013_assignments",
+      "breakpoints": true
+    },
+    {
+      "idx": 27,
+      "version": "7",
+      "when": 1795725193006,
+      "tag": "0027_e013_assignment_solution",
+      "breakpoints": true
+    },
+    {
+      "idx": 28,
+      "version": "7",
+      "when": 1795726870237,
+      "tag": "0028_e013_assignment_daily_usage",
+      "breakpoints": true
+    },
+    {
+      "idx": 29,
+      "version": "7",
+      "when": 1795736702300,
+      "tag": "0029_e020_semester_plan",
+      "breakpoints": true
+    },
+    {
+      "idx": 30,
+      "version": "7",
+      "when": 1795741907575,
+      "tag": "0030_e021_languages",
+      "breakpoints": true
+    },
+    {
+      "idx": 31,
+      "version": "7",
+      "when": 1795745273166,
+      "tag": "0031_e022_code_languages",
+      "breakpoints": true
+    },
+    {
+      "idx": 32,
+      "version": "7",
+      "when": 1795848858515,
+      "tag": "0032_e009_regrade",
+      "breakpoints": true
+    },
+    {
+      "idx": 33,
+      "version": "7",
+      "when": 1795862720482,
+      "tag": "0033_e015_mock_exams",
+      "breakpoints": true
     }
   ]
 }

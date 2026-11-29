@@ -1,5 +1,5 @@
 import { createDefaultProviders, createGateway, defaultConfig, type Gateway } from "@tutorio/ai";
-import { createDb, type Db } from "@tutorio/db";
+import { createDb, enqueueJob, type Db } from "@tutorio/db";
 import {
   createLearningService,
   createMaterialsService,
@@ -7,18 +7,54 @@ import {
   createObjectStore,
   type ObjectStore,
   type TelemetryErrorHandler,
-  createPyodideRunner,
+  createCodeRunner,
+  createJobRunner,
+  createKeyJobHandlers,
+  createRegradeJobHandlers,
+  createRegradeSweep,
+  createMarkSchemeHandler,
+  createModuleJobHandlers,
+  type KeyDeps,
+  type RegradeDeps,
+  type MaterialKindHandler,
+  createModuleService,
+  createModuleSheetService,
+  type ModuleSheetService,
+  createPastPaperJobHandlers,
+  createPastPaperService,
+  createPastPaperSweep,
+  createPastPaperUploadHandler,
+  createQuestionPracticeService,
+  createAssignmentService,
+  createMockService,
+  createAssignmentUploadHandler,
+  createTimetableHandler,
+  type AssignmentService,
+  type MockService,
+  type PastPaperService,
+  type QuestionPracticeService,
+  type JobSweep,
   createRunBuffer,
   createWorkingPhotoService,
+  type JobHandler,
   type LearningService,
   type MaterialsService,
+  type ModuleService,
   type RunBuffer,
   type WorkingPhotoService,
 } from "@tutorio/learning";
 import { createAuth, type Auth } from "./auth";
 import { e2eState, isE2E } from "./e2e-mode";
+import { jobHandlers, jobSweeps } from "./jobs";
+import { materialHandlers } from "./material-handlers";
 
 const LEARNING_CURRICULUM = "recursion";
+
+/** A positive integer from the environment, or `fallback` when unset or not a positive number. */
+function positiveInt(name: string, fallback: number): number {
+  const n = Number(process.env[name]);
+  return Number.isInteger(n) && n > 0 ? n : fallback;
+}
 
 function requireEnv(name: string): string {
   const value = process.env[name];
@@ -93,6 +129,7 @@ export function getMaterials(): MaterialsService {
     store: lazyObjectStore(),
     now: () => new Date(),
     onTelemetryError,
+    handlers: materialHandlers,
     // Type, size, outcome and timing only; the service never puts content in an event.
     onEvent: (event) => {
       console.info(JSON.stringify(event));
@@ -118,10 +155,26 @@ export function getWorkingPhotos(): WorkingPhotoService {
   return workingPhotos;
 }
 
+let codeRunner: ReturnType<typeof createCodeRunner> | undefined;
+
+/** Python (Pyodide) and C (clang in WebAssembly), each in its own child process; either may be absent. One per process. */
+function getCodeRunner(): ReturnType<typeof createCodeRunner> {
+  // C children are capped (default 2) with a queue, so a burst of student runs cannot exhaust memory.
+  codeRunner ??= createCodeRunner({
+    c: {
+      concurrency: positiveInt("C_SANDBOX_CONCURRENCY", 2),
+      queueTimeoutMs: positiveInt("C_SANDBOX_QUEUE_TIMEOUT_MS", 20_000),
+      compileMs: positiveInt("C_SANDBOX_COMPILE_MS", 10_000),
+      runMs: positiveInt("C_SANDBOX_RUN_MS", 3_000),
+    },
+  });
+  return codeRunner;
+}
+
 export function getLearning(): LearningService {
   if (learning === undefined) {
     const { runs, gateway } = getAi();
-    const runner = createPyodideRunner();
+    const runner = getCodeRunner();
     learning = createLearningService({
       db: getDb(),
       gateway,
@@ -129,7 +182,7 @@ export function getLearning(): LearningService {
       runs,
       onTelemetryError,
       curriculumSlug: LEARNING_CURRICULUM,
-      // Verifies generated code questions and runs student code; null (solver-only) where Node or Pyodide is missing.
+      // Verifies generated code questions and runs student code; null (solver-only) where Node and the runtimes are missing.
       codeRunner: runner,
       // Equivalent maths answers ("2(x+1)" for "2x+2"); off when the sandbox is unavailable.
       mathChecker: createMathChecker(runner),
@@ -137,3 +190,163 @@ export function getLearning(): LearningService {
   }
   return learning;
 }
+
+let modules: { service: ModuleService; jobs: Record<string, JobHandler> } | undefined;
+
+/** Module concept maps and module courses (E-004), with the handlers of the jobs they enqueue. */
+function getModuleParts(): { service: ModuleService; jobs: Record<string, JobHandler> } {
+  if (modules === undefined) {
+    const options = {
+      db: getDb(),
+      gateway: getAi().gateway,
+      learning: getLearning(),
+      jobs: { enqueue: (input: Parameters<typeof enqueueJob>[1]) => enqueueJob(getDb(), input, new Date()) },
+      now: () => new Date(),
+      runs: getAi().runs,
+      onTelemetryError,
+      codeRunner: getCodeRunner(),
+      mathChecker: createMathChecker(getCodeRunner()),
+    };
+    modules = { service: createModuleService(options), jobs: createModuleJobHandlers({ ...options, materials: getMaterials() }) };
+  }
+  return modules;
+}
+
+let moduleSheets: ModuleSheetService | undefined;
+
+export function getModuleSheets(): ModuleSheetService {
+  moduleSheets ??= createModuleSheetService({ db: getDb(), ...getAi(), now: () => new Date(), onTelemetryError });
+  return moduleSheets;
+}
+
+export function getModules(): ModuleService {
+  return getModuleParts().service;
+}
+
+export function getModuleJobs(): Record<string, JobHandler> {
+  return getModuleParts().jobs;
+}
+
+let keys: { deps: KeyDeps; jobs: Record<string, JobHandler>; markScheme: MaterialKindHandler } | undefined;
+
+/** Background key resolution and mark-scheme matching (E-007), sharing the gateway and the sandbox. */
+function getKeyParts(): { deps: KeyDeps; jobs: Record<string, JobHandler>; markScheme: MaterialKindHandler } {
+  if (keys === undefined) {
+    const deps: KeyDeps = {
+      db: getDb(),
+      gateway: getAi().gateway,
+      now: () => new Date(),
+      jobs: { enqueue: (input) => enqueueJob(getDb(), input, new Date()) },
+      codeRunner: getCodeRunner(),
+      runs: getAi().runs,
+      onTelemetryError,
+    };
+    keys = { deps, jobs: createKeyJobHandlers(deps), markScheme: createMarkSchemeHandler(deps) };
+  }
+  return keys;
+}
+
+export const getKeyDeps = (): KeyDeps => getKeyParts().deps;
+export const getKeyJobs = (): Record<string, JobHandler> => getKeyParts().jobs;
+export const getKeyMarkSchemeHandler = (): MaterialKindHandler => getKeyParts().markScheme;
+
+let regrade: { deps: RegradeDeps; jobs: Record<string, JobHandler>; sweep: JobSweep } | undefined;
+
+function getRegradeParts(): NonNullable<typeof regrade> {
+  if (regrade === undefined) {
+    const now = () => new Date();
+    const runner = getCodeRunner();
+    const db = getDb();
+    const { gateway, runs } = getAi();
+    const deps: RegradeDeps = {
+      db,
+      env: {
+        db, gateway, now, newId: () => crypto.randomUUID(), maxLlmCalls: 100, runs,
+        defaultSlug: undefined, curriculum: () => Promise.resolve(null), codeRunner: runner,
+        mathChecker: createMathChecker(runner), onGenerationStats: undefined,
+        forgetCurriculum: () => undefined, onTelemetryError,
+      },
+    };
+    regrade = { deps, jobs: createRegradeJobHandlers(deps), sweep: createRegradeSweep({ db }) };
+  }
+  return regrade;
+}
+
+export const getRegradeJobs = (): Record<string, JobHandler> => getRegradeParts().jobs;
+export const getRegradeSweep = (): JobSweep => getRegradeParts().sweep;
+
+let jobRunner: ReturnType<typeof createJobRunner> | undefined;
+
+/** The background job runner (D-19): hit by the cron route, and kicked right after work is enqueued. */
+export function getJobRunner(): ReturnType<typeof createJobRunner> {
+  jobRunner ??= createJobRunner({ db: getDb(), now: () => new Date(), handlers: jobHandlers, sweeps: jobSweeps });
+  return jobRunner;
+}
+
+let pastPapers:
+  | { service: PastPaperService; practice: QuestionPracticeService; upload: MaterialKindHandler; jobs: Record<string, JobHandler>; sweep: JobSweep }
+  | undefined;
+
+/** Past-paper extraction, review and practice (E-005), with its upload handler, job handler and sweep. */
+function getPastPaperParts(): NonNullable<typeof pastPapers> {
+  if (pastPapers === undefined) {
+    const options = {
+      db: getDb(),
+      gateway: getAi().gateway,
+      jobs: { enqueue: (input: Parameters<typeof enqueueJob>[1]) => enqueueJob(getDb(), input, new Date()) },
+      now: () => new Date(),
+      runs: getAi().runs,
+      onTelemetryError,
+      codeRunner: getCodeRunner(),
+      mathChecker: createMathChecker(getCodeRunner()),
+    };
+    pastPapers = {
+      service: createPastPaperService(options),
+      practice: createQuestionPracticeService(options),
+      upload: createPastPaperUploadHandler(options),
+      jobs: createPastPaperJobHandlers(options),
+      sweep: createPastPaperSweep(options),
+    };
+  }
+  return pastPapers;
+}
+
+export const getPastPapers = (): PastPaperService => getPastPaperParts().service;
+export const getQuestionPractice = (): QuestionPracticeService => getPastPaperParts().practice;
+let mocks: MockService | undefined;
+export function getMocks(): MockService {
+  mocks ??= createMockService({ db:getDb(), gateway:getAi().gateway, jobs:{enqueue:(input)=>enqueueJob(getDb(),input,new Date())}, now:()=>new Date(), runs:getAi().runs, onTelemetryError, codeRunner:getCodeRunner(), mathChecker:createMathChecker(getCodeRunner()) });
+  return mocks;
+}
+let assignments: AssignmentService | undefined;
+export function getAssignments(): AssignmentService {
+  assignments ??= createAssignmentService({
+    db: getDb(),
+    gateway: getAi().gateway,
+    jobs: { enqueue: (input) => enqueueJob(getDb(), input, new Date()) },
+    now: () => new Date(),
+    runs: getAi().runs,
+    onTelemetryError,
+    codeRunner: getCodeRunner(),
+    mathChecker: createMathChecker(getCodeRunner()),
+  });
+  return assignments;
+}
+export function getAssignmentUploadHandler(): MaterialKindHandler {
+  return createAssignmentUploadHandler({
+    db: getDb(),
+    gateway: getAi().gateway,
+    jobs: { enqueue: (input) => enqueueJob(getDb(), input, new Date()) },
+    now: () => new Date(),
+    runs: getAi().runs,
+    onTelemetryError,
+    codeRunner: getCodeRunner(),
+    mathChecker: createMathChecker(getCodeRunner()),
+  });
+}
+export function getTimetableHandler(): MaterialKindHandler {
+  return createTimetableHandler({ db: getDb(), gateway: getAi().gateway, jobs: { enqueue: (input) => enqueueJob(getDb(), input, new Date()) }, now: () => new Date(), runs: getAi().runs, onTelemetryError });
+}
+export const getPastPaperUploadHandler = (): MaterialKindHandler => getPastPaperParts().upload;
+export const getPastPaperJobs = (): Record<string, JobHandler> => getPastPaperParts().jobs;
+export const getPastPaperSweep = (): JobSweep => getPastPaperParts().sweep;

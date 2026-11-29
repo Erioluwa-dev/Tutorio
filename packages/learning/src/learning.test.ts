@@ -16,7 +16,7 @@ import {
 import { createTestDb } from "@tutorio/db/testing";
 import { genericHint } from "./checks";
 import { wantsWorkedExample } from "./content";
-import { createLearningService, createRunBuffer } from "./index";
+import { createLearningService, createRunBuffer, decideKey } from "./index";
 import { agentOutput, createFakeGateway } from "./test-support";
 import type { LearningService, Result, SessionView } from "./types";
 
@@ -409,7 +409,26 @@ describe("free-text grading", () => {
     expect(h.fake.callsFor("evaluator").map((c) => c.tier)).toEqual(["standard", "reasoning"]);
     expect(view.outcome).toBe("correct");
     expect(view.whatWasRight).toBe("You named the stopping idea.");
+    expect(view.gradedByAi).toBe(true);
     expect((await getMasteryRecord(db(h), "alice", "base-case"))?.state).toBe("DEVELOPING");
+  });
+
+  test("a warmed learner evaluates a legacy response against the newly verified rubric", async () => {
+    const h = await harness({ curriculum: withFreeText });
+    const sessionId = await toFreeText(h);
+    expectOk(await h.svc.reportQuestion("alice", sessionId, { questionId: freeQuestion.id, reason: "wrong_answer" }));
+    expectOk(await decideKey(
+      { db: h.db, now: () => new Date("2026-02-01T00:00:00Z") },
+      { kind: "admin", userId: "bob", email: "bob@example.com" },
+      freeQuestion.id,
+      { kind: "verify", holdsMarkScheme: false, value: {
+        kind: "marking", scheme: { points: [{ id: "p1", description: "Relate the base case to termination", marks: 2 }], partial_min: 1 },
+      } },
+    ));
+    h.fake.script("evaluator", evalOut({ p1: "met" }, 0.9));
+    const view = expectKind(expectOk(await answer(h, sessionId, freeQuestion.id, "It gives the recursion a case where it stops.")), "feedback");
+    expect(view.outcome).toBe("correct");
+    expect(h.fake.callsFor("evaluator")[0]?.user).toContain("Relate the base case to termination");
   });
 
   test("still low confidence yields insufficient_evidence and never moves mastery", async () => {

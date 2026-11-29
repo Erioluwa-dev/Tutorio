@@ -71,6 +71,9 @@ export interface Scope {
   spend?: Spend;
 }
 
+/** Shared background work has neither a student nor a session owner. */
+type AgentScope = Scope | (Omit<Scope, "userId" | "sessionId"> & { userId: null; sessionId: null });
+
 export const ok = <T>(value: T): Result<T> => ({ ok: true, value });
 export const fail = (
   code: LearningErrorCode,
@@ -111,10 +114,14 @@ export interface AgentCall<S extends z.ZodType<{ confidence: number }>> {
   schema: S;
   /** Opaque reference such as "question:<id>"; never prompt or answer text. */
   inputReference: string;
+  /** Set false when the reply may echo private source text to log only the run and confidence. */
+  recordOutput?: boolean;
+  /** Targets the gateway must not use (C-6), so an answer comes from a different provider than an earlier one. */
+  avoid?: readonly { provider: string; model?: string }[];
 }
 
 /** True while the per-session and per-work budgets allow another model call; counts the call when it does. */
-async function reserve(env: Env, scope: Scope): Promise<boolean> {
+async function reserve(env: Env, scope: AgentScope): Promise<boolean> {
   const used = scope.sessionId === null ? 0 : await countSessionAgentCalls(env.db, scope.userId, scope.sessionId);
   const spend = scope.spend;
   if (used >= env.maxLlmCalls || (spend !== undefined && (spend.tokens >= spend.maxTokens || spend.calls >= spend.maxCalls))) {
@@ -139,7 +146,7 @@ export async function hasSpareBudget(env: Env, scope: Scope, keep: number): Prom
 /** Writes one agent_run per provider attempt (ids, counts and status; never prompts) and returns the output. */
 async function settle<S extends z.ZodType<{ confidence: number }>>(
   env: Env,
-  scope: Scope,
+  scope: AgentScope,
   call: AgentCall<S>,
   traceId: string,
   res: CallResult<z.output<S>>,
@@ -152,7 +159,7 @@ async function settle<S extends z.ZodType<{ confidence: number }>>(
     env.db,
     { sessionId: scope.sessionId, userId: scope.userId, traceId, inputReference: call.inputReference },
     records,
-    output,
+    call.recordOutput === false && output !== null ? { confidence: output.confidence } : output,
     env.onTelemetryError,
   );
   return output;
@@ -165,6 +172,7 @@ const gatewayInput = <S extends z.ZodType<{ confidence: number }>>(call: AgentCa
   user: call.user,
   schema: call.schema,
   traceId,
+  ...(call.avoid !== undefined && call.avoid.length > 0 && { avoid: call.avoid }),
 });
 
 /**
@@ -173,13 +181,38 @@ const gatewayInput = <S extends z.ZodType<{ confidence: number }>>(call: AgentCa
  */
 export async function runAgent<S extends z.ZodType<{ confidence: number }>>(
   env: Env,
-  scope: Scope,
+  scope: AgentScope,
   call: AgentCall<S>,
 ): Promise<z.output<S> | null> {
   if (!(await reserve(env, scope))) return null;
   const traceId = env.newId();
   const res = await env.gateway.call(gatewayInput(call, traceId));
   return settle(env, scope, call, traceId, res);
+}
+
+/** The target that actually answered a call (D-16c): read from the gateway's run record, never from the request. */
+export interface AnsweringRun {
+  provider: string;
+  model: string;
+  traceId: string;
+}
+
+/**
+ * Like `runAgent`, but also returns which provider and model answered (C-6), for evidence that must come from
+ * different providers. Null on budget exhaustion or any gateway failure (including `no_targets` when every target is
+ * avoided), exactly as `runAgent`.
+ */
+export async function runAgentWithRun<S extends z.ZodType<{ confidence: number }>>(
+  env: Env,
+  scope: Scope,
+  call: AgentCall<S>,
+): Promise<{ output: z.output<S>; run: AnsweringRun } | null> {
+  if (!(await reserve(env, scope))) return null;
+  const traceId = env.newId();
+  const res = await env.gateway.call(gatewayInput(call, traceId));
+  const output = await settle(env, scope, call, traceId, res);
+  if (output === null || !res.ok) return null;
+  return { output, run: { provider: res.run.provider, model: res.run.model, traceId } };
 }
 
 /** Where the prose of a streamed reply goes. `onText` receives only new text; `onDiscard` retracts all of it. */

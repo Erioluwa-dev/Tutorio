@@ -1,40 +1,31 @@
 import Link from "next/link";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
-import type { Dashboard, DashboardCourse, DashboardDueReview, DashboardMisconception } from "@tutorio/learning";
-import { getAuth, getLearning } from "@/lib/server";
-import { MasteryBadge } from "../_components/mastery-badge";
-import { ProgressMeter } from "../_components/page-chrome";
-import { FadingSoon, GoalStat, Milestones, StreakStat, StrengthMeter } from "../_components/progression";
-import { parseTzOffset, TZ_COOKIE } from "../_components/timezone-cookie";
-import { StartCourseForm } from "../_components/start-course-form";
-import { StartReviewForm } from "../_components/start-review-form";
-import { StartSessionForm } from "../_components/start-session-form";
-import { SignOutButton } from "./sign-out-button";
+import { listEnrolments } from "@tutorio/db";
+import type { Dashboard, DashboardMisconception } from "@tutorio/learning";
+import { semesterFilter } from "@/lib/semester-actions";
+import { getAuth, getDb, getLearning, getMaterials, getModules } from "@/lib/server";
+import { FirstUseNotice } from "../_components/first-use-notice";
+import { FadingSoon, GoalStat, Milestones, StreakStat } from "../_components/progression";
+import { parseTzOffset, TZ_COOKIE } from "../_components/timezone";
+import { AlsoToday, pickStartHere, SemesterTiles, StartHereCard, type TodayModule } from "./today-view";
+import "./today.css";
+import { ExamPlanCard } from "./_backend/exam-plan";
+import { ProgressNotices } from "./_backend/notices";
+import { loadSemesterStartHere } from "./_backend/semester-plan";
 
 export const dynamic = "force-dynamic";
 
-const ACTIONS: Record<string, string> = {
-  teach: "Learn",
-  practice: "Practice",
-  prerequisite_check: "Review a prerequisite:",
-  advance: "Move on to",
-  review: "Review",
-  complete: "Finish up",
-};
-
-const day = (iso: string): string => iso.slice(0, 10);
 const done = (s: string): boolean => s === "PROFICIENT" || s === "MASTERED";
-
-function daysLeft(course: DashboardCourse): string | null {
-  if (course.targetDate === null) return null;
-  const days = Math.ceil((Date.parse(course.targetDate) - Date.now()) / 86_400_000);
-  if (days < 0) return `target date ${day(course.targetDate)} has passed`;
-  if (days === 0) return "target date is today";
-  return `${String(days)} ${days === 1 ? "day" : "days"} to your target date`;
-}
-
 const times = (n: number): string => `${String(n)} ${n === 1 ? "time" : "times"}`;
+const WEEKDAYS = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
+const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
+
+/** "Monday, 23 November" in the learner's own time zone (from the timezone cookie; UTC until it is set). */
+function localDate(now: number, utcOffsetMinutes: number): string {
+  const d = new Date(now + utcOffsetMinutes * 60_000);
+  return `${WEEKDAYS[d.getUTCDay()] ?? ""}, ${String(d.getUTCDate())} ${MONTHS[d.getUTCMonth()] ?? ""}`;
+}
 
 /** Where a mix-up was seen: graded answers, the tutor chat, or both. Chat sightings are labelled so they never read as grades. */
 function mixupSource(m: DashboardMisconception): string {
@@ -52,110 +43,73 @@ function weakReason(state: "DEVELOPING" | "REGRESSED"): string {
     : "you have started getting it right, but have not yet shown it without hints in a new situation";
 }
 
-/** Reviews first (the policy puts them before new material), then the stored recommendation. */
-function NextBest({ dashboard }: { dashboard: Dashboard }) {
-  const due = dashboard.dueReviews;
-  const rec = dashboard.nextRecommendedAction;
-  if (due.length > 0) {
-    const first = due[0] as DashboardDueReview;
-    const sameCourse = due.filter((d) => d.courseId === first.courseId);
-    return (
-      <section className="panel feature" aria-labelledby="next-heading">
-        <p className="eyebrow">Best next step</p>
-        <h2 id="next-heading">
-          Review {sameCourse.length === 1 ? first.conceptName : `${String(sameCourse.length)} concepts`}
-        </h2>
-        <p>
-          You earned {sameCourse.length === 1 ? "this" : "these"} a while ago in {first.courseTitle}. A short check shows it has stuck, and
-          passing it moves the next check further away.
-        </p>
-        <div className="actions">
-          <StartReviewForm courseId={first.courseId} label="Start review" />
-          <Link className="button secondary" href="/review">
-            All reviews
-          </Link>
-        </div>
-      </section>
-    );
-  }
-  if (rec !== null) {
-    const resumable = dashboard.resumableSessions.find((s) => s.sessionId === rec.sessionId);
-    const course =
-      dashboard.courses.find((c) => c.courseId === rec.courseId) ??
-      dashboard.courses.find((c) => c.mastery.some((m) => m.conceptId === rec.conceptId)) ??
-      dashboard.courses[0];
-    if (rec.action !== "complete") {
-      return (
-        <section className="panel feature" aria-labelledby="next-heading">
-          <p className="eyebrow">Best next step{rec.courseTitle !== null ? ` · ${rec.courseTitle}` : ""}</p>
-          <h2 id="next-heading">
-            {ACTIONS[rec.action] ?? "Continue with"} {rec.conceptName}
-          </h2>
-          <p>{rec.reason}</p>
-          <div className="actions">
-            {resumable ? (
-              <Link className="button" href={`/learn/${resumable.sessionId}`}>
-                Resume session
-              </Link>
-            ) : (
-              course && <StartSessionForm courseId={course.courseId} conceptId={rec.conceptId} label="Start this step" />
-            )}
-          </div>
-        </section>
-      );
-    }
-  }
-  const everyConceptDone = dashboard.courses.every((c) => c.mastery.every((m) => done(m.state)));
-  return (
-    <section className="panel ok" aria-labelledby="next-heading">
-      <h2 id="next-heading">{everyConceptDone ? "You are all caught up" : "Nothing is waiting for you"}</h2>
-      <p>
-        {everyConceptDone
-          ? "Every concept in your courses is proficient or mastered, and no reviews are due. Reviews will appear here when they are."
-          : "Open a course to choose what to work on."}
-      </p>
-      <Link className="button" href="/courses/new">
-        Start a new course
-      </Link>
-    </section>
-  );
-}
-
-function CourseCard({ course }: { course: DashboardCourse }) {
-  const finished = course.mastery.filter((m) => done(m.state)).length;
-  const left = daysLeft(course);
-  return (
-    <li className="card">
-      <h3>
-        <Link href={`/courses/${course.courseId}`}>{course.title}</Link>
-      </h3>
-      <ProgressMeter value={finished} max={course.mastery.length} label={`${course.title}: concepts proficient or mastered`}>
-        <p className="muted">
-          {finished} of {course.mastery.length} concepts proficient or mastered{left !== null ? ` · ${left}` : ""}
-        </p>
-      </ProgressMeter>
-      <ul className="plain concept-strengths">
-        {course.mastery.map((m) => (
-          <li key={m.conceptId} className="card-row">
-            <Link href={`/courses/${course.courseId}/concepts/${m.conceptId}`}>{m.name}</Link>
-            <MasteryBadge state={m.state} />
-            {m.strength !== null && <StrengthMeter value={m.strength} label={m.name} />}
-          </li>
-        ))}
-      </ul>
-    </li>
-  );
-}
-
 function LoadError() {
   return (
     <section role="alert" aria-labelledby="load-heading" className="panel danger">
       <h2 id="load-heading">We could not load your dashboard</h2>
       <p>Your progress is saved. This is usually brief; try again in a moment.</p>
-      <a className="button" href="/dashboard">
+      <a className="btn btn-primary" href="/dashboard">
         Try again
       </a>
     </section>
+  );
+}
+
+/** Streak, goal, milestones and weak spots: unchanged content, beside the plan on wide screens and below it on phones. */
+function ProgressSide({ dashboard, now, tzOffset }: { dashboard: Dashboard; now: number; tzOffset: number }) {
+  return (
+    <aside className="today-side" aria-label="Your progress">
+      <ul className="stat-row" aria-label="Your progress today">
+        <StreakStat streak={dashboard.progress.streak} />
+        <GoalStat goal={dashboard.progress.dailyGoal} />
+        <li className="stat">
+          <span className="num">{dashboard.courses.reduce((n, c) => n + c.mastery.filter((m) => done(m.state)).length, 0)}</span>
+          <span className="label">concepts proficient or mastered</span>
+        </li>
+        <li className="stat">
+          <span className="num">{dashboard.dueReviews.length}</span>
+          <span className="label">{dashboard.dueReviews.length === 1 ? "review due" : "reviews due"}</span>
+        </li>
+      </ul>
+
+      {dashboard.progress.calibrationAdvice !== null && (
+        <p className="notice" role="note">
+          <strong>About your confidence:</strong> {dashboard.progress.calibrationAdvice}
+        </p>
+      )}
+
+      <FadingSoon fading={dashboard.progress.fading} now={now} utcOffsetMinutes={tzOffset} />
+      <section aria-labelledby="milestones-heading" className="panel">
+        <h2 id="milestones-heading">Milestones</h2>
+        <p className="help">Earned by what you can do, never by time spent.</p>
+        <Milestones milestones={dashboard.progress.milestones} />
+      </section>
+
+      {(dashboard.weakAreas.concepts.length > 0 || dashboard.weakAreas.misconceptions.length > 0) && (
+        <section aria-labelledby="weak-heading" className="panel">
+          <h2 id="weak-heading">Worth another look</h2>
+          <ul>
+            {dashboard.weakAreas.concepts.map((c) => (
+              <li key={c.conceptId}>
+                <strong>{c.name}</strong>: {weakReason(c.state)}.
+              </li>
+            ))}
+          </ul>
+          {dashboard.weakAreas.misconceptions.length > 0 && (
+            <>
+              <h3>Ideas that tripped you up</h3>
+              <ul>
+                {dashboard.weakAreas.misconceptions.map((m) => (
+                  <li key={m.misconceptionId}>
+                    {m.description} <span className="muted">({mixupSource(m)})</span>
+                  </li>
+                ))}
+              </ul>
+            </>
+          )}
+        </section>
+      )}
+    </aside>
   );
 }
 
@@ -163,157 +117,74 @@ export default async function DashboardPage() {
   // Re-checked here: layouts don't re-render on every navigation, so the page must not rely on them.
   const session = await getAuth().api.getSession({ headers: await headers() });
   if (!session) redirect("/sign-in");
-  let dashboard: Dashboard | null = null;
+  const userId = session.user.id;
   const tzOffset = parseTzOffset((await cookies()).get(TZ_COOKIE)?.value);
-  try {
-    dashboard = await getLearning().getDashboard(session.user.id, tzOffset);
-  } catch (e) {
+  const now = Date.now();
+
+  let dashboard: Dashboard | null = null;
+  let modules: TodayModule[] = [];
+  const [dash, mods] = await Promise.allSettled([
+    getLearning().getDashboard(userId, tzOffset),
+    Promise.all([listEnrolments(getDb(), userId), getMaterials().moduleFileCounts(userId)]),
+  ]);
+  if (dash.status === "fulfilled") dashboard = dash.value;
+  else {
     // Logged without student data; the page shows a retry instead of the generic error screen.
-    console.error(JSON.stringify({ event: "dashboard.load_failed", message: e instanceof Error ? e.message : "unknown" }));
+    console.error(JSON.stringify({ event: "dashboard.load_failed", message: dash.reason instanceof Error ? dash.reason.message : "unknown" }));
   }
+  if (mods.status === "fulfilled") {
+    const [enrolments, counts] = mods.value;
+    modules = enrolments.map((e) => ({ id: e.module.id, code: e.module.code, title: e.module.title, units: e.module.units, files: counts.get(e.module.id) ?? 0 }));
+  } else {
+    console.error(JSON.stringify({ event: "dashboard.modules_failed", message: mods.reason instanceof Error ? mods.reason.message : "unknown" }));
+  }
+  const semesterModules = mods.status === "fulfilled" ? mods.value[0].filter((e) => e.module.institution === semesterFilter.institution && e.module.level === semesterFilter.level && e.module.semester === semesterFilter.semester) : [];
+  const semesterUnits = semesterModules.reduce((n, e) => n + (e.module.units ?? 0), 0);
+  const start = pickStartHere(dashboard, modules);
+  let examPick = null;
+  if (mods.status === "fulfilled") {
+    try { examPick = await loadSemesterStartHere(getDb(), getModules(), userId, new Date()); }
+    catch (error) { console.error(JSON.stringify({ event: "dashboard.semester_plan_failed", message: error instanceof Error ? error.message : "unknown" })); }
+  }
+  const showExamPick = examPick !== null && (start.kind === "idle" || start.kind === "semester" || start.kind === "upload");
+  const hasCourses = dashboard !== null && dashboard.courses.length > 0;
 
   return (
     <div className="wide-page today">
-      <div className="page-head">
+      <div className="today-head">
         <div>
-          <p className="eyebrow">Today</p>
-          <h1>Welcome back, {session.user.name}</h1>
+          <p className="eyebrow">{localDate(now, tzOffset)}</p>
+          <h1>Your plan for today</h1>
         </div>
-        <Link className="button secondary" href="/courses/new">
-          Start a new course
-        </Link>
+        {semesterModules.length > 0 && (
+          <Link href="/semester" className="btn btn-secondary btn-sm">
+            First semester · {semesterUnits} {semesterUnits === 1 ? "unit" : "units"}
+          </Link>
+        )}
       </div>
 
-      {dashboard === null ? (
-        <LoadError />
-      ) : dashboard.courses.length === 0 ? (
-        <section aria-labelledby="start-heading">
-          <h2 id="start-heading">Start learning something new</h2>
-          <p>Tell us what you want to learn. A short check first, about 5 minutes, so we can begin at the right place for you.</p>
-          <StartCourseForm />
-        </section>
-      ) : (
-        <>
-          <ul className="stat-row" aria-label="Your progress today">
-            <StreakStat streak={dashboard.progress.streak} />
-            <GoalStat goal={dashboard.progress.dailyGoal} />
-            <li className="stat">
-              <span className="num">{dashboard.courses.reduce((n, c) => n + c.mastery.filter((m) => done(m.state)).length, 0)}</span>
-              <span className="label">concepts proficient or mastered</span>
-            </li>
-            <li className="stat">
-              <span className="num">{dashboard.dueReviews.length}</span>
-              <span className="label">{dashboard.dueReviews.length === 1 ? "review due" : "reviews due"}</span>
-            </li>
-          </ul>
+      <FirstUseNotice />
+      <ProgressNotices userId={userId} />
 
-          <div className="today-grid">
-            <div>
-              <NextBest dashboard={dashboard} />
+      <div className={hasCourses ? "today-grid" : "today-single"}>
+        <div className="today-main">
+          {dashboard === null && <LoadError />}
+          {showExamPick && examPick !== null ? <ExamPlanCard pick={examPick} /> : <StartHereCard start={start} />}
+          {dashboard !== null && <AlsoToday dashboard={dashboard} start={start} now={now} />}
+          {start.kind !== "semester" && mods.status === "fulfilled" && <SemesterTiles modules={modules} />}
 
-              {dashboard.progress.calibrationAdvice !== null && (
-                <p className="notice" role="note">
-                  <strong>About your confidence:</strong> {dashboard.progress.calibrationAdvice}
-                </p>
-              )}
+          {!(start.kind === "idle" && !start.hasCourses) && (
+          <section aria-labelledby="new-course-heading" className="today-section today-new">
+            <h2 id="new-course-heading">Learn any topic</h2>
+            <p className="help">Outside your semester courses: tell us a topic and we build a course around it, starting with a short check.</p>
+            <Link href="/courses/new" className="btn btn-secondary">
+              Start a new course
+            </Link>
+          </section>
+          )}
+        </div>
 
-              {dashboard.resumableSessions.length > 0 && (
-                <section aria-labelledby="resume-heading">
-                  <h2 id="resume-heading">Pick up where you left off</h2>
-                  <ul className="cards">
-                    {dashboard.resumableSessions.map((s) => (
-                      <li key={s.sessionId} className="card card-row">
-                        <span>
-                          <Link href={`/learn/${s.sessionId}`}>{s.mode === "review" ? `Review: ${s.courseTitle}` : s.conceptName}</Link>{" "}
-                          <span className="muted">
-                            ({s.status === "PAUSED" ? "paused" : "in progress"}, started {day(s.startedAt)})
-                          </span>
-                        </span>
-                        <Link className="button secondary small" href={`/learn/${s.sessionId}`}>
-                          Resume
-                        </Link>
-                      </li>
-                    ))}
-                  </ul>
-                </section>
-              )}
-
-              {dashboard.dueReviews.length > 0 && (
-                <section aria-labelledby="reviews-heading">
-                  <h2 id="reviews-heading">Reviews due</h2>
-                  <ul className="cards">
-                    {[...new Set(dashboard.dueReviews.map((d) => d.courseId))].map((courseId) => {
-                      const mine = dashboard.dueReviews.filter((d) => d.courseId === courseId);
-                      return (
-                        <li key={courseId} className="card">
-                          <div className="card-row">
-                            <strong>{mine[0]?.courseTitle}</strong>
-                            <StartReviewForm courseId={courseId} label={`Start review (${String(mine.length)})`} secondary />
-                          </div>
-                          <ul className="plain">
-                            {mine.map((d) => (
-                              <li key={d.conceptId}>
-                                {d.conceptName} <MasteryBadge state={d.masteryState} />
-                                {d.dueAt !== null && <span className="muted"> due since {day(d.dueAt)}</span>}
-                              </li>
-                            ))}
-                          </ul>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </section>
-              )}
-
-              <section aria-labelledby="courses-heading">
-                <h2 id="courses-heading">Your courses</h2>
-                <ul className="cards">
-                  {dashboard.courses.map((course) => (
-                    <CourseCard key={course.courseId} course={course} />
-                  ))}
-                </ul>
-              </section>
-            </div>
-
-            <aside className="today-side" aria-label="Milestones and weak spots">
-              <FadingSoon fading={dashboard.progress.fading} now={Date.now()} utcOffsetMinutes={tzOffset} />
-              <section aria-labelledby="milestones-heading" className="panel">
-                <h2 id="milestones-heading">Milestones</h2>
-                <p className="help">Earned by what you can do, never by time spent.</p>
-                <Milestones milestones={dashboard.progress.milestones} />
-              </section>
-
-              {(dashboard.weakAreas.concepts.length > 0 || dashboard.weakAreas.misconceptions.length > 0) && (
-                <section aria-labelledby="weak-heading" className="panel">
-                  <h2 id="weak-heading">Worth another look</h2>
-                  <ul>
-                    {dashboard.weakAreas.concepts.map((c) => (
-                      <li key={c.conceptId}>
-                        <strong>{c.name}</strong>: {weakReason(c.state)}.
-                      </li>
-                    ))}
-                  </ul>
-                  {dashboard.weakAreas.misconceptions.length > 0 && (
-                    <>
-                      <h3>Ideas that tripped you up</h3>
-                      <ul>
-                        {dashboard.weakAreas.misconceptions.map((m) => (
-                          <li key={m.misconceptionId}>
-                            {m.description}{" "}
-                            <span className="muted">({mixupSource(m)})</span>
-                          </li>
-                        ))}
-                      </ul>
-                    </>
-                  )}
-                </section>
-              )}
-            </aside>
-          </div>
-        </>
-      )}
-      <div className="actions">
-        <SignOutButton />
+        {dashboard !== null && hasCourses && <ProgressSide dashboard={dashboard} now={now} tzOffset={tzOffset} />}
       </div>
     </div>
   );

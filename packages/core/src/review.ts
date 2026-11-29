@@ -22,6 +22,7 @@ export interface ReviewSelectionInput {
   seenQuestionIds: readonly string[];
   seenVariantGroups: readonly string[];
   excludedTemplateIds?: readonly string[];
+  language?: "python" | "c";
 }
 
 const byDifficultyThenId = (a: Question, b: Question): number => a.difficulty - b.difficulty || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
@@ -34,6 +35,7 @@ export function selectReviewQuestion(input: ReviewSelectionInput): Question | nu
       .filter(
         (q) =>
           q.concept_ids.includes(input.conceptId) &&
+          (input.language === undefined || q.language_tag === undefined || q.language_tag === "neutral" || q.language_tag === input.language) &&
           !q.is_transfer &&
           !input.seenQuestionIds.includes(q.id) &&
           !input.seenVariantGroups.includes(q.variant_group) &&

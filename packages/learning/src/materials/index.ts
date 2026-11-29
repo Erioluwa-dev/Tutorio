@@ -1,7 +1,8 @@
 export { createMaterialsService, TRANSCRIBE_ROLE, MAP_ROLE } from "./service";
-export type { MaterialsService, MaterialsServiceOptions, MaterialView, MaterialEvent, MaterialResult, NoteSearchHit, UploadFile } from "./service";
+export type { MaterialsService, MaterialsServiceOptions, MaterialView, MaterialEvent, MaterialResult, NoteSearchHit, UploadFile, UploadOptions } from "./service";
 export { fenceNotes, type NoteHit } from "./prompts";
 export { materialMessage, UPLOAD_NOTICE, type MaterialErrorCode, type MaterialNoteCode } from "./messages";
 export { MATERIAL_LIMITS, type MaterialLimits } from "./limits";
 export { ALLOWED_MIME_TYPES, type MaterialMime } from "./sniff";
 export { createObjectStore, ObjectStoreNotConfiguredError, type ObjectStore, type StorageEnv } from "./storage";
+export type { MaterialKindHandler, ReadyUpload } from "./handlers";

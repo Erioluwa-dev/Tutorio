@@ -6,6 +6,7 @@ import type {
   MasterySummaryView,
   PracticeQuestionView,
   PrerequisiteCheckView,
+  ReteachView,
   QuestionView,
   ReviewSummaryView,
   SessionContext,
@@ -18,7 +19,8 @@ import { Paused } from "./paused-completed";
 import { PracticeQuestion } from "./practice-question";
 import { PrerequisiteCheck } from "./prerequisite-check";
 import { ReviewSummary } from "./review-summary";
-import { Teaching } from "./teaching";
+import { Reteach, Teaching } from "./teaching";
+import { AiNotice } from "../../../_components/ai-notice";
 
 const context = (over: Partial<SessionContext> = {}): SessionContext => ({
   courseTitle: "Recursion",
@@ -171,6 +173,13 @@ describe("practice by answer type", () => {
     expect(code).toContain("<textarea");
   });
 
+  test("SQL exact-value results use a multiline, case-sensitive TSV entry box", () => {
+    const html = renderToStaticMarkup(<PracticeQuestion view={practice(question({ sqlOutput: true }))} />);
+    expect(html).toMatch(/<textarea id="response"[^>]*name="response"/);
+    expect(html).toContain("tab-separated text, including its header and rows");
+    expect(html).not.toContain('type="text"');
+  });
+
   test("confidence is asked and a skip is offered, but no show-solution shortcut exists", () => {
     const html = renderToStaticMarkup(<PracticeQuestion view={practice(question())} />);
     expect(html).toContain("How sure are you?");
@@ -239,6 +248,72 @@ describe("faded worked example", () => {
   });
 });
 
+describe("AI notice and report a mistake (E-014)", () => {
+  const QUIET = "Tutorio is an AI tutor and can make mistakes. Check important answers.";
+  const STRONG = "This grade was given by AI against a marking guide and may be wrong.";
+  const teaching = (): TeachingView => ({
+    kind: "teaching",
+    ...base({ stage: "Learning" }),
+    allowedActions: ["continue", "pause"],
+    explanation: "A base case answers directly.",
+    fallback: false,
+    pending: false,
+    worked: null,
+  });
+  const reteach = (): ReteachView => ({
+    kind: "reteach",
+    ...base({ stage: "Another way" }),
+    allowedActions: ["continue", "pause"],
+    explanation: "Think of a staircase with a last step.",
+    fallback: false,
+    pending: false,
+  });
+
+  test("teaching and re-teaching text carry the quiet notice and a report control", () => {
+    for (const html of [renderToStaticMarkup(<Teaching view={teaching()} />), renderToStaticMarkup(<Reteach view={reteach()} />)]) {
+      expect(html).toContain(QUIET);
+      expect(html).toContain("Report a mistake");
+      expect(html).toContain("What is the problem?");
+      expect(html).toContain("do not change your");
+    }
+  });
+
+  test("feedback from an exact check gets the quiet line; feedback marked by AI gets the stronger label instead", () => {
+    const exact = renderToStaticMarkup(<Feedback view={feedback()} />);
+    expect(exact).toContain(QUIET);
+    expect(exact).not.toContain(STRONG);
+    const graded = renderToStaticMarkup(<Feedback view={feedback({ gradedByAi: true })} />);
+    expect(graded).toContain(STRONG);
+    expect(graded).toContain('class="ai-notice grade"');
+    expect(graded).toContain("Report a mistake");
+  });
+
+  test("the report form sits behind a quiet small button that opens a dialog, never a banner, and the reason is required", () => {
+    const html = renderToStaticMarkup(<AiNotice report={{ kind: "notes", courseId: "c1", conceptId: "k1" }} />);
+    expect(html).toContain('class="ai-notice"');
+    expect(html).toContain('class="report-sheet-root no-print report-mistake"');
+    expect(html).toMatch(/<button[^>]*class="btn btn-quiet btn-sm report-trigger"[^>]*aria-haspopup="dialog"[^>]*>Report a mistake<\/button>/);
+    expect(html).toMatch(/<dialog class="report-sheet" aria-labelledby="[^"]+-title"/);
+    for (const reason of ["Something here is wrong", "It is confusing or hard to follow", "Something else"]) expect(html).toContain(reason);
+    expect(html).toContain("required");
+    expect(html).toContain('maxLength="500"');
+    expect(html).toContain("Which part? (optional)");
+    // A tutor reply is sent as it is, so there is no "which part" box.
+    expect(renderToStaticMarkup(<AiNotice report={{ kind: "tutor", sessionId: "s1", conceptId: "k1", reply: "Think about n = 0." }} />)).not.toContain("Which part?");
+  });
+
+  test("under a tutor reply the trigger says just Report, and screen readers hear what it reports", () => {
+    const html = renderToStaticMarkup(<AiNotice reportLabel="Report" report={{ kind: "tutor", sessionId: "s1", conceptId: "k1", reply: "Think about n = 0." }} />);
+    expect(html).toMatch(/report-trigger"[^>]*>Report<span class="sr-only"> a mistake in this reply<\/span><\/button>/);
+  });
+
+  test("a notice without a report target is just the line", () => {
+    const html = renderToStaticMarkup(<AiNotice />);
+    expect(html).toContain(QUIET);
+    expect(html).not.toContain("Report a mistake");
+  });
+});
+
 describe("question report", () => {
   test("every question screen offers a report with reasons, an optional note and a promise that grades are unaffected", () => {
     const html = renderToStaticMarkup(<PracticeQuestion view={practice(question())} />);
@@ -247,6 +322,86 @@ describe("question report", () => {
     expect(html).toContain("Tell us more (optional)");
     expect(html).toContain('maxLength="500"');
     expect(html).toContain("do not change your grade or progress");
+  });
+
+  test("the question report trigger is a quiet small button, not a text link, and opens a labelled dialog", () => {
+    const html = renderToStaticMarkup(<PracticeQuestion view={practice(question())} />);
+    expect(html).not.toContain("<summary>Report");
+    expect(html).toMatch(/<button[^>]*class="btn btn-quiet btn-sm report-trigger"[^>]*>Report a problem with this question<\/button>/);
+    expect(html).toMatch(/<fieldset role="radiogroup" aria-labelledby="([^"]+)"><legend id="\1">What is wrong\?<\/legend>/);
+    // The report has its own form, so it must sit outside the answer form.
+    expect(html.indexOf("report-sheet-root")).toBeGreaterThan(html.indexOf("</form>"));
+  });
+});
+
+describe("V-003 session layout", () => {
+  test("the top bar has a labelled leave button, a progress bar for the concept and the step count", () => {
+    const html = renderToStaticMarkup(<PracticeQuestion view={practice(question())} />);
+    expect(html).toContain('<a class="icon-btn session-leave" aria-label="Leave the session and go back to Recursion. Your place is saved." href="/courses/c1">');
+    expect(html).toContain('aria-label="Concepts in this course"');
+    expect(html).toContain('aria-valuenow="3"');
+    expect(html).toContain("Concept 3 of 6");
+  });
+
+  test("the session menu items are buttons", () => {
+    const html = renderToStaticMarkup(<Feedback view={feedback()} />);
+    expect(html).toContain('<summary class="icon-btn" aria-label="Session options">');
+    expect(html).toMatch(/class="btn btn-secondary btn-sm btn-block"[^>]*>Pause and come back later/);
+    expect(html).toMatch(/class="btn btn-secondary btn-sm btn-block" href="\/learn\/s1\/summary">Session summary/);
+    expect(html).toMatch(/class="btn btn-quiet btn-sm btn-block" href="\/dashboard">Back to today/);
+  });
+
+  test("the action bar uses the primary button for the main action and secondary for the rest", () => {
+    const html = renderToStaticMarkup(<PracticeQuestion view={practice(question())} />);
+    expect(html).toMatch(/class="actions action-bar"><button type="submit" class="btn btn-primary"[^>]*>Submit answer/);
+    expect(html).toMatch(/class="btn btn-secondary"[^>]*>I don&#x27;t know/);
+    expect(html).toContain('class="btn btn-secondary hints-jump" href="#hints"');
+    // The starting check has no hints, so no jump to them.
+    const diag: DiagnosticQuestionView = {
+      kind: "diagnostic_question",
+      ...base({ stage: "Checking where to start" }),
+      progress: { diagnostic: { current: 1, total: 3 }, review: null, masteryState: "UNKNOWN", concept: { position: 1, total: 6 } },
+      question: question(),
+    };
+    expect(renderToStaticMarkup(<DiagnosticQuestion view={diag} />)).not.toContain("hints-jump");
+  });
+
+  test("the next hint rung is the button, with its cost on it", () => {
+    const html = renderToStaticMarkup(<PracticeQuestion view={practice(question())} />);
+    expect(html).toMatch(/<button type="button" class="btn btn-secondary btn-block rung-btn">[\s\S]*?Show hint 1: A nudge about where to look<\/span><span class="cost">Your answer still counts as your own<\/span><\/span><\/button>/);
+  });
+
+  test("a question shows only the chip it has data for, never an invented source or answer status", () => {
+    const html = renderToStaticMarkup(<PracticeQuestion view={practice(question())} />);
+    expect(html).toContain('<li class="q-chip">Short answer</li>');
+    expect(html).not.toMatch(/past question|verified/i);
+  });
+
+  test("the feedback card is tinted by outcome and still says the outcome in words", () => {
+    for (const [outcome, label] of [["correct", "Correct"], ["partially_correct", "Partly correct"], ["incorrect", "Not quite"]] as const) {
+      const html = renderToStaticMarkup(<Feedback view={feedback({ outcome })} />);
+      expect(html).toContain(`class="feedback-card outcome-${outcome}"`);
+      expect(html).toContain(`</span> ${label}</span>`);
+    }
+  });
+
+  test("no working list appears while the feedback view carries no working", () => {
+    expect(renderToStaticMarkup(<Feedback view={feedback()} />)).not.toContain("working-steps");
+  });
+
+  test("the working list shows each line's verdict once the view carries working", () => {
+    const html = renderToStaticMarkup(
+      <Feedback
+        view={feedback({
+          working: [
+            { line: 1, text: "x + 1 = 3", verdict: "valid" },
+            { line: 2, text: "x = 4", verdict: "invalid", from: 1 },
+          ],
+        })}
+      />,
+    );
+    expect(html).toContain("working-steps");
+    expect(html).toContain("Does not follow");
   });
 });
 
@@ -264,6 +419,8 @@ const feedback = (over: Partial<FeedbackView> = {}): FeedbackView => ({
   misconception: null,
   nextStep: "reteach",
   strengthChange: { before: null, after: null },
+  gradedByAi: false,
+  working: null,
   allowedActions: ["continue", "pause"],
   ...over,
 });

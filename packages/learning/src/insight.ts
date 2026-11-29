@@ -176,7 +176,7 @@ export async function conceptMasteryView(env: Env, userId: string, courseId: str
       isTransfer: a.isTransfer,
       createdAt: a.createdAt.toISOString(),
     })),
-    hasNotes: (await getStudyNote(env.db, userId, conceptId)) !== null,
+    hasNotes: (await getStudyNote(env.db, userId, conceptId, courseId)) !== null,
     sessionId: sessions[0]?.id ?? null,
   });
 }

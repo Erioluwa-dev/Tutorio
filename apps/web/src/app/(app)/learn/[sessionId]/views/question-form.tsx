@@ -22,6 +22,14 @@ const CONFIDENCE = [
   { value: "high", label: "Certain" },
 ] as const;
 
+/** What kind of answer the question takes: the one chip a question can show today. */
+const ANSWER_KIND: Record<QuestionView["answerType"], string> = {
+  multiple_choice: "Multiple choice",
+  exact_value: "Short answer",
+  free_text: "Written answer",
+  code: "Code",
+};
+
 const ANSWER_HELP: Record<QuestionView["answerType"], string> = {
   multiple_choice: "Pick the one answer you think is best.",
   exact_value: "Type just the value. Add a unit only if the question asks for one.",
@@ -65,7 +73,7 @@ export function Hints({ sessionId, question }: { sessionId: string; question: Qu
   }
 
   return (
-    <section aria-labelledby="hints-heading" className="panel">
+    <section aria-labelledby="hints-heading" className="panel hints" id="hints">
       <h2 id="hints-heading">Hints</h2>
       <p className="help">
         {used} of {max} used
@@ -74,8 +82,25 @@ export function Hints({ sessionId, question }: { sessionId: string; question: Qu
         {Array.from({ length: max }, (_, i) => {
           const level = i + 1;
           const state = level <= used ? "used" : level === nextLevel ? "next" : "";
+          const classes = [state, level === 5 ? "costly" : ""].join(" ").trim() || undefined;
+          // The next rung is the hint button itself, so its cost is on the button. Later rungs unlock in order.
+          if (level === nextLevel && !confirming) {
+            return (
+              <li key={level} className={classes}>
+                <button type="button" className="btn btn-secondary btn-block rung-btn" onClick={onHintClick} disabled={busy}>
+                  <span className="rung-dot" aria-hidden="true">
+                    {level}
+                  </span>
+                  <span className="rung-text">
+                    <span className="rung-label">{busy ? "Getting a hint..." : `Show hint ${String(level)}: ${HINT_LABELS[level] ?? "Hint"}`}</span>
+                    <span className="cost">{HINT_COSTS[level] ?? ""}</span>
+                  </span>
+                </button>
+              </li>
+            );
+          }
           return (
-            <li key={level} className={[state, level === 5 ? "costly" : ""].join(" ").trim() || undefined}>
+            <li key={level} className={classes}>
               <span className="rung-dot" aria-hidden="true">
                 {level <= used ? "✓" : level}
               </span>
@@ -102,11 +127,6 @@ export function Hints({ sessionId, question }: { sessionId: string; question: Qu
           ))}
         </ol>
       </div>
-      {!exhausted && !confirming && (
-        <button type="button" className="secondary" onClick={onHintClick} disabled={busy}>
-          {busy ? "Getting a hint..." : `Show hint ${String(nextLevel)}: ${HINT_LABELS[nextLevel] ?? "Hint"}`}
-        </button>
-      )}
       {confirming && (
         <div role="group" aria-label="Confirm full solution" className="panel warn">
           <p>
@@ -114,12 +134,12 @@ export function Hints({ sessionId, question }: { sessionId: string; question: Qu
             correctly without hints.
           </p>
           <div className="actions">
-            <button type="button" onClick={() => void request(true)} disabled={busy}>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => void request(true)} disabled={busy}>
               Yes, show the full solution
             </button>
             <button
               type="button"
-              className="secondary"
+              className="btn btn-secondary btn-sm"
               onClick={() => {
                 setConfirming(false);
               }}
@@ -145,24 +165,35 @@ export function QuestionForm({
   sessionId,
   question,
   allowWorking = true,
+  hintsInRail = false,
 }: {
   sessionId: string;
   question: QuestionView;
   /** Off for the starting check, which is short and only measures what the learner already knows. */
   allowWorking?: boolean;
+  /** Hints are offered in the rail: on phones, where the rail sits under the form, the action bar gets a button to jump there. */
+  hintsInRail?: boolean;
 }) {
   const [state, action, pending] = useActionState(submitAnswerAction.bind(null, sessionId), initialFormState);
   const errorId = "answer-error";
   const helpId = "answer-help";
   return (
     <>
+      {/* E-006 adds the source ("Past question 2022 Q1") and answer-status ("Answer verified") chips to this row once questions carry them. */}
+      <ul className="question-meta" aria-label="About this question">
+        <li className="q-chip">{ANSWER_KIND[question.answerType]}</li>
+      </ul>
       <div className="question-box">
         <RichText text={question.prompt} />
       </div>
       <form action={action} aria-describedby={state.error ? errorId : helpId}>
         <input type="hidden" name="questionId" value={question.id} />
         <p id={helpId} className="help">
-          {ANSWER_HELP[question.answerType]}
+          {question.sqlOutput
+            ? "Enter the complete SQL result table as tab-separated text, including its header and rows. Keep capitalization and row order."
+            : question.answerType === "code" && question.codeLanguage === "c"
+              ? "Write a C program. Its printed output is checked against the expected output."
+              : ANSWER_HELP[question.answerType]}
         </p>
         {question.answerType === "multiple_choice" && question.options ? (
           <fieldset>
@@ -175,12 +206,18 @@ export function QuestionForm({
             ))}
           </fieldset>
         ) : question.answerType === "code" ? (
-          <CodeEditor />
+          <CodeEditor language={question.codeLanguage ?? "python"} />
         ) : question.answerType === "exact_value" ? (
           <div className="field">
             <label htmlFor="response">Your answer</label>
-            <input id="response" name="response" type="text" required autoComplete="off" maxLength={500} />
-            <VoiceInputButton targetId="response" />
+            {question.sqlOutput ? (
+              <textarea id="response" name="response" rows={8} required maxLength={4000} />
+            ) : (
+              <>
+                <input id="response" name="response" type="text" required autoComplete="off" maxLength={500} />
+                <VoiceInputButton targetId="response" />
+              </>
+            )}
           </div>
         ) : (
           <div className="field">
@@ -207,16 +244,24 @@ export function QuestionForm({
           </p>
         )}
         <div className="actions action-bar">
-          <button type="submit" disabled={pending}>
+          <button type="submit" className="btn btn-primary" disabled={pending}>
             {pending ? "Checking..." : "Submit answer"}
           </button>
           {/* Skips the required answer and confidence: not knowing is a useful answer, guessing is not. */}
-          <button type="submit" name="dontKnow" value="1" formNoValidate className="secondary" disabled={pending}>
+          <button type="submit" name="dontKnow" value="1" formNoValidate className="btn btn-secondary" disabled={pending}>
             I don&apos;t know
           </button>
+          {hintsInRail && (
+            <a className="btn btn-secondary hints-jump" href="#hints">
+              Hints<span className="sr-only">: see each one and what it costs</span>
+            </a>
+          )}
         </div>
       </form>
-      <ReportQuestion sessionId={sessionId} questionId={question.id} />
+      {/* Outside the answer form: the report has a form of its own. */}
+      <div className="report-row">
+        <ReportQuestion sessionId={sessionId} questionId={question.id} />
+      </div>
     </>
   );
 }

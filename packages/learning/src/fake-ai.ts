@@ -124,6 +124,55 @@ function respond(req: ProviderRequest): Json {
         what_was_wrong: "",
       });
     }
+    case "module_planner": {
+      // One concept per outline topic (padded to the minimum of six), each building on the one before.
+      const listed = (field(user, "course-outline") ?? "").split("\n").flatMap((l) => /^(\d+)\. (.+)$/.exec(l)?.slice(1, 3) ?? []);
+      const topics = Array.from({ length: listed.length / 2 }, (_, i) => ({ n: Number(listed[i * 2]), name: listed[i * 2 + 1] ?? "" }));
+      const names = topics.length > 0 ? topics.map((t) => t.name) : ["Foundations"];
+      while (names.length < 6) names.push(`Applying ${names[0] ?? "the basics"} (part ${String(names.length)})`);
+      const key = (i: number): string => `part-${String(i + 1)}`;
+      return contract({
+        refusal: "",
+        concepts: names.map((name, i) => ({
+          key: key(i),
+          name,
+          description: `What a student needs to understand about ${name.toLowerCase()}.`,
+          outline_topic: topics[i]?.n ?? 0,
+          prerequisite_keys: i === 0 ? [] : [key(i - 1)],
+          difficulty: 2,
+          misconceptions: [],
+        })),
+      });
+    }
+    case "past_paper_extract": {
+      // One item per numbered line of the paper text, each tagged with the first concept label.
+      // Numbered questions may arrive on one line (text taken from a PDF), so split on "1. ", "2) " and so on.
+      const text = field(user, "paper-text") ?? "";
+      const lines = [...text.matchAll(/(?:^|\s)(\d{1,2})[.)]\s+(.+?)(?=\s+\d{1,2}[.)]\s|$)/gs)].flatMap((m) => [m[1] ?? "", (m[2] ?? "").replace(/\s+/g, " ").trim()]);
+      const items = Array.from({ length: lines.length / 2 }, (_, i) => ({
+        number: lines[i * 2] ?? "",
+        parent: "",
+        stem_key: "",
+        prompt: lines[i * 2 + 1] ?? "",
+        item_type: "short_answer",
+        marks: "2",
+        options: [],
+        code: "",
+        code_language: "",
+        diagram_note: "",
+        concept_labels: ["c1"],
+        printed_answer: "",
+      }));
+      return contract({ paper: { year: "2022", session: "", semester: "first", label: "Past paper 2022" }, stems: [], items });
+    }
+    case "timetable_extract": {
+      const futureDate = (days: number) => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+      return contract({ entries: [
+        { code: "LAG-CSC103", date: futureDate(7), time: "09:00", venue: "Main Hall", format: "CBT" },
+        { code: "CSC 103", date: futureDate(9), time: "", venue: "Annex", format: "Written" },
+        { code: "UNMATCHED999", date: futureDate(10), time: "10:00", venue: "", format: "" },
+      ] });
+    }
     default:
       return sampleFromSchema(req.jsonSchema) as Json;
   }

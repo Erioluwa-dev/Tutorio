@@ -1,6 +1,8 @@
 import { sql } from "drizzle-orm";
 import {
+  bigint,
   boolean,
+  check,
   customType,
   index,
   integer,
@@ -13,13 +15,14 @@ import {
   timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
-import type { AnswerType, CompareRule, GenerationContext, MasteryEvent as CoreMasteryEvent, Rubric, SessionState, StudyNoteContent, VerificationTier, VisualSpec, WorkingRecord } from "@tutorio/core";
+import type { AnswerType, CodeFiles, CodeLanguage, CompareRule, GenerationContext, KeyStatus, MarkingScheme, MasteryEvent as CoreMasteryEvent, Rubric, SessionState, StudyNoteContent, VerificationTier, VisualSpec, WorkingRecord } from "@tutorio/core";
 
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 const createdAt = () => ts("created_at").notNull().defaultNow();
 
 // ---------- enums (values mirror the string unions in @tutorio/core) ----------
 export const answerTypeEnum = pgEnum("answer_type", ["multiple_choice", "exact_value", "free_text", "code"]);
+export const codeLanguageEnum = pgEnum("code_language", ["python", "c", "sql", "javascript"]);
 export const sessionStatusEnum = pgEnum("session_status", [
   "CREATED", "DIAGNOSTIC", "TEACHING", "PRACTICE", "FEEDBACK", "RETEACH",
   "PREREQUISITE_CHECK", "TRANSFER", "MASTERY_UPDATE", "NEXT_ACTION", "COMPLETED", "PAUSED",
@@ -38,8 +41,14 @@ export const agentRunStatusEnum = pgEnum("agent_run_status", ["succeeded", "fail
 export const verificationTierEnum = pgEnum("verification_tier", ["computed", "grounded", "model_agreed", "unverified"]);
 export const entailmentReviewStatusEnum = pgEnum("entailment_review_status", ["pending", "accepted", "rejected"]);
 export const questionReportReasonEnum = pgEnum("question_report_reason", ["wrong_answer", "unclear", "typo", "other"]);
+export const contentReportKindEnum = pgEnum("content_report_kind", ["teaching", "feedback", "tutor", "notes"]);
+export const contentReportReasonEnum = pgEnum("content_report_reason", ["incorrect", "unclear", "other"]);
 /** Shared by student reports and automatic flags: `open` waits for a person, the other two record their decision. */
 export const questionReviewStatusEnum = pgEnum("question_review_status", ["open", "reviewed", "dismissed"]);
+/** D-10 key status (E-006); values mirror `KEY_STATUSES` in @tutorio/core. Null on a question means "not under D-10". */
+export const keyStatusEnum = pgEnum("key_status", ["unkeyed", "proposed", "verified", "disputed"]);
+/** Where an attempt was made (D-18). Only `session` attempts have a session. */
+export const attemptModeEnum = pgEnum("attempt_mode", ["session", "past_paper", "mock", "assignment_guided", "assignment_help"]);
 
 // ---------- auth (Better Auth core schema) ----------
 export const user = pgTable("user", {
@@ -182,9 +191,27 @@ export const question = pgTable(
     templateId: text("template_id").references(() => questionTemplate.id, { onDelete: "set null" }),
     params: jsonb("params").$type<Record<string, unknown>>(),
     grading: jsonb("grading").$type<CompareRule>(),
+    // Code answers only (E-018): the language the program is written in, its stdin, and its virtual files.
+    language: codeLanguageEnum("language").$type<CodeLanguage>().notNull().default("python"),
+    codeInput: text("code_input"),
+    codeFiles: jsonb("code_files").$type<CodeFiles>(),
     position: integer("position").notNull(),
+    // D-10 key status (E-006), written only by `recomputeKeyStatus` from `question_key_evidence` and open reports.
+    keyStatus: keyStatusEnum("key_status").$type<KeyStatus>(),
+    /** Bumped whenever (status, key) changes; re-grading (E-009) compares against it. */
+    keyVersion: integer("key_version").notNull().default(0),
+    /** The `KeyRule` that decided the current status. */
+    keyRule: text("key_rule"),
+    keyUpdatedAt: ts("key_updated_at"),
+    /** The resolved marking scheme carries point weights omitted from the evaluator rubric. */
+    keyMarking: jsonb("key_marking").$type<MarkingScheme>(),
   },
-  (t) => [index("question_curriculum_idx").on(t.curriculumId), index("question_variant_idx").on(t.variantGroup), index("question_template_idx").on(t.templateId)],
+  (t) => [
+    index("question_curriculum_idx").on(t.curriculumId),
+    index("question_variant_idx").on(t.variantGroup),
+    index("question_template_idx").on(t.templateId),
+    index("question_key_status_idx").on(t.keyStatus).where(sql`${t.keyStatus} IS NOT NULL`),
+  ],
 );
 
 export const misconceptionType = pgTable(
@@ -237,7 +264,8 @@ export const attempt = pgTable(
   "attempt",
   {
     id: text("id").primaryKey(),
-    sessionId: text("session_id").notNull().references(() => learningSession.id, { onDelete: "cascade" }),
+    // Null for attempts made outside a session (past papers, mocks, assignments; D-18). The check below ties it to `mode`.
+    sessionId: text("session_id").references(() => learningSession.id, { onDelete: "cascade" }),
     questionId: text("question_id").notNull().references(() => question.id),
     // Denormalised so every attempt query can filter by user without a join.
     userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
@@ -251,8 +279,19 @@ export const attempt = pgTable(
     working: jsonb("working").$type<WorkingRecord>(),
     gradedBy: gradedByEnum("graded_by").notNull(),
     createdAt: createdAt(),
+    mode: attemptModeEnum("mode").notNull().default("session"),
+    /** Set by re-grading (E-009) when a corrected key changes the outcome; `outcome` itself is never edited. */
+    regradedOutcome: outcomeEnum("regraded_outcome"),
+    regradedAt: ts("regraded_at"),
+    /** The question was retired: the attempt never counts again. */
+    voidedAt: ts("voided_at"),
   },
-  (t) => [index("attempt_user_concept_idx").on(t.userId, t.conceptId, t.createdAt), index("attempt_session_idx").on(t.sessionId)],
+  (t) => [
+    index("attempt_user_concept_idx").on(t.userId, t.conceptId, t.createdAt),
+    index("attempt_session_idx").on(t.sessionId),
+    index("attempt_question_idx").on(t.questionId, t.createdAt),
+    check("attempt_session_mode", sql`(${t.mode} = 'session') = (${t.sessionId} IS NOT NULL)`),
+  ],
 );
 
 export const hintEvent = pgTable(
@@ -431,23 +470,26 @@ export const entailmentReview = pgTable(
   ],
 );
 
-/** Per-concept study note (N-001): Teacher-written on request, grounded in verified material. */
+/** Course-specific notes (E-012), with one unscoped, source-free legacy note per student and concept. */
 export const studyNote = pgTable(
   "study_note",
   {
     id: text("id").primaryKey(),
     userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    courseId: text("course_id").references(() => course.id, { onDelete: "cascade" }),
     conceptId: text("concept_id").notNull().references(() => concept.id, { onDelete: "cascade" }),
     content: jsonb("content").$type<StudyNoteContent>().notNull(),
     visual: jsonb("visual").$type<VisualSpec>(),
     groundedHash: text("grounded_hash").notNull(),
     model: text("model"),
     traceId: text("trace_id"),
+    buildOrder: bigint("build_order", { mode: "number" }).notNull().default(0),
     createdAt: createdAt(),
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },
   (t) => [
-    uniqueIndex("study_note_user_concept_uq").on(t.userId, t.conceptId),
+    uniqueIndex("study_note_user_concept_uq").on(t.userId, t.conceptId).where(sql`${t.courseId} is null`),
+    uniqueIndex("study_note_user_course_concept_uq").on(t.userId, t.courseId, t.conceptId),
     index("study_note_user_idx").on(t.userId),
   ],
 );
@@ -476,6 +518,39 @@ export const questionReport = pgTable(
     index("question_report_status_idx").on(t.status, t.createdAt),
     index("question_report_question_idx").on(t.questionId),
     index("question_report_user_created_idx").on(t.userId, t.createdAt),
+  ],
+);
+
+/**
+ * A student's report that teaching text, feedback, a tutor reply or a study note contains a mistake (E-014).
+ * Questions have their own table above. `targetKey` names what was reported (set by the learning service, for
+ * example `notes:<noteId>`), so there is one open report per student and target and a repeat is a no-op. Once a
+ * reviewer has decided it the student may report the same thing again. `excerpt` is the part the student is
+ * reporting (for a tutor reply, the reply itself, since replies are not stored); `excerpt` and `note` are
+ * untrusted free text shown only to admins, as plain text. A report never reaches a model.
+ */
+export const contentReport = pgTable(
+  "content_report",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    kind: contentReportKindEnum("kind").notNull(),
+    targetKey: text("target_key").notNull(),
+    sessionId: text("session_id").references(() => learningSession.id, { onDelete: "set null" }),
+    conceptId: text("concept_id").references(() => concept.id, { onDelete: "set null" }),
+    noteId: text("note_id").references(() => studyNote.id, { onDelete: "set null" }),
+    excerpt: text("excerpt"),
+    reason: contentReportReasonEnum("reason").notNull(),
+    note: text("note"),
+    status: questionReviewStatusEnum("status").notNull().default("open"),
+    reviewer: text("reviewer"),
+    createdAt: createdAt(),
+    reviewedAt: ts("reviewed_at"),
+  },
+  (t) => [
+    uniqueIndex("content_report_user_target_open_uq").on(t.userId, t.targetKey).where(sql`${t.status} = 'open'`),
+    index("content_report_status_idx").on(t.status, t.createdAt),
+    index("content_report_user_created_idx").on(t.userId, t.createdAt),
   ],
 );
 
@@ -517,17 +592,24 @@ export const workingPhotoAttempt = pgTable(
 );
 
 export const materialStatusEnum = pgEnum("material_status", ["processing", "ready", "failed"]);
+/** What a file is for (E-003). Values mirror `MATERIAL_KINDS` in @tutorio/core. */
+export const materialKindEnum = pgEnum("material_kind", ["syllabus", "notes", "past_paper", "mark_scheme", "assignment", "timetable", "other"]);
 
 /** Postgres full-text vector. Only ever filled by a generated column, so there is no JS-side value. */
 const tsvector = customType<{ data: string }>({ dataType: () => "tsvector" });
 
-/** A file a student uploaded to a course. The bytes live in the object store under `storageKey`, never in the database. */
+/**
+ * A file a student uploaded, to a topic course or to a university module (exactly one of `courseId` and `moduleId`;
+ * the check constraint enforces it). The bytes live in the object store under `storageKey`, never in the database. */
 export const materialUpload = pgTable(
   "material_upload",
   {
     id: text("id").primaryKey(),
     userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
-    courseId: text("course_id").notNull().references(() => course.id, { onDelete: "cascade" }),
+    courseId: text("course_id").references(() => course.id, { onDelete: "cascade" }),
+    moduleId: text("module_id").references(() => module.id, { onDelete: "cascade" }),
+    /** What the student says it is. Existing T-005 uploads were study materials, so they are `notes`. */
+    kind: materialKindEnum("kind").notNull().default("notes"),
     /** Display name only (control characters stripped, length capped); never used as a path. */
     fileName: text("file_name").notNull(),
     /** Sniffed from the bytes, not taken from the client: one of the allowlisted mime types. */
@@ -545,7 +627,11 @@ export const materialUpload = pgTable(
     createdAt: createdAt(),
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },
-  (t) => [index("material_upload_user_course_idx").on(t.userId, t.courseId, t.createdAt)],
+  (t) => [
+    index("material_upload_user_course_idx").on(t.userId, t.courseId, t.createdAt),
+    index("material_upload_user_module_idx").on(t.userId, t.moduleId, t.createdAt),
+    check("material_upload_one_owner", sql`num_nonnulls(${t.courseId}, ${t.moduleId}) = 1`),
+  ],
 );
 
 /**
@@ -563,14 +649,15 @@ export const materialUploadLog = pgTable(
   (t) => [index("material_upload_log_user_idx").on(t.userId, t.createdAt)],
 );
 
-/** A passage of extracted text. `userId` and `courseId` are repeated here so every search can be scoped to the owner without a join. */
+/** A passage of extracted text. `userId` and the owner (`courseId` or `moduleId`, exactly one) are repeated here so every search can be scoped without a join. */
 export const materialChunk = pgTable(
   "material_chunk",
   {
     id: text("id").primaryKey(),
     uploadId: text("upload_id").notNull().references(() => materialUpload.id, { onDelete: "cascade" }),
     userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
-    courseId: text("course_id").notNull().references(() => course.id, { onDelete: "cascade" }),
+    courseId: text("course_id").references(() => course.id, { onDelete: "cascade" }),
+    moduleId: text("module_id").references(() => module.id, { onDelete: "cascade" }),
     position: integer("position").notNull(),
     text: text("text").notNull(),
     search: tsvector("search").generatedAlwaysAs(sql`to_tsvector('english', "text")`),
@@ -578,6 +665,8 @@ export const materialChunk = pgTable(
   (t) => [
     index("material_chunk_upload_idx").on(t.uploadId, t.position),
     index("material_chunk_owner_idx").on(t.userId, t.courseId),
+    index("material_chunk_module_idx").on(t.userId, t.moduleId),
+    check("material_chunk_one_owner", sql`num_nonnulls(${t.courseId}, ${t.moduleId}) = 1`),
     index("material_chunk_search_idx").using("gin", t.search),
   ],
 );
@@ -591,4 +680,47 @@ export const materialChunkConcept = pgTable(
     userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
   },
   (t) => [primaryKey({ columns: [t.chunkId, t.conceptId] }), index("material_chunk_concept_concept_idx").on(t.userId, t.conceptId)],
+);
+
+// ---------- university modules (E-002) ----------
+export const moduleSemesterEnum = pgEnum("module_semester", ["first", "second"]);
+export const moduleKindEnum = pgEnum("module_kind", ["compulsory", "elective"]);
+
+/**
+ * A university course (for example UNILAG LAG-CSC103): a container bigger than one topic. Keyed by institution and
+ * code, because the same code at another university is a different course. `units` and `kind` are null until
+ * confirmed. `topics` is the course outline as written; `domain` is a hint such as `math` or `programming`.
+ */
+export const module = pgTable(
+  "module",
+  {
+    id: text("id").primaryKey(),
+    institution: text("institution").notNull(),
+    programme: text("programme").notNull(),
+    level: integer("level").notNull(),
+    semester: moduleSemesterEnum("semester").notNull(),
+    code: text("code").notNull(),
+    title: text("title").notNull(),
+    units: integer("units"),
+    kind: moduleKindEnum("kind"),
+    topics: jsonb("topics").$type<string[]>().notNull(),
+    domain: text("domain").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [
+    uniqueIndex("module_institution_code_uq").on(t.institution, t.code),
+    index("module_listing_idx").on(t.institution, t.level, t.semester),
+  ],
+);
+
+/** A student's semester: the modules they are taking. One row per student and module. */
+export const moduleEnrolment = pgTable(
+  "module_enrolment",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    moduleId: text("module_id").notNull().references(() => module.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("module_enrolment_user_module_uq").on(t.userId, t.moduleId)],
 );

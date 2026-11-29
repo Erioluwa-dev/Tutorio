@@ -1,11 +1,13 @@
 import type { FeedbackNextStep, FeedbackView } from "@tutorio/learning";
 import { continueAction } from "@/app/actions";
+import { AiNotice } from "../../../_components/ai-notice";
 import { ReadAloudButton } from "../../../_components/read-aloud-button";
 import { RichText } from "../../../_components/rich-text";
 import { StepButton } from "../../../_components/step-button";
 import { HINT_LABELS } from "./hint-text";
 import { ReportQuestion } from "./report-question";
 import { ViewFrame } from "./view-frame";
+import { WorkingSteps, workingOf } from "./working-steps";
 
 const OUTCOME = {
   correct: { label: "Correct", symbol: "✓" },
@@ -38,9 +40,13 @@ function StrengthChange({ change, conceptName }: { change: FeedbackView["strengt
   );
 }
 
-/** Inline feedback straight after an answer: what was right, what went wrong, why, one correction. No answer dumps. */
+/**
+ * Inline feedback straight after an answer: what was right, what went wrong, why, one correction. No answer dumps.
+ * The card is tinted by outcome, and the outcome is always in words and a symbol too.
+ */
 export function Feedback({ view }: { view: FeedbackView }) {
   const outcome = OUTCOME[view.outcome];
+  const working = workingOf(view);
   const items: { heading: string; text: string | null }[] = [
     { heading: "What you got right", text: view.whatWasRight },
     { heading: "What went wrong", text: view.whatWasWrong },
@@ -50,18 +56,7 @@ export function Feedback({ view }: { view: FeedbackView }) {
   return (
     <ViewFrame view={view}>
       <h2 className="sr-only">Feedback</h2>
-      <p className="chips">
-        <span className={`verdict ${view.outcome}`}>
-          <span aria-hidden="true">{outcome.symbol}</span> {outcome.label}
-        </span>
-        {view.misconception !== null && (
-          <span className="mixup-chip">
-            <span aria-hidden="true">⚠</span> Mix-up spotted
-          </span>
-        )}
-      </p>
-      <StrengthChange change={view.strengthChange} conceptName={view.conceptName} />
-      <div className="question-box">
+      <div className="question-box feedback-recap">
         <RichText text={view.question.prompt} />
         {view.yourAnswer !== null && (
           <div className="answer-echo">
@@ -74,26 +69,48 @@ export function Feedback({ view }: { view: FeedbackView }) {
             : `Hints used: up to level ${String(view.hintLevelUsed)} (${HINT_LABELS[view.hintLevelUsed] ?? "hint"}).`}
         </p>
       </div>
-      <ReadAloudButton texts={[outcome.label, ...items.map((i) => i.text), view.misconception?.description]} />
-      {items.map(
-        (item) =>
-          item.text !== null && (
-            <section key={item.heading}>
-              <h3>{item.heading}</h3>
-              <RichText text={item.text} />
-            </section>
-          ),
-      )}
-      {view.misconception !== null && (
-        <section>
-          <h3>A common mix-up</h3>
-          <p>{view.misconception.description}</p>
-        </section>
-      )}
-      <div className="actions action-bar">
-        <StepButton action={continueAction.bind(null, view.sessionId)} label={NEXT[view.nextStep]} pendingLabel="Loading..." />
+      {working !== null && <WorkingSteps steps={working} />}
+      <section className={`feedback-card outcome-${view.outcome}`} aria-labelledby="feedback-outcome">
+        <div className="feedback-card-head">
+          <p className="chips" id="feedback-outcome">
+            <span className={`verdict ${view.outcome}`}>
+              <span aria-hidden="true">{outcome.symbol}</span> {outcome.label}
+            </span>
+            {view.misconception !== null && (
+              <span className="mixup-chip">
+                <span aria-hidden="true">⚠</span> Mix-up spotted
+              </span>
+            )}
+          </p>
+          <ReadAloudButton icon label="Read the feedback aloud" texts={[outcome.label, ...items.map((i) => i.text), view.misconception?.description]} />
+        </div>
+        <StrengthChange change={view.strengthChange} conceptName={view.conceptName} />
+        {items.map(
+          (item) =>
+            item.text !== null && (
+              <section key={item.heading}>
+                <h3>{item.heading}</h3>
+                <RichText text={item.text} />
+              </section>
+            ),
+        )}
+        {view.misconception !== null && (
+          <section>
+            <h3>A common mix-up</h3>
+            <p>{view.misconception.description}</p>
+          </section>
+        )}
+      </section>
+      <AiNotice
+        variant={view.gradedByAi ? "grade" : "general"}
+        report={{ kind: "feedback", sessionId: view.sessionId, conceptId: view.conceptId }}
+      />
+      <div className="report-row">
+        <ReportQuestion sessionId={view.sessionId} questionId={view.question.id} />
       </div>
-      <ReportQuestion sessionId={view.sessionId} questionId={view.question.id} />
+      <div className="actions action-bar">
+        <StepButton className="btn btn-primary" action={continueAction.bind(null, view.sessionId)} label={NEXT[view.nextStep]} pendingLabel="Loading..." />
+      </div>
     </ViewFrame>
   );
 }

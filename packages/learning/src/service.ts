@@ -10,6 +10,8 @@ import {
   firstInvalidStep,
   gradeAnswer,
   gradeWorking,
+  keyCountsForMastery,
+  AI_NOTICE_VARIANTS,
   invalidStepNote,
   planReview,
   explainNextAction,
@@ -19,6 +21,7 @@ import {
   transition,
   type Curriculum,
   type MasteryAttempt,
+  type NextAction,
   type NextActionKind,
   type Question,
   type SessionEvent,
@@ -29,18 +32,26 @@ import {
   createCourse,
   createSession as insertSession,
   getCourse,
+  getExtractedGradingQuestion,
+  getLegacyGradingKey,
   getMasteryRecord,
   getSession,
   getStudyNote as loadStudyNote,
+  isExtractedQuestionSource,
   listCourses,
   listMasteryAttempts,
   listMasteryEvents,
+  lockMasteryRecordsTx,
   recordChatMisconceptionSignal,
   listMasteryRecords,
   listRecommendations,
   listSessions,
   listStudentMisconceptions,
   listUserAttempts,
+  listVisibleExtraQuestions,
+  moduleOfCourse,
+  getModuleLanguageChoice,
+  listModuleLanguages,
   recordAttempt,
   recordErrorDiagnosis,
   recordHintEvent,
@@ -67,14 +78,17 @@ import {
   type FreeTextGrade,
 } from "./content";
 import { curriculumLoader, fail, ok, type Env, type ProseSink, type Scope } from "./env";
-import { cleared, emptyExt, readExt, withExt, withoutClaim, type Ext } from "./ext";
+import { activeExternalPrerequisite, cleared, emptyExt, readExt, withExt, withoutClaim, type Ext } from "./ext";
 import {
   applyFor,
   computeFor,
+  findWeakExternalPrerequisite,
   masteryMap,
   pickQuestion,
   recommend,
   recommendAvoidingExhausted,
+  recommendWithModuleLinks,
+  studyPrioritiesForCourse,
   reviewableConcepts,
   routeFor,
   seenQuestions,
@@ -102,7 +116,7 @@ import { courseForTopic, DEFAULT_GENERATION_LIMITS, topUpConcept, type Generatio
 import { buildNote, currentHash, refreshNoteEvidence } from "./notes/service";
 import { noteMarkdown } from "./notes/markdown";
 import { conceptMasteryView, courseDetailView, sessionSummaryView } from "./insight";
-import { fileQuestionReport } from "./reports";
+import { fileContentReport, fileQuestionReport } from "./reports";
 
 const DEFAULT_MAX_LLM_CALLS = 60;
 const MAX_RESPONSE_CHARS = 4000;
@@ -111,7 +125,7 @@ const MAX_HINT_LEVEL = 5;
 const RECENT_ACTIVITY = 10;
 
 class ConflictSignal extends Error {
-  constructor(readonly reason: "stale" | "not_found") {
+  constructor(readonly reason: "stale" | "not_found" | "key_changed") {
     super(reason);
   }
 }
@@ -123,6 +137,7 @@ interface Ctx {
   curriculum: Curriculum;
   /** Retired template ids, fetched once per session load; their questions are never served. */
   retiredTemplateIds: ReadonlySet<string>;
+  selectionLanguage: "python" | "c" | undefined;
 }
 
 /** The state/ext to persist, plus the concepts whose "taught" flag must be applied in the same transaction. */
@@ -130,6 +145,12 @@ interface Step {
   state: SessionState;
   ext: Ext;
   taught?: string;
+}
+
+function prerequisiteOfferRecommendation(s: Step): NextAction | null {
+  if (activeExternalPrerequisite(s.state, s.ext) === null) return null;
+  // Today resumes the local session where the student can choose either direction.
+  return { action: "prerequisite_check", concept_id: s.state.concept_id, reason: "Choose how to continue with your course prerequisite." };
 }
 
 function step(state: SessionState, event: SessionEvent): SessionState {
@@ -147,6 +168,15 @@ const DONT_KNOW_GRADE: FreeTextGrade & { gradedBy: "deterministic" } = {
   reasoningQuality: null,
   right: null,
   wrong: "You said you don't know this yet.",
+  misconceptionId: null,
+  gradedBy: "deterministic",
+};
+
+const WITHHELD_KEY_GRADE: typeof DONT_KNOW_GRADE = {
+  outcome: "insufficient_evidence",
+  reasoningQuality: null,
+  right: null,
+  wrong: null,
   misconceptionId: null,
   gradedBy: "deterministic",
 };
@@ -208,9 +238,23 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     if (stored === null) return fail("not_found", "session not found");
     const course = await getCourse(db, userId, stored.courseId);
     if (course === null) return fail("not_found", "course not found");
-    const curriculum = await env.curriculum(course.curriculumSlug);
-    if (curriculum === null) return fail("curriculum_not_found", "curriculum not found");
-    return ok({ userId, stored, ext: readExt(stored.state), curriculum, retiredTemplateIds: new Set(await listExcludedIds(db)) });
+    const shared = await env.curriculum(course.curriculumSlug);
+    if (shared === null) return fail("curriculum_not_found", "curriculum not found");
+    // This student's copy: the shared curriculum plus visible past-paper items whose key counts
+    // (E-006, D-14). Merged per request, never into the shared cache, so other students' private items never appear.
+    const curriculum = await withVisiblePastQuestions(userId, shared);
+    const mod = await moduleOfCourse(db, userId, stored.courseId);
+    const languages = mod === null ? [] : (await listModuleLanguages(db, mod.id)).filter((language): language is "python" | "c" => language === "python" || language === "c");
+    const choice = mod === null ? null : await getModuleLanguageChoice(db, userId, mod.id);
+    const selectionLanguage = languages.length > 1 && (choice === "python" || choice === "c") && languages.includes(choice) ? choice : undefined;
+    return ok({ userId, stored, ext: readExt(stored.state), curriculum, retiredTemplateIds: new Set(await listExcludedIds(db)), selectionLanguage });
+  }
+
+  async function withVisiblePastQuestions(userId: string, shared: Curriculum): Promise<Curriculum> {
+    const extras = await listVisibleExtraQuestions(db, userId, shared.id, { countingOnly: true, includeAssignments: false });
+    if (extras.length === 0) return shared;
+    const ids = new Set(shared.questions.map((q) => q.id));
+    return { ...shared, questions: [...shared.questions, ...extras.filter((q) => !ids.has(q.id))] };
   }
 
   /** Runs `produce` and the version-checked state write in one transaction; a stale version rolls everything back. */
@@ -230,6 +274,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
       return ok(value);
     } catch (e) {
       if (e instanceof ConflictSignal) {
+        if (e.reason === "key_changed") return fail("conflict", "The answer key changed. Reload and try again.");
         return e.reason === "stale"
           ? fail("conflict", "this session changed in another tab or request; reload and try again")
           : fail("not_found", "session not found");
@@ -249,6 +294,12 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
   async function commitStep(ctx: Ctx, scope: Scope, s: Step): Promise<Result<SessionView>> {
     const committed = await commit(ctx, scope, async (tx) => {
       if (s.taught !== undefined) await applyFor(env, tx, ctx.userId, s.taught, true);
+      const offer = prerequisiteOfferRecommendation(s);
+      if (offer !== null && ctx.ext.prerequisite?.moduleId === undefined) {
+        await storeRecommendation(tx, ctx.userId, ctx.stored.id, offer);
+      } else if (s.ext.prerequisite?.moduleId === undefined && ctx.ext.prerequisite?.moduleId !== undefined) {
+        await storeRecommendation(tx, ctx.userId, ctx.stored.id, recommend(ctx.curriculum, s.state.concept_id, await masteryMap(tx, ctx.userId)));
+      }
       return { state: s.state, ext: s.ext, value: undefined };
     });
     if (!committed.ok) return committed;
@@ -278,8 +329,9 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
   async function exhaustedStep(ctx: Ctx, state: SessionState, conceptId: string): Promise<Step> {
     const mastery = await masteryMap(db, ctx.userId);
     const seen = await seenQuestions(db, ctx.userId);
-    const due = await reviewableConcepts(db, ctx.userId, env.now(), ctx.curriculum, seen, ctx.retiredTemplateIds);
-    const rec = recommendAvoidingExhausted(ctx.curriculum, ctx.stored.targetConceptId, mastery, seen, due, ctx.retiredTemplateIds);
+    const due = await reviewableConcepts(db, ctx.userId, env.now(), ctx.curriculum, seen, ctx.retiredTemplateIds, ctx.selectionLanguage);
+    const priorities = await studyPrioritiesForCourse(db, ctx.userId, ctx.stored.courseId, mastery);
+    const rec = recommendAvoidingExhausted(ctx.curriculum, ctx.stored.targetConceptId, mastery, seen, due, ctx.retiredTemplateIds, priorities, ctx.selectionLanguage);
     const events = await listMasteryEvents(db, ctx.userId, conceptId);
     const last = events.at(-1);
     return {
@@ -321,11 +373,13 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
   ): Promise<Question | null> {
     // Aim each question at the level this learner is likely, but not certain, to get right.
     const target = targetDifficulty(estimateLearner(await listMasteryAttempts(db, scope.userId, conceptId), env.now().toISOString()));
-    const q = pickQuestion(ctx.curriculum, conceptId, purpose, seen, ctx.retiredTemplateIds, target);
+    const q = pickQuestion(ctx.curriculum, conceptId, purpose, seen, ctx.retiredTemplateIds, target, ctx.selectionLanguage);
     if (q !== null || ctx.curriculum.status !== "generated") return q;
-    if ((await topUpConcept(env, scope, ctx.curriculum, conceptId)) === 0) return null;
+    if ((await topUpConcept(env, scope, ctx.curriculum, conceptId, ctx.selectionLanguage)) === 0) return null;
     const fresh = await env.curriculum(ctx.curriculum.slug);
-    return fresh === null ? null : pickQuestion(fresh, conceptId, purpose, seen, ctx.retiredTemplateIds, target);
+    if (fresh === null) return null;
+    const learnerCurriculum = await withVisiblePastQuestions(scope.userId, fresh);
+    return pickQuestion(learnerCurriculum, conceptId, purpose, seen, ctx.retiredTemplateIds, target, ctx.selectionLanguage);
   }
 
   /**
@@ -357,8 +411,9 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     const conceptId = state.concept_id;
     const events = await listMasteryEvents(db, ctx.userId, conceptId);
     const last = events.at(-1);
-    const due = await reviewableConcepts(db, ctx.userId, env.now(), ctx.curriculum, await seenQuestions(db, ctx.userId), ctx.retiredTemplateIds);
-    const rec = recommend(ctx.curriculum, ctx.stored.targetConceptId, mastery, due);
+    const due = await reviewableConcepts(db, ctx.userId, env.now(), ctx.curriculum, await seenQuestions(db, ctx.userId), ctx.retiredTemplateIds, ctx.selectionLanguage);
+    const priorities = await studyPrioritiesForCourse(db, ctx.userId, ctx.stored.courseId, mastery);
+    const rec = recommend(ctx.curriculum, ctx.stored.targetConceptId, mastery, due, priorities);
     return {
       state,
       ext: {
@@ -390,15 +445,27 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
       mastery[id] = (await computeFor(db, ctx.userId, id, false, extra)).result.state;
     }
     const target = ctx.stored.targetConceptId;
-    const route = routeFor(recommend(ctx.curriculum, target, mastery), mastery);
     const toTeaching = step(ctx.stored.state, { type: "diagnostic_complete" });
-    const base: Ext = { ...ctx.ext, diagnostic: null };
-    const baseCtx: Ctx = { ...ctx, ext: base };
-    if (route.kind === "teach") return teachingStep(baseCtx, scope, toTeaching, route.conceptId);
+    const rec = await recommendWithModuleLinks(db, ctx.userId, ctx.stored.courseId, ctx.curriculum, target, mastery);
+    return startConceptStep(ctx, scope, toTeaching, rec, mastery, { pending: preview?.question });
+  }
+
+  /** Saves the local concept position before offering an external prerequisite or starting its lesson. */
+  async function startConceptStep(
+    ctx: Ctx, scope: Scope, state: SessionState, rec: NextAction, mastery: MasteryMap,
+    options: { defer?: boolean; pending?: Question | undefined },
+  ): Promise<Step> {
+    const route = routeFor(rec, mastery);
+    const base = cleared(ctx.ext);
+    if (route.kind === "external") {
+      return { state, ext: { ...base, prerequisite: { conceptId: route.conceptId, moduleId: route.moduleId, reason: rec.reason } } };
+    }
+    const baseCtx = { ...ctx, ext: base };
+    if (route.kind === "teach") return teachingStep(baseCtx, scope, state, route.conceptId, options.defer);
     // Practice (or "already done"): the student has shown enough, so skip the lesson.
-    const conceptId = route.kind === "practice" ? route.conceptId : target;
-    const practicing = step({ ...toTeaching, concept_id: conceptId }, { type: "teaching_done" });
-    return questionStep(baseCtx, scope, practicing, "practice", base, preview?.question);
+    const conceptId = route.kind === "practice" ? route.conceptId : state.concept_id;
+    const practicing = step({ ...state, concept_id: conceptId }, { type: "teaching_done" });
+    return questionStep(baseCtx, scope, practicing, "practice", base, options.pending);
   }
 
   // ---------- commands ----------
@@ -451,6 +518,13 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
   ): Promise<Result<string>> {
     const course = await getCourse(db, userId, input.courseId);
     if (course === null) return fail("not_found", "course not found");
+    const moduleRow = await moduleOfCourse(db, userId, input.courseId);
+    const offeredLanguages = moduleRow === null ? [] : (await listModuleLanguages(db, moduleRow.id)).filter((language): language is "python" | "c" => language === "python" || language === "c");
+    const savedLanguage = moduleRow === null ? null : await getModuleLanguageChoice(db, userId, moduleRow.id);
+    if (offeredLanguages.length > 1 && (savedLanguage !== "python" && savedLanguage !== "c" || !offeredLanguages.includes(savedLanguage))) {
+      return fail("invalid_input", "Choose your programming language before starting this course.");
+    }
+    const selectionLanguage = offeredLanguages.length > 1 && (savedLanguage === "python" || savedLanguage === "c") ? savedLanguage : undefined;
     const curriculum = await env.curriculum(course.curriculumSlug);
     if (curriculum === null) return fail("curriculum_not_found", "curriculum not found");
     const mastery = await masteryMap(db, userId);
@@ -460,7 +534,8 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     const seen = await seenQuestions(db, userId);
     const order = [target, ...(conceptOf(curriculum, target)?.prerequisite_concept_ids ?? [])];
     const retired = await listExcludedIds(db);
-    const items = selectDiagnostic({ curriculum, conceptId: target, seenQuestionIds: seen.ids, excludedTemplateIds: retired })
+    const learnerCurriculum = await withVisiblePastQuestions(userId, curriculum);
+    const items = selectDiagnostic({ curriculum: learnerCurriculum, conceptId: target, seenQuestionIds: seen.ids, excludedTemplateIds: retired, language: selectionLanguage })
       .filter((q) => q.answer_type !== "free_text")
       .map((q) => ({ questionId: q.id, conceptId: order.find((id) => q.concept_ids.includes(id)) ?? target }));
 
@@ -488,6 +563,13 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
   async function startReview(userId: string, input: { courseId: string }): Promise<Result<string>> {
     const course = await getCourse(db, userId, input.courseId);
     if (course === null) return fail("not_found", "course not found");
+    const moduleRow = await moduleOfCourse(db, userId, input.courseId);
+    const offeredLanguages = moduleRow === null ? [] : (await listModuleLanguages(db, moduleRow.id)).filter((language): language is "python" | "c" => language === "python" || language === "c");
+    const savedLanguage = moduleRow === null ? null : await getModuleLanguageChoice(db, userId, moduleRow.id);
+    if (offeredLanguages.length > 1 && (savedLanguage !== "python" && savedLanguage !== "c" || !offeredLanguages.includes(savedLanguage))) {
+      return fail("invalid_input", "Choose your programming language before starting this course.");
+    }
+    const language = offeredLanguages.length > 1 && (savedLanguage === "python" || savedLanguage === "c") ? savedLanguage : undefined;
     const curriculum = await env.curriculum(course.curriculumSlug);
     if (curriculum === null) return fail("curriculum_not_found", "curriculum not found");
     const open = (await listSessions(db, userId)).find(
@@ -497,10 +579,11 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
 
     const seen = await seenQuestions(db, userId);
     const retired = new Set(await listExcludedIds(db));
-    const due = await reviewableConcepts(db, userId, env.now(), curriculum, seen, retired);
-    const queue = planReview({ curriculum, due, seenQuestionIds: seen.ids, seenVariantGroups: seen.groups, excludedTemplateIds: [...retired] });
+    const due = await reviewableConcepts(db, userId, env.now(), curriculum, seen, retired, language);
+    const reviewCurriculum = language === undefined ? curriculum : { ...curriculum, questions: curriculum.questions.filter((q) => q.language_tag === undefined || q.language_tag === "neutral" || q.language_tag === language) };
+    const queue = planReview({ curriculum: reviewCurriculum, due, seenQuestionIds: seen.ids, seenVariantGroups: seen.groups, excludedTemplateIds: [...retired] });
     const first = queue[0];
-    const question = first === undefined ? null : pickReviewQuestion(curriculum, first, seen, retired);
+    const question = first === undefined ? null : pickReviewQuestion(curriculum, first, seen, retired, language);
     if (first === undefined || question === null) return fail("review_unavailable", "nothing is due for review right now");
 
     const started = step(newSessionState(first, "review"), { type: "start_review" });
@@ -569,13 +652,44 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
       return fail("wrong_question", "that is not the current question");
     }
     const dontKnow = input.dontKnow === true;
-    const response = dontKnow ? DONT_KNOW_RESPONSE : input.response;
     if (!dontKnow && (input.response.trim() === "" || input.response.length > MAX_RESPONSE_CHARS)) {
       return fail("invalid_input", "response must be between 1 and 4000 characters");
     }
-    const q = ctx.curriculum.questions.find((x) => x.id === currentId);
-    if (q === undefined) return fail("not_found", "question not found");
+    const cached = ctx.curriculum.questions.find((x) => x.id === currentId);
+    const extracted = cached === undefined || isExtractedQuestionSource(cached.source);
+    const liveItem = extracted ? await getExtractedGradingQuestion(db, userId, currentId, { curriculumId: ctx.curriculum.id }) : null;
+    const liveKey = extracted ? null : await getLegacyGradingKey(db, ctx.curriculum.id, currentId);
+    let q: Question;
+    let keyWithheld: boolean;
+    if (extracted) {
+      if (liveItem === null) return fail("not_found", "question not found");
+      q = liveItem.question;
+      if (liveItem.needsDiagram || liveItem.needsTag || q.concept_ids.length === 0 ||
+        (diagItem !== undefined && !q.concept_ids.includes(diagItem.conceptId))) {
+        return fail("wrong_question", "This question is no longer available in this session.");
+      }
+      keyWithheld = q.key_status !== "verified" || !keyCountsForMastery(q.key_status, q.key_class ?? null);
+    } else {
+      if (liveKey === null) return fail("not_found", "question not found");
+      if (liveKey.retiredId !== null || liveKey.templateStatus === "retired" || ctx.retiredTemplateIds.has(currentId) ||
+        (cached.template_id !== undefined && ctx.retiredTemplateIds.has(cached.template_id))) {
+        return fail("wrong_question", "This question has been retired.");
+      }
+      const { expected_answer: _answer, rubric: _rubric, key_status: _status, ...cachedContent } = cached;
+      q = {
+        ...cachedContent,
+        ...(liveKey.expectedAnswer !== null && { expected_answer: liveKey.expectedAnswer }),
+        ...(liveKey.rubric !== null && { rubric: liveKey.rubric }),
+        ...(liveKey.status !== null && { key_status: liveKey.status }),
+      };
+      keyWithheld = liveKey.status !== null && liveKey.status !== "verified";
+      if (q.expected_answer !== cached.expected_answer || JSON.stringify(q.rubric) !== JSON.stringify(cached.rubric) || q.key_status !== cached.key_status) {
+        env.forgetCurriculum(ctx.curriculum.slug);
+      }
+    }
 
+    const preservesTable = q.answer_type === "exact_value" && q.language === "sql";
+    const response = dontKnow ? DONT_KNOW_RESPONSE : preservesTable ? input.response : input.response.trim();
     const conceptId =
       diagItem?.conceptId ?? (q.concept_ids.includes(state.concept_id) ? state.concept_id : (q.concept_ids[0] ?? state.concept_id));
     const concept = conceptOf(ctx.curriculum, conceptId);
@@ -584,13 +698,14 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     const scope = scopeFor(ctx);
     // The final answer and the working are checked independently (two sandbox runs side by side); working only adds notes.
     const wantsWorking = !dontKnow && input.working !== undefined && acceptsWorking(q);
-    const [graded, working] = dontKnow
-      ? [DONT_KNOW_GRADE, null]
+    const [graded, working] = keyWithheld
+      ? [WITHHELD_KEY_GRADE, null]
+      : dontKnow ? [DONT_KNOW_GRADE, null]
       : await Promise.all([grade(scope, q, response), wantsWorking ? gradeWorking(q, response, input.working ?? "", env.mathChecker) : Promise.resolve(null)]);
     const outcome = graded.outcome;
     const badStep = firstInvalidStep(working);
     const hintLevel = status === "DIAGNOSTIC" ? 0 : maxHint(ctx.ext);
-    const diagnosis: Diagnosis | null = dontKnow
+    const diagnosis: Diagnosis | null = keyWithheld ? null : dontKnow
       ? dontKnowDiagnosis(q, concept)
       : "wrongForm" in graded
         ? wrongFormDiagnosis()
@@ -615,6 +730,14 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
       : null;
 
     const committed = await commit(ctx, scope, async (tx) => {
+      if (liveKey !== null) {
+        const current = await getLegacyGradingKey(tx, ctx.curriculum.id, currentId, true);
+        if (JSON.stringify(current) !== JSON.stringify(liveKey)) throw new ConflictSignal("key_changed");
+      }
+      if (liveItem !== null) {
+        const current = await getExtractedGradingQuestion(tx, userId, currentId, { lock: true, curriculumId: ctx.curriculum.id });
+        if (JSON.stringify(current) !== JSON.stringify(liveItem)) throw new ConflictSignal("key_changed");
+      }
       const attempt = await recordAttempt(tx, userId, {
         sessionId,
         questionId: q.id,
@@ -651,10 +774,16 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
             value: undefined,
           };
         }
-        for (const id of new Set((diag?.items ?? []).map((i) => i.conceptId))) {
+        const diagnosticConcepts = [...new Set([
+          ...(diag?.items ?? []).map((i) => i.conceptId),
+          ...(next.taught === undefined ? [] : [next.taught]),
+        ])].sort();
+        await lockMasteryRecordsTx(tx, userId, diagnosticConcepts);
+        for (const id of diagnosticConcepts.filter((id) => (diag?.items ?? []).some((i) => i.conceptId === id))) {
           await applyFor(env, tx, userId, id, false);
         }
-        await storeRecommendation(tx, userId, sessionId, recommend(ctx.curriculum, ctx.stored.targetConceptId, await masteryMap(tx, userId)));
+        const rec = prerequisiteOfferRecommendation(next) ?? recommend(ctx.curriculum, ctx.stored.targetConceptId, await masteryMap(tx, userId));
+        await storeRecommendation(tx, userId, sessionId, rec);
         if (next.taught !== undefined) await applyFor(env, tx, userId, next.taught, true);
         return { state: next.state, ext: next.ext, value: undefined };
       }
@@ -663,7 +792,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
         const eq = ctx.ext.question;
         return {
           state,
-          ext: { ...ctx.ext, question: eq === null ? null : { ...eq, ungradedNotice: UNGRADED_NOTICE } },
+          ext: { ...ctx.ext, question: eq === null ? null : { ...eq, ungradedNotice: keyWithheld ? AI_NOTICE_VARIANTS.unverified : UNGRADED_NOTICE } },
           value: undefined,
         };
       }
@@ -673,7 +802,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
       const stateBefore = reviewing ? ((await getMasteryRecord(tx, userId, conceptId))?.state ?? "UNKNOWN") : "UNKNOWN";
       const applied = await applyFor(env, tx, userId, conceptId, ctx.ext.taught.includes(conceptId));
       if (!reviewing) {
-        const due = await reviewableConcepts(tx, userId, env.now(), ctx.curriculum, await seenQuestions(tx, userId), ctx.retiredTemplateIds);
+        const due = await reviewableConcepts(tx, userId, env.now(), ctx.curriculum, await seenQuestions(tx, userId), ctx.retiredTemplateIds, ctx.selectionLanguage);
         await storeRecommendation(tx, userId, sessionId, recommend(ctx.curriculum, ctx.stored.targetConceptId, await masteryMap(tx, userId), due));
       }
       const plan = ctx.ext.review;
@@ -778,6 +907,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     if (!loaded.ok) return loaded;
     const ctx = loaded.value;
     const state = ctx.stored.state;
+    if (ctx.ext.prerequisite?.moduleId !== undefined) return fail("invalid_action", "the tutor is not available while choosing a course");
     if (!TUTOR_STATES.has(state.status)) return fail("invalid_action", `the tutor is not available while ${state.status}`);
     // A review answer only counts when it is independent, and the tutor is help on the same footing as a hint.
     if (state.mode === "review") return fail("invalid_action", "the tutor is not available during a review");
@@ -930,6 +1060,11 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     if (state.mode === "review") return continueReview(ctx, state, invalid);
     switch (state.status) {
       case "TEACHING":
+        if (ctx.ext.prerequisite?.moduleId !== undefined) {
+          const mastery = await masteryMap(db, ctx.userId);
+          const local = recommend(ctx.curriculum, state.concept_id, mastery);
+          return startConceptStep(ctx, scope, state, local, mastery, { defer });
+        }
         // An explanation still being generated must be finished (or fall back) before the student moves on.
         if (ctx.ext.teaching?.pending === true) return invalid;
         return questionStep(ctx, scope, step(state, { type: "teaching_done" }), "practice");
@@ -945,7 +1080,8 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
       case "FEEDBACK":
         return continueFromFeedback(ctx, scope, state, defer);
       case "PREREQUISITE_CHECK": {
-        const target = ctx.ext.prerequisite?.conceptId ?? state.concept_id;
+        const pre = ctx.ext.prerequisite;
+        const target = pre?.moduleId === undefined ? (pre?.conceptId ?? state.concept_id) : state.concept_id;
         const next = step(state, { type: "prerequisite_check_done", concept_id: target });
         return teachingStep(ctx, scope, next, target, defer);
       }
@@ -958,9 +1094,17 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
           { action: summary.nextAction.action, concept_id: summary.nextAction.conceptId, reason: summary.nextAction.reason },
           mastery,
         );
+        if (route.kind === "external") return invalid;
         const from: SessionState = state.status === "MASTERY_UPDATE" ? step(state, { type: "mastery_updated" }) : state;
         if (route.kind === "complete") {
           return { state: step(from, { type: "next_action_chosen", action: "complete" }), ext: cleared(ctx.ext) };
+        }
+        if (summary.nextAction.action === "advance") {
+          const next = await recommendWithModuleLinks(db, ctx.userId, ctx.stored.courseId, ctx.curriculum, route.conceptId, mastery);
+          if (next.module_id !== undefined) {
+            const parked = step(from, { type: "next_action_chosen", action: "teach", concept_id: route.conceptId });
+            return startConceptStep(ctx, scope, parked, next, mastery, { defer });
+          }
         }
         const chosen = step(from, { type: "next_action_chosen", action: route.kind, concept_id: route.conceptId });
         return route.kind === "teach" ? teachingStep(ctx, scope, chosen, route.conceptId, defer) : questionStep(ctx, scope, chosen, "practice");
@@ -982,7 +1126,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
         const eq = ctx.ext.question;
         if (eq === null || eq.ungradedNotice === null) return invalid;
         const seen = await seenQuestions(db, ctx.userId);
-        const next = pickReviewQuestion(ctx.curriculum, state.concept_id, { ids: [...seen.ids, eq.id], groups: seen.groups }, ctx.retiredTemplateIds);
+        const next = pickReviewQuestion(ctx.curriculum, state.concept_id, { ids: [...seen.ids, eq.id], groups: seen.groups }, ctx.retiredTemplateIds, ctx.selectionLanguage);
         const id = next?.id ?? eq.id;
         return { state, ext: { ...ctx.ext, question: { id, purpose: "practice", hints: next === null ? eq.hints : [], ungradedNotice: null } } };
       }
@@ -992,7 +1136,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
         // The next concept that still has something fresh to ask; ones whose bank ran dry meanwhile are skipped.
         for (let i = plan.index + 1; i < plan.queue.length; i++) {
           const conceptId = plan.queue[i];
-          const q = conceptId === undefined ? null : pickReviewQuestion(ctx.curriculum, conceptId, seen, ctx.retiredTemplateIds);
+          const q = conceptId === undefined ? null : pickReviewQuestion(ctx.curriculum, conceptId, seen, ctx.retiredTemplateIds, ctx.selectionLanguage);
           if (conceptId === undefined || q === null) continue;
           return {
             state: step(state, { type: "review_next", concept_id: conceptId }),
@@ -1035,10 +1179,10 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     const next = step(state, { type: "feedback_acknowledged" });
     if (next.status === "PREREQUISITE_CHECK") {
       const mastery = await masteryMap(db, ctx.userId);
-      const rec = recommend(ctx.curriculum, state.concept_id, mastery);
+      const rec = await recommendWithModuleLinks(db, ctx.userId, ctx.stored.courseId, ctx.curriculum, state.concept_id, mastery);
       const conceptId = rec.action === "prerequisite_check" ? rec.concept_id : state.concept_id;
       const reason = rec.action === "prerequisite_check" ? rec.reason : "No weaker prerequisite was found, so we will revisit this concept from the start.";
-      return { state: next, ext: { ...cleared(ctx.ext), prerequisite: { conceptId, reason } } };
+      return { state: next, ext: { ...cleared(ctx.ext), prerequisite: { conceptId, reason, moduleId: rec.module_id } } };
     }
     const concept = conceptOf(ctx.curriculum, state.concept_id);
     const q = fb === null ? undefined : ctx.curriculum.questions.find((x) => x.id === fb.questionId);
@@ -1079,13 +1223,13 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
   async function getStudyNoteView(userId: string, courseId: string, conceptId: string): Promise<Result<StudyNoteView | null>> {
     const ctx = await notesContext(userId, courseId, conceptId);
     if (!ctx.ok) return ctx;
-    const stored = await loadStudyNote(db, userId, conceptId);
+    const stored = await loadStudyNote(db, userId, conceptId, courseId);
     if (stored === null) return ok(null);
     const concept = conceptOf(ctx.value.curriculum, conceptId);
     if (concept === null) return fail("not_found", "concept not found");
-    const hash = await currentHash(env, userId, ctx.value.curriculum, concept);
-    const content = await refreshNoteEvidence(env, userId, ctx.value.curriculum, concept, stored.content);
-    return ok({ conceptName: concept.name, content, visual: stored.visual, outOfDate: stored.groundedHash !== hash, updatedAt: stored.updatedAt.toISOString() });
+    const hash = await currentHash(env, userId, ctx.value.curriculum, concept, courseId);
+    const refreshed = await refreshNoteEvidence(env, stored, concept, hash);
+    return ok({ id: stored.id, conceptName: concept.name, ...refreshed, visual: stored.visual, updatedAt: stored.updatedAt.toISOString() });
   }
 
   async function buildNoteView(userId: string, courseId: string, conceptId: string, force: boolean): Promise<Result<StudyNoteView>> {
@@ -1093,20 +1237,15 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     if (!ctx.ok) return ctx;
     const concept = conceptOf(ctx.value.curriculum, conceptId);
     if (concept === null) return fail("not_found", "concept not found");
-    const built = await buildNote(env, { userId, sessionId: null, budgetExceeded: false }, ctx.value.curriculum, concept, force);
+    const built = await buildNote(env, { userId, sessionId: null, budgetExceeded: false }, ctx.value.curriculum, concept, courseId, force);
     if (!built.ok) {
+      if (built.code === "generation_failed") return fail("generation_failed", "study note rebuild failed");
       return built.code === "notes_locked"
         ? fail("notes_locked", "study notes unlock once the concept is developing")
         : fail("notes_limit", "daily notes limit reached; try again tomorrow");
     }
-    const stored = await loadStudyNote(db, userId, conceptId);
-    return ok({
-      conceptName: concept.name,
-      content: built.note.content,
-      visual: built.note.visual,
-      outOfDate: built.note.outOfDate,
-      updatedAt: (stored?.updatedAt ?? env.now()).toISOString(),
-    });
+    const { id, content, visual, outOfDate, updatedAt } = built.note;
+    return ok({ id, conceptName: concept.name, content, visual, outOfDate, updatedAt });
   }
 
   async function exportStudyNote(
@@ -1264,7 +1403,27 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     }));
 
     const sessions = await listSessions(db, userId);
-    const latest = (await listRecommendations(db, userId))[0];
+    const resumableSessions: Dashboard["resumableSessions"] = [];
+    const expiredOffers = new Set<string>();
+    for (const s of sessions) {
+      if (s.state.status === "COMPLETED") continue;
+      const offer = activeExternalPrerequisite(s.state, readExt(s.state));
+      const current = offer !== null && (await findWeakExternalPrerequisite(db, s, offer, stateOf(offer.conceptId))) !== null;
+      if (offer !== null && !current) expiredOffers.add(s.id);
+      resumableSessions.push({
+        sessionId: s.id,
+        courseId: s.courseId,
+        courseTitle: courses.find((c) => c.course.id === s.courseId)?.curriculumTitle ?? "",
+        mode: s.state.mode === "review" ? "review" : "learning",
+        status: s.state.status,
+        conceptId: s.state.concept_id,
+        conceptName: nameOf(s.state.concept_id),
+        startedAt: s.startedAt.toISOString(),
+        ...(current && { externalPrerequisitePending: true }),
+      });
+    }
+    // A stale offer can still be continued from its session. Its old recommendation should not displace another lesson.
+    const latest = (await listRecommendations(db, userId)).find((rec) => rec.sessionId === null || !expiredOffers.has(rec.sessionId));
     const recommendedCourseId = sessions.find((s) => s.id === latest?.sessionId)?.courseId;
     const recommendedCourse = courses.find((c) => c.course.id === recommendedCourseId);
     const recommendedCurriculum = [...curricula.values()].find((cur) => cur.concepts.some((k) => k.id === latest?.conceptId));
@@ -1288,18 +1447,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
               sessionId: latest.sessionId,
               createdAt: latest.createdAt.toISOString(),
             },
-      resumableSessions: sessions
-        .filter((s) => s.state.status !== "COMPLETED")
-        .map((s) => ({
-          sessionId: s.id,
-          courseId: s.courseId,
-          courseTitle: courses.find((c) => c.course.id === s.courseId)?.curriculumTitle ?? "",
-          mode: s.state.mode === "review" ? ("review" as const) : ("learning" as const),
-          status: s.state.status,
-          conceptId: s.state.concept_id,
-          conceptName: nameOf(s.state.concept_id),
-          startedAt: s.startedAt.toISOString(),
-        })),
+      resumableSessions,
     };
   }
 
@@ -1322,6 +1470,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     getConceptMastery: (userId, courseId, conceptId) => conceptMasteryView(env, userId, courseId, conceptId),
     getSessionSummary: (userId, sessionId) => sessionSummaryView(env, userId, sessionId),
     reportQuestion: (userId, sessionId, input) => fileQuestionReport(env, userId, sessionId, input),
+    reportContent: (userId, input) => fileContentReport(env, userId, input),
     getStudyNote: getStudyNoteView,
     requestStudyNote: (userId, courseId, conceptId) => buildNoteView(userId, courseId, conceptId, false),
     regenerateStudyNote: (userId, courseId, conceptId) => buildNoteView(userId, courseId, conceptId, true),

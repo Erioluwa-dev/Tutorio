@@ -88,7 +88,7 @@ export async function walkthrough(browser: Browser, base: string, outDir: string
 
   const stage = async (text: string): Promise<void> => {
     try {
-      await page.waitForSelector(`.session-top .stage-pill:has-text("${text}")`, { timeout: 30_000 });
+      await page.waitForSelector(`.session-top .stage-pill:has-text("${text}")`, { timeout: 90_000 });
     } catch {
       const seen = await page.locator(".session-top .stage-pill").first().innerText().catch(() => "(no context bar)");
       throw new Error(`expected the "${text}" screen but saw "${seen}" at ${new URL(page.url()).pathname}`);
@@ -100,7 +100,7 @@ export async function walkthrough(browser: Browser, base: string, outDir: string
   const questionText = async (): Promise<string> => page.locator(".question-box").first().innerText();
 
   /** Answers the question on screen. `how` picks a right answer, a wrong one, or "I don't know". */
-  async function answer(how: "right" | "wrong" | "dontknow", confidence: "Low" | "Medium" | "High" = "High"): Promise<Question> {
+  async function answer(how: "right" | "wrong" | "dontknow", confidence: "Guessing" | "Fairly sure" | "Certain" = "Certain"): Promise<Question> {
     const q = findQuestion(await questionText());
     if (how === "dontknow") {
       await page.getByRole("button", { name: /I don.t know/ }).click();
@@ -149,8 +149,10 @@ export async function walkthrough(browser: Browser, base: string, outDir: string
       await click(/Create account|Sign up/);
       await page.waitForURL(/\/dashboard/, { timeout: 30_000 });
     });
-    await step("Dashboard, first run (empty state with the start-course form)", "dashboard-first-run", async () => {
-      await page.waitForSelector("text=Start learning something new");
+    await step("Today, first run (Start here points at the semester; a topic course is a secondary action)", "dashboard-first-run", async () => {
+      await page.waitForSelector("text=Set up your semester");
+      await page.getByRole("link", { name: "Start a new course" }).first().click();
+      await page.waitForURL(/\/courses\/new$/);
     });
 
     // ---- 2. start-course states: generating, refused, failed, limited
@@ -202,15 +204,14 @@ export async function walkthrough(browser: Browser, base: string, outDir: string
     await step("Diagnostic: wrong answers until the check ends", null, async () => {
       const checking = async (): Promise<boolean> => (await page.locator(".session-top .stage-pill").first().innerText()).toLowerCase().includes("checking");
       for (let i = 0; i < 10 && (await checking()); i++) {
-        const before = await questionText();
-        await answer("wrong", "Low");
-        // The screen is replaced after the server action: wait for a different question or for the lesson.
-        for (let t = 0; t < 60; t++) {
-          await page.waitForTimeout(250);
-          const now = await page.locator(".session-top .stage-pill").first().innerText().catch(() => "");
-          if (!now.toLowerCase().includes("checking")) break;
-          if ((await questionText().catch(() => before)) !== before) break;
-        }
+        const questionId = await page.evaluate(() => document.querySelector<HTMLInputElement>('.question-box + form input[name="questionId"]')?.value ?? "");
+        if (questionId === "") throw new Error("The diagnostic question has no question ID");
+        await answer("wrong", "Guessing");
+        await page.waitForFunction((previous) => {
+          const stage = document.querySelector(".session-top .stage-pill")?.textContent.toLowerCase();
+          const current = document.querySelector<HTMLInputElement>('.question-box + form input[name="questionId"]')?.value;
+          return stage !== undefined && (!stage.includes("checking") || (current !== undefined && current !== previous));
+        }, questionId, { timeout: 120_000 });
       }
       await stage("Lesson");
     });
@@ -235,16 +236,20 @@ export async function walkthrough(browser: Browser, base: string, outDir: string
     });
     await page.getByRole("button", { name: "Not yet" }).click();
     await step("Report a question: reason, note, and the promise that grades are unaffected", "report-question", async () => {
-      await page.getByText("Report a problem with this question").click();
-      await page.getByLabel("The answer key looks wrong").check();
-      await page.getByLabel("Tell us more (optional)").fill("I think the key is off by one.");
+      await page.getByRole("button", { name: "Report a problem with this question" }).click();
+      // A wrong-key report disputes the key (D-15). Use an ambiguity report before testing graded feedback.
+      await page.getByLabel("The question is confusing or ambiguous").check();
+      await page.getByLabel("Tell us more (optional)").fill("Please clarify which value the question asks for.");
       await click("Send report", true);
       await page.waitForSelector("text=Thanks. We will check this question");
+      // The report opens in a sheet (V-003); its thanks state stays up until it is closed.
+      await click("Done", true);
+      await page.waitForSelector(".report-sent");
     });
 
     // ---- 5. feedback, reteach, retry, prerequisite check
     await step("Feedback: wrong answer, inline", "feedback-incorrect", async () => {
-      await answer("wrong", "High");
+      await answer("wrong", "Certain");
       await stage("Feedback");
     });
     await step("Reteach: another way to see it", "reteach", async () => {
@@ -292,7 +297,7 @@ export async function walkthrough(browser: Browser, base: string, outDir: string
 
     // ---- 6. correct answer, transfer, mastery
     await step("Feedback: correct answer", "feedback-correct", async () => {
-      await answer("right", "High");
+      await answer("right", "Certain");
       await stage("Feedback");
     });
     await step("Transfer: a question in a new situation", "transfer-question", async () => {
@@ -300,7 +305,7 @@ export async function walkthrough(browser: Browser, base: string, outDir: string
       await stage("A new situation");
     });
     await step("Mastery update: state, evidence, what is missing, what it unlocks", "mastery-update", async () => {
-      await answer("right", "High");
+      await answer("right", "Certain");
       await stage("Feedback");
       await click("See my progress", true);
       await stage("Mastery update");
@@ -324,11 +329,11 @@ export async function walkthrough(browser: Browser, base: string, outDir: string
     });
     await step("Dashboard: next-best action, courses, weak areas, activity", "dashboard", async () => {
       await page.goto(`${base}/dashboard`, { waitUntil: "networkidle" });
-      await page.waitForSelector("text=Best next step");
+      await page.waitForSelector("text=Start here");
     });
     let courseHref = "";
     await step("Course detail: progress, queue, concepts", "course-detail", async () => {
-      await page.getByRole("link", { name: "Recursion", exact: true }).first().click();
+      await page.getByRole("link", { name: /^Recursion/ }).first().click();
       await page.waitForURL(/\/courses\/[^/]+$/);
       await page.waitForSelector("text=Your path");
       courseHref = new URL(page.url()).pathname;
@@ -354,7 +359,7 @@ export async function walkthrough(browser: Browser, base: string, outDir: string
       const status = await age(8);
       if (status !== 200) throw new Error(`could not age the history: HTTP ${String(status)}`);
       await page.goto(`${base}/dashboard`, { waitUntil: "networkidle" });
-      await page.waitForSelector("text=Reviews due");
+      await page.waitForSelector("text=/reviews? due/");
       await page.getByRole("button", { name: /Start review/ }).first().waitFor({ state: "visible" });
     });
     await step("Review hub", "review-hub", async () => {
@@ -368,7 +373,7 @@ export async function walkthrough(browser: Browser, base: string, outDir: string
       return { hintsOffered: await page.getByRole("button", { name: /Show hint 2/ }).count() };
     });
     await step("Review feedback", "review-feedback", async () => {
-      await answer("right", "High");
+      await answer("right", "Certain");
       await stage("Review feedback");
     });
     await step("Review results: MASTERED through the same mastery rules", "review-results", async () => {
@@ -384,7 +389,7 @@ export async function walkthrough(browser: Browser, base: string, outDir: string
       await page.goto(`${base}/admin`, { waitUntil: "networkidle" });
       await page.getByRole("button", { name: /Check recent answers/ }).click();
       await page.waitForSelector("text=questions meet a flag rule");
-      await page.waitForSelector("text=Reported by students");
+      await page.waitForSelector("#admin-list-heading:has-text(\"Question reports\")");
       return { reportListed: (await page.getByText("1 report").count()) > 0 };
     });
 

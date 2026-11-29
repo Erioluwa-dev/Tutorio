@@ -22,7 +22,7 @@ export interface Page {
   screenshot(opts: { path: string; fullPage?: boolean }): Promise<unknown>;
   waitForURL(url: string | RegExp, opts?: { timeout?: number }): Promise<void>;
   waitForSelector(selector: string, opts?: { timeout?: number; state?: "visible" | "attached" | "hidden" }): Promise<unknown>;
-  waitForTimeout(ms: number): Promise<void>;
+  waitForFunction<A>(predicate: (arg: A) => boolean, arg: A, opts?: { timeout?: number }): Promise<unknown>;
   waitForLoadState(state?: "load" | "domcontentloaded" | "networkidle", opts?: { timeout?: number }): Promise<void>;
   setViewportSize(size: { width: number; height: number }): Promise<void>;
   emulateMedia(opts: { media: "print" | "screen" | null }): Promise<void>;

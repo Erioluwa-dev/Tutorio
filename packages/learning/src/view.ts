@@ -22,10 +22,10 @@ import {
 } from "@tutorio/db";
 import { buildSessionContext } from "./context";
 import { conceptOf } from "./content";
-import { masteryMap } from "./progress";
+import { findWeakExternalPrerequisite, masteryMap } from "./progress";
 import type { Env } from "./env";
 import { looksLikeMaths } from "./maths-checker";
-import type { Ext } from "./ext";
+import { activeExternalPrerequisite, type Ext } from "./ext";
 import type { ContextInput } from "./context";
 import type { WorkedExample } from "./agents";
 import type {
@@ -60,6 +60,8 @@ export function toQuestionView(q: Question, hints: { level: number; text: string
     hints: hints.map((h) => ({ level: h.level, text: h.text })),
     maxHintLevel,
     acceptsWorking: acceptsWorking(q),
+    ...(q.answer_type === "code" && { codeLanguage: q.language ?? "python" }),
+    ...(q.answer_type === "exact_value" && q.language === "sql" && { sqlOutput: true }),
   };
 }
 
@@ -155,6 +157,24 @@ export async function buildView(env: Env, input: ViewInput): Promise<SessionView
   });
   const questionById = (id: string): Question | null => curriculum.questions.find((q) => q.id === id) ?? null;
 
+  const external = activeExternalPrerequisite(state, ext);
+  if (external !== null) {
+    const destinationMastery = (await getMasteryRecord(env.db, stored.userId, external.conceptId))?.state;
+    const destination = await findWeakExternalPrerequisite(env.db, stored, external, destinationMastery);
+    const frame = base(["continue", "pause"]);
+    return {
+      ...frame,
+      kind: "external_prerequisite",
+      destination,
+      context: {
+        ...frame.context,
+        stage: "Course prerequisite",
+        why: destination === null ? "Your place in this course is saved." : `${concept.name} builds on ${destination.conceptName}.`,
+        next: "Choose where to study next.",
+      },
+    };
+  }
+
   switch (state.status) {
     case "DIAGNOSTIC": {
       const item = diag?.items[diag.index];
@@ -220,6 +240,8 @@ export async function buildView(env: Env, input: ViewInput): Promise<SessionView
           misconception: mis === undefined ? null : { id: mis.id, description: mis.description },
           nextStep,
           strengthChange,
+          gradedByAi: attempt?.gradedBy === "llm",
+          working: attempt?.working?.steps ?? null,
         };
       }
       break;

@@ -1,4 +1,5 @@
 import { REVIEW_INTERVAL_DAYS, type MasteryAttempt, type MasteryState } from "./mastery";
+import { countsAsEvidence } from "./mastery";
 
 /** How a concept's recorded attempts add up, in the terms the mastery rules use. Only attempts that count are included. */
 export interface EvidenceSummary {
@@ -15,7 +16,7 @@ export interface EvidenceSummary {
   solutionViewed: boolean;
 }
 
-const counts = (a: MasteryAttempt): boolean => a.outcome !== "insufficient_evidence" && a.verification_tier !== "unverified";
+const counts = countsAsEvidence;
 const independent = (a: MasteryAttempt): boolean => a.max_hint_level <= 1;
 
 export function summarizeEvidence(attempts: readonly MasteryAttempt[]): EvidenceSummary {
