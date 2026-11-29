@@ -2,7 +2,7 @@
 
 For: the developer taking over the remaining build.
 Written: 25 November 2026.
-Branch: `claude/eloquent-noether-03p3mw`. Every finished task is merged and pushed there. Do not work on `main`.
+Branch: `main`. The integration branch `claude/eloquent-noether-03p3mw` was merged into `main` (PR #9). Start every task from `main` on a `feat/<topic>` branch and ship it as a pull request; never push to `main` directly.
 
 Read this file top to bottom before you start. Each section ends with what "done" looks like. If something here disagrees with the code, the code wins: tell the project owner and fix this file.
 
@@ -86,7 +86,7 @@ In `docs/14_PHASE_3G_BUILD_PLAN.md`, read the boxed **"Architect update"** notes
    ```bash
    git clone <repo-url> tutorio
    cd tutorio
-   git checkout claude/eloquent-noether-03p3mw
+   git checkout main
    bun install
    ```
 
@@ -181,18 +181,18 @@ Use the order in section 6. Never run more than two tasks at the same time.
 
 ### Step 2: Make a branch for it
 
-Work on a short-lived branch off the integration branch (a git worktree is ideal if you run two at once):
+Work on a short-lived branch off `main` (a git worktree is ideal if you run two at once):
 
 ```bash
-git checkout claude/eloquent-noether-03p3mw
+git checkout main
 git pull
-git checkout -b task/e008
+git checkout -b feat/e008
 ```
 
 To run two tasks side by side, use one worktree per task:
 
 ```bash
-git worktree add ../tutorio-e008 -b task/e008 claude/eloquent-noether-03p3mw
+git worktree add ../tutorio-e008 -b feat/e008 main
 ```
 
 Run `bun install` inside each new worktree.
@@ -252,12 +252,13 @@ Every task needs all of these:
   - every action is a button (no plain text links for actions)
   - every tap target at least 44px tall
 
-### Step 6: Merge it
+### Step 6: Ship it
+
+Bring in the latest `main` first:
 
 ```bash
-git checkout claude/eloquent-noether-03p3mw
-git pull
-git merge --no-ff task/e008
+git fetch origin
+git merge origin/main
 ```
 
 Then work through this list:
@@ -265,7 +266,7 @@ Then work through this list:
 1. **Merge conflicts in registry files:** keep both sides.
 2. **Migration number clash** (two tasks made the same migration number):
    - delete your task's new `.sql` file and its `meta/NNNN_snapshot.json`
-   - keep the integration branch's `meta/_journal.json`
+   - keep `main`'s `meta/_journal.json`
    - run `bun run --cwd packages/db db:generate --name <task-id>` again
    - if the old SQL had a hand-written comment at the top, paste it back
 3. **Run typecheck even if the merge looked clean.** Two tasks once added functions with the same name, and only typecheck caught it.
@@ -281,13 +282,14 @@ Then work through this list:
 
      It must print `mismatch: set()`.
    - Any new decision goes in `docs/02_SYSTEM_ARCHITECTURE.md`.
-6. Push:
+6. Push the branch and open a pull request into `main`:
 
    ```bash
-   git push origin claude/eloquent-noether-03p3mw
+   git push -u origin feat/e008
+   gh pr create --base main
    ```
 
-**Done when:** the task is merged, all checks pass on the integration branch, the two task files are updated together, and it's pushed.
+**Done when:** all checks pass on the branch, the two task files are updated together, and the pull request is merged into `main`.
 
 ---
 
@@ -473,17 +475,16 @@ These block a real launch whatever happens with the code. Some may be yours to a
 7. **Missing course data:** second-semester credit units, the full CSC106 outline, the PHY107 and PHY108 outlines.
 8. **Production setup:**
    - set `JOBS_SECRET` and a cron that calls `POST /api/jobs/tick` every minute with the `x-jobs-secret` header
-   - run the database migrations (0016 to 0022 so far, plus any you add) **before** deploying the app
+   - run the database migrations (0016 to 0033 so far, plus any you add) **before** deploying the app
    - run `bun run db:seed` once
-9. **Update `CLAUDE.md`:** it lists OpenRouter and Gemini as the AI providers, but the code also uses CleanAPIs.
-10. **The MVP go/no-go decision** (task O-011).
+9. **The MVP go/no-go decision** (task O-011).
 
 ---
 
 ## 10. When everything is done
 
-1. Run the four checks from section 4.5 and the full browser walkthrough on the integration branch.
-2. Open a pull request from `claude/eloquent-noether-03p3mw` into `main`. List what's included, the test results, and every item in section 9 that's still open.
+1. Run the four checks from section 4.5 and the full browser walkthrough on `main`.
+2. List what's included, the test results, and every item in section 9 that's still open.
 3. Hand back to the project owner.
 
 ---
