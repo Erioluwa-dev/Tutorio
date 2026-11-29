@@ -78,6 +78,7 @@ describe("session context and mastery update", () => {
     const fb = kind(views.find((v) => v.kind === "feedback") ?? fail("no feedback screen"), "feedback");
     expect(fb.yourAnswer).not.toBeNull();
     expect(fb.hintLevelUsed).toBe(0);
+    expect(fb.gradedByAi).toBe(false);
 
     const summary = kind(views.at(-1) ?? fail("no screens"), "mastery_summary");
     expect(summary.masteryState).toBe("PROFICIENT");

@@ -99,8 +99,16 @@ export function gradeDeterministic(question: Question, response: string): Determ
   if (question.answer_type === "code" && question.expected_answer !== undefined) return { kind: "needs_execution" };
   // A missing expected_answer is a curriculum error; never award credit for it.
   if (question.expected_answer === undefined) return { kind: "graded", outcome: "incorrect" };
-  const ok = compareAnswer(question.expected_answer, response, question.grading);
+  const ok = question.language === "sql" && question.answer_type === "exact_value"
+    ? normalizeSqlOutput(question.expected_answer) === normalizeSqlOutput(response)
+    : compareAnswer(question.expected_answer, response, question.grading);
   return { kind: "graded", outcome: ok ? "correct" : "incorrect" };
+}
+
+/** SQL table keys preserve case and row/column boundaries; only line endings and a final line break vary. */
+function normalizeSqlOutput(value: string): string {
+  const lines = value.replace(/\r\n/g, "\n").replace(/\r/g, "\n");
+  return lines.endsWith("\n") ? lines.slice(0, -1) : lines;
 }
 
 /** Maps a question template's answer rule onto the grader's rule so no template change is needed. */

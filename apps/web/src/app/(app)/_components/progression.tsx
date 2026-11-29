@@ -84,7 +84,7 @@ export function FadingSoon({ fading, now, utcOffsetMinutes }: { fading: readonly
             <span>
               <strong>{f.conceptName}</strong>: {strengthLabel(f.strengthNow)} → {strengthLabel(f.strengthThen)} {fadeWhen(f.crossesAt, now, utcOffsetMinutes)}
             </span>
-            <StartSessionForm courseId={f.courseId} conceptId={f.conceptId} label="Keep it" secondary small />
+            <StartSessionForm courseId={f.courseId} conceptId={f.conceptId} label="Keep it" className="btn btn-secondary btn-sm" />
           </li>
         ))}
       </ul>

@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Assignment: Guided or Help</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&amp;family=Instrument+Sans:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#1530c4}a:hover{color:#16130d}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #faf8f2; color: #16130d; font-family: 'Instrument Sans', system-ui, sans-serif; display: flex; flex-direction: column; overflow: hidden">
+
+  <header style="display: flex; align-items: center; gap: 10px; padding: 16px 20px 6px">
+    <a href="Main.dc.html" aria-label="Back to Today" style="width: 44px; height: 44px; border-radius: 999px; border: 1px solid #e4ddcc; background: #ffffff; display: flex; align-items: center; justify-content: center; color: #16130d">
+      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"></path></svg>
+    </a>
+    <span style="font-size: 13px; font-weight: 600; color: #57534a">LAG-CSC103 · Assignment 2 · due Friday</span>
+  </header>
+
+  <main style="flex: 1; display: flex; flex-direction: column; gap: 14px; padding: 8px 20px 20px; overflow: hidden">
+
+    <div>
+      <h1 style="margin: 0; font-family: Fraunces, Georgia, serif; font-size: 24px; line-height: 1.15; font-weight: 600">Question 3: swap two integers using pointers</h1>
+      <p style="margin: 6px 0 0; font-size: 14px; line-height: 1.45; color: #57534a">Write a function <code style="font-family: ui-monospace, Menlo, monospace; background: #f2eee2; padding: 1px 5px; border-radius: 5px">void swap(int *a, int *b)</code> and call it from main.</p>
+    </div>
+
+    <div role="group" aria-label="How Tutorio helps" style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; background: #e9e3d3; border-radius: 999px; padding: 4px">
+      <button type="button" onClick="{{pickGuided}}" aria-pressed="{{guidedPressed}}" style="{{guidedStyle}}">Guided</button>
+      <button type="button" onClick="{{pickHelp}}" aria-pressed="{{helpPressed}}" style="{{helpStyle}}">Help</button>
+    </div>
+
+    <sc-if value="{{isGuided}}" hint-placeholder-val="{{ true }}">
+      <section aria-label="Guided mode" style="display: flex; flex-direction: column; gap: 10px">
+        <p style="margin: 0; font-size: 14px; line-height: 1.45">I'll help you get there yourself. Your work counts toward mastery.</p>
+
+        <div style="background: #ffffff; border: 1px solid #e4ddcc; border-radius: 16px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px">
+          <span style="font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #57534a">Hint 1 of 3</span>
+          <p style="margin: 0; font-size: 15px; line-height: 1.45">If swap gets copies of the numbers, can it change the originals? What does it need instead?</p>
+        </div>
+
+        <div style="background: #ffffff; border: 1px solid #e4ddcc; border-radius: 16px; padding: 12px 14px; display: flex; flex-direction: column; gap: 6px">
+          <label for="code" style="font-size: 13px; font-weight: 600">Your code</label>
+          <textarea id="code" rows="5" style="font-family: ui-monospace, Menlo, monospace; font-size: 14px; border: 1px solid #8a8577; border-radius: 10px; padding: 10px; resize: none; background: #faf8f2; color: #16130d">void swap(int *a, int *b) {
+  int t = *a;
+  *a = *b;
+}</textarea>
+        </div>
+
+        <div style="display: flex; gap: 10px">
+          <button type="button" style="flex: 1; background: #ffffff; color: #16130d; border: 1px solid #8a8577; font: inherit; font-weight: 600; font-size: 15px; border-radius: 999px; min-height: 48px">Next hint</button>
+          <button type="button" style="flex: 1.4; background: #16130d; color: #faf8f2; border: 0; font: inherit; font-weight: 600; font-size: 15px; border-radius: 999px; min-height: 48px">Run and check</button>
+        </div>
+      </section>
+    </sc-if>
+
+    <sc-if value="{{isHelp}}" hint-placeholder-val="{{ false }}">
+      <section aria-label="Help mode" style="display: flex; flex-direction: column; gap: 10px">
+        <div style="background: #fff4d6; border: 1px solid #e3c36a; border-radius: 14px; padding: 10px 12px; font-size: 13px; line-height: 1.4; color: #6b4a00">
+          <strong>Help mode shows a full worked solution.</strong> It's recorded as assisted, so it won't raise your mastery.
+        </div>
+
+        <div style="background: #ffffff; border: 1px solid #e4ddcc; border-radius: 16px; padding: 12px 14px; display: flex; flex-direction: column; gap: 8px">
+          <span style="font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #57534a">Worked solution</span>
+          <pre style="margin: 0; font-family: ui-monospace, Menlo, monospace; font-size: 13px; line-height: 1.5; background: #16130d; color: #f1ede3; border-radius: 10px; padding: 10px 12px; white-space: pre-wrap">void swap(int *a, int *b) {
+  int t = *a;  // keep a's value
+  *a = *b;     // put b's value in a
+  *b = t;      // put the kept value in b
+}</pre>
+          <p style="margin: 0; font-size: 14px; line-height: 1.45">Passing addresses lets swap change the caller's variables. Call it as <code style="font-family: ui-monospace, Menlo, monospace; background: #f2eee2; padding: 1px 5px; border-radius: 5px">swap(&amp;x, &amp;y)</code>.</p>
+        </div>
+
+        <a href="Practice.dc.html" style="text-align: center; text-decoration: none; background: #16130d; color: #faf8f2; font-weight: 600; font-size: 15px; border-radius: 999px; padding: 13px 12px; min-height: 48px; box-sizing: border-box">Now try a similar one alone</a>
+      </section>
+    </sc-if>
+
+    <div style="flex: 1"></div>
+    <p style="margin: 0; font-size: 13px; color: #6f6a5e">Tutorio is an AI tutor and can make mistakes. Check important answers.</p>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { mode: 'guided' };
+  }
+  renderVals() {
+    const base = "font: inherit; font-size: 15px; font-weight: 600; border: 0; border-radius: 999px; min-height: 44px; cursor: pointer;";
+    const on = base + " background: #16130d; color: #faf8f2;";
+    const off = base + " background: transparent; color: #3f3b33;";
+    const guided = this.state.mode === 'guided';
+    return {
+      isGuided: guided,
+      isHelp: !guided,
+      guidedPressed: guided ? 'true' : 'false',
+      helpPressed: guided ? 'false' : 'true',
+      guidedStyle: guided ? on : off,
+      helpStyle: guided ? off : on,
+      pickGuided: () => this.setState({ mode: 'guided' }),
+      pickHelp: () => this.setState({ mode: 'help' }),
+    };
+  }
+}
+</script>
+</body>
+</html>

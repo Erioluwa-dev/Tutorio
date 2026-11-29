@@ -8,39 +8,27 @@ import { StepButton } from "../../../_components/step-button";
 import { TutorChat } from "./tutor-chat";
 import { SessionMenu } from "./session-menu";
 import { WhyThis } from "./why-this";
+import "../learn.css";
 
 // Steps with a concept on screen and nothing being graded; the service enforces the same rule.
 const TUTOR_VIEWS = new Set<SessionView["kind"]>(["teaching", "practice_question", "feedback", "reteach", "prerequisite_check"]);
 
 const tutorKey = (view: SessionView): string => [view.kind, view.conceptName, "question" in view ? view.question.id : ""].join(":");
 
+/** The progress bar and the step count in words: the starting check, a review, or the concept's place in the course. */
 function Position({ view }: { view: SessionView }) {
   const { progress } = view;
-  if (progress.diagnostic !== null) {
-    return (
-      <div className="session-progress">
-        <ProgressMeter value={progress.diagnostic.current} max={progress.diagnostic.total} label="Progress through the starting check" />
-        <span>
-          Question {progress.diagnostic.current} of {progress.diagnostic.total}
-        </span>
-      </div>
-    );
-  }
-  if (progress.review !== null) {
-    return (
-      <div className="session-progress">
-        <ProgressMeter value={progress.review.current} max={progress.review.total} label="Progress through the review" />
-        <span>
-          Review {progress.review.current} of {progress.review.total}
-        </span>
-      </div>
-    );
-  }
+  const [current, total, label, text] =
+    progress.diagnostic !== null
+      ? [progress.diagnostic.current, progress.diagnostic.total, "Progress through the starting check", "Question"]
+      : progress.review !== null
+        ? [progress.review.current, progress.review.total, "Progress through the review", "Review"]
+        : [progress.concept.position, progress.concept.total, "Concepts in this course", "Concept"];
   return (
     <div className="session-progress">
-      <MasteryBadge state={progress.masteryState} />
-      <span>
-        Concept {progress.concept.position} of {progress.concept.total}
+      <ProgressMeter value={current} max={total} label={label} />
+      <span className="session-count">
+        {text} {current} of {total}
       </span>
     </div>
   );
@@ -48,34 +36,42 @@ function Position({ view }: { view: SessionView }) {
 
 /**
  * Chrome shared by every learning screen, built from state alone, never agent output.
- * Top bar: where you are, the stage, progress, and an overflow menu for leaving. Stage: the one thing to do now.
- * Rail (beside the stage on desktop, under it on mobile): why this step, step-specific help, and the tutor.
+ * Top bar: a leave button, where you are, the stage, progress with a step count, and an overflow menu.
+ * Stage: the one thing to do now. Rail (beside the stage on desktop, under it on phones): why this step, help, the tutor.
  */
 export function ViewFrame({ view, children, rail }: { view: SessionView; children: ReactNode; rail?: ReactNode }) {
-  const { context } = view;
+  const { context, progress } = view;
   const showTutor = TUTOR_VIEWS.has(view.kind) && context.mode !== "review";
+  const learning = progress.diagnostic === null && progress.review === null;
   return (
     <div className="session-shell">
       <header className="session-top" aria-labelledby="session-title">
         <div className="session-top-row">
+          <Link className="icon-btn session-leave" href={`/courses/${view.courseId}`} aria-label={`Leave the session and go back to ${context.courseTitle}. Your place is saved.`}>
+            <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+              <path d="M6 6l12 12" />
+              <path d="M18 6 6 18" />
+            </svg>
+          </Link>
           <div className="session-where">
-            <Link href={`/courses/${view.courseId}`}>
-              <span aria-hidden="true">← </span>
-              {context.courseTitle}
-            </Link>
+            <span className="session-course">{context.courseTitle}</span>
             <h1 id="session-title">{context.mode === "review" ? "Review" : view.conceptName}</h1>
           </div>
-          <span className="stage-pill">{context.stage}</span>
-          <SessionMenu>
-              {view.allowedActions.includes("pause") && (
-                <StepButton secondary action={pauseAction.bind(null, view.sessionId)} label="Pause and come back later" pendingLabel="Pausing..." />
-              )}
-              <Link className="button secondary" href={`/learn/${view.sessionId}/summary`}>
-                Session summary
-              </Link>
-              <Link className="button tertiary" href="/dashboard">
-                Back to today
-              </Link>
+          <div className="session-chips">
+            <span className="stage-pill">{context.stage}</span>
+            {learning && <MasteryBadge state={progress.masteryState} />}
+          </div>
+          {/* Keyed by screen so the menu starts closed on every new step (an open disclosure would otherwise carry over). */}
+          <SessionMenu key={view.kind}>
+            {view.allowedActions.includes("pause") && (
+              <StepButton className="btn btn-secondary btn-sm btn-block" action={pauseAction.bind(null, view.sessionId)} label="Pause and come back later" pendingLabel="Pausing..." />
+            )}
+            <Link className="btn btn-secondary btn-sm btn-block" href={`/learn/${view.sessionId}/summary`}>
+              Session summary
+            </Link>
+            <Link className="btn btn-quiet btn-sm btn-block" href="/dashboard">
+              Back to today
+            </Link>
           </SessionMenu>
         </div>
         <Position view={view} />
@@ -91,7 +87,7 @@ export function ViewFrame({ view, children, rail }: { view: SessionView; childre
         <aside className="session-rail no-print" aria-label="Help for this step">
           <WhyThis stage={context.stage} learning={context.learning} why={context.why} next={context.next} />
           {rail}
-          {showTutor && <TutorChat key={tutorKey(view)} sessionId={view.sessionId} conceptName={view.conceptName} />}
+          {showTutor && <TutorChat key={tutorKey(view)} sessionId={view.sessionId} conceptId={view.conceptId} conceptName={view.conceptName} />}
         </aside>
       </div>
     </div>

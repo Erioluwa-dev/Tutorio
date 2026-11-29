@@ -1,12 +1,28 @@
-import type { CompareRule, Question } from "./curriculum";
+import type { CodeFiles, CodeLanguage, CompareRule, Question } from "./curriculum";
 import { gradeDeterministic } from "./grading";
 
-/** Result of running one program in the sandbox; structurally the same as the learning package's `RunResult`. */
-export type ExecutionResult = { ok: true; stdout: string } | { ok: false; error: string };
+/**
+ * Result of running one program in the sandbox; structurally the same as the learning package's `RunResult`.
+ * `diagnostics` (C only) are the compiler's first few errors, already stripped of file paths for the student.
+ */
+export type ExecutionResult =
+  | { ok: true; stdout: string; exitCode?: number; warnings?: string[]; files?: Record<string, string> }
+  | { ok: false; error: string; diagnostics?: string[] };
+
+/** One program to run. A bare string is Python source (the original, and still the default, form). */
+export interface ProgramSpec {
+  language: CodeLanguage;
+  source: string;
+  /** Text for the program's standard input. */
+  stdin?: string;
+  /** Files visible to the program in its in-memory file system. */
+  files?: CodeFiles;
+}
+export type Program = string | ProgramSpec;
 
 /** Runs student code in isolation. Injected, so hosts without a sandbox can do without it. */
 export interface CodeExecutor {
-  run(programs: readonly string[]): Promise<ExecutionResult[]>;
+  run(programs: readonly Program[]): Promise<ExecutionResult[]>;
 }
 
 /** `equivalent_wrong_form`: the right value, but not in the form the rule asks for (T-010). */
@@ -80,7 +96,21 @@ export const CODE_MESSAGES = {
   error: "Your program stopped with an error before it could finish. Check it for typos and unmatched brackets or quotes, then try again.",
   timeout: "Your program took too long to finish. Check for a loop that never ends.",
   unavailable: "We can't run code right now, so this answer won't count toward your progress. Try another question.",
+  /** Shown instead of `error` when a C program failed to compile; the compiler's own first errors follow. */
+  compileError: "Your program didn't compile, so it didn't run. Reading compiler messages is a skill worth practising. The compiler said:",
 } as const;
+
+/** The sandbox reports a C program that failed to compile with this message; `diagnostics` carries the compiler's errors. */
+export const SANDBOX_COMPILE_ERROR = "compile error";
+
+/**
+ * The note for a compile failure: a friendly summary, then the compiler's first few errors (already path-free) in a
+ * fenced block, which the feedback screen shows in monospace with the lines kept apart.
+ */
+export function compileErrorNote(diagnostics: readonly string[] | undefined): string {
+  if (diagnostics === undefined || diagnostics.length === 0) return CODE_MESSAGES.error;
+  return [CODE_MESSAGES.compileError, "```", ...diagnostics, "```"].join("\n");
+}
 
 /** The sandbox reports a started program that was killed (timeout, crash, output cap) with this exact message. */
 export const SANDBOX_TIMEOUT_ERROR = "timed out or crashed";
@@ -103,12 +133,25 @@ export function gradeCodeResult(expected: string, result: ExecutionResult | unde
   if (!result.ok) {
     // The sandbox failing to start is not evidence about the student's program.
     if (result.error === SANDBOX_UNAVAILABLE_ERROR) return gradeCodeResult("", undefined);
-    const note = result.error === SANDBOX_TIMEOUT_ERROR ? CODE_MESSAGES.timeout : CODE_MESSAGES.error;
+    const note =
+      result.error === SANDBOX_TIMEOUT_ERROR ? CODE_MESSAGES.timeout : result.error === SANDBOX_COMPILE_ERROR ? compileErrorNote(result.diagnostics) : CODE_MESSAGES.error;
     return { kind: "graded", outcome: "incorrect", note };
   }
   return normalizeProgramOutput(result.stdout) === normalizeProgramOutput(expected)
     ? { kind: "graded", outcome: "correct" }
     : { kind: "graded", outcome: "incorrect", note: CODE_MESSAGES.wrongOutput };
+}
+
+/** The program to run for a student's code answer: bare Python source unless the question says otherwise (E-018). */
+export function programFor(question: Question, source: string): Program {
+  const language = question.language ?? "python";
+  if (language === "python" && question.code_input === undefined && question.code_files === undefined) return source;
+  return {
+    language,
+    source,
+    ...(question.code_input !== undefined && { stdin: question.code_input }),
+    ...(question.code_files !== undefined && { files: question.code_files }),
+  };
 }
 
 /** True when `response` matches `key` by the plain code-first comparison (exact text, or numbers within tolerance). */
@@ -131,7 +174,7 @@ export async function gradeAnswer(question: Question, response: string, deps: Gr
     const executor = deps.codeExecutor;
     if (executor === undefined || executor === null) return gradeCodeResult("", undefined);
     try {
-      const [result] = await executor.run([response]);
+      const [result] = await executor.run([programFor(question, response)]);
       return gradeCodeResult(question.expected_answer ?? "", result);
     } catch {
       return gradeCodeResult("", undefined);
@@ -144,7 +187,7 @@ export async function gradeAnswer(question: Question, response: string, deps: Gr
       ? { kind: "graded", outcome: "correct" }
       : first;
   const checker = deps.mathChecker;
-  const isMaths = question.answer_type === "exact_value" && question.expected_answer !== undefined && rule?.formula !== true;
+  const isMaths = question.answer_type === "exact_value" && question.expected_answer !== undefined && rule?.formula !== true && question.language !== "sql";
   if (!isMaths || checker === undefined || checker === null || question.expected_answer === undefined) return det;
   const formStrict = rule?.form !== undefined && rule.form !== "any";
   const keys = [question.expected_answer, ...accepted];

@@ -3,20 +3,28 @@ import {
   getMasteryRecord,
   insertRecommendation,
   listDueReviewConceptIds,
+  listExternalPrerequisites,
   listMasteryAttempts,
   listMasteryRecords,
   listUserAttempts,
   listRetiredQuestionIds,
   listRetiredTemplateIds,
+  lockMasteryRecordsTx,
+  moduleOfCourse,
   setNextReview,
   type Db,
+  type StoredSession,
 } from "@tutorio/db";
 import {
   computeMastery,
+  countsAsEvidence,
+  isWeakPrerequisite,
   nextReviewAt,
   recommendNextAction,
   selectQuestion,
   selectReviewQuestion,
+  servableCurriculum,
+  studyPriority,
   type Curriculum,
   type MasteryAttempt,
   type MasteryResult,
@@ -26,6 +34,7 @@ import {
   type SelectionPurpose,
 } from "@tutorio/core";
 import type { Env } from "./env";
+import { moduleBlueprint } from "./blueprint";
 
 export type MasteryMap = Record<string, MasteryState>;
 
@@ -63,12 +72,13 @@ export async function computeFor(
   });
   return {
     result,
-    counted: attempts.filter((a) => a.outcome !== "insufficient_evidence" && a.verification_tier !== "unverified").length,
+    counted: attempts.filter(countsAsEvidence).length,
     nextReviewAt: nextReviewAt(result.state, attempts),
   };
 }
 
 export async function applyFor(env: Env, db: Db, userId: string, conceptId: string, taught: boolean): Promise<MasteryResult> {
+  await lockMasteryRecordsTx(db, userId, [conceptId]);
   const { result, counted, nextReviewAt: due } = await computeFor(db, userId, conceptId, taught);
   await applyMasteryResult(db, userId, conceptId, result, env.now(), counted);
   // Passing a review keeps the state at MASTERED (no event), so the schedule is written on every evaluation.
@@ -87,46 +97,73 @@ export async function reviewableConcepts(
   curriculum: Curriculum,
   seen: { ids: string[]; groups: string[] },
   excludedTemplateIds: ReadonlySet<string> = new Set(),
+  language?: "python" | "c",
 ): Promise<string[]> {
   const inCourse = new Set(curriculum.concepts.map((c) => c.id));
   return (await listDueReviewConceptIds(db, userId, now)).filter(
-    (id) => inCourse.has(id) && pickReviewQuestion(curriculum, id, seen, excludedTemplateIds) !== null,
+    (id) => inCourse.has(id) && pickReviewQuestion(curriculum, id, seen, excludedTemplateIds, language) !== null,
   );
 }
 
-/** The question a review of this concept would ask (G-013). */
+/** The question a review of this concept would ask (G-013). Never one whose key does not count (E-006). */
 export function pickReviewQuestion(
   curriculum: Curriculum,
   conceptId: string,
   seen: { ids: string[]; groups: string[] },
   excludedTemplateIds: ReadonlySet<string> = new Set(),
+  language?: "python" | "c",
 ): Question | null {
   return selectReviewQuestion({
-    curriculum,
+    curriculum: servableCurriculum(curriculum),
     conceptId,
     seenQuestionIds: seen.ids,
     seenVariantGroups: seen.groups,
     excludedTemplateIds: [...excludedTemplateIds],
+    ...(language === undefined ? {} : { language }),
   });
 }
 
-export function recommend(curriculum: Curriculum, targetConceptId: string, mastery: MasteryMap, dueForReview: readonly string[] = []): NextAction {
-  return recommendNextAction({ curriculum, targetConceptId, mastery, dueForReview });
+export function recommend(curriculum: Curriculum, targetConceptId: string, mastery: MasteryMap, dueForReview: readonly string[] = [], priorities?: Readonly<Record<string, number>>): NextAction {
+  return recommendNextAction({ curriculum, targetConceptId, mastery, dueForReview, ...(priorities === undefined ? {} : { priorities }) });
+}
+
+export async function recommendWithModuleLinks(db: Db, userId: string, courseId: string, curriculum: Curriculum, targetConceptId: string, mastery: MasteryMap, priorities?: Readonly<Record<string, number>>): Promise<NextAction> {
+  const links = await listExternalPrerequisites(db, userId, courseId, targetConceptId);
+  return recommendNextAction({ curriculum, targetConceptId, mastery, externalPrerequisites: { [targetConceptId]: links }, ...(priorities === undefined ? {} : { priorities }) });
+}
+
+/** Study priorities exist only on module courses; standalone topic courses keep the ordinary curriculum order. */
+export async function studyPrioritiesForCourse(db: Db, userId: string, courseId: string, mastery: MasteryMap): Promise<Readonly<Record<string, number>> | undefined> {
+  const mod = await moduleOfCourse(db, userId, courseId);
+  if (mod === null) return undefined;
+  const blueprint = await moduleBlueprint(db, userId, mod.id);
+  if (blueprint.concepts.length === 0) return undefined;
+  return Object.fromEntries(blueprint.concepts.map((concept) => [concept.conceptId, studyPriority(concept.weight, mastery[concept.conceptId] ?? "UNKNOWN")]));
+}
+
+export async function findWeakExternalPrerequisite(
+  db: Db, session: StoredSession, offer: { conceptId: string; moduleId: string }, mastery: MasteryState | undefined,
+) {
+  if (!isWeakPrerequisite(mastery)) return null;
+  const links = await listExternalPrerequisites(db, session.userId, session.courseId, session.state.concept_id);
+  return links.find((link) => link.moduleId === offer.moduleId && link.conceptId === offer.conceptId) ?? null;
 }
 
 export async function storeRecommendation(db: Db, userId: string, sessionId: string, rec: NextAction): Promise<void> {
   await insertRecommendation(db, userId, { sessionId, conceptId: rec.concept_id, action: rec.action, reason: rec.reason, priority: 0 });
 }
 
-export type Route = { kind: "teach" | "practice"; conceptId: string } | { kind: "complete" };
+export type Route = { kind: "teach" | "practice"; conceptId: string } | { kind: "external"; conceptId: string; moduleId: string } | { kind: "complete" };
 
 const isWeak = (s: MasteryState | undefined): boolean => s === undefined || s === "UNKNOWN" || s === "INTRODUCED";
 
 /** Maps the policy's vocabulary onto what the session state machine can do. */
 export function routeFor(rec: NextAction, mastery: MasteryMap): Route {
   switch (rec.action) {
-    case "teach":
     case "prerequisite_check":
+      if (rec.module_id !== undefined) return { kind: "external", conceptId: rec.concept_id, moduleId: rec.module_id };
+      return { kind: "teach", conceptId: rec.concept_id };
+    case "teach":
       return { kind: "teach", conceptId: rec.concept_id };
     case "practice":
     case "review":
@@ -160,11 +197,12 @@ export function pickQuestion(
   seen: { ids: string[]; groups: string[] },
   excludedTemplateIds: ReadonlySet<string> = new Set(),
   targetDifficulty?: number,
+  language?: "python" | "c",
 ): Question | null {
   const nonTransfer: Curriculum = { ...curriculum, questions: curriculum.questions.filter((q) => !q.is_transfer) };
   const excluded = [...excludedTemplateIds];
   const pick = (c: Curriculum, p: SelectionPurpose): Question | null =>
-    selectQuestion({ curriculum: c, conceptId, purpose: p, seenQuestionIds: seen.ids, seenVariantGroups: seen.groups, excludedTemplateIds: excluded, targetDifficulty });
+    selectQuestion({ curriculum: c, conceptId, purpose: p, seenQuestionIds: seen.ids, seenVariantGroups: seen.groups, excludedTemplateIds: excluded, targetDifficulty, language });
   switch (purpose) {
     case "practice":
       return pick(nonTransfer, "practice");
@@ -183,11 +221,13 @@ export function recommendAvoidingExhausted(
   seen: { ids: string[]; groups: string[] },
   dueForReview: readonly string[] = [],
   excludedTemplateIds: ReadonlySet<string> = new Set(),
+  priorities?: Readonly<Record<string, number>>,
+  language?: "python" | "c",
 ): NextAction {
   const adjusted: MasteryMap = { ...mastery };
   for (const c of curriculum.concepts) {
-    const exhausted = pickQuestion(curriculum, c.id, "practice", seen, excludedTemplateIds) === null;
+    const exhausted = pickQuestion(curriculum, c.id, "practice", seen, excludedTemplateIds, undefined, language) === null;
     if (exhausted && adjusted[c.id] !== "MASTERED") adjusted[c.id] = "PROFICIENT";
   }
-  return recommendNextAction({ curriculum, targetConceptId, mastery: adjusted, dueForReview });
+  return recommendNextAction({ curriculum, targetConceptId, mastery: adjusted, dueForReview, ...(priorities === undefined ? {} : { priorities }) });
 }

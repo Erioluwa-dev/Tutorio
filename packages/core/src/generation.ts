@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { AnswerType, CompareRule, Concept, Curriculum, GenerationContext, MisconceptionType, Question, VerificationTier } from "./curriculum";
+import type { AnswerType, CodeLanguage, CompareRule, Concept, Curriculum, GenerationContext, MisconceptionType, Question, VerificationTier } from "./curriculum";
 import { rubricProblems, type Rubric } from "./rubric";
 
 // Open-topic courses (D-8): contracts shared by the generator, its verification and storage.
@@ -8,12 +8,34 @@ export const LEARNING_GOALS = ["exam", "class", "work", "curiosity"] as const;
 export type LearningGoal = (typeof LEARNING_GOALS)[number];
 export const LEVELS = ["beginner", "intermediate", "advanced"] as const;
 export type Level = (typeof LEVELS)[number];
-export const DOMAINS = ["programming", "math", "physics", "chemistry", "other"] as const;
+export const DOMAINS = ["programming", "math", "physics", "chemistry", "communication", "computing", "social_studies", "other"] as const;
 export type Domain = (typeof DOMAINS)[number];
+
+/** Domains the planner may classify a request into and a course may be taught in; every domain but `other`. */
+export type TaughtDomain = Exclude<Domain, "other">;
+
+/** Domains that stay disabled in production until their G-009 benchmark rows pass with human review (D-25). */
+export const NEW_DOMAINS = ["communication", "computing", "social_studies"] as const satisfies readonly Domain[];
 
 /** Domains whose answers are numbers that code can recompute, so keys come from computation and not from a model. */
 export function isQuantitative(domain: Domain): domain is "math" | "physics" | "chemistry" {
   return domain === "math" || domain === "physics" || domain === "chemistry";
+}
+
+/**
+ * Descriptive domains whose answers are what the course material says, not something code can recompute: questions are
+ * multiple choice, short exact answers or free text, with no numeric-only rule and nothing to run.
+ */
+export function isFactual(domain: Domain): domain is "communication" | "computing" | "social_studies" {
+  return domain === "communication" || domain === "computing" || domain === "social_studies";
+}
+
+/**
+ * Whether a course topic is taught in C (LAG-CSC103 "Fundamentals of Programming (C)"): its code questions are C
+ * programs, run by the C sandbox. A course taught in Python and C (CSC106) is deliberately not matched here.
+ */
+export function courseIsC(topic: string): boolean {
+  return /\(C\)|\bC programming\b|\bin C\b|\bCSC103\b/i.test(topic);
 }
 
 export const TopicRequestSchema = z.object({
@@ -86,6 +108,10 @@ export interface QuestionDraft {
    * verify it (G-010). Empty when the question is not verified by execution.
    */
   run_code: string;
+  /** The language `run_code` is written in. Absent means Python. */
+  run_language?: CodeLanguage;
+  /** Set by the generation pass, never trusted from an Examiner, to let neutral pseudocode use a hidden reference. */
+  language_tag?: "python" | "c" | "neutral";
   /**
    * Set by verification (never by the Examiner): `computed` when the key was confirmed by running code,
    * `model_agreed` when an independent solve agreed. Unset means unverified.
@@ -115,10 +141,12 @@ export function draftProblems(d: QuestionDraft, domain: Domain): string[] {
   if (!Number.isInteger(d.difficulty) || d.difficulty < 1 || d.difficulty > 5) problems.push("difficulty out of range");
   if (d.hints.length < 1 || d.hints.length > 3 || d.hints.some((h) => h.trim() === "")) problems.push("needs 1-3 non-empty hints");
   if (d.run_code.trim() !== "") {
-    if (domain === "programming") {
+    if (d.run_language === "c" && domain !== "programming") problems.push("only programming questions can run C");
+    else if ((d.run_language === "sql" || d.run_language === "javascript") && domain !== "programming") problems.push("only programming questions can run SQL or JavaScript");
+    else if (domain === "programming") {
       if (d.kind !== "exact_value") problems.push("only programming exact-value questions can be run");
-      // The student must see the program that was run, or the verified key would belong to different code.
-      else if (!squash(d.prompt).includes(squash(d.run_code))) problems.push("the program that is run must appear in the prompt");
+      // Neutral pseudocode is checked against a hidden, equivalent Python reference; language-specific code must be visible.
+      else if (d.language_tag === "neutral" ? d.run_language !== "python" : !squash(d.prompt).includes(squash(d.run_code))) problems.push("the program that is run must appear in the prompt");
     } else if (isQuantitative(domain)) {
       // A hidden solution program recomputes the key. Printing a literal would "verify" any key, so it is refused.
       if (d.kind === "free_text") problems.push("only questions with a key can be computed");
@@ -136,7 +164,8 @@ export function draftProblems(d: QuestionDraft, domain: Domain): string[] {
     if (new Set(ids).size !== ids.length || new Set(texts).size !== texts.length) problems.push("duplicate options");
     if (!ids.includes(d.answer)) problems.push("answer is not one of the options");
   } else if (d.kind === "exact_value") {
-    if (d.answer.trim() === "" || /\s/.test(d.answer.trim())) problems.push("exact answer must be a single token");
+    if (d.answer.trim() === "" || ((d.run_language ?? "python") !== "sql" && /\s/.test(d.answer.trim()))) problems.push("exact answer must be a single token");
+    else if (d.run_language === "sql" && d.answer.length > 4000) problems.push("SQL result is too long to enter");
     else if (isQuantitative(domain) && !NUMBER.test(d.answer.trim())) problems.push("a numeric exact answer must be a plain number");
   } else {
     if (d.rubric === null) problems.push("free text needs a rubric");
@@ -203,7 +232,8 @@ export function questionFromDraft(
     answer_type: d.kind,
     prompt: d.prompt,
     ...(d.kind === "multiple_choice" && { options: d.options }),
-    ...(d.kind !== "free_text" && { expected_answer: d.answer.trim() }),
+    ...(d.kind !== "free_text" && { expected_answer: d.run_language === "sql" ? d.answer : d.answer.trim() }),
+    ...(d.run_language === "sql" && { language: "sql" as const }),
     ...(rubric !== undefined && { rubric }),
     authored_hints: d.hints,
     is_transfer: d.is_transfer,

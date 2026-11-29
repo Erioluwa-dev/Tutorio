@@ -1,4 +1,5 @@
 import type { Question, StudyNoteContent, VisualSpec } from "@tutorio/core";
+import { stripNoteMarkers } from "./citations";
 
 export interface LeakTarget {
   id: string;
@@ -9,6 +10,8 @@ export interface LeakTarget {
 }
 
 const WINDOW = { standard: 6, strict: 4 } as const;
+const ANSWER_DISCLOSURE = /\b(?:answer(?:\s+key)?|solution|correct\s+(?:choice|option)|output|(?:final|expected)\s+result)\s*(?:is\b|was\b|equals\b|[:=])\s*(?:exactly\s+)?/gi;
+const ANSWER_END = /[.!?,;](?=\s|$)|\r?\n/;
 // Keys this common appear in any explanation, so on their own they say nothing about a specific question.
 const GENERIC_KEYS = new Set(["none", "true", "false", "yes", "no", "0", "1"]);
 const IDENTIFIER_STOPWORDS = new Set(["what", "which", "this", "that", "when", "does", "print", "return", "returns", "python", "code", "program", "function", "value", "number"]);
@@ -48,11 +51,13 @@ function identifiersOf(prompt: string): string[] {
   return [...found];
 }
 
-export function leakTargets(questions: readonly Question[]): LeakTarget[] {
+export function leakTargets(questions: readonly Question[], options: { includeRubrics?: boolean } = {}): LeakTarget[] {
   return questions.map((q) => ({
     id: q.id,
     prompt: q.prompt,
-    answers: answersOf(q),
+    answers: options.includeRubrics === true && q.rubric !== undefined
+      ? [...answersOf(q), ...q.rubric.must_include.map((item) => item.description)]
+      : answersOf(q),
     identifiers: identifiersOf(q.prompt),
   }));
 }
@@ -62,14 +67,31 @@ function isGenericKey(answerTokens: readonly string[]): boolean {
   return joined.length <= 2 || GENERIC_KEYS.has(joined);
 }
 
+function normalizeAnswer(text: string): string {
+  const value = text.trim().replace(/^["'`*]+|["'`*]+$/g, "").trim().toLowerCase().replace(/\s+/g, " ");
+  return /^[+-]?\d+(?:\.\d+)?$/.test(value) ? String(Number(value)) : value;
+}
+
 /**
  * Ids of targets the text gives away: a run of the target's prompt, or its key as whole tokens.
  * Fails closed, so a false positive only removes content. In standard mode a generic key ("5", "None")
- * only counts when an identifier from the same prompt appears too; strict mode has no such relaxation.
+ * counts when a prompt identifier appears too. Sheet prose also checks short keys after explicit answer cues.
+ * Strict mode checks all keys.
  */
-export function leakingTargets(text: string, targets: readonly LeakTarget[], strictness: "standard" | "strict"): string[] {
+export function leakingTargets(
+  text: string,
+  targets: readonly LeakTarget[],
+  strictness: "standard" | "strict",
+  options: { explicitShortKeys?: boolean } = {},
+): string[] {
   const words = tokens(text);
   if (words.length === 0) return [];
+  const declarations = options.explicitShortKeys === true
+    ? new Set([...text.matchAll(ANSWER_DISCLOSURE)].map((cue) => {
+        const clause = text.slice(cue.index + cue[0].length).split(ANSWER_END, 1)[0] ?? "";
+        return normalizeAnswer(clause);
+      }))
+    : null;
   const leaked: string[] = [];
   for (const t of targets) {
     const promptWords = tokens(t.prompt);
@@ -83,7 +105,8 @@ export function leakingTargets(text: string, targets: readonly LeakTarget[], str
       hit = t.answers.some((a) => {
         const key = tokens(a);
         if (!containsSequence(words, key)) return false;
-        return strictness === "strict" || !isGenericKey(key) || identifierSeen;
+        return strictness === "strict" || !isGenericKey(key) || identifierSeen ||
+          declarations?.has(normalizeAnswer(a)) === true;
       });
     }
     if (hit) leaked.push(t.id);
@@ -115,7 +138,8 @@ export function scrubNote(
   ctx: ScrubContext,
 ): { content: StudyNoteContent; visual: VisualSpec | null; dropped: string[] } {
   const dropped: string[] = [];
-  const leaks = (text: string): boolean => leakingTargets(text, ctx.transfer, "standard").length > 0;
+  const hasRefs = content.schemaVersion === 2 && content.citations.length > 0;
+  const leaks = (text: string): boolean => leakingTargets(hasRefs ? stripNoteMarkers(text) : text, ctx.transfer, "standard").length > 0;
 
   const tldr = leaks(content.tldr) ? ctx.fallbackTldr : content.tldr;
   if (tldr !== content.tldr) dropped.push("tldr");

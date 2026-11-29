@@ -1,0 +1,48 @@
+/* Concept notes page (V-003, N-001 + E-014). Built on the tokens and button system in globals.css; only page layout lives here. */
+.notes-page { display: grid; gap: var(--s-4); }
+.notes-page > * { margin: 0; min-width: 0; }
+
+.notes-bar { display: flex; align-items: center; gap: var(--s-2); }
+.notes-bar-title { flex: 1; min-width: 0; font-size: var(--t-sm); font-weight: 600; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.notes-bar .read-aloud-icon { display: inline-flex; }
+
+.notes-head { display: grid; gap: var(--s-2); justify-items: start; }
+.notes-head > * { margin: 0; }
+.notes-head h1 { font-size: 2rem; line-height: 1.1; }
+.notes-lede { font-size: 1.05rem; color: var(--ink); }
+
+.notes-body, .notes-progress { display: grid; gap: var(--s-3); }
+.notes-body > *, .notes-progress > * { margin: 0; }
+.notes-body > h2, .notes-progress > h2 { font-family: var(--font-display, Georgia, serif); font-weight: 500; font-size: var(--t-xl); margin-top: var(--s-2); }
+.notes-body h3, .notes-progress h3 { margin: 0 0 var(--s-2); font-size: 1rem; }
+.notes-progress section > :last-child { margin-bottom: 0; }
+
+.notes-card { border: 1px solid var(--line); border-radius: 16px; background: var(--surface); padding: var(--s-4); overflow-wrap: anywhere; }
+.notes-card > :first-child { margin-top: 0; }
+.notes-card > :last-child { margin-bottom: 0; }
+.notes-card ul, .notes-card ol { padding-left: 1.2rem; }
+.notes-steps { display: grid; gap: var(--s-1); font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 0.92rem; background: var(--bg); border-radius: 10px; padding: var(--s-3) var(--s-3) var(--s-3) 2rem; }
+.notes-card .notes-steps { padding-left: 2rem; }
+.notes-answer { font-weight: 500; }
+.notes-mistake { background: var(--warn-wash); border-color: var(--warn-line); }
+.notes-mistake h3 { color: var(--warn); }
+.notes-empty { display: grid; gap: var(--s-3); justify-items: start; }
+.notes-empty > * { margin: 0; }
+
+.notes-prereqs { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--s-2); }
+.notes-prereqs li { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s-2); max-width: none; }
+
+/* Pinned action: above the tab bar on phones, inline at the end on wide screens. Being sticky, it never covers the end of the page. */
+.notes-actions { display: flex; gap: var(--s-2); }
+.notes-actions > form, .notes-actions > .btn { flex: 1; }
+.notes-actions button, .notes-actions .btn { width: 100%; }
+@media (max-width: 47.99rem) {
+  .notes-actions {
+    position: sticky; bottom: calc(4.5rem + env(safe-area-inset-bottom)); z-index: 15;
+    margin: 0 calc(-1 * var(--s-4)); padding: var(--s-3) var(--s-4);
+    background: color-mix(in srgb, var(--bg) 94%, transparent); backdrop-filter: blur(8px); border-top: 1px solid var(--line);
+  }
+}
+@media (min-width: 48rem) {
+  .notes-actions > form, .notes-actions > .btn { flex: 0 1 20rem; }
+}

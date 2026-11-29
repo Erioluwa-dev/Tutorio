@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type SubmitEvent } from "react";
 import { authClient } from "@/lib/auth-client";
+import { AuthFrame } from "../_auth/auth-frame";
 
 function field(form: FormData, name: string): string {
   const value = form.get(name);
@@ -38,8 +39,7 @@ export default function SignInPage() {
   }
 
   return (
-    <main id="main" tabIndex={-1}>
-      <h1>Sign in</h1>
+    <AuthFrame mode="sign-in" title="Welcome back" lede="Sign in to pick up where you left off.">
       <form onSubmit={(e) => void onSubmit(e)} aria-describedby={error ? "form-error" : undefined}>
         <div className="field">
           <label htmlFor="email">Email</label>
@@ -54,13 +54,15 @@ export default function SignInPage() {
             {error}
           </p>
         )}
-        <button type="submit" disabled={pending}>
-          {pending ? "Signing in..." : "Sign in"}
-        </button>
+        <div className="auth-actions">
+          <button type="submit" className="btn btn-primary" disabled={pending}>
+            {pending ? "Signing in..." : "Sign in"}
+          </button>
+          <Link href="/sign-up" className="btn btn-secondary">
+            Create an account
+          </Link>
+        </div>
       </form>
-      <p>
-        New here? <Link href="/sign-up">Create an account</Link>
-      </p>
-    </main>
+    </AuthFrame>
   );
 }

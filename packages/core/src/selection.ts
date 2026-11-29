@@ -1,4 +1,5 @@
 import type { Curriculum, Question } from "./curriculum";
+import { keyCountsForMastery } from "./key-status";
 
 export type SelectionPurpose = "diagnostic" | "practice" | "retry" | "transfer";
 
@@ -16,6 +17,8 @@ export interface SelectQuestionInput {
    * transfer items are scarce and decide PROFICIENT.
    */
   targetDifficulty?: number | undefined;
+  /** Language-aware module selection; untagged legacy items remain eligible. */
+  language?: "python" | "c" | undefined;
 }
 
 const DIAGNOSTIC_MIN = 3;
@@ -26,8 +29,21 @@ function byDifficultyThenId(a: Question, b: Question): number {
   return a.difficulty - b.difficulty || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0);
 }
 
+/**
+ * The adaptive loop serves only questions whose key counts for mastery (E-006): a disputed question, or a past item
+ * that is not verified, is never selected. Questions with no key status (authored, generated) are unaffected.
+ */
+export function keyServable(q: Question): boolean {
+  return keyCountsForMastery(q.key_status ?? null, q.key_class ?? null);
+}
+
+/** The curriculum with only `keyServable` questions, for selectors that take a whole curriculum. */
+export function servableCurriculum(curriculum: Curriculum): Curriculum {
+  return curriculum.questions.every(keyServable) ? curriculum : { ...curriculum, questions: curriculum.questions.filter(keyServable) };
+}
+
 function forConcept(curriculum: Curriculum, conceptId: string): Question[] {
-  return curriculum.questions.filter((q) => q.concept_ids.includes(conceptId)).sort(byDifficultyThenId);
+  return curriculum.questions.filter((q) => q.concept_ids.includes(conceptId) && keyServable(q)).sort(byDifficultyThenId);
 }
 
 function usable(q: Question, excluded: readonly string[] | undefined): boolean {
@@ -35,7 +51,7 @@ function usable(q: Question, excluded: readonly string[] | undefined): boolean {
 }
 
 export function selectQuestion(input: SelectQuestionInput): Question | null {
-  const unseen = forConcept(input.curriculum, input.conceptId).filter(
+  const unseen = forConcept(input.curriculum, input.conceptId).filter((q) => input.language === undefined || q.language_tag === undefined || q.language_tag === "neutral" || q.language_tag === input.language).filter(
     (q) => !input.seenQuestionIds.includes(q.id) && usable(q, input.excludedTemplateIds),
   );
   const freshGroup = (q: Question): boolean => !input.seenVariantGroups.includes(q.variant_group);
@@ -64,6 +80,7 @@ export function selectDiagnostic(input: {
   conceptId: string;
   seenQuestionIds?: readonly string[];
   excludedTemplateIds?: readonly string[];
+  language?: "python" | "c" | undefined;
 }): Question[] {
   const { curriculum, conceptId } = input;
   const seen = input.seenQuestionIds ?? [];
@@ -74,6 +91,7 @@ export function selectDiagnostic(input: {
   const queues = ids.map((id) => {
     const groups = new Set<string>();
     return forConcept(curriculum, id).filter((q) => {
+      if (input.language !== undefined && q.language_tag !== undefined && q.language_tag !== "neutral" && q.language_tag !== input.language) return false;
       if (q.is_transfer || seen.includes(q.id) || groups.has(q.variant_group) || !usable(q, input.excludedTemplateIds)) return false;
       groups.add(q.variant_group);
       return true;

@@ -13,7 +13,7 @@ export function PrerequisiteCheck({ view }: { view: PrerequisiteCheckView }) {
       </p>
       {view.reason !== "" && <p>{view.reason}</p>}
       <div className="actions action-bar">
-        <StepButton action={continueAction.bind(null, view.sessionId)} label={`Review ${view.prerequisite.name}`} pendingLabel="Preparing..." />
+        <StepButton className="btn btn-primary" action={continueAction.bind(null, view.sessionId)} label={`Review ${view.prerequisite.name}`} pendingLabel="Preparing..." />
       </div>
     </ViewFrame>
   );

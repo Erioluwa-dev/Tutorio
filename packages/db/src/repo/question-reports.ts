@@ -2,14 +2,17 @@ import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import type { QuestionFlag } from "@tutorio/core";
 import type { Db } from "../client";
 import { attempt, learningSession, question, questionFlag, questionReport, retiredQuestion, user } from "../schema";
+import { pastQuestion } from "../schema/past-questions";
 import { newId } from "./ids";
+import { afterLastHumanDecision, canonicalQuestionId, lockPastQuestionModule, questionFamily, recomputeKeyStatusTx } from "./keys";
 
 export type ReportReason = (typeof questionReport.$inferInsert)["reason"];
 export type ReviewDecision = "reviewed" | "dismissed";
 
 export interface ReportInput {
   questionId: string;
-  sessionId: string;
+  /** The session the question was shown in; null for a question shown outside a session (past-paper practice). */
+  sessionId: string | null;
   reason: ReportReason;
   note: string | null;
 }
@@ -17,9 +20,10 @@ export interface ReportInput {
 export type ReportOutcome = "created" | "duplicate" | "limit" | "not_found";
 
 /**
- * Files a report for a question served in one of the student's own sessions. The student row is locked first so
- * concurrent reports cannot slip past the daily limit; a second report of the same question is a no-op.
- * Here the session is checked only for ownership; the caller checks that the question belongs to its course.
+ * Files a report for a question the student was shown. The student row is locked first so concurrent reports cannot
+ * slip past the daily limit; a second report of the same question is a no-op. Here a session is checked only for
+ * ownership; the caller checks that the student was shown the question. A `wrong_answer` report disputes the question
+ * in the same transaction (D-15), whatever its source; other reasons change nothing about its key.
  */
 export async function submitQuestionReport(
   db: Db,
@@ -29,33 +33,40 @@ export async function submitQuestionReport(
   now: Date,
 ): Promise<ReportOutcome> {
   return db.transaction(async (tx) => {
-    const [owner] = await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for("update");
+    const [owner] = await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for("no key update");
     if (owner === undefined) return "not_found";
-    const [session] = await tx
-      .select({ id: learningSession.id })
-      .from(learningSession)
-      .where(and(eq(learningSession.id, input.sessionId), eq(learningSession.userId, userId)));
-    const [q] = await tx.select({ id: question.id }).from(question).where(eq(question.id, input.questionId));
-    if (session === undefined || q === undefined) return "not_found";
+    if (input.sessionId !== null) {
+      const [session] = await tx
+        .select({ id: learningSession.id })
+        .from(learningSession)
+        .where(and(eq(learningSession.id, input.sessionId), eq(learningSession.userId, userId)));
+      if (session === undefined) return "not_found";
+    }
+    await lockPastQuestionModule(tx, input.questionId);
+    const questionId = await canonicalQuestionId(tx, input.questionId);
+    if (!(await lockQuestionForReview(tx, questionId))) return "not_found";
     const [existing] = await tx
       .select({ id: questionReport.id })
       .from(questionReport)
-      .where(and(eq(questionReport.userId, userId), eq(questionReport.questionId, input.questionId), eq(questionReport.status, "open")));
+      .where(and(eq(questionReport.userId, userId), sql`${questionReport.questionId} in ${questionFamily(questionId)}`,
+        eq(questionReport.status, "open")));
     if (existing !== undefined) return "duplicate";
     const [recent] = await tx
       .select({ n: sql<number>`count(*)::int` })
       .from(questionReport)
       .where(and(eq(questionReport.userId, userId), gt(questionReport.createdAt, limit.since)));
     if ((recent?.n ?? 0) >= limit.perDay) return "limit";
+    const createdAt = input.reason === "wrong_answer" ? await afterLastHumanDecision(tx, questionId, now) : now;
     await tx.insert(questionReport).values({
       id: newId(),
       userId,
-      questionId: input.questionId,
+      questionId,
       sessionId: input.sessionId,
       reason: input.reason,
       note: input.note,
-      createdAt: now,
+      createdAt,
     });
+    if (input.reason === "wrong_answer") await recomputeKeyStatusTx(tx, questionId, createdAt);
     return "created";
   });
 }
@@ -75,15 +86,17 @@ const MAX_NOTES = 5;
 
 /** Questions with open reports, most-reported first. */
 export async function listReportedQuestions(db: Db, limit = 50): Promise<ReportedQuestion[]> {
+  const effectiveId = sql<string>`coalesce(${pastQuestion.aliasOf}, ${questionReport.questionId})`;
   const grouped = await db
     .select({
-      questionId: questionReport.questionId,
+      questionId: effectiveId,
       reports: sql<number>`count(*)::int`,
       firstAt: sql<Date>`min(${questionReport.createdAt})`,
     })
     .from(questionReport)
+    .leftJoin(pastQuestion, eq(pastQuestion.questionId, questionReport.questionId))
     .where(eq(questionReport.status, "open"))
-    .groupBy(questionReport.questionId)
+    .groupBy(effectiveId)
     .orderBy(desc(sql`count(*)`), asc(sql`min(${questionReport.createdAt})`))
     .limit(limit);
   if (grouped.length === 0) return [];
@@ -91,9 +104,10 @@ export async function listReportedQuestions(db: Db, limit = 50): Promise<Reporte
   const [questions, rows] = await Promise.all([
     db.select({ id: question.id, prompt: question.prompt, expectedAnswer: question.expectedAnswer }).from(question).where(inArray(question.id, ids)),
     db
-      .select({ questionId: questionReport.questionId, reason: questionReport.reason, note: questionReport.note, createdAt: questionReport.createdAt })
+      .select({ questionId: effectiveId, reason: questionReport.reason, note: questionReport.note, createdAt: questionReport.createdAt })
       .from(questionReport)
-      .where(and(eq(questionReport.status, "open"), inArray(questionReport.questionId, ids)))
+      .leftJoin(pastQuestion, eq(pastQuestion.questionId, questionReport.questionId))
+      .where(and(eq(questionReport.status, "open"), inArray(effectiveId, ids)))
       .orderBy(desc(questionReport.createdAt)),
   ]);
   return grouped.map((g) => {
@@ -113,14 +127,24 @@ export async function listReportedQuestions(db: Db, limit = 50): Promise<Reporte
   });
 }
 
-/** Records a reviewer's decision on every open report of a question. Returns how many were decided. */
+/**
+ * Records a reviewer's decision on every open report of a question. Returns how many were decided. Closing the
+ * reports (reviewed or dismissed) recomputes the key in the same transaction, so a question disputed only by reports
+ * returns to the status its evidence gives (null for authored and generated questions).
+ */
 export async function decideQuestionReports(db: Db, questionId: string, status: ReviewDecision, reviewer: string, now: Date): Promise<number> {
-  const rows = await db
-    .update(questionReport)
-    .set({ status, reviewer, reviewedAt: now })
-    .where(and(eq(questionReport.questionId, questionId), eq(questionReport.status, "open")))
-    .returning({ id: questionReport.id });
-  return rows.length;
+  return db.transaction(async (tx) => {
+    await lockPastQuestionModule(tx, questionId);
+    const target = await canonicalQuestionId(tx, questionId);
+    if (!(await lockQuestionForReview(tx, target))) return 0;
+    const rows = await tx
+      .update(questionReport)
+      .set({ status, reviewer, reviewedAt: now })
+      .where(and(sql`${questionReport.questionId} in ${questionFamily(target)}`, eq(questionReport.status, "open")))
+      .returning({ id: questionReport.id, reason: questionReport.reason });
+    if (rows.some((r) => r.reason === "wrong_answer")) await recomputeKeyStatusTx(tx, target, now);
+    return rows.length;
+  });
 }
 
 /**
@@ -219,25 +243,38 @@ export type RetireOutcome = "retired" | "already" | "not_found";
  * Takes a question out of service for good and closes its open reports and flags as reviewed, in one transaction.
  * Selection reads `listRetiredQuestionIds`. Attempts and mastery are not touched.
  */
-export async function retireQuestion(db: Db, questionId: string, reviewer: string, now: Date): Promise<RetireOutcome> {
+export function retireQuestion(db: Db, questionId: string, reviewer: string, now: Date): Promise<RetireOutcome> {
   return db.transaction(async (tx) => {
-    const [q] = await tx.select({ id: question.id }).from(question).where(eq(question.id, questionId));
-    if (q === undefined) return "not_found";
-    const inserted = await tx
-      .insert(retiredQuestion)
-      .values({ questionId, retiredBy: reviewer, retiredAt: now })
-      .onConflictDoNothing()
-      .returning({ id: retiredQuestion.questionId });
-    await tx
-      .update(questionReport)
-      .set({ status: "reviewed", reviewer, reviewedAt: now })
-      .where(and(eq(questionReport.questionId, questionId), eq(questionReport.status, "open")));
-    await tx
-      .update(questionFlag)
-      .set({ status: "reviewed", reviewer, updatedAt: now })
-      .where(and(eq(questionFlag.questionId, questionId), eq(questionFlag.status, "open")));
-    return inserted.length > 0 ? "retired" : "already";
+    await lockPastQuestionModule(tx, questionId);
+    if (!(await lockQuestionForReview(tx, questionId))) return "not_found";
+    return retireQuestionTx(tx, questionId, reviewer, now);
   });
+}
+
+/** Mutates the existing retirement path with the question row already locked by the caller. */
+export async function retireQuestionTx(tx: Db, questionId: string, reviewer: string, now: Date): Promise<RetireOutcome> {
+  const inserted = await tx
+    .insert(retiredQuestion)
+    .values({ questionId, retiredBy: reviewer, retiredAt: now })
+    .onConflictDoNothing()
+    .returning({ id: retiredQuestion.questionId });
+  const closed = await tx
+    .update(questionReport)
+    .set({ status: "reviewed", reviewer, reviewedAt: now })
+    .where(and(sql`${questionReport.questionId} in ${questionFamily(questionId)}`, eq(questionReport.status, "open")))
+    .returning({ reason: questionReport.reason });
+  if (closed.some((r) => r.reason === "wrong_answer")) await recomputeKeyStatusTx(tx, questionId, now);
+  await tx
+    .update(questionFlag)
+    .set({ status: "reviewed", reviewer, updatedAt: now })
+    .where(and(eq(questionFlag.questionId, questionId), eq(questionFlag.status, "open")));
+  return inserted.length > 0 ? "retired" : "already";
+}
+
+/** Serializes reports with changes to their key and retirement. */
+export async function lockQuestionForReview(tx: Db, questionId: string): Promise<boolean> {
+  const [row] = await tx.select({ id: question.id }).from(question).where(eq(question.id, questionId)).for("no key update");
+  return row !== undefined;
 }
 
 /** Ids of questions an admin has retired; merged with retired template ids when selecting. */

@@ -60,12 +60,12 @@ export function MiniCheck({ items, afterAll }: { items: readonly MiniCheckItem[]
           The real check adapts as you answer and covers the whole course. Nothing you already know gets taught twice.
         </p>
         <div className="lp-cta-row">
-          <Link href="/sign-up" className="lp-btn lp-btn-primary">
+          <Link href="/sign-up" className="btn btn-primary">
             Start the full check, free
           </Link>
           <button
             type="button"
-            className="lp-btn lp-btn-ghost"
+            className="btn btn-secondary"
             onClick={() => {
               setIndex(0);
               setPicked({});
@@ -109,12 +109,12 @@ export function MiniCheck({ items, afterAll }: { items: readonly MiniCheckItem[]
         ))}
       </fieldset>
       <div className="lp-cta-row">
-        <button type="submit" className="lp-btn lp-btn-primary" disabled={choice === ""}>
+        <button type="submit" className="btn btn-primary" disabled={choice === ""}>
           Check
         </button>
         <button
           type="button"
-          className="lp-btn lp-btn-ghost"
+          className="btn btn-secondary"
           onClick={() => {
             answer(DONT_KNOW);
           }}

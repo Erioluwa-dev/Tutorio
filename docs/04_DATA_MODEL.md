@@ -39,6 +39,9 @@ Concepts belong to a curriculum, not to a student's course. A course references 
 - answer_type (`multiple_choice`, `exact_value`, `free_text`, `code`)
 - prompt
 - expected_answer (for `multiple_choice` / `exact_value`, or expected stdout for `code`)
+- language (`python` or `c`, default `python`; for `code` answers: the language the student writes and the sandbox runs)
+- code_input (optional stdin text for a `code` answer, at most 2000 characters)
+- code_files (optional map of virtual file name to content for a `code` answer; flat names, at most 5 files and 8000 characters in total)
 - rubric (for `free_text`; structured, see below)
 - authored_hints (levels 1–3, optional)
 - is_transfer (eligible as a novel transfer item)

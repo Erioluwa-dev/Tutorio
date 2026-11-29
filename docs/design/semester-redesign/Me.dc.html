@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Me: progress</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&amp;family=Instrument+Sans:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#1530c4}a:hover{color:#16130d}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 18px;border-radius:999px;font:inherit;font-weight:600;font-size:15px;text-decoration:none;box-sizing:border-box;cursor:pointer;border:1px solid transparent}
+.btn-secondary{background:#fff;color:#16130d;border-color:#8a8577}.btn-secondary:hover{background:#f2eee2;color:#16130d}
+.btn-sm{min-height:44px;padding:0 14px;font-size:14px}
+.setting{display:flex;align-items:center;gap:12px;min-height:56px;padding:0 14px;text-decoration:none;color:#16130d;border-top:1px solid #e4ddcc;background:none;border-left:0;border-right:0;border-bottom:0;font:inherit;width:100%;text-align:left;cursor:pointer;box-sizing:border-box}
+.setting:first-child{border-top:0}
+.setting:hover{background:#faf8f2;color:#16130d}
+.bar{height:8px;border-radius:999px;background:#e9e3d3;display:flex}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #faf8f2; color: #16130d; font-family: 'Instrument Sans', system-ui, sans-serif; display: flex; flex-direction: column; overflow: hidden">
+
+  <main style="flex: 1; display: flex; flex-direction: column; gap: 14px; padding: 18px 20px 12px; overflow: hidden">
+    <div style="display: flex; align-items: center; gap: 12px">
+      <span aria-hidden="true" style="width: 52px; height: 52px; border-radius: 999px; background: #12291c; color: #c8f169; display: flex; align-items: center; justify-content: center; font-family: Fraunces, Georgia, serif; font-size: 22px; font-weight: 600">E</span>
+      <div style="flex: 1">
+        <h1 style="margin: 0; font-family: Fraunces, Georgia, serif; font-size: 24px; font-weight: 600">Erioluwa</h1>
+        <p style="margin: 0; font-size: 13px; color: #57534a">UNILAG · CS · 100 level</p>
+      </div>
+      <span style="font-size: 13px; font-weight: 600; background: #ffe9d6; color: #7a2e00; border-radius: 999px; padding: 6px 10px">12-day streak</span>
+    </div>
+
+    <section aria-labelledby="mastery" style="background: #fff; border: 1px solid #e4ddcc; border-radius: 18px; padding: 14px; display: flex; flex-direction: column; gap: 10px">
+      <h2 id="mastery" style="margin: 0; font-size: 15px; font-weight: 600">Topics mastered this semester</h2>
+      <div style="display: grid; grid-template-columns: 64px 1fr 44px; gap: 8px 10px; align-items: center; font-size: 13px">
+        <span style="font-weight: 600">MTH101</span><div aria-hidden="true" class="bar"><span style="width: 56%; background: #12291c; border-radius: 999px"></span></div><span style="text-align: right">5/9</span>
+        <span style="font-weight: 600">STA111</span><div aria-hidden="true" class="bar"><span style="width: 43%; background: #12291c; border-radius: 999px"></span></div><span style="text-align: right">3/7</span>
+        <span style="font-weight: 600">CSC103</span><div aria-hidden="true" class="bar"><span style="width: 31%; background: #12291c; border-radius: 999px"></span></div><span style="text-align: right">4/13</span>
+        <span style="font-weight: 600">COS101</span><div aria-hidden="true" class="bar"><span style="width: 22%; background: #12291c; border-radius: 999px"></span></div><span style="text-align: right">2/9</span>
+      </div>
+      <a href="Semester.dc.html" class="btn btn-secondary btn-sm">See every course</a>
+    </section>
+
+    <a href="ReviewQueue.dc.html" style="text-decoration: none; color: #f5f1e6; background: #12291c; border-radius: 18px; padding: 14px; display: flex; align-items: center; gap: 12px; min-height: 64px; box-sizing: border-box">
+      <span style="flex: 1"><span style="display: block; font-size: 15px; font-weight: 600">Review queue</span><span style="display: block; font-size: 13px; color: #d9d4c6">You're a reviewer · 12 answers waiting</span></span>
+      <span style="font-size: 14px; font-weight: 600; background: #c8f169; color: #12291c; border-radius: 999px; padding: 0 14px; min-height: 40px; display: flex; align-items: center">Open</span>
+    </a>
+
+    <section aria-label="Settings" style="background: #fff; border: 1px solid #e4ddcc; border-radius: 18px; overflow: hidden">
+      <button type="button" class="setting"><span style="flex: 1; font-weight: 600">Assignment help</span><span style="color: #57534a">Guided</span></button>
+      <button type="button" class="setting"><span style="flex: 1; font-weight: 600">Share past questions</span><span style="color: #57534a">Ask each time</span></button>
+      <button type="button" class="setting"><span style="flex: 1; font-weight: 600">Theme</span><span style="color: #57534a">Follow device</span></button>
+      <a href="Landing.dc.html" class="setting" style="color: #a3001b"><span style="flex: 1; font-weight: 600">Sign out</span></a>
+    </section>
+  </main>
+
+  <dc-import name="TabBar" active="me" hint-size="100%,72px"></dc-import>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

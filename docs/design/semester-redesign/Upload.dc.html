@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Upload materials</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&amp;family=Instrument+Sans:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#1530c4}a:hover{color:#16130d}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 18px;border-radius:999px;font:inherit;font-weight:600;font-size:15px;text-decoration:none;box-sizing:border-box;cursor:pointer;border:1px solid transparent}
+.btn-primary{background:#16130d;color:#faf8f2}.btn-primary:hover{background:#2d2920;color:#faf8f2}
+.btn-secondary{background:#fff;color:#16130d;border-color:#8a8577}.btn-secondary:hover{background:#f2eee2;color:#16130d}
+.btn-sm{min-height:44px;padding:0 14px;font-size:14px}
+.icon-btn{width:44px;height:44px;border-radius:999px;border:1px solid #e4ddcc;background:#fff;display:flex;align-items:center;justify-content:center;color:#16130d;flex:none}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #faf8f2; color: #16130d; font-family: 'Instrument Sans', system-ui, sans-serif; display: flex; flex-direction: column; overflow: hidden">
+
+  <header style="display: flex; align-items: center; gap: 10px; padding: 14px 20px 6px">
+    <a href="Module.dc.html" aria-label="Back to MTH101" class="icon-btn">
+      <svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="m15 6-6 6 6 6"></path></svg>
+    </a>
+    <span style="font-size: 13px; font-weight: 600; color: #57534a">MTH101 · Add materials</span>
+  </header>
+
+  <main style="flex: 1; display: flex; flex-direction: column; gap: 16px; padding: 10px 20px 20px">
+    <div>
+      <h1 style="margin: 0; font-family: Fraunces, Georgia, serif; font-size: 28px; line-height: 1.1; font-weight: 600">Upload a file</h1>
+      <p style="margin: 6px 0 0; font-size: 15px; line-height: 1.45; color: #57534a">PDF, Word or a photo, up to 10 MB. Only you can see it.</p>
+    </div>
+
+    <div style="background: #fff; border: 1px solid #e4ddcc; border-radius: 16px; padding: 12px 14px; display: flex; align-items: center; gap: 12px">
+      <span aria-hidden="true" style="width: 40px; height: 48px; border-radius: 8px; background: #fdecec; color: #a3001b; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700">PDF</span>
+      <span style="flex: 1; min-width: 0">
+        <span style="display: block; font-size: 15px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap">MTH101 PQ 2022.pdf</span>
+        <span style="display: block; font-size: 13px; color: #57534a">1.8 MB</span>
+      </span>
+      <button type="button" class="btn btn-secondary btn-sm">Change</button>
+    </div>
+
+    <fieldset style="border: 0; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px">
+      <legend style="font-size: 15px; font-weight: 600; padding: 0; margin-bottom: 4px">What is it?</legend>
+      <p style="margin: 0 0 4px; font-size: 13px; color: #57534a">We guessed from the file name. Change it if that's wrong.</p>
+      <div style="display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px">
+        <sc-for list="{{kinds}}" as="k" hint-placeholder-count="6">
+          <button type="button" onClick="{{k.pick}}" aria-pressed="{{k.pressed}}" style="{{k.style}}">
+            <span style="display: block; font-size: 14px; font-weight: 600">{{k.label}}</span>
+            <span style="display: block; font-size: 12px; opacity: 0.85">{{k.hint}}</span>
+          </button>
+        </sc-for>
+      </div>
+    </fieldset>
+
+    <div style="flex: 1"></div>
+    <a href="PastPaper.dc.html" class="btn btn-primary">Upload as {{chosen}}</a>
+  </main>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  constructor(props) {
+    super(props);
+    this.state = { kind: 'past_paper' };
+  }
+  renderVals() {
+    const list = [
+      { id: 'past_paper', label: 'Past paper', hint: 'We pull out the questions' },
+      { id: 'mark_scheme', label: 'Mark scheme', hint: 'Verifies answers' },
+      { id: 'notes', label: 'Lecture notes', hint: 'Grounds your notes' },
+      { id: 'syllabus', label: 'Course outline', hint: 'Sets the topics' },
+      { id: 'assignment', label: 'Assignment', hint: 'Guided help' },
+      { id: 'timetable', label: 'Timetable', hint: 'Sets exam dates' },
+    ];
+    const base = 'font: inherit; text-align: left; min-height: 64px; padding: 10px 12px; border-radius: 14px; cursor: pointer; box-sizing: border-box;';
+    const kinds = list.map((k) => {
+      const on = k.id === this.state.kind;
+      return {
+        ...k,
+        pressed: on ? 'true' : 'false',
+        style: base + (on ? ' background: #12291c; color: #f5f1e6; border: 2px solid #12291c;' : ' background: #ffffff; color: #16130d; border: 1px solid #8a8577;'),
+        pick: () => this.setState({ kind: k.id }),
+      };
+    });
+    const chosen = (list.find((k) => k.id === this.state.kind) || list[0]).label.toLowerCase();
+    return { kinds, chosen };
+  }
+}
+</script>
+</body>
+</html>

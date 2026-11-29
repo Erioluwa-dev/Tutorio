@@ -35,15 +35,15 @@ export function ReviewSummary({ view }: { view: ReviewSummaryView }) {
       <div className="actions action-bar">
         {view.finished ? (
           <>
-            <Link className="button" href="/dashboard">
+            <Link className="btn btn-primary" href="/dashboard">
               Back to your dashboard
             </Link>
-            <Link className="button secondary" href={`/learn/${view.sessionId}/summary`}>
+            <Link className="btn btn-secondary" href={`/learn/${view.sessionId}/summary`}>
               Session summary
             </Link>
           </>
         ) : (
-          <StepButton action={continueAction.bind(null, view.sessionId)} label="Finish review" pendingLabel="Finishing..." />
+          <StepButton className="btn btn-primary" action={continueAction.bind(null, view.sessionId)} label="Finish review" pendingLabel="Finishing..." />
         )}
       </div>
     </ViewFrame>

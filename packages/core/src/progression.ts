@@ -1,4 +1,5 @@
 import type { MasteryAttempt, MasteryState } from "./mastery";
+import { countsAsEvidence } from "./mastery";
 
 /**
  * Progression the learner can see and chase: a streak, a daily goal and milestones. Every one is earned by evidence
@@ -8,7 +9,7 @@ import type { MasteryAttempt, MasteryState } from "./mastery";
 
 const DAY_MS = 86_400_000;
 
-const counts = (a: MasteryAttempt): boolean => a.outcome !== "insufficient_evidence" && a.verification_tier !== "unverified";
+const counts = countsAsEvidence;
 /** The unit of progress: a correct answer with at most a nudge, the same bar the mastery rules use for "independent". */
 export const isQualifying = (a: MasteryAttempt): boolean => counts(a) && a.outcome === "correct" && a.max_hint_level <= 1;
 

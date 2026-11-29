@@ -3,7 +3,9 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useState, type SubmitEvent } from "react";
+import { AI_SIGNUP_TEXT } from "@tutorio/core";
 import { authClient } from "@/lib/auth-client";
+import { AuthFrame } from "../_auth/auth-frame";
 
 function field(form: FormData, name: string): string {
   const value = form.get(name);
@@ -39,8 +41,7 @@ export default function SignUpPage() {
   }
 
   return (
-    <main id="main" tabIndex={-1}>
-      <h1>Create your account</h1>
+    <AuthFrame mode="sign-up" title="Create your account" lede="It takes a minute.">
       <form onSubmit={(e) => void onSubmit(e)} aria-describedby={error ? "form-error" : undefined}>
         <div className="field">
           <label htmlFor="name">Name</label>
@@ -59,13 +60,16 @@ export default function SignUpPage() {
             {error}
           </p>
         )}
-        <button type="submit" disabled={pending}>
-          {pending ? "Creating..." : "Sign up"}
-        </button>
+        <p className="auth-notice">{AI_SIGNUP_TEXT}</p>
+        <div className="auth-actions">
+          <button type="submit" className="btn btn-primary" disabled={pending}>
+            {pending ? "Creating..." : "Create account"}
+          </button>
+          <Link href="/sign-in" className="btn btn-secondary">
+            I already have an account
+          </Link>
+        </div>
       </form>
-      <p>
-        Already have an account? <Link href="/sign-in">Sign in</Link>
-      </p>
-    </main>
+    </AuthFrame>
   );
 }

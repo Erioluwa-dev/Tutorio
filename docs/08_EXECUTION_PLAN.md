@@ -307,6 +307,114 @@ The tutor prompt lists the concept's catalogued mistakes and may name one the le
 
 ---
 
+## Phase 3g — Study materials, past questions and exam prep
+Plan and rules in `12_MATERIALS_AND_EXAM_PREP.md`; decisions D-9 to D-11. Build plan for the remaining tasks, with contracts, file ownership, waves and decisions D-12 to D-33: `14_PHASE_3G_BUILD_PLAN.md`. Order of work and local-run notes from 2026-11-24: `15_LOCAL_HANDOFF.md`. First target: UNILAG Computer Science 100 level, both semesters, first semester built first. Pilots: MTH101, LAG-CSC103, COS101, GST111. Run Q-001 and Q-002 before or alongside wave 1.
+
+### E-001
+Record D-9 (modules grounded in materials), D-10 (answer status and re-grading) and D-11 (assignment modes) in `02_SYSTEM_ARCHITECTURE.md`, with the plan in `12_MATERIALS_AND_EXAM_PREP.md`. Done with this plan.
+
+### E-002
+`module` (institution, programme, level, semester, code, title, units, compulsory or elective) and `module_enrolment`, plus a My semester screen. Seed the UNILAG Computer Science 100 level modules: the eight first-semester modules now, and the second-semester modules once their titles and units are confirmed (titles, units and outline topics only; concept maps come from E-004). Done: `module` and `module_enrolment` (migration 0016), the eight first-semester modules seeded idempotently from `packages/content/src/unilag-cs-100l.ts` by `db:seed`, and the /semester screen (enrol, unenrol, enrol in all compulsory courses, total units). PHY107 has no outline yet, so its topic list is empty. The topic-first flow is unchanged.
+
+### E-003
+Extend T-005 uploads with a type (`syllabus`, `notes`, `past_paper`, `mark_scheme`, `assignment`, `other`), chosen by the student with a model suggestion, and attach uploads to a module. Done: `material_upload.kind` (existing uploads backfilled to `notes`) and `module_id`, with exactly one owner (course or module) enforced on uploads and chunks (migration 0018). The type is preselected from the filename by deterministic rules in `packages/core` and confirmed by the student. Module materials page at /semester/[moduleId]: only enrolled students can upload; a student who unenrols keeps access to list, download and delete their own files.
+
+### E-004
+Run the D-8 planner on a module's syllabus and notes (fenced as untrusted data) to build its concept map, with each concept linked to its source chunks. Falls back to notes and past papers when there is no syllabus. The domain gate and D-8 verification still apply. Done (migration 0021): one shared concept map per module from its outline or notes (`module.planner`, reasoning tier, fenced input, validated in code: unique keys, no cycles, 6 to 30 concepts), module courses per student, lazily generated concept questions, chunk mapping, and a Postgres job queue (`claimJobs` with SKIP LOCKED, retries with backoff) run by `POST /api/jobs/tick` (header `x-jobs-secret`, `JOBS_SECRET`) and by `after()` on the page. Production needs `JOBS_SECRET` and a cron calling the tick every minute.
+
+### E-005
+Split past papers into question items: sub-parts, shared stems, marks, type, MCQ options, cropped diagrams, source metadata, concept tags and a near-duplicate fingerprint. Items start private and `unkeyed`. The student checks the extraction on a review screen. Done (no migration): `past_paper` uploads are extracted by a job (windows of 15,000 characters, D-33 budget, fenced input) into private draft items; the student checks the split (edit, split, merge, delete) and confirms, which merges their own duplicates (`sameQuestion`) and turns printed answers into mark-scheme evidence. Every item needs a topic before confirming. Practice grades only `proposed` and `verified` keys; others are saved as insufficient evidence with the unverified notice. Deleting the file withdraws its evidence and releases its items. Model output from paper calls is never stored (D-35).
+
+### E-006
+`key_status` (`unkeyed`, `proposed`, `verified`, `disputed`) and `question_key_evidence`. The verification rules from `12_MATERIALS_AND_EXAM_PREP.md` are implemented in code in `packages/core`. Selection and mastery use only `verified` items; others are practice, labelled unverified. Done (migration 0020): `resolveKey` in `packages/core/src/key-status.ts` decides status in order (human, open report, legacy, mark schemes, then by key class); `key_status`/`key_class` on questions with key evidence in `repo/keys.ts`; five past-question tables in `schema/past-questions.ts`; `attempt.session_id` nullable with `mode`; a wrong-answer report disputes the question at once; only counting keys reach mastery, selection and progress (`countsAsEvidence`, `servableCurriculum`); `recordEvidenceAttempt` for attempts outside sessions; `KeyStatusBadge`. Past and assignment items are governed by key status, not `verification_tier`.
+
+### E-007
+A background job that matches mark schemes to questions, runs SymPy and the sandbox, makes two independent solves on different gateway targets, generates marking points for open questions, and runs the AI `key_reviewer`. Each result is recorded as evidence. A per-module budget applies. Done (migration 0022): a `keys.resolve` job per item and a sweep every 10 minutes write key evidence by class (sandbox for code, a formalised SymPy program plus an independent solve for computable items, two solves from different providers plus a reviewer for closed items, capped marking points plus a reviewer for open items); the gateway's `avoid` option and `runAgentWithRun` record which provider answered; mark schemes link to a paper and match by question number. Budgets: 5 calls per run, 3 runs per item per 24 hours, 300 calls and 2,000,000 tokens per module per day.
+
+### E-008
+Add a `teacher` role, granted by admins and optionally scoped to institution and module codes. Extend `/admin` and the Q-003 queue with `proposed` and `disputed` items showing all evidence side by side, sorted by students affected. Decisions are logged; admins can override teachers. Done: Admins can grant and revoke institutional teacher access. Scoped reviewers can inspect anonymized key evidence and record decisions, and admin overrides take precedence. Migration 0025 adds the role grants and preserves weighted keys and the original legacy key for Clear.
+
+### E-009
+When a key is verified, changed or retired, re-grade affected attempts, recompute mastery by appending `MasteryEvent`s, and notify affected students. Also voids attempts on retired questions (Q-003). Done: Re-marks attempts after key changes, replays mastery with an audit trail, voids retired questions, and shows private progress notices. The project owner will test the flow in the product.
+
+### E-010
+Opt-in sharing of extracted past questions with students taking the same module code at the same institution. Shared items carry no uploader identity, and fingerprint merges combine evidence. Withdrawal follows the rules in the plan. Notes, mark schemes and assignments are never shared. Done: Integrated opt-in class sharing, anonymous shared questions, safe withdrawal, and live access and key checks before grading. The project owner approved review commit 7295218.
+
+### E-011
+Per concept: how often it appears, marks, styles and recency, from past papers and the syllabus. Priority = exam weight times (1 minus estimated mastery), computed in code and added to the next-action policy (D-5). Shown on the module page. Done: Visible confirmed past papers drive the Most tested section and module study priority. The session can advance to the highest-priority ready topic.
+
+### E-012
+Extend N-001 notes to ground in the student's uploads with page citations, and add a module summary sheet and per-topic revision sheets. The AI notice appears in the page and in exports. Done: Concept notes and module sheets cite validated passages from the student's uploads, preserve saved prose after source deletion, and offer a rebuild. Migration 0023 adds PDF page ranges, course-scoped notes, sheet storage, and a shared generation allowance.
+
+### E-013
+A per-assignment toggle, remembered, defaulting to Guided. Guided gives concepts, hints, working checks and draft feedback. Help gives a worked solution, recorded as assisted with no mastery increase, followed by a similar question to try alone. Done: Students can confirm private assignments, use Guided hints and feedback, and view worked solutions in Help. Later Help answers are recorded at hint level 5 and leave mastery unchanged.
+
+### E-014
+An onboarding statement that Tutorio is an AI and can make mistakes; a short line under teaching, notes, feedback and tutor replies; a footer in exports; a stronger label on unverified questions and rubric grades. Report a mistake on questions, feedback, teaching and notes; question reports reuse Q-003 and mark the question `disputed`. Done: shared notice copy in `packages/core/src/ai-notice.ts` (with a `variant` map ready for E-006's unverified label); a sign-up sentence, a dismissible first-use notice on the dashboard, a quiet line under teaching, feedback, tutor replies and notes, a stronger label on AI-graded feedback, and a footer in exports and print. A `content_report` table (migration 0019) with one open report per student and target and a daily limit; reports appear in a new /admin section without the student's identity.
+
+### E-015
+A timed mock built to the blueprint from `verified` questions only, with no hints or tutor. Marked to keys or marking points. Ends with readiness per topic and a study plan. Results count as transfer evidence under the existing mastery rules. Done: Added timed mocks drawn from verified past questions with a server-enforced deadline, resumable answers, transfer evidence, and a scored study plan.
+
+### E-016
+Add the `communication`, `computing` and `social_studies` domains, and statistics under `math`. Each must pass the G-009 generation benchmark before it is enabled. LAG-CSC103 is taught in C (E-018). LAG-CYB105 uses SPSS: SPSS questions are verified by recomputing the statistics in the sandbox. Built: the `communication`, `computing` and `social_studies` domains (factual: multiple choice and single-token answers) are planned, generated and benchmarked but stay off in production until the G-009 run and human review; `GENERATION_EXTRA_DOMAINS` enables them outside production only. Factual module concepts are written from the module's fact cards when it has any (grounded practice plus an examiner-and-solver transfer item); `bun run --cwd packages/learning facts:import <file>` imports cards. Statistics prompts follow SPSS conventions, and programs using `statistics`/`mpmath` run with the maths stack loaded. C courses generate C programs only. Awaiting a person: `bench:generation -- --domain communication,computing,social_studies,statistics` with real keys, and the human review.
+
+### E-017
+Compare rubric grading on GST111 and other open questions with human marks before any rubric-graded question counts toward mastery. Results go in `EVAL_SUMMARY.md`. Built and tested with synthetic data: `packages/learning/src/rubric-eval/` (`bun run --cwd packages/learning eval:rubric <csv...>`, `--fake` for the synthetic fixture) grades answers through the production evaluator and computes the D-32 bar (agreement, weighted kappa, false-correct rate over human-incorrect answers, per-criterion floor, sample size). The gate never opens on synthetic markers. Done within the launch scope. D-37 removes the GST111 answer collection and live rubric evaluation from this release. Written answers assessed against open keys remain practice only.
+
+### E-018
+C in the sandbox for LAG-CSC103: a C compiler or interpreter running in WebAssembly under the same limits as G-010 (no network, no files, timeout, output cap), used to verify generated and extracted C predict-the-output questions and to run student C code (T-003). Until then, C questions rely on independent solves and student C code is not run. Done: clang compiled to WebAssembly (`@yowasp/clang` 21.1.4-3, exact pin) under a WASI shim, in a fresh child process per student run under the Node permission model; compile 10 s, run 3 s, output cap, 64 MiB memory, at most 2 C children at once with a queue. `Question` gains `language`, `code_input` and `code_files` (migration 0017). Generated C drafts are kept only if they compile, exit 0, print the key and raise no unsafe warnings; drafts that depend on the wasm32 platform (`sizeof(long)`, pointer size, char signedness) are dropped. Students see the first 3 compiler errors as `line N: message`. The toolchain is traced only into the routes that run code (about 98 MB each). See the C sandbox section of `11_INPUT_OUTPUT_AND_TOOLS.md`.
+
+### E-019
+Prerequisites across modules: concept-map links between modules (for example MTH102 integration → PHY102 Gauss's law), used by the diagnostic and the next-action policy, so a gap is taught from the module it belongs to. Done: Validated cross-module links show a prerequisite offer after diagnostics, repeated misses, and advances to a new concept. Students can start the destination module or continue locally. Migration 0024 backfills the first-semester pair.
+
+### E-020
+Semester plan: a `timetable` upload type, an exam date per module, and study priority from the blueprint, weakness, credit units and how close the exam is, computed in code (D-5). Shown on the home screen. Done: Students can confirm or edit private timetable proposals and maintain one active date per module. Today ranks ready courses by mastery, exam weight, credit units and exam urgency.
+
+### E-021
+CSC106 in Python and C: the student chooses a language; code questions exist in both languages; algorithm trace questions are language-neutral and verified against a reference implementation in the sandbox. Done: Enrolled students can choose and change Python or C. The course bank tags each language and includes neutral algorithm traces verified by reference programs. An isolated CSC106 fixture verifies generation, selection and choice without seeding an unconfirmed course.
+
+### E-022
+CSC104 web: SQL questions run in SQLite inside the sandbox; JavaScript questions run in their own sandbox under the G-010 limits; HTML, CSS and PHP questions are keyed by grounding and agreement. Done: Added packaged SQLite and QuickJS runners, canonical SQL table grading and a multiline answer form. Drafts use independent solve evidence if a runtime is unavailable. HTML, CSS and PHP remain non-executed.
+
+### E-023
+Follow-ups from E-006: merge visible past items into the diagnostic chosen at session start and into the reload after a generated top-up (today only `loadCtx` merges them); and stop a re-seed of an authored curriculum from overwriting a human-verified `expected_answer`. Done: Initial diagnostics and post-generation reloads use visible past papers for each learner. Authored re-seeding preserves a human-verified key and marking data.
+
+## Phase 3h — Frontend redesign (semester-first)
+Plan and rules in `13_FRONTEND_REDESIGN.md`; reference screens in `docs/design/semester-redesign/`. V-001 first, then V-002 to V-004 in parallel. Presentation only: grading, mastery, quotas and access rules do not change, and no screen shows data the backend does not provide.
+
+### V-001
+Design system and app shell: the button system (primary, accent, secondary, quiet, row) and highlight card in `globals.css`, a phone bottom tab bar (Today, Semester, Review, Me) and top bar on wide screens, the landing page, sign-up and sign-in restyled to the design. No text links for actions. Done: button system (`.btn` with `-primary`, `-secondary`, `-quiet`, `-accent`; `.btn-sm`, `.btn-lg`, `.btn-block`; `.icon-btn`; `.row-link`; `.highlight-card`), forest and mint tokens with dark values, a bottom tab bar on phones that is hidden inside learn sessions, top-bar navigation on wide screens, and the landing and auth pages restyled with copy limited to what exists today.
+
+### V-002
+Semester screens: Today (`/dashboard`) with a "Start here" card driven by the existing next action, today's due reviews and enrolled courses; first-visit semester picker; My semester; the course page; and materials upload with the type tiles. Page styles in their own CSS file. Done: Today's "Start here" picks, in order, a due review, the stored recommendation, an open session, semester setup, or adding files to the first enrolled course without any; enrolled courses show as tiles with real file counts. /semester has a first-visit picker (only UNILAG CS 100L first semester is selectable) and compact rows with an Enrol/Enrolled toggle; the course page has outline topics, material tiles, the upload form and the backend-section registry; upload kinds are a native radio group drawn as tiles. Topic-course pages use the button system.
+
+### V-003
+Learning screens: teaching, practice, feedback (working checked line by line), the tutor chat, "Report a mistake" as a bottom sheet, and study notes restyled to the design, with the AI notice placement from E-014. Page styles in their own CSS file. Done: a session top bar (leave, concept, stage, progress), the hint ladder's next rung as the hint button with its cost, outcome-tinted feedback with a per-line working list (verdicts now carried on the feedback view), tutor chat bubbles with suggestion buttons, one `ReportSheet` dialog (bottom sheet on phones, focus managed, Escape closes) for both question and content reports, and study notes with icon actions and one pinned primary action. No source or status chips until E-006's data reaches the session view.
+
+### V-004
+Me and the admin review queue: `/settings` becomes "Me" (progress per course and settings); `/admin` becomes a desktop review queue over question reports, content reports and flags, with the existing decisions. Page styles in their own CSS file. Done: Me shows the session's name and email, the existing streak, progress per course and enrolled modules ("Not started" until E-004), an admin-only review-queue row with the real open count, and the existing settings as rows. /admin is a three-column queue (question reports, content reports, flagged questions, fact checks, retired questions) with selection in the URL, the existing decisions, and a reserved, empty answer-evidence area for E-006 to E-008. /review uses the button system.
+
+### V-005
+Past paper screen: extracted questions with answer status, check-the-split, sharing switch. Built by a frontend agent after E-005 merges, to the reference screen in `docs/design/semester-redesign/` and the rules in `13_FRONTEND_REDESIGN.md`. Done: Styled the draft and confirmed past-paper screens, added filtering by real key status, and verified splitting, confirmation, practice and private access. The E-010 consent toggle is available on the past-paper screen.
+
+### V-006
+Assignment screen: Guided and Help modes. Built by a frontend agent after E-013 merges, to the reference screen in `docs/design/semester-redesign/` and the rules in `13_FRONTEND_REDESIGN.md`. Done: Styled the private assignment review and study screens with Guided and Help controls, real pending and error states, and assisted practice feedback.
+
+### V-007
+Exams hub: exam dates, readiness and mock entry. Built by a frontend agent after E-020 merges, to the reference screen in `docs/design/semester-redesign/` and the rules in `13_FRONTEND_REDESIGN.md`. Done: Added the Exams hub with upcoming and past confirmed dates, manual entry, and private timetable suggestions that require confirmation. Mock entry follows E-015.
+
+### V-008
+Mock CBT screen: timer, options, flags and question grid. Built by a frontend agent after E-015 merges, to the reference screen in `docs/design/semester-redesign/` and the rules in `13_FRONTEND_REDESIGN.md`. Done: Built the Exams entry, mock start and focused CBT with a deadline timer, saved answers, flags, question navigation, and submission.
+
+### V-009
+Mock results screen: score, readiness by topic and plan. Built by a frontend agent after E-015 merges, to the reference screen in `docs/design/semester-redesign/` and the rules in `13_FRONTEND_REDESIGN.md`. Done: Built results from saved scores, topic readiness, a study plan, and review for missed or unanswered questions the learner can still access.
+
+### V-010
+Reviewer evidence view in the admin review queue. Built by a frontend agent after E-008 merges, to the reference screen in `docs/design/semester-redesign/` and the rules in `13_FRONTEND_REDESIGN.md`. Done: Added a scoped reviewer queue alongside answer evidence and decisions, with direct evidence links from admin reports and responsive layouts.
+
+### V-011
+Today "Start here" by exam priority, and the course page's most-tested list and readiness. Built by a frontend agent after E-011 merges, to the reference screen in `docs/design/semester-redesign/` and the rules in `13_FRONTEND_REDESIGN.md`. Done: Presented the real Today exam-priority pick, confirmed-paper topics and the mastery breakdown near the course title. Both study actions open the selected concept.
+
 ## Phase 4 — Scout: focused implementation support
 
 ### H-006

@@ -1,9 +1,28 @@
 import { z } from "zod";
+import { KeyClassSchema, KeyStatusSchema } from "./key-status";
 import { RubricSchema, rubricProblems } from "./rubric";
 
 export const AnswerTypeSchema = z.enum(["multiple_choice", "exact_value", "free_text", "code"]);
-/** `code`: the student writes a Python program; its printed output is compared with `expected_answer`. */
+/** `code`: the student writes a program (in the question's `language`); its printed output is compared with `expected_answer`. */
 export type AnswerType = z.infer<typeof AnswerTypeSchema>;
+
+/** Languages the sandbox can run. Python is the default wherever a language is not stated. */
+export const CodeLanguageSchema = z.enum(["python", "c", "sql", "javascript"]);
+export type CodeLanguage = z.infer<typeof CodeLanguageSchema>;
+export const DEFAULT_CODE_LANGUAGE: CodeLanguage = "python";
+
+/** Caps on what a question may feed its program: stdin, and the virtual files visible to `fopen`. */
+export const CODE_INPUT_MAX_CHARS = 2_000;
+export const CODE_FILES_MAX_COUNT = 5;
+export const CODE_FILES_MAX_TOTAL_CHARS = 8_000;
+const CODE_FILE_NAME = /^[A-Za-z0-9_][A-Za-z0-9_.-]{0,63}$/;
+
+/** Virtual files for a code question: flat names only (no directories), bounded count and size. */
+export const CodeFilesSchema = z
+  .record(z.string().regex(CODE_FILE_NAME), z.string())
+  .refine((f) => Object.keys(f).length <= CODE_FILES_MAX_COUNT, { message: "too many files" })
+  .refine((f) => Object.values(f).reduce((n, c) => n + c.length, 0) <= CODE_FILES_MAX_TOTAL_CHARS, { message: "files too large" });
+export type CodeFiles = z.infer<typeof CodeFilesSchema>;
 
 export const ConceptSchema = z.object({
   id: z.string().min(1),
@@ -57,11 +76,24 @@ export const QuestionSchema = z.object({
   rubric: RubricSchema.optional(),
   authored_hints: z.array(z.string()).max(3).optional(),
   is_transfer: z.boolean(),
-  source: z.enum(["authored", "generated"]),
+  /** `past_paper` and `assignment` items (D-14) live in a module curriculum but are never part of the shared copy. */
+  source: z.enum(["authored", "generated", "past_paper", "assignment"]),
   verification_tier: VerificationTierSchema.optional(),
   grading: CompareRuleSchema.optional(),
   template_id: z.string().min(1).optional(),
   params: z.record(z.string(), z.unknown()).optional(),
+  /** For `code` answers: the language the student's program is written and run in. Absent means Python. */
+  language: CodeLanguageSchema.optional(),
+  /** Module-level audience tag. Missing tags remain visible for legacy and single-language content. */
+  language_tag: z.enum(["python", "c", "neutral"]).optional(),
+  /** For `code` answers: text fed to the program's standard input (scanf). */
+  code_input: z.string().max(CODE_INPUT_MAX_CHARS).optional(),
+  /** For `code` answers: files visible to the program in its in-memory file system (fopen). */
+  code_files: CodeFilesSchema.optional(),
+  /** D-10 key status (E-006). Absent or null: not under D-10, governed by `verification_tier` as before. */
+  key_status: KeyStatusSchema.nullable().optional(),
+  /** Which verification rules apply; set for past and assignment items only. */
+  key_class: KeyClassSchema.optional(),
 });
 export type Question = z.infer<typeof QuestionSchema>;
 
@@ -75,7 +107,7 @@ export type MisconceptionType = z.infer<typeof MisconceptionTypeSchema>;
 
 /** How a generated course was requested, so more questions can be written for it later in the same context. */
 export const GenerationContextSchema = z.object({
-  domain: z.enum(["programming", "math", "physics", "chemistry"]),
+  domain: z.enum(["programming", "math", "physics", "chemistry", "communication", "computing", "social_studies"]),
   topic: z.string().min(1),
   goal: z.string().min(1),
   level: z.string().min(1),

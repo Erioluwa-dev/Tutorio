@@ -7,6 +7,7 @@ import {
   askTutorFlow,
   formToObject,
   regenerateNotesFlow,
+  reportContentFlow,
   reportQuestionFlow,
   requestHintFlow,
   requestNotesFlow,
@@ -21,7 +22,8 @@ import {
   type Outcome,
   type SessionStep,
 } from "@/lib/learning-actions";
-import { getAuth, getLearning } from "@/lib/server";
+import { enrolAllCompulsoryFlow, enrolFlow, unenrolFlow } from "@/lib/semester-actions";
+import { getAuth, getDb, getLearning } from "@/lib/server";
 
 async function authed<T>(run: (userId: string) => Promise<Outcome<T>>): Promise<Outcome<T>> {
   const result = await withUser(async () => getAuth().api.getSession({ headers: await headers() }), run);
@@ -93,6 +95,20 @@ export async function reportQuestionAction(
   return outcome.ok ? { ok: true, value: null } : { ok: false, message: outcome.message };
 }
 
+/** Reports a mistake in teaching text, feedback, a tutor reply or study notes. The fields are checked again in the flow. */
+export async function reportContentAction(request: {
+  kind: string;
+  sessionId?: string;
+  courseId?: string;
+  conceptId: string;
+  reason: string;
+  note: string;
+  excerpt: string;
+}): Promise<ActionResult<null>> {
+  const outcome = await authed((userId) => reportContentFlow(getLearning(), userId, request));
+  return outcome.ok ? { ok: true, value: null } : { ok: false, message: outcome.message };
+}
+
 async function step(kind: SessionStep, sessionId: string): Promise<FormState> {
   const outcome = await authed((userId) => sessionStepFlow(getLearning(), userId, kind, sessionId));
   return toState(outcome, sessionId);
@@ -124,5 +140,29 @@ export async function regenerateNotesAction(courseId: string, conceptId: string)
   const outcome = await authed((userId) => regenerateNotesFlow(getLearning(), userId, { courseId, conceptId }));
   if (outcome.ok) revalidatePath(notesPath(courseId, conceptId));
   return { error: outcome.ok ? null : outcome.message };
+}
+
+// --- My semester (E-002) ---
+
+function refreshSemester(): void {
+  revalidatePath("/semester", "layout");
+}
+
+export async function enrolModuleAction(_prev: FormState, form: FormData): Promise<FormState> {
+  const outcome = await authed((userId) => enrolFlow(getDb(), userId, formToObject(form)));
+  refreshSemester();
+  return toState(outcome);
+}
+
+export async function unenrolModuleAction(_prev: FormState, form: FormData): Promise<FormState> {
+  const outcome = await authed((userId) => unenrolFlow(getDb(), userId, formToObject(form)));
+  refreshSemester();
+  return toState(outcome);
+}
+
+export async function enrolAllCompulsoryAction(): Promise<FormState> {
+  const outcome = await authed((userId) => enrolAllCompulsoryFlow(getDb(), userId));
+  refreshSemester();
+  return toState(outcome);
 }
 

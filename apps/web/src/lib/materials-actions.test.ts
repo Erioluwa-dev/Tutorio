@@ -1,17 +1,23 @@
 import { describe, expect, test } from "bun:test";
 import type { MaterialsService, MaterialView } from "@tutorio/learning";
-import { deleteMaterialFlow, uploadMaterialFlow } from "./materials-actions";
+import { deleteMaterialFlow, uploadMaterialFlow, uploadModuleMaterialFlow } from "./materials-actions";
 
 function fake(upload: Partial<MaterialView> | "rejected"): { svc: MaterialsService; calls: string[] } {
   const calls: string[] = [];
+  const reply = () =>
+    Promise.resolve(
+      upload === "rejected"
+        ? { ok: false, error: { code: "unsupported_type", message: "friendly rejection" } }
+        : { ok: true, value: { status: "ready", noteCode: null, ...upload } },
+    );
   const svc = {
-    uploadMaterial: (userId: string, courseId: string) => {
-      calls.push(`upload ${userId} ${courseId}`);
-      return Promise.resolve(
-        upload === "rejected"
-          ? { ok: false, error: { code: "unsupported_type", message: "friendly rejection" } }
-          : { ok: true, value: { status: "ready", noteCode: null, ...upload } },
-      );
+    uploadMaterial: (userId: string, courseId: string, _file: unknown, options?: { kind?: string }) => {
+      calls.push(`upload ${userId} ${courseId} ${options?.kind ?? "-"}`);
+      return reply();
+    },
+    uploadModuleMaterial: (userId: string, moduleId: string, _file: unknown, options?: { kind?: string }) => {
+      calls.push(`module ${userId} ${moduleId} ${options?.kind ?? "-"}`);
+      return reply();
     },
     deleteMaterial: (userId: string, id: string) => {
       calls.push(`delete ${userId} ${id}`);
@@ -26,7 +32,7 @@ describe("upload flow", () => {
     const { svc, calls } = fake({});
     const r = await uploadMaterialFlow(svc, "alice", { courseId: "c1", file: new File(["%PDF-"], "a.pdf") });
     expect(r.ok).toBe(true);
-    expect(calls).toEqual(["upload alice c1"]);
+    expect(calls).toEqual(["upload alice c1 notes"]);
   });
 
   test("a missing, empty or oversized file never reaches the service", async () => {
@@ -46,10 +52,48 @@ describe("upload flow", () => {
     expect(failed).toMatchObject({ ok: false, message: expect.stringContaining("readable text") as unknown as string });
   });
 
+  test("the chosen kind is passed on, a missing one means notes and an unknown one is refused", async () => {
+    const { svc, calls } = fake({});
+    const file = new File(["x"], "a.pdf");
+    expect((await uploadMaterialFlow(svc, "alice", { courseId: "c1", file, kind: "past_paper" })).ok).toBe(true);
+    expect((await uploadMaterialFlow(svc, "alice", { courseId: "c1", file, kind: "" })).ok).toBe(true);
+    const bad = await uploadMaterialFlow(svc, "alice", { courseId: "c1", file, kind: "secret_exam" });
+    expect(bad).toMatchObject({ ok: false, message: expect.stringContaining("kind of file") as unknown as string });
+    expect((await uploadMaterialFlow(svc, "alice", { courseId: "c1", file, kind: 7 })).ok).toBe(false);
+    expect(calls).toEqual(["upload alice c1 past_paper", "upload alice c1 notes"]);
+  });
+
   test("delete passes the session user and validates the id", async () => {
     const { svc, calls } = fake({});
     expect((await deleteMaterialFlow(svc, "alice", "u1")).ok).toBe(true);
     expect((await deleteMaterialFlow(svc, "alice", "")).ok).toBe(false);
     expect(calls).toEqual(["delete alice u1"]);
+  });
+});
+
+describe("module upload flow", () => {
+  test("uses the session's user, the module id and the chosen kind", async () => {
+    const { svc, calls } = fake({});
+    const r = await uploadModuleMaterialFlow(svc, "alice", { moduleId: "m1", file: new File(["%PDF-"], "MTH101 PQ.pdf"), kind: "past_paper" });
+    expect(r.ok).toBe(true);
+    expect(calls).toEqual(["module alice m1 past_paper"]);
+  });
+
+  test("bad input never reaches the service", async () => {
+    const { svc, calls } = fake({});
+    const file = new File(["x"], "a.pdf");
+    expect((await uploadModuleMaterialFlow(svc, "alice", { moduleId: "", file })).ok).toBe(false);
+    expect((await uploadModuleMaterialFlow(svc, "alice", { moduleId: "m1", file: "not a file" })).ok).toBe(false);
+    expect((await uploadModuleMaterialFlow(svc, "alice", { moduleId: "m1", file, kind: "nope" })).ok).toBe(false);
+    expect((await uploadModuleMaterialFlow(svc, "alice", { moduleId: "m1", file: new File([], "a.pdf") })).ok).toBe(false);
+    expect((await uploadModuleMaterialFlow(svc, "alice", { moduleId: "m1", file: new File([new Uint8Array(10 * 1024 * 1024 + 1)], "a.pdf") })).ok).toBe(false);
+    expect(calls).toEqual([]);
+  });
+
+  test("a rejection (for example not enrolled) and a failed read become friendly messages", async () => {
+    const file = new File(["x"], "a.pdf");
+    expect(await uploadModuleMaterialFlow(fake("rejected").svc, "alice", { moduleId: "m1", file })).toEqual({ ok: false, message: "friendly rejection" });
+    const failed = await uploadModuleMaterialFlow(fake({ status: "failed", noteCode: "no_text" }).svc, "alice", { moduleId: "m1", file });
+    expect(failed).toMatchObject({ ok: false, message: expect.stringContaining("readable text") as unknown as string });
   });
 });

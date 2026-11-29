@@ -26,30 +26,53 @@ function hardSplit(text: string, max: number): string[] {
   return out;
 }
 
+export interface PageOffset { page: number; start: number; end: number }
+export interface TextChunk { text: string; pageFrom: number | null; pageTo: number | null }
+
+export function pageOffsets(pages: readonly { page: number; text: string }[]): PageOffset[] {
+  let start = 0;
+  return pages.filter((p) => p.text !== "").map((p) => {
+    const offset = { page: p.page, start, end: start + p.text.length };
+    start = offset.end + 2;
+    return offset;
+  });
+}
+
 /**
- * Groups paragraphs into chunks of about `targetChars`. A paragraph longer than `maxChars` is split at sentence
- * boundaries (and, for a sentence with none, at spaces). Returns at most `maxChunks` chunks.
+ * Groups paragraphs into bounded chunks, splitting long paragraphs where they can safely break.
+ * When provided, offsets mark the real PDF page of each piece, even when a chunk crosses a page boundary.
  */
-export function chunkText(text: string, limits: { targetChars: number; maxChars: number; maxChunks: number } = CHUNK_LIMITS): string[] {
-  const pieces: string[] = [];
-  for (const paragraph of text.split(/\n\s*\n/).map((p) => p.trim()).filter((p) => p !== "")) {
-    if (paragraph.length <= limits.maxChars) {
-      pieces.push(paragraph);
-      continue;
+export function chunkText(
+  text: string,
+  limits: { targetChars: number; maxChars: number; maxChunks: number } = CHUNK_LIMITS,
+  offsets: readonly PageOffset[] = [],
+): TextChunk[] {
+  const sections = offsets.length === 0
+    ? [{ text, page: null }]
+    : offsets.map(({ page, start, end }) => ({ text: text.slice(start, end), page }));
+  const chunks: TextChunk[] = [];
+  let current: TextChunk | null = null;
+  for (const section of sections) {
+    const paragraphs = section.text.split(/\n\s*\n/).map((p) => p.trim()).filter((p) => p !== "");
+    for (const paragraph of paragraphs) {
+      const pieces = paragraph.length <= limits.maxChars
+        ? [paragraph]
+        : sentences(paragraph).flatMap((s) => s.length <= limits.maxChars ? [s] : hardSplit(s, limits.maxChars));
+      for (const piece of pieces) {
+        if (current !== null && current.text.length + 2 + piece.length > Math.min(limits.targetChars, limits.maxChars)) {
+          chunks.push(current);
+          if (chunks.length === limits.maxChunks) return chunks;
+          current = null;
+        }
+        if (current === null) {
+          current = { text: piece, pageFrom: section.page, pageTo: section.page };
+        } else {
+          current.text += "\n\n" + piece;
+          current.pageTo = section.page;
+        }
+      }
     }
-    for (const sentence of sentences(paragraph)) pieces.push(...(sentence.length <= limits.maxChars ? [sentence] : hardSplit(sentence, limits.maxChars)));
   }
-  const chunks: string[] = [];
-  let current = "";
-  for (const piece of pieces) {
-    const joined = current === "" ? piece : `${current}\n\n${piece}`;
-    if (current !== "" && joined.length > limits.targetChars) {
-      chunks.push(current);
-      current = piece;
-    } else {
-      current = joined;
-    }
-  }
-  if (current !== "") chunks.push(current);
-  return chunks.slice(0, limits.maxChunks);
+  if (current !== null) chunks.push(current);
+  return chunks;
 }

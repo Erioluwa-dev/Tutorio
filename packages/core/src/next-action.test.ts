@@ -7,6 +7,18 @@ const rec = (target: string, mastery: Record<string, MasteryState>) =>
   recommendNextAction({ curriculum, targetConceptId: target, mastery });
 
 describe("recommendNextAction", () => {
+  test.each(["UNKNOWN", "INTRODUCED", "REGRESSED"] as const)("offers the destination for a %s external prerequisite", (state) => {
+    const externalPrerequisites = { "base-case": [{ conceptId: "sets", moduleId: "mth101" }] };
+    expect(recommendNextAction({ curriculum, targetConceptId: "base-case", mastery: { "call-stack": "DEVELOPING", sets: state }, externalPrerequisites }))
+      .toMatchObject({ action: "prerequisite_check", concept_id: "sets", module_id: "mth101" });
+  });
+
+  test("checks weak local prerequisites first and skips strong external prerequisites", () => {
+    const input = { curriculum, targetConceptId: "base-case", externalPrerequisites: { "base-case": [{ conceptId: "sets", moduleId: "mth101" }] } };
+    expect(recommendNextAction({ ...input, mastery: {} })).toMatchObject({ action: "prerequisite_check", concept_id: "call-stack" });
+    expect(recommendNextAction({ ...input, mastery: { "call-stack": "DEVELOPING", sets: "DEVELOPING" } })).toMatchObject({ action: "teach", concept_id: "base-case" });
+  });
+
   test.each(["UNKNOWN", "INTRODUCED", "REGRESSED"] as const)("weak prerequisite (%s) triggers prerequisite_check", (s) => {
     expect(rec("base-case", { "call-stack": s })).toMatchObject({ action: "prerequisite_check", concept_id: "call-stack" });
   });
@@ -39,6 +51,40 @@ describe("recommendNextAction", () => {
       mastery: { functions: "PROFICIENT" },
     });
     expect(blocked.action).toBe("complete");
+  });
+
+  test("advance selects the strongest ready priority and can later reach an earlier lower-priority concept", () => {
+    const ordered = {
+      ...curriculum,
+      concepts: curriculum.concepts.map((c) => ({ ...c, prerequisite_concept_ids: [] })),
+    };
+    const first = recommendNextAction({
+      curriculum: ordered,
+      targetConceptId: "functions",
+      mastery: { functions: "PROFICIENT" },
+      priorities: { "call-stack": 0.5, "base-case": 0.2, "recursive-case": 0.9 },
+    });
+    expect(first).toMatchObject({ action: "advance", concept_id: "recursive-case" });
+
+    const later = recommendNextAction({
+      curriculum: ordered,
+      targetConceptId: "recursive-case",
+      mastery: { functions: "PROFICIENT", "recursive-case": "PROFICIENT" },
+      priorities: { "call-stack": 0.5, "base-case": 0.2, "recursive-case": 0.9 },
+    });
+    expect(later).toMatchObject({ action: "advance", concept_id: "call-stack" });
+  });
+
+  test("priority ties preserve curriculum order and cannot preempt reviews or prerequisite checks", () => {
+    const ordered = { ...curriculum, concepts: curriculum.concepts.map((c) => ({ ...c, prerequisite_concept_ids: [] })) };
+    const priorities = { "call-stack": 1, "base-case": 1, "recursive-case": 1 };
+    expect(recommendNextAction({ curriculum: ordered, targetConceptId: "functions", mastery: { functions: "PROFICIENT" }, priorities }))
+      .toMatchObject({ action: "advance", concept_id: "call-stack" });
+    const linked = { ...curriculum, concepts: curriculum.concepts.map((c) => c.id === "base-case" ? { ...c, prerequisite_concept_ids: ["call-stack"] } : c) };
+    expect(recommendNextAction({ curriculum: linked, targetConceptId: "base-case", mastery: {}, priorities }))
+      .toMatchObject({ action: "prerequisite_check", concept_id: "call-stack" });
+    expect(recommendNextAction({ curriculum: ordered, targetConceptId: "functions", mastery: { functions: "PROFICIENT" }, dueForReview: ["functions"], priorities }))
+      .toMatchObject({ action: "review", concept_id: "functions" });
   });
 
   test("unknown target throws", () => {

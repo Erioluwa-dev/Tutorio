@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Exams</title>
+<script src="./support.js"></script>
+</head>
+<body>
+<x-dc>
+<helmet>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,600&amp;family=Instrument+Sans:wght@400;500;600&amp;display=swap" rel="stylesheet">
+<style>
+body{margin:0}
+a{color:#1530c4}a:hover{color:#16130d}
+.btn{display:flex;align-items:center;justify-content:center;gap:8px;min-height:48px;padding:0 18px;border-radius:999px;font:inherit;font-weight:600;font-size:15px;text-decoration:none;box-sizing:border-box;cursor:pointer;border:1px solid transparent}
+.btn-primary{background:#16130d;color:#faf8f2}.btn-primary:hover{background:#2d2920;color:#faf8f2}
+.btn-secondary{background:#fff;color:#16130d;border-color:#8a8577}.btn-secondary:hover{background:#f2eee2;color:#16130d}
+.btn-accent{background:#c8f169;color:#12291c}.btn-accent:hover{background:#b6e24f;color:#12291c}
+.btn-sm{min-height:44px;padding:0 14px;font-size:14px}
+.exam{background:#fff;border:1px solid #e4ddcc;border-radius:16px;padding:10px 10px 10px 12px;display:flex;align-items:center;gap:12px}
+.date{width:48px;flex:none;text-align:center;border-radius:12px;background:#f2eee2;padding:6px 0}
+</style>
+</helmet>
+<div style="width: 390px; height: 844px; box-sizing: border-box; background: #faf8f2; color: #16130d; font-family: 'Instrument Sans', system-ui, sans-serif; display: flex; flex-direction: column; overflow: hidden">
+
+  <main style="flex: 1; display: flex; flex-direction: column; gap: 12px; padding: 18px 20px 12px; overflow: hidden">
+    <div style="display: flex; align-items: flex-end; justify-content: space-between; gap: 8px">
+      <div>
+        <p style="margin: 0; font-size: 12px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: #57534a">First semester exams</p>
+        <h1 style="margin: 4px 0 0; font-family: Fraunces, Georgia, serif; font-size: 28px; line-height: 1.1; font-weight: 600">Exams</h1>
+      </div>
+      <a href="Upload.dc.html" class="btn btn-secondary btn-sm">Update timetable</a>
+    </div>
+
+    <section aria-labelledby="next" style="background: #12291c; color: #f5f1e6; border-radius: 20px; padding: 16px; display: flex; flex-direction: column; gap: 10px">
+      <div style="display: flex; justify-content: space-between; align-items: center">
+        <span style="font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #c8f169">Next exam</span>
+        <span style="font-size: 13px; font-weight: 600">Wed 2 Dec · CBT</span>
+      </div>
+      <h2 id="next" style="margin: 0; font-family: Fraunces, Georgia, serif; font-size: 22px; font-weight: 600">STA111 Descriptive Statistics</h2>
+      <p style="margin: 0; font-size: 14px; color: #d9d4c6">9 days left · readiness 58% · last mock 29/40</p>
+      <div style="display: flex; gap: 8px">
+        <a href="MockLive.dc.html" class="btn btn-accent" style="flex: 1.3">Start a mock CBT</a>
+        <a href="MockExam.dc.html" class="btn" style="flex: 1; background: #1c3d2a; color: #f5f1e6; border-color: #3f6650">Last result</a>
+      </div>
+    </section>
+
+    <ul aria-label="Upcoming exams" style="list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px">
+      <li class="exam">
+        <span class="date"><span style="display: block; font-size: 11px; font-weight: 600; color: #57534a">DEC</span><span style="display: block; font-family: Fraunces, Georgia, serif; font-size: 20px; font-weight: 600">4</span></span>
+        <span style="flex: 1; min-width: 0"><span style="display: block; font-size: 15px; font-weight: 600">MTH101</span><span style="display: block; font-size: 13px; color: #57534a">Readiness 62% · 2 units</span></span>
+        <a href="MockLive.dc.html" class="btn btn-secondary btn-sm">Start mock</a>
+      </li>
+      <li class="exam">
+        <span class="date"><span style="display: block; font-size: 11px; font-weight: 600; color: #57534a">DEC</span><span style="display: block; font-family: Fraunces, Georgia, serif; font-size: 20px; font-weight: 600">7</span></span>
+        <span style="flex: 1; min-width: 0"><span style="display: block; font-size: 15px; font-weight: 600">COS101</span><span style="display: block; font-size: 13px; color: #57534a">Readiness 41% · 3 units</span></span>
+        <a href="MockLive.dc.html" class="btn btn-secondary btn-sm">Start mock</a>
+      </li>
+      <li class="exam">
+        <span class="date"><span style="display: block; font-size: 11px; font-weight: 600; color: #57534a">DEC</span><span style="display: block; font-family: Fraunces, Georgia, serif; font-size: 20px; font-weight: 600">9</span></span>
+        <span style="flex: 1; min-width: 0"><span style="display: block; font-size: 15px; font-weight: 600">LAG-CSC103</span><span style="display: block; font-size: 13px; color: #57534a">Readiness 49% · 3 units</span></span>
+        <a href="MockLive.dc.html" class="btn btn-secondary btn-sm">Start mock</a>
+      </li>
+      <li class="exam">
+        <span class="date"><span style="display: block; font-size: 11px; font-weight: 600; color: #57534a">DEC</span><span style="display: block; font-family: Fraunces, Georgia, serif; font-size: 20px; font-weight: 600">11</span></span>
+        <span style="flex: 1; min-width: 0"><span style="display: block; font-size: 15px; font-weight: 600">GST111</span><span style="display: block; font-size: 13px; color: #57534a">Readiness 70% · 2 units</span></span>
+        <a href="MockLive.dc.html" class="btn btn-secondary btn-sm">Start mock</a>
+      </li>
+    </ul>
+  </main>
+
+  <dc-import name="TabBar" active="exams" hint-size="100%,72px"></dc-import>
+</div>
+</x-dc>
+<script type="text/x-dc" data-dc-script data-props='{"$preview":{"width":390,"height":844}}'>
+class Component extends DCLogic {
+  renderVals() {
+    return {};
+  }
+}
+</script>
+</body>
+</html>

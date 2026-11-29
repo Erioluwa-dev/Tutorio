@@ -9,9 +9,11 @@ interface Props {
   label: string;
   pendingLabel?: string;
   secondary?: boolean;
+  /** Button classes from the design system (for example "btn btn-primary"); overrides `secondary` when given. */
+  className?: string;
 }
 
-export function StepButton({ action, label, pendingLabel = "Working...", secondary = false }: Props) {
+export function StepButton({ action, label, pendingLabel = "Working...", secondary = false, className }: Props) {
   const [pending, startTransition] = useTransition();
   const [error, setError] = useState<string | null>(null);
 
@@ -29,7 +31,7 @@ export function StepButton({ action, label, pendingLabel = "Working...", seconda
 
   return (
     <span className="step">
-      <button type="button" className={secondary ? "secondary" : undefined} onClick={onClick} disabled={pending}>
+      <button type="button" className={className ?? (secondary ? "secondary" : undefined)} onClick={onClick} disabled={pending}>
         {pending ? pendingLabel : label}
       </button>
       {error !== null && (

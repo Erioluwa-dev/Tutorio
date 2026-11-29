@@ -1,0 +1,24 @@
+.paper-page { max-width: 52rem; margin-inline: auto; padding: 0; }
+.paper-header { display:flex; align-items:center; gap:.65rem; padding: .25rem 0 .75rem; color:var(--ink-2); font-size:.85rem; font-weight:600; }
+.paper-header > span { flex:1; }
+.paper-main { display:grid; gap:var(--s-3); }
+.paper-title h1 { margin:0; font-family:var(--font-display, Georgia, serif); font-size:clamp(1.65rem,5vw,2rem); line-height:1.12; overflow-wrap:anywhere; }
+.paper-title p { margin:.3rem 0 0; color:var(--ink-2); font-size:.92rem; }
+.paper-file { justify-self:start; }
+.paper-status-filters { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:.4rem; margin:.2rem 0 .7rem; }
+.paper-filter { min-width:0; min-height:3.5rem; display:flex; flex-direction:column; gap:.1rem; align-items:center; justify-content:center; padding:.25rem; border:1px solid var(--line); border-radius:12px; background:var(--surface-2); color:var(--ink); cursor:pointer; }
+.paper-filter span { font-family:var(--font-display, Georgia,serif); font-size:1.2rem; line-height:1; }
+.paper-filter small { font-size:.68rem; }
+.paper-filter[aria-pressed=true] { outline:2px solid var(--focus); outline-offset:1px; }
+.paper-filter-verified { background:var(--ok-wash); color:var(--ok); border-color:var(--ok-line); }
+.paper-filter-proposed { background:var(--warn-wash); color:var(--warn); border-color:var(--warn-line); }
+.paper-filter-unkeyed { background:var(--surface-2); }
+.paper-filter-disputed { background:var(--danger-wash); color:var(--danger); border-color:var(--danger-line); }
+.paper-items { display:grid; gap:.55rem; }
+.paper-question { list-style:none; min-width:0; padding: .8rem; border:1px solid var(--line); border-radius:14px; background:var(--surface); color:var(--ink); }
+.paper-question h3 { margin:0; font-size:.95rem; }
+.paper-question > p { margin:.4rem 0; }
+.paper-question details { margin-block:.5rem; }
+.paper-main > [role=status], .paper-main > [role=alert] { padding:.8rem; border-radius:12px; background:var(--surface-2); }
+@media(max-width:360px) { .paper-header { gap:.35rem; } .paper-header .btn { padding-inline:.6rem; font-size:.78rem; } .paper-filter small { font-size:.6rem; } }
+

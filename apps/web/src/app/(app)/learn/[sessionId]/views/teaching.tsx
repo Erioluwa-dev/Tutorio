@@ -1,5 +1,6 @@
 import type { ReteachView, TeachingView } from "@tutorio/learning";
 import { continueAction } from "@/app/actions";
+import { AiNotice } from "../../../_components/ai-notice";
 import { ReadAloudButton } from "../../../_components/read-aloud-button";
 import { RichText } from "../../../_components/rich-text";
 import { StepButton } from "../../../_components/step-button";
@@ -15,13 +16,16 @@ export function Teaching({ view }: { view: TeachingView }) {
         <StreamedExplanation sessionId={view.sessionId} />
       ) : (
         <>
-          <div className="stage-card">
-            <ReadAloudButton texts={[view.explanation]} />
+          <div className="stage-card teach-card">
+            <div className="teach-card-tools">
+              <ReadAloudButton icon label="Read the explanation aloud" texts={[view.explanation]} />
+            </div>
             <RichText text={view.explanation} />
           </div>
+          <AiNotice report={{ kind: "teaching", sessionId: view.sessionId, conceptId: view.conceptId }} />
           {view.worked !== null && <WorkedExample worked={view.worked} />}
           <div className="actions action-bar">
-            <StepButton action={continueAction.bind(null, view.sessionId)} label="Try a question" pendingLabel="Finding a question..." />
+            <StepButton className="btn btn-primary" action={continueAction.bind(null, view.sessionId)} label="Try a question" pendingLabel="Finding a question..." />
           </div>
         </>
       )}
@@ -37,12 +41,15 @@ export function Reteach({ view }: { view: ReteachView }) {
         <StreamedExplanation sessionId={view.sessionId} />
       ) : (
         <>
-          <div className="stage-card">
-            <ReadAloudButton texts={[view.explanation]} />
+          <div className="stage-card teach-card">
+            <div className="teach-card-tools">
+              <ReadAloudButton icon label="Read the explanation aloud" texts={[view.explanation]} />
+            </div>
             <RichText text={view.explanation} />
           </div>
+          <AiNotice report={{ kind: "teaching", sessionId: view.sessionId, conceptId: view.conceptId }} />
           <div className="actions action-bar">
-            <StepButton action={continueAction.bind(null, view.sessionId)} label="Try a fresh question" pendingLabel="Finding a question..." />
+            <StepButton className="btn btn-primary" action={continueAction.bind(null, view.sessionId)} label="Try a fresh question" pendingLabel="Finding a question..." />
           </div>
         </>
       )}

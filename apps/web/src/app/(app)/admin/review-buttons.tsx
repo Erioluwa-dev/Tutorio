@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { decideFlagAction, decideReportsAction, decideReviewAction, refreshFlagsAction, retireQuestionAction } from "./actions";
+import { decideContentReportAction, decideFlagAction, decideReportsAction, decideReviewAction, refreshFlagsAction, retireQuestionAction } from "./actions";
 
 export function ReviewButtons({ reviewId }: { reviewId: string }) {
   const [busy, setBusy] = useState(false);
@@ -22,12 +22,49 @@ export function ReviewButtons({ reviewId }: { reviewId: string }) {
 
   return (
     <>
-      <div className="links">
-        <button type="button" disabled={busy} onClick={() => void decide("accepted")}>
+      <div className="admin-actions">
+        <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void decide("accepted")}>
           Accept
         </button>
-        <button type="button" className="secondary" disabled={busy} onClick={() => void decide("rejected")}>
+        <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void decide("rejected")}>
           Reject
+        </button>
+      </div>
+      {error && (
+        <p role="alert" className="error">
+          {error}
+        </p>
+      )}
+    </>
+  );
+}
+
+/** Close one report about teaching, feedback, a tutor reply or a study note. */
+export function ContentReportButtons({ reportId }: { reportId: string }) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function decide(status: "reviewed" | "dismissed") {
+    setBusy(true);
+    setError(null);
+    try {
+      const result = await decideContentReportAction(reportId, status);
+      if (!result.ok) setError(result.message ?? "Could not save the decision.");
+    } catch {
+      setError("Network error. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <>
+      <div className="admin-actions">
+        <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void decide("reviewed")}>
+          Mark as handled
+        </button>
+        <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void decide("dismissed")}>
+          Nothing wrong
         </button>
       </div>
       {error && (
@@ -74,26 +111,26 @@ export function QuestionDecisionButtons({ questionId, flagReason }: { questionId
 
   return (
     <>
-      <div className="links">
-        <button type="button" disabled={busy} onClick={() => void decide("reviewed")}>
+      <div className="admin-actions">
+        <button type="button" className="btn btn-primary" disabled={busy} onClick={() => void decide("reviewed")}>
           Mark as handled
         </button>
-        <button type="button" className="secondary" disabled={busy} onClick={() => void decide("dismissed")}>
+        <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => void decide("dismissed")}>
           Nothing wrong
         </button>
         {confirmRetire ? (
           <>
-            <button type="button" disabled={busy} onClick={() => void retire()}>
+            <button type="button" className="btn btn-danger" disabled={busy} onClick={() => void retire()}>
               Confirm: never serve this question again
             </button>
-            <button type="button" className="secondary" disabled={busy} onClick={() => {
+            <button type="button" className="btn btn-secondary" disabled={busy} onClick={() => {
                 setConfirmRetire(false);
               }}>
               Cancel
             </button>
           </>
         ) : (
-          <button type="button" className="secondary" disabled={busy} onClick={() => {
+          <button type="button" className="btn btn-danger" disabled={busy} onClick={() => {
               setConfirmRetire(true);
             }}>
             Retire question
@@ -127,7 +164,7 @@ export function RefreshFlagsButton() {
 
   return (
     <>
-      <button type="button" className="secondary" disabled={busy} onClick={() => void run()}>
+      <button type="button" className="btn btn-secondary btn-sm" disabled={busy} onClick={() => void run()}>
         {busy ? "Checking..." : "Check recent answers for suspect questions"}
       </button>
       {message !== null && <p role="status">{message}</p>}

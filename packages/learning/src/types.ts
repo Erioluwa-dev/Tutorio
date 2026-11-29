@@ -2,6 +2,7 @@ import type { TelemetryErrorHandler } from "./run-telemetry";
 import type { Gateway } from "@tutorio/ai";
 import type {
   AnswerType,
+  CodeLanguage,
   DailyGoal,
   EvidenceSummary,
   LearningGoal,
@@ -16,6 +17,7 @@ import type {
   VisualSpec,
 } from "@tutorio/core";
 import type { Db } from "@tutorio/db";
+import type { WorkingStep } from "@tutorio/core";
 import type { ProseSink, RunBuffer } from "./env";
 import type { GenerationLimits, GenerationStats } from "./generation";
 import type { CodeRunner } from "./sandbox";
@@ -113,6 +115,10 @@ export interface QuestionView {
   maxHintLevel: number;
   /** Show the optional "Show your working" field (exact-value maths questions). */
   acceptsWorking: boolean;
+  /** For code questions: the language the student writes in (E-018). Absent on other questions. */
+  codeLanguage?: CodeLanguage;
+  /** Exact-value SQL keys are TSV result sets and need multiline, case-sensitive entry. */
+  sqlOutput?: boolean;
 }
 
 export interface AttemptEvidence {
@@ -215,6 +221,10 @@ export interface FeedbackView extends ViewBase {
   nextStep: FeedbackNextStep;
   /** Strength before and after this answer, for the moment-of-answer reward. Null fields until there is enough evidence. */
   strengthChange: { before: number | null; after: number | null };
+  /** True when the grade came from a model marking free text against a guide rather than from an exact check. */
+  gradedByAi: boolean;
+  /** The student's working, one verdict per line (T-010); null when none was shown. */
+  working: WorkingStep[] | null;
 }
 
 export interface ReteachView extends ViewBase {
@@ -229,6 +239,17 @@ export interface PrerequisiteCheckView extends ViewBase {
   kind: "prerequisite_check";
   prerequisite: { conceptId: string; name: string; masteryState: MasteryState };
   reason: string;
+}
+
+export interface ExternalPrerequisiteView extends ViewBase {
+  kind: "external_prerequisite";
+  destination: {
+    conceptId: string;
+    conceptName: string;
+    moduleId: string;
+    moduleCode: string;
+    canStart: boolean;
+  } | null;
 }
 
 export interface MasterySummaryView extends ViewBase {
@@ -286,6 +307,7 @@ export type SessionView =
   | FeedbackView
   | ReteachView
   | PrerequisiteCheckView
+  | ExternalPrerequisiteView
   | MasterySummaryView
   | ReviewSummaryView
   | PausedView
@@ -369,6 +391,7 @@ export interface DashboardSession {
   courseId: string;
   courseTitle: string;
   mode: "learning" | "review";
+  externalPrerequisitePending?: true;
   status: string;
   conceptId: string;
   conceptName: string;
@@ -460,6 +483,8 @@ export interface TutorReplyResult {
 }
 
 export interface StudyNoteView {
+  /** The stored note's id, so a report can name it. */
+  id: string;
   conceptName: string;
   content: StudyNoteContent;
   visual: VisualSpec | null;
@@ -509,6 +534,8 @@ export interface LearningService {
   getSessionSummary(userId: string, sessionId: string): Promise<Result<SessionSummary>>;
   /** Files a student's report that a question looks wrong; repeats are accepted and ignored. */
   reportQuestion(userId: string, sessionId: string, input: ReportQuestionInput): Promise<Result<{ created: boolean }>>;
+  /** Files a student's report of a mistake in teaching text, feedback, a tutor reply or a study note (E-014). */
+  reportContent(userId: string, input: ReportContentInput): Promise<Result<{ created: boolean }>>;
   getStudyNote(userId: string, courseId: string, conceptId: string): Promise<Result<StudyNoteView | null>>;
   requestStudyNote(userId: string, courseId: string, conceptId: string): Promise<Result<StudyNoteView>>;
   regenerateStudyNote(userId: string, courseId: string, conceptId: string): Promise<Result<StudyNoteView>>;
@@ -523,6 +550,21 @@ export interface ReportQuestionInput {
   /** Optional, up to 500 characters; shown only to admins. */
   note?: string | undefined;
 }
+
+export type ContentReportReasonCode = "incorrect" | "unclear" | "other";
+
+interface ContentReportBase {
+  reason: ContentReportReasonCode;
+  /** Optional, up to 500 characters; shown only to admins. */
+  note?: string | undefined;
+  /** The part the student is reporting, up to 600 characters. Required for a tutor reply, which is not stored. */
+  excerpt?: string | undefined;
+}
+
+/** What a report is about. Teaching, feedback and tutor replies belong to a session; notes belong to a course concept. */
+export type ReportContentInput =
+  | (ContentReportBase & { kind: "teaching" | "feedback" | "tutor"; sessionId: string; conceptId: string })
+  | (ContentReportBase & { kind: "notes"; courseId: string; conceptId: string });
 
 export type ConceptStatus = "done" | "due_review" | "ready" | "needs_prerequisite" | "in_progress";
 

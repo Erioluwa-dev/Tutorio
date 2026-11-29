@@ -124,3 +124,27 @@ I loosened those checks.
 | `docs/PROGRESS.md` | Progress checklist, updated |
 
 Nothing from this work is committed yet.
+
+## 7. E-017 rubric grading vs human marks: not yet run
+
+The harness is built and tested with synthetic data. D-37 removes GST111 answer collection and live rubric evaluation from the launch scope. These tests verify the harness. Rubric accuracy on real answers remains unmeasured.
+
+**How to run it** (needs a provider key in `.env.local`):
+
+```
+bun run --cwd packages/learning eval:rubric marks.csv [more.csv ...] [--pause 2000] [--out DIR]
+bun run --cwd packages/learning eval:rubric --fake      # dry run on the in-process fake provider and the synthetic fixture
+```
+
+Input columns: `question_id, rubric_json, prompt, answer, human_outcome, human_criteria_json (optional), marker_id`, plus an optional `grading_mode` (`learning` or `exam`; use `exam` for past-paper items). `human_outcome` is `incorrect`, `partially_correct` or `correct`. It writes `rubric-<date>.md` and `.json` under `benchmark-results/` and prints a pass or fail line. Every answer goes through the production `gradeFreeText` path. Markers whose ids start with `synthetic-` mark the data as synthetic, and synthetic data can never pass.
+
+**The bar (D-32)**, against human marks, over at least 60 answers to at least 6 questions:
+
+| Measure | Needs |
+|---|---|
+| Outcome agreement | at least 80% |
+| Quadratic-weighted kappa (incorrect, partially_correct, correct) | at least 0.70 |
+| AI "correct" where the human gave "incorrect" | at most 5% of the human-"incorrect" answers |
+| Agreement for each criterion | at least 70% for every criterion |
+
+Until it passes, `OPEN_KEYS_COUNT_FOR_MASTERY` stays `false`. A passing run is recorded here, and the switch is flipped in a separate reviewed commit.
