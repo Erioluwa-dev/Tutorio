@@ -483,6 +483,39 @@ Only after MVP passes:
 
 ---
 
+## Phase 7 — Tutorio Shell (personal SWE tutor)
+
+Decision D-38 in `02_SYSTEM_ARCHITECTURE.md`. Code in `apps/shell` (Cargo workspace). Two builders in parallel with no shared files: engine side X-002..X-005, agent side X-006..X-008; X-001 is the shared contract.
+
+### X-001
+Shared types for `apps/shell` (`crates/contracts`): courses, exercises, exams, verification records, rubric judgements, mastery, next action, events, agent driver and solver traits, UI bridge. Additive changes only.
+
+### X-002
+Rust port of the mastery rules and next-action policy from `packages/core` (states, review intervals 7/21/60 days, transfer before PROFICIENT, independent correct answer after 7 days for MASTERED), and grade-from-rubric. Pure functions with tests.
+
+### X-003
+Append-only event log in SQLite, derived state rebuilt from it, and the `LearnerView` read API for the TUI.
+
+### X-004
+Structure checks, the allowlisted test runner (temp dir, timeout, cleared env, output cap, bubblewrap where installed), and the reference-passes / starter-fails / independent-solve checks.
+
+### X-005
+Streamable-HTTP MCP server on 127.0.0.1 with a bearer token, exposing the tutor tools only; generating tools verify before saving.
+
+### X-006
+Agent Client Protocol client written from scratch (JSON-RPC 2.0 over stdio) for Codex, OpenCode and Gemini, implementing `AgentDriver` and `Solver`.
+
+### X-007
+Claude Code CLI driver over stream-json with only the tutor MCP tools, the learner's own sign-in, and a tool-less `Solver`.
+
+### X-008
+ratatui app: pick an agent, request a course, read lessons, open exercise workspaces, submit, see progress; a demo driver that needs no CLI.
+
+### X-009
+Review both halves against D-38; end-to-end run with a real agent: course, lesson, verified exercise, graded attempt, mastery persists across restarts. Open: real-CLI runs (Claude, Codex, OpenCode, Gemini) are untested; ACP was written without the spec reachable, so permission `kind` for MCP tools and the auth flow need checking against real agents; ACP agents need their own read-only or sandbox settings, since some run built-in reads without a permission request; bubblewrap path untested; pending submissions are in memory only.
+
+---
+
 ## Parallelization rules
 
 Good parallelization:

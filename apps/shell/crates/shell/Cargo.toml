@@ -1,0 +1,26 @@
+[package]
+name = "tutorio-shell"
+version.workspace = true
+edition.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "tutorio-shell"
+path = "src/main.rs"
+
+[dependencies]
+contracts.workspace = true
+acp.workspace = true
+claude.workspace = true
+tools.workspace = true
+anyhow.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["rt-multi-thread", "sync", "macros", "time"] }
+time.workspace = true
+uuid.workspace = true
+ratatui.workspace = true
+unicode-width.workspace = true
+
+[lints]
+workspace = true
