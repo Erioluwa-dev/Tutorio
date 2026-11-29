@@ -1,6 +1,6 @@
 //! Deterministic learning rules for Tutorio Shell: mastery, grading and the next action.
 //!
-//! Everything here is a pure function over recorded evidence (D-5, D-9): the agent produces
+//! Everything here is a pure function over recorded evidence (D-5, D-38): the agent produces
 //! verdicts, this crate turns them into grades, mastery and the next step. It is a port of
 //! `packages/core` (`mastery.ts`, `next-action.ts`, `rubric.ts`, `evidence.ts`) adapted to the
 //! `contracts` types.

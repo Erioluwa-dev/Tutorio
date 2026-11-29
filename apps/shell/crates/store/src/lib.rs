@@ -1,5 +1,5 @@
 //! Local persistence for Tutorio Shell: an append-only SQLite event log with a derived
-//! projection held in memory and rebuilt from the log on open (D-9).
+//! projection held in memory and rebuilt from the log on open (D-38).
 //!
 //! The log is the only thing written. Derived state (courses, lessons, attempts, mastery) is a
 //! pure function of it, so there is nothing to migrate or repair: a bug in a rule is fixed by

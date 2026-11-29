@@ -2,7 +2,7 @@
 //! (engine, store, verify, tools) and the agent side (acp, claude, shell) can be written in
 //! parallel. Changes here are additive only: add fields or variants, never rename or remove.
 //!
-//! The split of responsibilities (D-9 in `docs/02_SYSTEM_ARCHITECTURE.md`):
+//! The split of responsibilities (D-38 in `docs/02_SYSTEM_ARCHITECTURE.md`):
 //! - the agent CLI writes content (outlines, lessons, exercises, exams) and judges rubric criteria;
 //! - code verifies generated content, computes grades from verdicts, and owns mastery and the
 //!   next action. An agent never sets mastery.

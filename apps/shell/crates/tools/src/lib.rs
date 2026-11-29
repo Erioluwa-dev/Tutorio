@@ -1,5 +1,5 @@
 //! The tutor's tool server: a streamable-HTTP MCP server on 127.0.0.1 behind a random bearer
-//! token (D-9). It is the only thing the learner's agent CLI can use: tools to read progress, write
+//! token (D-38). It is the only thing the learner's agent CLI can use: tools to read progress, write
 //! content that is verified before the learner sees it, and judge rubric criteria. There is no
 //! tool that writes learner files or sets mastery or a grade.
 

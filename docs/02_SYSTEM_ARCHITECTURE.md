@@ -54,17 +54,6 @@ Pipeline:
 
 Reason: a fixed bank cannot cover arbitrary topics. A wrong key is the main risk, so keys are checked independently and mastery still requires practice plus a transfer item. Programming output questions are verified by running their program in a sandbox (G-010, see D-3); other keys rely on the independent solve.
 
-### D-9 Tutorio Shell: a personal SWE tutor driven by the learner's own agent CLI
-`apps/shell` is a Rust terminal app (ratatui) for one learner, the developer, studying software engineering. It is separate from the web product and does not use the model gateway: the "model" is the learner's own local agent CLI (Claude Code over stream-json; Codex, OpenCode or Gemini over ACP, client written from scratch), signed in with the learner's own login. This is the one place outside the gateway config where an agent is named, and it is for personal use only: no shared or pooled sign-ins.
-
-- **Agent writes, code decides** (as D-5). The agent writes course outlines, lessons, exercises and exams, and judges rubric criteria. The engine computes grades from verdicts, owns mastery (the same states as `packages/core`) and picks the next action. The agent is told the next action; it does not choose it.
-- **The agent gets tutor tools only**: an MCP server on 127.0.0.1 with a bearer token. No shell, file or web tools of its own, and no write access to the learner's solution files.
-- **Generated content is verified before the learner sees it** (as D-8). A code task carries starter files, a reference solution and hidden tests: the reference must pass, the starter must fail, and a different agent must solve it without seeing the reference and pass. Written tasks carry a rubric that a different agent reviews. Anything that fails is rejected and regenerated.
-- **Code runs only through a fixed allowlist of test runners** (Python, TypeScript, JavaScript, Rust, Go; standard libraries only), in a temporary directory with a timeout, a cleared environment and an output cap, under bubblewrap where it is installed.
-- **State is local**: SQLite with an append-only event log; derived state is rebuilt from the log. No dependency on the web app or Postgres.
-
-Reason: the learner already pays for an agent CLI, and a strong coding agent can read real code and run real tests, which makes mastery evidence concrete. The risks are the agent doing the learner's work (prevented by the tool set) and wrong generated tests (prevented by verification).
-
 ### D-4 Grading is deterministic first
 Answers with an exact expected value are graded in code. The LLM evaluator is used only for free-text reasoning: it judges each criterion of the question's rubric, and code computes the grade from those verdicts (see Rubric in `04_DATA_MODEL.md`). Low-confidence LLM grades are recorded as `insufficient_evidence` and do not move mastery.
 
@@ -125,6 +114,17 @@ Recorded with their reasons in `14_PHASE_3G_BUILD_PLAN.md`, section 2 (schema fi
 ### D-37 Written-answer feedback remains practice only at launch
 
 The launch scope excludes GST111 answer collection and live rubric evaluation. E-017 delivers the evaluation harness for future use. `OPEN_KEYS_COUNT_FOR_MASTERY` stays `false`, so written answers assessed against open keys can receive feedback as practice. Any future decision to count open keys toward mastery still requires D-32 evidence and a reviewed change.
+
+### D-38 Tutorio Shell: a personal SWE tutor driven by the learner's own agent CLI
+`apps/shell` is a Rust terminal app (ratatui) for one learner, the developer, studying software engineering. It is separate from the web product and does not use the model gateway: the "model" is the learner's own local agent CLI (Claude Code over stream-json; Codex, OpenCode or Gemini over ACP, client written from scratch), signed in with the learner's own login. This is the one place outside the gateway config where an agent is named, and it is for personal use only: no shared or pooled sign-ins.
+
+- **Agent writes, code decides** (as D-5). The agent writes course outlines, lessons, exercises and exams, and judges rubric criteria. The engine computes grades from verdicts, owns mastery (the same states as `packages/core`) and picks the next action. The agent is told the next action; it does not choose it.
+- **The agent gets tutor tools only**: an MCP server on 127.0.0.1 with a bearer token. No shell, file or web tools of its own, and no write access to the learner's solution files.
+- **Generated content is verified before the learner sees it** (as D-8). A code task carries starter files, a reference solution and hidden tests: the reference must pass, the starter must fail, and a different agent must solve it without seeing the reference and pass. Written tasks carry a rubric that a different agent reviews. Anything that fails is rejected and regenerated.
+- **Code runs only through a fixed allowlist of test runners** (Python, TypeScript, JavaScript, Rust, Go; standard libraries only), in a temporary directory with a timeout, a cleared environment and an output cap, under bubblewrap where it is installed.
+- **State is local**: SQLite with an append-only event log; derived state is rebuilt from the log. No dependency on the web app or Postgres.
+
+Reason: the learner already pays for an agent CLI, and a strong coding agent can read real code and run real tests, which makes mastery evidence concrete. The risks are the agent doing the learner's work (prevented by the tool set) and wrong generated tests (prevented by verification).
 
 ---
 

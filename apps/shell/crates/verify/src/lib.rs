@@ -1,4 +1,4 @@
-//! Verification of generated content for Tutorio Shell (D-8, D-9).
+//! Verification of generated content for Tutorio Shell (D-8, D-38).
 //!
 //! Nothing an agent writes reaches the learner until it passes here: outline and task structure
 //! checks, then (for code) the reference passes the hidden tests, the starter fails them, and an
