@@ -8,6 +8,7 @@ const iconPaths = {
   book: '<path d="M12 5.5C9.5 3.8 6 3.5 3 4.5V19c3-1 6.5-.7 9 1 2.5-1.7 6-2 9-1V4.5c-3-1-6.5-.7-9 1zm0 0V20"/>',
   chevron: '<path d="m9 5 7 7-7 7"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
+  council: '<circle cx="12" cy="7" r="3"/><path d="M7 20v-2a5 5 0 0 1 10 0v2M4 18v-2a4 4 0 0 1 2-3.5M20 18v-2a4 4 0 0 0-2-3.5"/>',
   device: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8m-4-4v4"/>',
   leaf: '<path d="M19.5 4.5c-9-.5-14 3-14 8.5 0 3 2 5 5 5 5.5 0 9-5 9-13.5ZM4 20l9-9"/>',
   pen: '<path d="m13.5 6.5 4 4M4 20l4.5-1 11-11a2.8 2.8 0 0 0-4-4l-11 11L4 20Z"/>',
@@ -19,6 +20,7 @@ const iconPaths = {
 const state = {
   courses: [],
   currentCourse: null,
+  location: 'today',
   coursesLoaded: false,
   listRequest: 0,
   draftRequest: 0,
@@ -56,10 +58,13 @@ function isDirty() {
 }
 
 function updateLocation() {
-  const title = state.currentCourse?.title ?? 'Today';
+  const title = state.currentCourse?.title ?? (state.location === 'council' ? 'Council' : 'Today');
   elements['breadcrumb-current'].textContent = title;
-  if (state.currentCourse) elements['nav-today'].removeAttribute('aria-current');
-  else elements['nav-today'].setAttribute('aria-current', 'page');
+  for (const page of ['today', 'council']) {
+    const button = elements[`nav-${page}`];
+    if (page === state.location) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  }
 
   for (const button of elements['course-navigation'].querySelectorAll('button')) {
     if (button.dataset.courseId === state.currentCourse?.id) {
@@ -224,9 +229,12 @@ async function loadDraft(courseId) {
 
 function showCourse(course) {
   state.currentCourse = course;
+  state.location = 'course';
   elements['today-view'].hidden = true;
+  elements['council-view'].hidden = true;
   elements['course-view'].hidden = false;
   elements['course-title'].textContent = course.title;
+  resetStudy(course.id);
   updateLocation();
   void loadDraft(course.id);
   elements['course-title'].focus();
@@ -234,10 +242,13 @@ function showCourse(course) {
 }
 
 function showToday() {
+  resetStudy(null);
+  state.location = 'today';
   state.currentCourse = null;
   state.draftLoaded = false;
   ++state.draftRequest;
   elements['course-view'].hidden = true;
+  elements['council-view'].hidden = true;
   elements['today-view'].hidden = false;
   updateLocation();
   elements['today-title'].focus();
@@ -307,6 +318,7 @@ async function allowDeparture() {
       setCreateError('Your draft could not be saved. Try again or cancel to return to the draft.');
       elements['submit-create'].focus();
     } else {
+      if (study.pane !== 'draft') showCoursePane('draft', false);
       draftInput.focus();
     }
   } else {
@@ -319,7 +331,7 @@ async function transition(action) {
   if (state.transitioning) return;
   state.transitioning = true;
   try {
-    if (await allowDeparture()) await action();
+    if (await prepareStudyDeparture() && await allowDeparture()) await action();
   } finally {
     state.transitioning = false;
     if (state.closePending) {
@@ -388,6 +400,10 @@ async function createCourse(event) {
 }
 
 async function requestClose() {
+  if (elements['approval-dialog'].open) {
+    if (pendingApprovals.resolving) return;
+    elements['approval-dialog'].close();
+  }
   if (state.transitioning) {
     if (!dirtyDialog.open) state.closePending = true;
     return;
@@ -398,6 +414,8 @@ async function requestClose() {
     } catch {
       const message = 'Couldn’t close Tutorio. Try closing it again.';
       if (createDialog.open) setCreateError(message);
+      else if (state.location === 'council') surfaceStatus('council', message, { error: true });
+      else if (state.currentCourse && study.pane !== 'draft') surfaceStatus('study', message, { error: true });
       else if (state.currentCourse) setDraftStatus(message, 'error');
       else showCourseListStatus(message);
     }
@@ -424,7 +442,7 @@ elements['today-date'].textContent = new Intl.DateTimeFormat(undefined, {
 }).format(new Date());
 
 elements['nav-today'].addEventListener('click', () => {
-  if (state.currentCourse) void transition(showToday);
+  if (state.location !== 'today') void transition(showToday);
 });
 for (const id of ['nav-create', 'top-create']) elements[id].addEventListener('click', openCreate);
 elements['hero-action'].addEventListener('click', () => {
@@ -455,7 +473,10 @@ draftInput.addEventListener('input', () => {
 document.addEventListener('keydown', (event) => {
   if (event.ctrlKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 's') {
     event.preventDefault();
-    if (!createDialog.open && !dirtyDialog.open) void saveDraft();
+    if (!createDialog.open && !dirtyDialog.open) {
+      if (elements['pane-draft'].hidden) void saveCurrentAttempt();
+      else void saveDraft();
+    }
   }
 });
 

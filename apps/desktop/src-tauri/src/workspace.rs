@@ -35,7 +35,7 @@ impl Workspace {
         };
         workspace.learning_store()?;
         workspace
-            .drafts()?
+            .connection()?
             .execute_batch(
                 "CREATE TABLE IF NOT EXISTS desktop_drafts (
                 course_id TEXT PRIMARY KEY,
@@ -49,7 +49,7 @@ impl Workspace {
 
     pub fn list_courses(&self) -> Result<Vec<CourseSummary>, String> {
         let courses = self.learning_store()?.courses().map_err(storage_error)?;
-        let drafts = self.drafts()?;
+        let drafts = self.connection()?;
         let mut statement = drafts
             .prepare("SELECT course_id, updated_at FROM desktop_drafts")
             .map_err(storage_error)?;
@@ -108,7 +108,7 @@ impl Workspace {
     pub fn load_draft(&self, id: CourseId) -> Result<Draft, String> {
         self.require_course(id)?;
         let saved = self
-            .drafts()?
+            .connection()?
             .query_row(
                 "SELECT content, updated_at FROM desktop_drafts WHERE course_id = ?1",
                 [id.to_string()],
@@ -132,7 +132,7 @@ impl Workspace {
         let updated_at = OffsetDateTime::now_utc()
             .format(&Rfc3339)
             .map_err(storage_error)?;
-        self.drafts()?
+        self.connection()?
             .execute(
                 "INSERT INTO desktop_drafts (course_id, content, updated_at) VALUES (?1, ?2, ?3)
              ON CONFLICT (course_id) DO UPDATE SET
@@ -146,19 +146,22 @@ impl Workspace {
         })
     }
 
-    fn require_course(&self, id: CourseId) -> Result<(), String> {
+    pub fn course(&self, id: CourseId) -> Result<Course, String> {
         self.learning_store()?
             .course(id)
             .map_err(storage_error)?
-            .map(|_| ())
             .ok_or_else(|| "This course could not be found.".into())
+    }
+
+    fn require_course(&self, id: CourseId) -> Result<(), String> {
+        self.course(id).map(|_| ())
     }
 
     fn learning_store(&self) -> Result<Store, String> {
         Store::open(&self.database).map_err(storage_error)
     }
 
-    fn drafts(&self) -> Result<Connection, String> {
+    pub fn connection(&self) -> Result<Connection, String> {
         let connection = Connection::open(&self.database).map_err(storage_error)?;
         connection
             .busy_timeout(Duration::from_secs(5))

@@ -7,6 +7,8 @@
     <title>Tutorio</title>
     <link rel="stylesheet" href="styles.css">
     <script src="app.js" defer></script>
+    <script src="study.js" defer></script>
+    <script src="council.js" defer></script>
   </head>
   <body>
     <a class="skip-link" href="#content">Skip to workspace</a>
@@ -20,6 +22,9 @@
         <nav class="navigation" aria-label="Workspace">
           <button type="button" id="nav-today" class="nav-item" aria-current="page">
             <span data-icon="today"></span>Today
+          </button>
+          <button type="button" id="nav-council" class="nav-item">
+            <span data-icon="council"></span>Council
           </button>
           <div class="nav-section">
             <div class="nav-heading">
@@ -45,9 +50,13 @@
             <span class="breadcrumb-divider" data-icon="chevron"></span>
             <span id="breadcrumb-current">Today</span>
           </div>
-          <button type="button" id="top-create" class="button button-secondary">
-            <span data-icon="plus"></span>New course
-          </button>
+          <div class="topbar-actions">
+            <button type="button" id="open-approval" class="button button-secondary" hidden>Approval requested</button>
+            <span id="approval-notice" class="sr-only" role="status"></span>
+            <button type="button" id="top-create" class="button button-secondary">
+              <span data-icon="plus"></span>New course
+            </button>
+          </div>
         </header>
 
         <main id="content" class="content" tabindex="-1">
@@ -102,11 +111,17 @@
               <span class="course-mark" data-icon="book"></span>
               <div>
                 <h1 id="course-title" tabindex="-1"></h1>
-                <p class="intro">Keep your notes, questions, and working ideas for this course.</p>
               </div>
             </div>
 
-            <section class="editor-card" aria-labelledby="draft-title">
+            <nav class="course-tabs" aria-label="Course workspace">
+              <button type="button" id="tab-draft" class="course-tab" aria-current="page">Draft</button>
+              <button type="button" id="tab-study" class="course-tab">Study</button>
+              <button type="button" id="tab-assessments" class="course-tab">Assessments</button>
+              <button type="button" id="tab-readiness" class="course-tab">Readiness</button>
+            </nav>
+
+            <section id="pane-draft" class="editor-card" aria-labelledby="draft-title">
               <div class="editor-header">
                 <div>
                   <h2 id="draft-title"><span data-icon="pen"></span>Course draft</h2>
@@ -128,6 +143,98 @@
                 <button type="button" id="retry-draft" class="button button-secondary">Try again</button>
               </div>
             </section>
+
+            <div id="study-status" class="status-panel" hidden>
+              <span id="study-message" role="status" tabindex="-1"></span>
+              <button type="button" id="retry-study" class="button button-secondary" hidden>Try again</button>
+            </div>
+
+            <section id="pane-study" class="learning-stack" aria-labelledby="study-title" hidden>
+              <div class="surface-heading">
+                <h2 id="study-title" tabindex="-1">Study</h2>
+                <button type="button" id="toggle-study-setup" class="button button-secondary" aria-controls="study-setup" aria-expanded="false">Course setup</button>
+              </div>
+              <section id="study-setup" class="learning-card" aria-labelledby="setup-title" hidden>
+                <h3 id="setup-title">Course setup</h3>
+                <form id="study-configure" class="learning-form">
+                  <label class="learning-field">Topic
+                    <input id="study-topic" type="text" maxlength="150" placeholder="e.g. Descriptive statistics" required>
+                  </label>
+                  <div class="learning-fields">
+                    <label class="learning-field">Exam date
+                      <input id="study-exam-date" type="date">
+                    </label>
+                    <label class="learning-field">Target score (%)
+                      <input id="study-target" type="number" min="1" max="100" step="1" required>
+                    </label>
+                  </div>
+                  <label class="learning-field">Syllabus
+                    <textarea id="study-syllabus" rows="5" placeholder="Paste the topics and learning objectives for this course"></textarea>
+                  </label>
+                  <label class="learning-field">Or choose a plain-text syllabus
+                    <input id="study-syllabus-file" type="file" accept=".txt,text/plain">
+                  </label>
+                  <div class="learning-actions">
+                    <button type="submit" id="study-save" class="button button-primary">Save setup</button>
+                    <button type="submit" id="study-generate" class="button button-secondary" aria-describedby="study-generation-detail">Generate study plan</button>
+                  </div>
+                  <p id="study-generation-detail" class="learning-meta">Your lead tutor receives the topic and syllabus. A separate agent session checks the questions without seeing the proposed answers.</p>
+                </form>
+                <form id="study-pilot" class="learning-form pilot-form">
+                  <label class="learning-field">Sample course material
+                    <select id="study-pilot-subject">
+                      <option value="statistics">Statistics</option>
+                      <option value="history">History</option>
+                      <option value="programming">Programming</option>
+                    </select>
+                  </label>
+                  <button type="submit" id="study-load-pilot" class="button button-secondary">Load sample material</button>
+                </form>
+              </section>
+              <section id="study-next" class="learning-card learning-feature" aria-labelledby="study-next-title" hidden>
+                <p class="hero-label"><span data-icon="leaf"></span>Next step</p>
+                <h3 id="study-next-title"></h3>
+                <p id="study-next-description" class="learning-copy"></p>
+                <button type="button" id="study-next-action" class="button button-primary" hidden></button>
+              </section>
+              <section id="study-notes" class="learning-stack" aria-labelledby="study-notes-title" hidden>
+                <div class="section-heading">
+                  <h2 id="study-notes-title">Concept notes</h2>
+                  <span id="study-concept-count" class="section-count"></span>
+                </div>
+                <div id="study-concepts" class="learning-stack"></div>
+              </section>
+            </section>
+
+            <section id="pane-assessments" class="learning-stack" aria-labelledby="assessments-title" hidden>
+              <div class="surface-heading">
+                <h2 id="assessments-title" tabindex="-1">Assessments</h2>
+              </div>
+              <div id="assessment-list" class="learning-stack"></div>
+              <section id="assessment-attempt" class="learning-card" aria-labelledby="assessment-attempt-title" hidden></section>
+            </section>
+
+            <section id="pane-readiness" class="learning-stack" aria-labelledby="readiness-title" hidden>
+              <div class="surface-heading">
+                <h2 id="readiness-title" tabindex="-1">Readiness</h2>
+              </div>
+              <div id="readiness-content" class="learning-stack"></div>
+            </section>
+          </section>
+
+          <section id="council-view" class="learning-stack" aria-labelledby="council-title" hidden>
+            <div class="course-heading">
+              <span class="course-mark" data-icon="council"></span>
+              <div>
+                <h1 id="council-title" tabindex="-1">Council</h1>
+                <p class="intro">Choose who prepares and checks your study material.</p>
+              </div>
+            </div>
+            <div id="council-status" class="status-panel" hidden>
+              <span id="council-message" role="status" tabindex="-1"></span>
+              <button type="button" id="retry-council" class="button button-secondary" hidden>Try again</button>
+            </div>
+            <div id="council-content" class="learning-stack"></div>
           </section>
         </main>
       </div>
@@ -147,6 +254,7 @@
         <label class="field-label" for="course-name">Course name</label>
         <input id="course-name" name="title" type="text" placeholder="e.g. Introduction to calculus" maxlength="120" required autofocus>
         <p id="create-error" class="form-error" role="alert" hidden></p>
+        <p id="create-approval-notice" class="dialog-notice" role="status" hidden></p>
         <div class="dialog-actions">
           <button type="button" id="cancel-create" class="button button-secondary">Cancel</button>
           <button type="submit" id="submit-create" class="button button-primary">Create course</button>
@@ -161,10 +269,27 @@
           <p id="dirty-description">Your draft has unsaved changes.</p>
         </div>
       </div>
+      <p id="dirty-approval-notice" class="dialog-notice" role="status" hidden></p>
       <div class="dialog-actions dirty-actions">
         <button type="button" id="keep-editing" class="button button-secondary" data-decision="keep" autofocus>Keep editing</button>
         <button type="button" id="discard-draft" class="button button-danger" data-decision="discard">Discard changes</button>
         <button type="button" id="save-and-continue" class="button button-primary" data-decision="save">Save and continue</button>
+      </div>
+    </dialog>
+
+    <dialog id="approval-dialog" aria-labelledby="approval-title" aria-describedby="approval-agent approval-action approval-reason">
+      <div class="dialog-heading">
+        <div>
+          <h2 id="approval-title">Approve this action?</h2>
+          <p id="approval-agent"></p>
+        </div>
+      </div>
+      <p id="approval-action" class="approval-operation"></p>
+      <p id="approval-reason" class="learning-copy"></p>
+      <p id="approval-error" class="form-error" role="alert" hidden></p>
+      <div class="dialog-actions">
+        <button type="button" id="approval-deny" class="button button-secondary" autofocus>Deny</button>
+        <button type="button" id="approval-allow" class="button button-primary">Approve once</button>
       </div>
     </dialog>
   </body>

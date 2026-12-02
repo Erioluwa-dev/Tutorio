@@ -1,0 +1,710 @@
+'use strict';
+
+const coursePanes = ['draft', 'study', 'assessments', 'readiness'];
+const study = {
+  courseId: null,
+  pane: 'draft',
+  view: null,
+  loading: null,
+  action: null,
+  attemptId: null,
+  answers: new Map(),
+  assisted: false,
+  timer: null,
+  autosaveTimer: null,
+  autosave: null,
+};
+
+function node(tag, text, className) {
+  const element = document.createElement(tag);
+  if (text !== undefined) element.textContent = text;
+  if (className) element.className = className;
+  return element;
+}
+
+function surfaceButton(label, onClick, style = 'secondary') {
+  const button = node('button', label, `button button-${style}`);
+  button.type = 'button';
+  button.addEventListener('click', onClick);
+  return button;
+}
+
+function surfaceStatus(surface, message, { retry = false, error = false, focus = false } = {}) {
+  const panel = elements[`${surface}-status`];
+  const status = elements[`${surface}-message`];
+  panel.hidden = !message;
+  panel.dataset.tone = error ? 'error' : '';
+  status.textContent = message;
+  elements[`retry-${surface}`].hidden = !retry;
+  if (message && focus) status.focus();
+}
+
+function operationError(error, fallback) {
+  if (typeof error === 'string' && error.trim()) return error;
+  return fallback;
+}
+
+function emptyCard(title, description) {
+  const card = node('div', undefined, 'learning-card');
+  card.append(node('h3', title), node('p', description, 'learning-copy'));
+  return card;
+}
+
+function dateLabel(value, includeTime = false) {
+  if (!value) return '';
+  const source = /^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00` : value;
+  const date = new Date(source);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat(undefined, {
+    dateStyle: 'medium',
+    ...(includeTime ? { timeStyle: 'short' } : {}),
+  }).format(date);
+}
+
+function labelFor(value) {
+  const label = String(value ?? '').replaceAll('_', ' ').replaceAll('-', ' ');
+  return label.charAt(0).toUpperCase() + label.slice(1);
+}
+
+function showSetup(open) {
+  elements['study-setup'].hidden = !open;
+  elements['toggle-study-setup'].setAttribute('aria-expanded', String(open));
+}
+
+function renderSetup(view) {
+  elements['study-topic'].value = view.topic ?? '';
+  elements['study-syllabus'].value = view.syllabus ?? '';
+  elements['study-exam-date'].value = view.examDate ?? '';
+  elements['study-target'].value = view.targetPercent;
+  elements['study-syllabus-file'].value = '';
+}
+
+function showCoursePane(pane, moveFocus = true) {
+  study.pane = pane;
+  for (const name of coursePanes) {
+    elements[`pane-${name}`].hidden = name !== pane;
+    const tab = elements[`tab-${name}`];
+    if (name === pane) tab.setAttribute('aria-current', 'page');
+    else tab.removeAttribute('aria-current');
+  }
+  if (pane === 'draft') {
+    elements['study-status'].hidden = true;
+    clearInterval(study.timer);
+    if (moveFocus) elements['draft-content'].focus();
+    return;
+  }
+  if (moveFocus) elements[`${pane}-title`].focus();
+  if (study.view) {
+    elements['study-status'].hidden = !elements['study-message'].textContent;
+    if (pane === 'assessments') refreshExamTimer();
+    else clearInterval(study.timer);
+  } else {
+    void loadStudy();
+  }
+}
+
+function resetStudy(courseId) {
+  clearInterval(study.timer);
+  Object.assign(study, {
+    courseId, view: null, loading: null, action: null, attemptId: null,
+    answers: new Map(), assisted: false, timer: null,
+  });
+  showSetup(false);
+  elements['study-configure'].reset();
+  elements['study-pilot'].reset();
+  elements['study-next'].hidden = true;
+  elements['study-notes'].hidden = true;
+  elements['toggle-study-setup'].disabled = true;
+  elements['assessment-list'].replaceChildren();
+  elements['assessment-attempt'].replaceChildren();
+  elements['assessment-attempt'].hidden = true;
+  elements['readiness-content'].replaceChildren();
+  surfaceStatus('study', '');
+  showCoursePane('draft', false);
+}
+
+function loadStudy() {
+  if (study.loading) return study.loading;
+  const courseId = study.courseId;
+  surfaceStatus('study', 'Loading study workspace…');
+  const loading = Promise.resolve()
+    .then(() => invoke('study_view', { courseId }))
+    .then((view) => {
+      if (study.loading !== loading) return;
+      study.view = view;
+      surfaceStatus('study', '');
+      renderSetup(view);
+      showSetup(view.concepts.length === 0 && view.activities.length === 0);
+      elements['toggle-study-setup'].disabled = false;
+      renderStudy();
+    })
+    .catch((error) => {
+      if (study.loading !== loading) return;
+      surfaceStatus('study', operationError(error, 'Couldn’t load this study workspace.'), { retry: true, error: true });
+    })
+    .finally(() => {
+      if (study.loading === loading) study.loading = null;
+      if (study.pane === 'draft') elements['study-status'].hidden = true;
+    });
+  study.loading = loading;
+  return loading;
+}
+
+function setStudyBusy(busy) {
+  elements['study-configure'].inert = busy;
+  elements['study-pilot'].inert = busy;
+  for (const id of ['study-notes', 'study-next', 'assessment-list', 'assessment-attempt']) {
+    elements[id].inert = busy;
+  }
+}
+
+function changeStudy(actions, { pending, success = '', setup = false, applied, restoreFocus = true } = {}) {
+  if (study.action || !study.view) return Promise.resolve(false);
+  const courseId = study.courseId;
+  const activeElement = document.activeElement;
+  let completed = false;
+  let returnFocus = false;
+  setStudyBusy(true);
+  surfaceStatus('study', pending, { focus: restoreFocus });
+  const action = Promise.resolve().then(async () => {
+    if (study.autosave) await study.autosave;
+    for (const payload of actions) {
+      const view = payload
+        ? await invoke('study_action', { courseId, action: payload })
+        : await invoke('study_view', { courseId });
+      study.view = view;
+      if (setup && (payload?.type === 'configure' || payload?.type === 'load_pilot')) renderSetup(view);
+    }
+    completed = true;
+    applied?.();
+    renderStudy();
+    returnFocus = document.activeElement === elements['study-message'];
+    surfaceStatus('study', typeof success === 'function' ? success() : success);
+    return true;
+  }).catch((error) => {
+    const previousAttempt = selectedAttempt();
+    renderStudyContent();
+    if (previousAttempt?.status === 'in_progress') refreshExamTimer();
+    surfaceStatus('study', operationError(error, 'Couldn’t complete that action. Try again.'), { error: true, focus: restoreFocus });
+    return false;
+  }).finally(() => {
+    setStudyBusy(false);
+    study.action = null;
+    if (restoreFocus && completed && returnFocus) {
+      if (activeElement?.isConnected && !activeElement.closest('[hidden]')) activeElement.focus();
+      else elements[`${study.pane}-title`]?.focus();
+    }
+  });
+  study.action = action;
+  return action;
+}
+
+function renderStudyContent() {
+  renderNotes();
+  renderReadiness();
+}
+
+function renderStudy() {
+  renderStudyContent();
+  renderAssessments();
+}
+
+function renderNotes() {
+  const view = study.view;
+  const next = view.next;
+  const concepts = elements['study-concepts'];
+  const nextAction = elements['study-next-action'];
+  const nextConcept = view.concepts.find(({ id }) => id === next?.conceptId);
+  const nextActivity = view.activities.find(({ id }) => id === next?.activityId);
+  elements['study-next'].hidden = !next;
+  if (next) {
+    elements['study-next-title'].textContent = next.title;
+    elements['study-next-description'].textContent = next.description;
+    nextAction.hidden = false;
+    nextAction.textContent = nextActivity ? 'Open assessment' : nextConcept ? 'Open concept' : view.concepts.length ? 'View readiness' : 'Open course setup';
+    nextAction.onclick = () => {
+      if (nextActivity) {
+        showCoursePane('assessments');
+        if (selectedAttempt()?.activityId === nextActivity.id) {
+          document.getElementById('assessment-attempt-title')?.focus();
+          return;
+        }
+        selectAttempt(null);
+        renderAssessments();
+        const activity = [...elements['assessment-list'].children].find((item) => item.dataset.activityId === nextActivity.id);
+        activity?.querySelector('button')?.focus();
+      } else if (nextConcept) {
+        const note = [...concepts.children].find((item) => item.dataset.conceptId === nextConcept.id);
+        note?.querySelector('h3')?.focus();
+      } else if (view.concepts.length) {
+        showCoursePane('readiness');
+      } else {
+        showSetup(true);
+        elements['study-topic'].focus();
+      }
+    };
+  }
+  elements['study-notes'].hidden = false;
+  elements['study-concept-count'].textContent = `${view.concepts.length} ${view.concepts.length === 1 ? 'concept' : 'concepts'}`;
+  concepts.replaceChildren();
+  if (!view.concepts.length) {
+    concepts.append(emptyCard('No concept notes yet', 'Add a syllabus or load sample material in course setup.'));
+    return;
+  }
+  for (const concept of view.concepts) {
+    const card = node('article', undefined, 'learning-card');
+    card.dataset.conceptId = concept.id;
+    const title = node('h3', concept.title);
+    title.tabIndex = -1;
+    card.append(title, node('p', concept.summary, 'learning-copy'));
+    if (concept.example) {
+      card.append(node('h4', 'Example'), node('p', concept.example, 'learning-copy'));
+    }
+    if (concept.source) card.append(node('p', `Source · ${concept.source}`, 'learning-meta'));
+    const review = dateLabel(concept.reviewAt);
+    const practice = `${concept.attemptCount} ${concept.attemptCount === 1 ? 'attempt' : 'attempts'}`;
+    const detail = [labelFor(concept.mastery), practice, review && `Review ${review}`].filter(Boolean).join(' · ');
+    const footer = node('div', undefined, 'learning-row');
+    footer.append(node('p', detail, 'learning-meta'), surfaceButton('Mark studied', () => {
+      void changeStudy([{ type: 'record_study', conceptId: concept.id }], {
+        pending: 'Recording study…',
+        success: 'Study recorded.',
+      });
+    }));
+    card.append(footer);
+    concepts.append(card);
+  }
+}
+
+function selectedAttempt() {
+  return study.view?.attempts.find(({ id }) => id === study.attemptId);
+}
+
+function selectAttempt(attempt) {
+  study.attemptId = attempt?.id ?? null;
+  study.answers = new Map(attempt?.answers.map(({ questionId, text }) => [questionId, text]));
+  study.assisted = attempt?.assisted ?? false;
+}
+
+function attemptStartAction(activity) {
+  const active = study.view.attempts.find((attempt) => attempt.activityId === activity.id && attempt.status === 'in_progress');
+  if (active) {
+    selectAttempt(active);
+    renderAssessments();
+    document.getElementById('assessment-attempt-title')?.focus();
+    return;
+  }
+  void changeStudy([{ type: 'start', activityId: activity.id }], {
+    pending: 'Starting assessment…',
+    restoreFocus: false,
+    applied() {
+      selectAttempt(study.view.attempts.find((attempt) => attempt.activityId === activity.id && attempt.status === 'in_progress'));
+      queueMicrotask(() => document.getElementById('assessment-attempt-title')?.focus());
+    },
+  });
+}
+
+function renderAssessments() {
+  renderAssessmentList();
+  renderAttempt();
+}
+
+function activityRules(activity) {
+  return [
+    activity.format && labelFor(activity.format),
+    activity.durationMinutes && `${activity.durationMinutes} min`,
+    activity.allowedHelp ? 'Help allowed' : 'Independent work',
+  ].filter(Boolean).join(' · ');
+}
+
+function renderAssessmentList() {
+  const list = elements['assessment-list'];
+  list.replaceChildren();
+  list.hidden = Boolean(selectedAttempt());
+  if (!study.view.activities.length) {
+    const empty = emptyCard('No assessments yet', 'Load sample material or generate study material from the Study tab.');
+    empty.append(surfaceButton('Go to Study', () => showCoursePane('study')));
+    list.append(empty);
+    return;
+  }
+  for (const activity of study.view.activities) {
+    const card = node('article', undefined, 'learning-card assessment-card');
+    card.dataset.activityId = activity.id;
+    const attempts = study.view.attempts.filter(({ activityId }) => activityId === activity.id);
+    const inProgress = attempts.some(({ status }) => status === 'in_progress');
+    const header = node('div', undefined, 'learning-row');
+    const copy = node('div');
+    copy.append(node('p', labelFor(activity.kind), 'learning-kicker'), node('h3', activity.title));
+    const open = surfaceButton(inProgress ? 'Resume' : 'Start', () => attemptStartAction(activity), inProgress ? 'primary' : 'secondary');
+    open.setAttribute('aria-label', `${open.textContent} ${activity.title}`);
+    header.append(copy);
+    if (activity.kind !== 'exam' || !attempts.length || inProgress) header.append(open);
+    card.append(header, node('p', activity.instructions, 'learning-copy'), node('p', activityRules(activity), 'learning-meta'));
+    const finished = attempts.filter(({ status }) => status !== 'in_progress');
+    if (finished.length) {
+      const history = node('ul', undefined, 'attempt-history');
+      for (const attempt of finished) {
+        const item = node('li');
+        const score = attempt.score == null ? labelFor(attempt.status) : `${attempt.score} / ${attempt.maxScore}`;
+        item.append(node('span', `${score} · ${dateLabel(attempt.startedAt, true)}`), surfaceButton('View results', () => {
+          selectAttempt(attempt);
+          renderAssessments();
+          document.getElementById('assessment-attempt-title')?.focus();
+        }));
+        history.append(item);
+      }
+      card.append(history);
+    }
+    list.append(card);
+  }
+}
+
+function answerRows() {
+  return [...study.answers].filter(([, text]) => text.trim()).map(([questionId, text]) => ({ questionId, text }));
+}
+
+function attemptDirty(attempt) {
+  const answers = answerRows();
+  return study.assisted !== attempt.assisted || answers.length !== attempt.answers.length
+    || answers.some(({ questionId, text }) => !attempt.answers.some((answer) => answer.questionId === questionId && answer.text === text));
+}
+
+function saveCurrentAttempt(restoreFocus = true) {
+  if (study.action) return study.action;
+  const attempt = selectedAttempt();
+  if (attempt?.status !== 'in_progress') return Promise.resolve(true);
+  if (attempt.deadline && new Date(attempt.deadline).getTime() <= Date.now()) return finishExpiredAttempt(restoreFocus);
+  if (!attemptDirty(attempt)) return Promise.resolve(true);
+  return changeStudy([{ type: 'save_answers', attemptId: attempt.id, answers: answerRows(), assisted: study.assisted }], {
+    pending: 'Saving answers…',
+    success: 'Answer draft saved.',
+    restoreFocus,
+    applied() { selectAttempt(selectedAttempt()); },
+  });
+}
+
+async function prepareStudyDeparture() {
+  if (state.location !== 'course') return true;
+  if (study.action) await study.action;
+  if (study.autosave) await study.autosave;
+  const saved = await saveCurrentAttempt(false);
+  if (!saved) showCoursePane('assessments');
+  return saved;
+}
+
+function renderAttempt() {
+  clearInterval(study.timer);
+  const panel = elements['assessment-attempt'];
+  const attempt = selectedAttempt();
+  const activity = study.view.activities.find(({ id }) => id === attempt?.activityId);
+  panel.replaceChildren();
+  panel.hidden = !attempt || !activity;
+  if (!attempt || !activity) return;
+  const back = surfaceButton('Back to assessments', async () => {
+    if (!await saveCurrentAttempt(false)) return;
+    selectAttempt(null);
+    renderAssessments();
+    elements['assessments-title'].focus();
+  });
+  back.id = 'assessment-back';
+  const title = node('h3', activity.title);
+  title.id = 'assessment-attempt-title';
+  title.tabIndex = -1;
+  panel.append(back, title, node('p', activity.instructions, 'learning-copy'), node('p', activityRules(activity), 'learning-meta'));
+  if (activity.rubric?.length) {
+    const rubric = node('ul', undefined, 'rubric-list');
+    for (const criterion of activity.rubric) rubric.append(node('li', criterion));
+    panel.append(node('h4', 'Assessment criteria'), rubric);
+  }
+  if (attempt.status === 'in_progress') {
+    renderAnswerForm(panel, activity, attempt);
+  } else {
+    renderResults(panel, activity, attempt);
+  }
+}
+
+function renderAnswerForm(panel, activity, attempt) {
+  const form = node('form', undefined, 'learning-form answer-form');
+  form.id = 'assessment-answer-form';
+  if (attempt.deadline) {
+    const timer = node('p', undefined, 'exam-timer');
+    timer.id = 'assessment-clock';
+    timer.setAttribute('role', 'timer');
+    panel.append(timer, node('p', 'Answers save as you work. Only answers saved before the deadline count.', 'learning-meta'));
+  }
+  for (const [index, question] of activity.questions.entries()) {
+    const field = node('fieldset', undefined, 'answer-field');
+    const points = `${question.points} ${question.points === 1 ? 'point' : 'points'}`;
+    const label = node('legend', `${index + 1}. ${question.prompt}`);
+    field.append(label, node('p', points, 'learning-meta'));
+    if (question.choices.length) {
+      for (const choice of question.choices) {
+        const option = node('label', undefined, 'answer-choice');
+        const input = node('input');
+        input.type = 'radio';
+        input.name = `question-${index}`;
+        input.value = choice;
+        input.checked = study.answers.get(question.id) === choice;
+        input.addEventListener('change', () => {
+          study.answers.set(question.id, input.value);
+          scheduleExamSave();
+        });
+        option.append(input, node('span', choice));
+        field.append(option);
+      }
+    } else {
+      const answer = node('textarea');
+      answer.value = study.answers.get(question.id) ?? '';
+      answer.rows = 4;
+      answer.setAttribute('aria-label', `Answer to question ${index + 1}`);
+      if (activity.format === 'sql' || activity.format === 'code') answer.classList.add('code-answer');
+      answer.addEventListener('input', () => {
+        study.answers.set(question.id, answer.value);
+        scheduleExamSave();
+      });
+      field.append(answer);
+    }
+    form.append(field);
+  }
+  if (activity.allowedHelp) {
+    const assistance = node('label', undefined, 'answer-choice');
+    const toggle = node('input');
+    toggle.id = 'assessment-assisted';
+    toggle.type = 'checkbox';
+    toggle.checked = study.assisted;
+    toggle.disabled = attempt.assisted;
+    toggle.addEventListener('change', () => { study.assisted = toggle.checked; });
+    assistance.append(toggle, node('span', 'I used help on this attempt'));
+    form.append(assistance);
+  }
+  const actions = node('div', undefined, 'learning-actions');
+  const save = surfaceButton('Save answer draft', () => void saveCurrentAttempt());
+  save.id = 'assessment-save';
+  const submit = node('button', 'Submit answers', 'button button-primary');
+  submit.id = 'assessment-submit';
+  submit.type = 'submit';
+  actions.append(save, submit);
+  form.append(actions);
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    if (attempt.deadline && new Date(attempt.deadline).getTime() <= Date.now()) {
+      void finishExpiredAttempt();
+      return;
+    }
+    void changeStudy([{ type: 'submit', attemptId: attempt.id, answers: answerRows(), assisted: study.assisted }], {
+      pending: 'Submitting answers…',
+      success: () => selectedAttempt()?.status === 'timed_out' ? 'Exam time ended.' : 'Assessment submitted.',
+    });
+  });
+  panel.append(form);
+  if (study.pane === 'assessments') refreshExamTimer();
+}
+
+function scheduleExamSave() {
+  const attempt = selectedAttempt();
+  if (!attempt?.deadline || attempt.status !== 'in_progress') return;
+  clearTimeout(study.autosaveTimer);
+  study.autosaveTimer = setTimeout(() => {
+    const current = selectedAttempt();
+    if (current?.id !== attempt.id || study.action || study.autosave || !attemptDirty(current)) return;
+    const courseId = study.courseId;
+    const answers = answerRows();
+    study.autosave = invoke('study_action', {
+      courseId, action: { type: 'save_answers', attemptId: current.id, answers, assisted: false },
+    }).then((view) => {
+      if (study.courseId !== courseId || study.attemptId !== current.id) return;
+      study.view = view;
+      if (selectedAttempt()?.status !== 'in_progress' && !study.action) {
+        renderStudy();
+      }
+    }).catch((error) => {
+      if (study.courseId === courseId && !study.action) {
+        surfaceStatus('study', operationError(error, 'Couldn’t autosave. Save the draft manually.'), { error: true });
+      }
+    }).finally(() => {
+      study.autosave = null;
+      if (study.courseId === courseId && study.attemptId === current.id && selectedAttempt()?.status === 'in_progress'
+          && JSON.stringify(answerRows()) !== JSON.stringify(answers)) scheduleExamSave();
+    });
+  }, 180);
+}
+
+function finishExpiredAttempt(restoreFocus = true) {
+  if (study.action) return study.action;
+  return changeStudy([null], {
+    pending: 'Checking the exam deadline…',
+    success: () => selectedAttempt()?.status === 'timed_out' ? 'Exam time ended.' : '',
+    restoreFocus,
+  });
+}
+
+function refreshExamTimer() {
+  clearInterval(study.timer);
+  const attempt = selectedAttempt();
+  const timer = document.getElementById('assessment-clock');
+  if (!attempt?.deadline || !timer) return;
+  const deadline = new Date(attempt.deadline).getTime();
+  if (!Number.isFinite(deadline)) return;
+  const update = () => {
+    const seconds = Math.max(0, Math.ceil((deadline - Date.now()) / 1000));
+    const minutes = Math.floor(seconds / 60);
+    timer.textContent = seconds
+      ? `${minutes}:${String(seconds % 60).padStart(2, '0')} remaining`
+      : 'Time is up. Finalizing saved answers…';
+    if (!seconds) {
+      clearInterval(study.timer);
+      if (!study.action) queueMicrotask(() => void finishExpiredAttempt(false));
+    }
+    return seconds;
+  };
+  if (update()) study.timer = setInterval(update, 1000);
+}
+
+function renderResults(panel, activity, attempt) {
+  const results = node('section', undefined, 'learning-results');
+  results.id = 'assessment-results';
+  const heading = node('h4', attempt.status === 'timed_out' ? 'Time expired' : 'Results');
+  results.append(heading);
+  if (attempt.score != null) {
+    results.append(node('p', `${attempt.score} / ${attempt.maxScore} points`, 'result-score'));
+  } else if (attempt.status === 'submitted') {
+    results.append(node('p', 'Scoring pending review.', 'learning-copy'));
+  }
+  if (attempt.status === 'submitted' && attempt.feedback.some(({ verdict }) => verdict === 'needs_review')) {
+    const disclosure = node('p', 'Requesting feedback sends the question, your written submission, and the assessment criteria to the selected tutor.', 'learning-meta');
+    disclosure.id = 'assessment-review-detail';
+    const review = surfaceButton('Request scored feedback', () => {
+      void changeStudy([{ type: 'review_written', attemptId: attempt.id }], {
+        pending: 'Requesting written feedback…',
+        success: () => selectedAttempt()?.score == null ? 'Feedback review is pending.' : 'Scored feedback is ready.',
+      });
+    }, 'primary');
+    review.id = 'assessment-review-written';
+    review.setAttribute('aria-describedby', disclosure.id);
+    results.append(review, disclosure);
+  }
+  if (attempt.assisted) results.append(node('p', 'Help was used on this attempt.', 'learning-meta'));
+  for (const feedback of attempt.feedback) {
+    const question = activity.questions.find(({ id }) => id === feedback.questionId);
+    const item = node('article', undefined, 'feedback-item');
+    const verdict = labelFor(feedback.verdict);
+    const score = feedback.points == null || feedback.verdict === 'needs_review' ? verdict : `${verdict} · ${feedback.points} / ${feedback.maxPoints} points`;
+    if (question) item.append(node('h5', question.prompt));
+    item.append(node('p', score, 'learning-kicker'), node('p', feedback.message, 'learning-copy'));
+    const answer = attempt.answers.find(({ questionId }) => questionId === feedback.questionId);
+    if (answer) item.append(node('p', `Your answer · ${answer.text}`, 'learning-meta'));
+    results.append(item);
+  }
+  panel.append(results);
+}
+
+function daysUntil(examDate) {
+  if (!examDate) return null;
+  const today = new Date();
+  const start = Date.UTC(today.getFullYear(), today.getMonth(), today.getDate());
+  const end = Date.parse(`${examDate}T00:00:00Z`);
+  return Number.isFinite(end) ? Math.round((end - start) / 86400000) : null;
+}
+
+function renderReadiness() {
+  const view = study.view;
+  const readiness = view.readiness;
+  const content = elements['readiness-content'];
+  const card = node('section', undefined, 'learning-card learning-feature');
+  const metrics = node('div', undefined, 'readiness-metrics');
+  const actual = node('div');
+  const target = node('div');
+  const coverage = node('div');
+  actual.append(node('strong', `${readiness.percent}%`), node('span', 'Current readiness'));
+  target.append(node('strong', `${readiness.targetPercent}%`), node('span', 'Target score'));
+  coverage.append(node('strong', `${readiness.covered} / ${readiness.total}`), node('span', 'Concepts covered'));
+  metrics.append(actual, target, coverage);
+  const progress = node('progress');
+  progress.max = 100;
+  progress.value = readiness.percent;
+  progress.setAttribute('aria-label', 'Current readiness');
+  card.append(metrics, progress);
+  const exam = node('section', undefined, 'learning-card');
+  exam.id = 'readiness-exam';
+  exam.append(node('h3', 'Exam date'));
+  const days = daysUntil(readiness.examDate);
+  if (days === null) {
+    exam.append(node('p', 'No exam date scheduled.', 'learning-copy'));
+  } else {
+    const countdown = days < 0 ? 'Exam date passed' : days === 0 ? 'Exam today' : `${days} ${days === 1 ? 'day' : 'days'} until the exam`;
+    exam.append(node('p', `${dateLabel(readiness.examDate)} · ${countdown}`, 'learning-copy'));
+  }
+  exam.append(surfaceButton('Edit exam date and target', () => {
+    showCoursePane('study');
+    showSetup(true);
+    elements['study-exam-date'].focus();
+  }));
+  content.replaceChildren(card, exam);
+}
+
+for (const pane of coursePanes) {
+  elements[`tab-${pane}`].addEventListener('click', async () => {
+    if (pane === study.pane || state.transitioning || study.action) return;
+    if (study.pane === 'assessments' && !await saveCurrentAttempt(false)) return;
+    showCoursePane(pane);
+  });
+}
+elements['retry-study'].addEventListener('click', () => {
+  elements[`${study.pane}-title`].focus();
+  void loadStudy();
+});
+elements['toggle-study-setup'].addEventListener('click', () => showSetup(elements['study-setup'].hidden));
+elements['study-configure'].addEventListener('submit', (event) => {
+  event.preventDefault();
+  const generate = event.submitter?.id === 'study-generate';
+  const actions = [{
+    type: 'configure',
+    topic: elements['study-topic'].value.trim(),
+    syllabus: elements['study-syllabus'].value.trim(),
+    examDate: elements['study-exam-date'].value || null,
+    targetPercent: elements['study-target'].valueAsNumber,
+  }];
+  if (generate) actions.push({ type: 'generate' });
+  void changeStudy(actions, {
+    pending: generate ? 'Generating study material…' : 'Saving course setup…',
+    success: generate ? 'Study material is ready.' : 'Course setup saved.',
+    setup: true,
+    applied() { if (generate) showSetup(false); },
+  });
+});
+elements['study-pilot'].addEventListener('submit', (event) => {
+  event.preventDefault();
+  if (study.view?.activities.length && !window.confirm('Replace the current study material with this sample?')) return;
+  void changeStudy([{ type: 'load_pilot', subject: elements['study-pilot-subject'].value }], {
+    pending: 'Loading sample material…',
+    success: 'Sample study material loaded.',
+    setup: true,
+    applied() { showSetup(false); },
+  });
+});
+elements['study-syllabus-file'].addEventListener('change', async ({ target }) => {
+  const file = target.files[0];
+  if (!file) return;
+  const courseId = study.courseId;
+  const sensitiveName = /^\.env/i.test(file.name)
+    || /(^|[.\s_-])(?:secrets?|credentials?|passwords?|tokens?|api[\s_-]?keys?|private[\s_-]?keys?)([.\s_-]|$)/i.test(file.name);
+  if (sensitiveName) {
+    target.value = '';
+    surfaceStatus('study', 'Choose a syllabus file. Files named for secrets or credentials can’t be imported.', { error: true });
+    return;
+  }
+  if (!file.name.toLowerCase().endsWith('.txt') || file.size > 32_000) {
+    target.value = '';
+    surfaceStatus('study', 'Choose a .txt syllabus up to 32 KB.', { error: true });
+    return;
+  }
+  try {
+    const text = await file.text();
+    if (study.courseId !== courseId || target.files[0] !== file) return;
+    elements['study-syllabus'].value = text;
+    surfaceStatus('study', 'Syllabus text loaded. Save setup to keep it with this course.');
+  } catch {
+    if (study.courseId !== courseId || target.files[0] !== file) return;
+    surfaceStatus('study', 'Couldn’t read the syllabus file.', { error: true });
+  }
+});

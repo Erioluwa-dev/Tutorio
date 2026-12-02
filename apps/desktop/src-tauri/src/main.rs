@@ -1,5 +1,9 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
+mod acp_server;
+mod authoring;
+mod council;
+mod study;
 mod workspace;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -39,6 +43,49 @@ async fn save_draft(
 }
 
 #[tauri::command]
+async fn study_view(
+    workspace: State<'_, Workspace>,
+    course_id: CourseId,
+) -> Result<serde_json::Value, String> {
+    study::change(&workspace, course_id, None)
+}
+
+#[tauri::command]
+async fn study_action(
+    workspace: State<'_, Workspace>,
+    course_id: CourseId,
+    action: study::Action,
+) -> Result<serde_json::Value, String> {
+    match action {
+        study::Action::Generate => council::generate(&workspace, course_id).await,
+        study::Action::ReviewWritten { attempt_id } => {
+            council::review_written(&workspace, course_id, attempt_id).await
+        }
+        action => study::change(&workspace, course_id, Some(action)),
+    }
+}
+
+#[tauri::command]
+async fn council_view(workspace: State<'_, Workspace>) -> Result<serde_json::Value, String> {
+    council::view(&workspace)
+}
+
+#[tauri::command]
+async fn council_pending(
+    workspace: State<'_, Workspace>,
+) -> Result<Vec<serde_json::Value>, String> {
+    council::pending(&workspace)
+}
+
+#[tauri::command]
+async fn council_action(
+    workspace: State<'_, Workspace>,
+    action: council::Action,
+) -> Result<serde_json::Value, String> {
+    council::action(&workspace, action).await
+}
+
+#[tauri::command]
 fn enable_close_confirmation(confirmation: State<'_, CloseConfirmation>) {
     confirmation.0.store(true, Ordering::Relaxed);
 }
@@ -49,11 +96,32 @@ fn close_window(window: WebviewWindow) -> Result<(), String> {
 }
 
 fn main() {
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|argument| argument == "--authoring-tools")
+    {
+        if authoring::run().is_err() {
+            std::process::exit(1);
+        }
+        return;
+    }
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|argument| argument == "--acp")
+    {
+        if acp_server::run().is_err() {
+            std::process::exit(1);
+        }
+        return;
+    }
     tauri::Builder::default()
         .manage(CloseConfirmation::default())
         .setup(|app| {
             let database = app.path().app_local_data_dir()?.join("tutorio.db");
             let workspace = Workspace::open(&database).map_err(std::io::Error::other)?;
+            let connection = workspace.connection().map_err(std::io::Error::other)?;
+            study::init(&connection).map_err(std::io::Error::other)?;
+            council::init(&connection).map_err(std::io::Error::other)?;
             app.manage(workspace);
             Ok(())
         })
@@ -73,6 +141,11 @@ fn main() {
             create_course,
             load_draft,
             save_draft,
+            study_view,
+            study_action,
+            council_view,
+            council_pending,
+            council_action,
             enable_close_confirmation,
             close_window
         ])
