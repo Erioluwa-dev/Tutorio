@@ -1,0 +1,37 @@
+{
+  "$schema": "https://schema.tauri.app/config/2",
+  "productName": "Tutorio Desktop",
+  "version": "0.1.0",
+  "identifier": "dev.erioluwa.tutorio.desktop",
+  "build": {
+    "frontendDist": "../ui"
+  },
+  "app": {
+    "withGlobalTauri": true,
+    "windows": [
+      {
+        "title": "Tutorio Desktop",
+        "width": 1120,
+        "height": 660,
+        "minWidth": 720,
+        "minHeight": 560,
+        "browserAcceleratorKeys": false,
+        "backgroundColor": "#F7F6F0"
+      }
+    ],
+    "security": {
+      "csp": "default-src 'self'; connect-src ipc: http://ipc.localhost; img-src 'self' data:; style-src 'self'"
+    }
+  },
+  "bundle": {
+    "active": true,
+    "targets": ["nsis"],
+    "icon": ["icons/icon.ico"],
+    "shortDescription": "A personal study workspace",
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
+    }
+  }
+}

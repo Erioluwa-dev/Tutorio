@@ -1,0 +1,19 @@
+[package]
+name = "tutorio-desktop"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[dependencies]
+contracts = { path = "../../shell/crates/contracts" }
+store = { path = "../../shell/crates/store" }
+rusqlite = { version = "0.43", features = ["bundled"] }
+serde = { version = "1", features = ["derive"] }
+tauri = { version = "2", features = [] }
+time = { version = "0.3", features = ["formatting"] }
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dev-dependencies]
+tempfile = "3"
