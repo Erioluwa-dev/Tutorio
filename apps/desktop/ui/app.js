@@ -23,6 +23,8 @@ const state = {
   location: 'today',
   coursesLoaded: false,
   listRequest: 0,
+  todayRequest: 0,
+  todayRecommendation: null,
   draftRequest: 0,
   draftLoaded: false,
   savedContent: '',
@@ -126,17 +128,26 @@ function renderCourses() {
       .find((button) => button.dataset.courseId === focusedCourse)?.focus({ preventScroll: true });
   }
 
-  const current = state.courses[0];
-  elements['today-hero'].hidden = !state.coursesLoaded && !current;
   elements['course-section'].hidden = state.courses.length === 0;
   elements['course-count'].textContent = `${state.courses.length} ${state.courses.length === 1 ? 'course' : 'courses'}`;
+  renderTodayHero();
+  updateLocation();
+}
+
+function renderTodayHero() {
+  const recommendation = state.todayRecommendation;
+  const current = recommendation?.course ?? state.courses[0];
+  elements['today-hero'].hidden = !state.coursesLoaded && !current;
   elements['hero-label'].textContent = current ? 'Continue learning' : 'Your workspace';
   elements['hero-title'].textContent = current?.title ?? 'Make a little space to learn.';
-  elements['hero-description'].textContent = current
+  elements['hero-next-title'].textContent = recommendation?.title ?? '';
+  elements['hero-next-title'].hidden = !recommendation;
+  elements['hero-description'].textContent = recommendation?.description ?? (current
     ? (current.hasDraft ? 'Your saved draft is ready to pick up.' : 'Open the workspace to start your first draft.')
-    : 'Create a course to start keeping notes and ideas in one place.';
-  elements['hero-action-label'].textContent = current ? 'Open course' : 'Create a course';
-  updateLocation();
+    : 'Create a course to start keeping notes and ideas in one place.');
+  elements['hero-urgency'].textContent = recommendation?.urgency ?? '';
+  elements['hero-urgency'].hidden = !recommendation?.urgency;
+  elements['hero-action-label'].textContent = recommendation?.actionLabel ?? (current ? 'Open course' : 'Create a course');
 }
 
 function showCourseListStatus(message, canRetry = false) {
@@ -155,6 +166,7 @@ async function loadCourses() {
     state.coursesLoaded = true;
     showCourseListStatus('');
     renderCourses();
+    if (state.location === 'today') void refreshTodayRecommendation();
   } catch {
     if (request !== state.listRequest) return;
     showCourseListStatus('Couldn’t load your courses.', true);
@@ -227,7 +239,7 @@ async function loadDraft(courseId) {
   }
 }
 
-function showCourse(course) {
+function showCourse(course, openNext = false) {
   state.currentCourse = course;
   state.location = 'course';
   elements['today-view'].hidden = true;
@@ -239,6 +251,12 @@ function showCourse(course) {
   void loadDraft(course.id);
   elements['course-title'].focus();
   window.scrollTo(0, 0);
+  if (openNext) {
+    showCoursePane('study');
+    void study.loading?.then((view) => {
+      if (view && study.view === view && study.pane === 'study') openStudyRecommendation(view);
+    });
+  }
 }
 
 function showToday() {
@@ -253,6 +271,7 @@ function showToday() {
   updateLocation();
   elements['today-title'].focus();
   window.scrollTo(0, 0);
+  void refreshTodayRecommendation();
 }
 
 function saveDraft() {
@@ -341,11 +360,11 @@ async function transition(action) {
   }
 }
 
-function openCourse(courseId) {
+function openCourse(courseId, openNext = false) {
   if (courseId === state.currentCourse?.id) return;
   void transition(() => {
     const course = state.courses.find(({ id }) => id === courseId);
-    if (course) showCourse(course);
+    if (course) showCourse(course, openNext);
   });
 }
 
@@ -446,8 +465,9 @@ elements['nav-today'].addEventListener('click', () => {
 });
 for (const id of ['nav-create', 'top-create']) elements[id].addEventListener('click', openCreate);
 elements['hero-action'].addEventListener('click', () => {
-  const course = state.courses[0];
-  if (course) openCourse(course.id);
+  const recommendation = state.todayRecommendation;
+  const course = recommendation?.course ?? state.courses[0];
+  if (course) openCourse(course.id, Boolean(recommendation));
   else openCreate();
 });
 elements['retry-courses'].addEventListener('click', () => {
@@ -489,4 +509,4 @@ createDialog.addEventListener('cancel', (event) => {
   if (state.createPromise || state.transitioning) event.preventDefault();
 });
 const closeConfirmationReady = registerCloseConfirmation();
-void loadCourses();
+document.addEventListener('DOMContentLoaded', () => void loadCourses(), { once: true });

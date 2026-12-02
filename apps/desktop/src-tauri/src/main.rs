@@ -51,6 +51,11 @@ async fn study_view(
 }
 
 #[tauri::command]
+async fn study_today(workspace: State<'_, Workspace>) -> Result<Vec<serde_json::Value>, String> {
+    study::today_views(&workspace)
+}
+
+#[tauri::command]
 async fn study_action(
     workspace: State<'_, Workspace>,
     course_id: CourseId,
@@ -142,6 +147,7 @@ fn main() {
             load_draft,
             save_draft,
             study_view,
+            study_today,
             study_action,
             council_view,
             council_pending,

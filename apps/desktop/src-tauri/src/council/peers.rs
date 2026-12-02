@@ -17,6 +17,9 @@ pub fn init(db: &Connection) -> CouncilResult<()> {
         "CREATE TABLE IF NOT EXISTS desktop_review_peers (
             id TEXT PRIMARY KEY, label TEXT NOT NULL, provider TEXT NOT NULL, last_seen INTEGER NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS desktop_review_aliases (
+            owner TEXT PRIMARY KEY, id TEXT NOT NULL UNIQUE
+        );
         CREATE TABLE IF NOT EXISTS desktop_review_jobs (
             id TEXT PRIMARY KEY, owner TEXT NOT NULL, prompt TEXT NOT NULL, deadline INTEGER NOT NULL,
             started INTEGER NOT NULL, result TEXT
@@ -58,16 +61,30 @@ pub fn register(
         params![owner.to_string(), label, provider, now()],
     )
     .map_err(storage)?;
+    db.execute(
+        "INSERT INTO desktop_review_aliases (owner, id) VALUES (?1, ?2) ON CONFLICT (owner) DO NOTHING",
+        params![owner.to_string(), EventId::new().to_string()],
+    ).map_err(storage)?;
+    let alias: String = db
+        .query_row(
+            "SELECT id FROM desktop_review_aliases WHERE owner = ?1",
+            [owner.to_string()],
+            |row| row.get(0),
+        )
+        .map_err(storage)?;
     Ok(
-        json!({"reviewerId": format!("peer:{owner}"), "detail":"Choose this session as a checker in the desktop Council to receive work."}),
+        json!({"reviewerId": format!("peer:{alias}"), "detail":"Choose this session as a checker in the desktop Council to receive work."}),
     )
 }
 
 pub fn roles(db: &Connection, selected: Option<&str>) -> CouncilResult<Vec<Value>> {
-    let mut query = db.prepare(
-        "SELECT id, label, provider, last_seen FROM desktop_review_peers WHERE last_seen >= ?1 OR id = ?2
+    let mut query = db
+        .prepare(
+            "SELECT a.id, p.label, p.provider, p.last_seen FROM desktop_review_peers p
+         JOIN desktop_review_aliases a ON a.owner = p.id WHERE p.last_seen >= ?1 OR a.id = ?2
          ORDER BY last_seen DESC LIMIT 20",
-    ).map_err(storage)?;
+        )
+        .map_err(storage)?;
     let now = now();
     let rows = query.query_map(params![now - LIVENESS, selected.and_then(|role| role.strip_prefix("peer:"))], |row| {
         let active = row.get::<_, i64>(3)? >= now - LIVENESS;
@@ -83,36 +100,40 @@ pub fn roles(db: &Connection, selected: Option<&str>) -> CouncilResult<Vec<Value
 }
 
 pub fn active(db: &Connection, role: &str) -> CouncilResult<bool> {
-    let Some(id) = role.strip_prefix("peer:") else {
-        return Ok(false);
+    Ok(owner_by_role(db, role)?.is_some())
+}
+
+fn owner_by_role(db: &Connection, role: &str) -> CouncilResult<Option<String>> {
+    let Some(alias) = role.strip_prefix("peer:") else {
+        return Ok(None);
     };
     db.query_row(
-        "SELECT EXISTS(SELECT 1 FROM desktop_review_peers WHERE id = ?1 AND last_seen >= ?2)",
-        params![id, now() - LIVENESS],
+        "SELECT p.id FROM desktop_review_peers p JOIN desktop_review_aliases a ON a.owner = p.id
+         WHERE a.id = ?1 AND p.last_seen >= ?2",
+        params![alias, now() - LIVENESS],
         |row| row.get(0),
     )
+    .optional()
     .map_err(storage)
 }
 
 pub async fn solve(workspace: &Workspace, role: &str, prompt: &str) -> CouncilResult<String> {
-    let owner = role
-        .strip_prefix("peer:")
-        .ok_or("The external reviewer is unavailable.")?;
     if prompt.len() > 48_000 {
         return Err("The review input is too large for an external session.".into());
     }
     let job = EventId::new().to_string();
-    {
+    let owner = {
         let db = workspace.connection()?;
-        if !active(&db, role)? {
-            return Err("The external reviewer has disconnected. Connect it again and select its new session.".into());
-        }
+        let owner = owner_by_role(&db, role)?.ok_or(
+            "The external reviewer has disconnected. Connect it again or resume its session.",
+        )?;
         let started = now();
         db.execute(
             "INSERT INTO desktop_review_jobs (id, owner, prompt, deadline, started) VALUES (?1, ?2, ?3, ?4, ?5)",
             params![job, owner, prompt, started + TIMEOUT, started],
         ).map_err(storage)?;
-    }
+        owner
+    };
     tokio::time::timeout(Duration::from_secs(TIMEOUT as u64), async {
         loop {
             let result: Option<String> = workspace
@@ -196,6 +217,7 @@ mod tests {
         let chosen = register(&workspace, selected, "Verifier", "codex").unwrap();
         register(&workspace, other, "Idle", "other").unwrap();
         let role = chosen["reviewerId"].as_str().unwrap().to_owned();
+        assert_ne!(role, format!("peer:{selected}"));
         let shared = workspace.clone();
         tauri::async_runtime::block_on(async {
             let work = tauri::async_runtime::spawn(async move {

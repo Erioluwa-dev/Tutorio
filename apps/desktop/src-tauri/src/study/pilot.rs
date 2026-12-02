@@ -1,4 +1,4 @@
-use super::{Activity, Concept, Key, Kind, Question, Subject};
+use super::{Activity, BTreeMap, Concept, Key, Kind, Question, Subject};
 use contracts::ConceptId;
 
 pub fn catalog(subject: Subject) -> (Vec<Concept>, Vec<Activity>) {
@@ -10,6 +10,16 @@ pub fn catalog(subject: Subject) -> (Vec<Concept>, Vec<Activity>) {
                 "Confidence intervals",
                 "A confidence interval reports uncertainty in an estimate. If we repeat the sampling process, a 95% procedure produces intervals that contain the fixed true parameter in about 95% of those repetitions.",
                 "A study estimates mean sleep at 7.1 hours, with a 95% interval of 6.8–7.4. Report the estimate and interval together. A larger sample usually narrows this interval under comparable conditions.",
+                choice(
+                    "A margin of error is proportional to 1/√n. How does it change if the sample size n quadruples and everything else stays the same?",
+                    &[
+                        "It becomes half as large",
+                        "It becomes a quarter as large",
+                        "It doubles",
+                    ],
+                    0,
+                    "Quadrupling the sample size doubles the square root in the denominator, which halves the margin of error.",
+                ),
             );
             add(
                 &mut activities,
@@ -72,6 +82,11 @@ pub fn catalog(subject: Subject) -> (Vec<Concept>, Vec<Activity>) {
                 "Mean and median",
                 "The mean divides the sum by the number of values. The median is the middle of the sorted values, or the mean of the middle two for an even number of values. The median is usually less sensitive to an extreme value.",
                 "For 2, 4, 5, 9, 30 the mean is 10 and the median is 5. Replacing 30 with 100 changes the mean, while the median stays 5.",
+                number(
+                    "The data are 4, 6, 8, and 10. If 10 is replaced with 30, what is the new median?",
+                    7.0,
+                    "The middle values remain 6 and 8. Their average is 7.",
+                ),
             );
             add(
                 &mut activities,
@@ -121,6 +136,15 @@ pub fn catalog(subject: Subject) -> (Vec<Concept>, Vec<Activity>) {
                 "Evaluating historical sources",
                 "A primary source comes from the time or experience under study. Evaluate its origin, purpose, audience, and limits. Corroboration means comparing it with independent evidence.",
                 "A letter from a factory worker and a factory owner's report can both be primary sources. Compare what each observed directly, what each had reason to emphasize, and where their accounts agree.",
+                choice(
+                    "Two articles describe the same 1912 strike and both cite the same telegram. Which source would offer independent corroboration?",
+                    &[
+                        "A dated letter from a worker who saw the strike",
+                        "A third article quoting the same telegram",
+                    ],
+                    0,
+                    "The worker's firsthand letter supplies evidence independent of the telegram.",
+                ),
             );
             add(
                 &mut activities,
@@ -186,6 +210,12 @@ pub fn catalog(subject: Subject) -> (Vec<Concept>, Vec<Activity>) {
                 "Aggregating data in SQL",
                 "AVG calculates the arithmetic mean across the non-null values in the selected rows. GROUP BY changes a single result for a whole table into one result per group.",
                 "For scores 10, 20, and NULL, AVG(score) returns 15. A query such as SELECT AVG(score) FROM results WHERE score > 0 limits the rows before computing the mean.",
+                choice(
+                    "The scores in class A are 2, 8, and NULL. Class B contains 30. What is AVG(score) for class A after grouping by class?",
+                    &["5", "10", "13.33"],
+                    0,
+                    "The class A group contains two non-null scores. Their average is (2 + 8) / 2.",
+                ),
             );
             let mut assignment = number("", 0.0, "");
             assignment.prompt = "Write one read-only SQL SELECT query that returns the average of the non-null scores as one numeric cell. Use the table scores with the column points.".into();
@@ -236,7 +266,7 @@ pub fn catalog(subject: Subject) -> (Vec<Concept>, Vec<Activity>) {
     (concepts, activities)
 }
 
-fn concept(title: &str, summary: &str, example: &str) -> Concept {
+fn concept(title: &str, summary: &str, example: &str, course_exam_question: Question) -> Concept {
     Concept {
         id: ConceptId::new(),
         title: title.into(),
@@ -244,6 +274,7 @@ fn concept(title: &str, summary: &str, example: &str) -> Concept {
         example: example.into(),
         source: "Tutorio pilot lesson".into(),
         studied: false,
+        course_exam_question: Some(course_exam_question),
     }
 }
 
@@ -317,6 +348,7 @@ pub(super) fn add(
             allowed_help: matches!(kind, Kind::Practice | Kind::Assignment),
             duration_minutes: (kind == Kind::Exam).then_some(2),
             questions: vec![question],
+            mock_concepts: BTreeMap::new(),
         });
     }
 }

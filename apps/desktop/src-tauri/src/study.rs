@@ -1,7 +1,7 @@
 mod pilot;
 mod sql;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use contracts::{AttemptId, ConceptId, CourseId, MasteryState, Outcome};
 use engine::{EvidenceAttempt, compute_mastery};
@@ -90,6 +90,8 @@ pub struct Concept {
     source: String,
     #[serde(default)]
     studied: bool,
+    #[serde(default)]
+    course_exam_question: Option<Question>,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -103,6 +105,8 @@ pub struct Activity {
     allowed_help: bool,
     duration_minutes: Option<u16>,
     questions: Vec<Question>,
+    #[serde(default)]
+    mock_concepts: BTreeMap<String, ConceptId>,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -187,7 +191,7 @@ struct GeneratedConcept {
     title: String,
     summary: String,
     example: String,
-    questions: [GeneratedQuestion; 5],
+    questions: [GeneratedQuestion; 6],
     assignment: String,
     rubric: Vec<String>,
     exam_minutes: u16,
@@ -230,12 +234,11 @@ impl GeneratedPlan {
                 .filter(|items| items.len() == 4)
                 .ok_or("The quiz needs four questions.")?
                 .clone();
-            let exam_question = exam["questions"]
+            let exam_questions = exam["questions"]
                 .as_array()
-                .filter(|items| items.len() == 1)
-                .and_then(|items| items.first())
-                .ok_or("The timed assessment needs one question.")?;
-            questions.push(exam_question.clone());
+                .filter(|items| items.len() == 2)
+                .ok_or("The timed assessment needs two distinct questions.")?;
+            questions.extend(exam_questions.iter().cloned());
             if assignment["format"] != "written" {
                 return Err("Generated assignments must use the written response format.".into());
             }
@@ -274,15 +277,8 @@ impl GeneratedPlan {
             return Err("The tutor returned incomplete or duplicate assessment material.".into());
         }
         let distinct = |values: Vec<&str>| {
-            let mut seen = std::collections::HashSet::new();
-            values.into_iter().all(|text| {
-                seen.insert(
-                    text.split_whitespace()
-                        .collect::<Vec<_>>()
-                        .join(" ")
-                        .to_lowercase(),
-                )
-            })
+            let mut seen = HashSet::new();
+            values.into_iter().all(|text| seen.insert(normalized(text)))
         };
         if !distinct(
             plan.concepts
@@ -328,6 +324,13 @@ fn bounded(text: &str, max: usize) -> bool {
     !text.trim().is_empty() && text.len() <= max
 }
 
+fn normalized(text: &str) -> String {
+    text.split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+        .to_lowercase()
+}
+
 impl Study {
     fn new(topic: String) -> Self {
         Self {
@@ -339,10 +342,6 @@ impl Study {
             activities: Vec::new(),
             attempts: Vec::new(),
         }
-    }
-
-    pub fn generation_context(&self) -> (&str, &str) {
-        (&self.topic, &self.syllabus)
     }
 
     fn apply(&mut self, action: Action, now: OffsetDateTime) -> StudyResult<()> {
@@ -381,6 +380,7 @@ impl Study {
                 let (concepts, activities) = pilot::catalog(subject);
                 self.concepts = concepts;
                 self.activities = activities;
+                self.refresh_course_mock();
             }
             Action::Generate | Action::ReviewWritten { .. } => {
                 return Err("The selected tutor could not generate a study plan.".into());
@@ -405,6 +405,71 @@ impl Study {
             } => self.update(attempt_id, answers, assisted, true, now)?,
         }
         Ok(())
+    }
+
+    fn course_mock_id(&self) -> Option<String> {
+        (self.concepts.len() >= 2)
+            .then(|| format!("course-mock-{}", self.concepts.last().unwrap().id))
+    }
+
+    fn refresh_course_mock(&mut self) -> bool {
+        let Some(id) = self.course_mock_id() else {
+            return false;
+        };
+        if self.activities.iter().any(|activity| activity.id == id) {
+            return false;
+        }
+        let mut questions = Vec::new();
+        let mut mock_concepts = BTreeMap::new();
+        let mut prompts = HashSet::new();
+        let mut duration_minutes = 0u16;
+        for concept in &self.concepts {
+            let Some(exam) = self.activities.iter().find(|activity| {
+                activity.concept_id == concept.id
+                    && activity.kind == Kind::Exam
+                    && activity.mock_concepts.is_empty()
+            }) else {
+                return false;
+            };
+            let (source, variant) = if let Some(question) = &concept.course_exam_question {
+                (question, format!("{}-course", exam.id))
+            } else {
+                let Some(question) = exam.questions.first() else {
+                    return false;
+                };
+                (question, exam.id.clone())
+            };
+            if !prompts.insert(normalized(&source.prompt)) {
+                return false;
+            }
+            let mut question = source.clone();
+            question.id = variant;
+            mock_concepts.insert(question.id.clone(), concept.id);
+            questions.push(question);
+            duration_minutes = (duration_minutes + exam.duration_minutes.unwrap_or(2)).min(180);
+        }
+        self.activities.retain(|activity| {
+            activity.mock_concepts.is_empty()
+                || self
+                    .attempts
+                    .iter()
+                    .any(|attempt| attempt.activity_id == activity.id)
+        });
+        self.activities.push(Activity {
+            id,
+            concept_id: self.concepts[0].id,
+            kind: Kind::Exam,
+            title: format!("Course mock · {} concepts", questions.len()),
+            instructions: format!(
+                "You have {duration_minutes} minutes to answer one question on each concept. Feedback appears after submission or when time runs out."
+            ),
+            format: "mixed".into(),
+            allowed_help: false,
+            duration_minutes: Some(duration_minutes),
+            questions,
+            mock_concepts,
+        });
+        true
     }
 
     fn start(&mut self, activity_id: String, now: OffsetDateTime) -> StudyResult<()> {
@@ -582,9 +647,11 @@ impl Study {
         now: OffsetDateTime,
     ) -> Value {
         let find_activity = |id, kind| {
-            self.activities
-                .iter()
-                .find(|activity| activity.concept_id == id && activity.kind == kind)
+            self.activities.iter().find(|activity| {
+                activity.concept_id == id
+                    && activity.kind == kind
+                    && activity.mock_concepts.is_empty()
+            })
         };
         let recommendation = |title: String, description, concept, activity: Option<&Activity>| json!({"title": title, "description": description, "conceptId": concept, "activityId": activity.map(|activity| activity.id.as_str())});
         if let Some((concept, _, _, _)) = concepts
@@ -649,16 +716,27 @@ impl Study {
                 );
             }
         }
-        if let Some(exam) = self.activities.iter().find(|activity| {
-            activity.kind == Kind::Exam
-                && !self.attempts.iter().any(|attempt| {
-                    activity.id == attempt.activity_id && attempt.status != Status::InProgress
-                })
+        let uncompleted = |activity: &&Activity| {
+            !self.attempts.iter().any(|attempt| {
+                activity.id == attempt.activity_id && attempt.status != Status::InProgress
+            })
+        };
+        let course_mock = self.course_mock_id().and_then(|id| {
+            self.activities
+                .iter()
+                .filter(uncompleted)
+                .find(|activity| activity.id == id)
+        });
+        if let Some(exam) = course_mock.or_else(|| {
+            self.activities
+                .iter()
+                .filter(uncompleted)
+                .find(|activity| activity.kind == Kind::Exam && activity.mock_concepts.is_empty())
         }) {
             return recommendation(
                 exam.title.clone(),
                 "Check your readiness under the time limit.",
-                Some(exam.concept_id),
+                exam.mock_concepts.is_empty().then_some(exam.concept_id),
                 Some(exam),
             );
         }
@@ -687,12 +765,28 @@ impl Study {
                 if attempt.assisted {
                     return None;
                 }
-                let activity = self.activities.iter().find(|activity| {
-                    activity.id == attempt.activity_id && activity.concept_id == concept
-                })?;
+                let activity = self
+                    .activities
+                    .iter()
+                    .find(|activity| activity.id == attempt.activity_id)?;
                 let score = attempt.score?;
                 let at = OffsetDateTime::from_unix_timestamp(attempt.submitted_at?).ok()?;
-                let outcome = if score == attempt.max_score {
+                let (score, max_score, variant_group) = if activity.mock_concepts.is_empty() {
+                    if activity.concept_id != concept {
+                        return None;
+                    }
+                    (score, attempt.max_score, activity.id.clone())
+                } else {
+                    let feedback = attempt.feedback.iter().find(|item| {
+                        activity.mock_concepts.get(&item.question_id) == Some(&concept)
+                    })?;
+                    (
+                        feedback.points,
+                        feedback.max_points,
+                        feedback.question_id.clone(),
+                    )
+                };
+                let outcome = if score == max_score {
                     Outcome::Correct
                 } else if score > 0 {
                     Outcome::PartiallyCorrect
@@ -703,7 +797,7 @@ impl Study {
                     id: attempt.id,
                     outcome,
                     hints_used: 0,
-                    variant_group: activity.id.clone(),
+                    variant_group,
                     is_transfer: matches!(activity.kind, Kind::Quiz | Kind::Review | Kind::Exam),
                     at,
                 })
@@ -812,17 +906,57 @@ pub fn change(
     })
 }
 
+pub fn today_views(workspace: &Workspace) -> StudyResult<Vec<Value>> {
+    let connection = workspace.connection()?;
+    let mut statement = connection
+        .prepare("SELECT course_id, document FROM desktop_study")
+        .map_err(storage)?;
+    let rows = statement
+        .query_map([], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+        })
+        .map_err(storage)?;
+    let now = OffsetDateTime::now_utc();
+    let mut views = Vec::new();
+    for row in rows {
+        let (id, document) = row.map_err(storage)?;
+        let Ok(id) = serde_json::from_value::<CourseId>(Value::String(id)) else {
+            continue;
+        };
+        let Ok(mut study) = serde_json::from_str::<Study>(&document) else {
+            continue;
+        };
+        study.expire(now);
+        let mut view = study.view(id, study.topic.clone(), now);
+        let reviews = view["concepts"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|concept| concept["reviewAt"].as_str())
+            .collect::<Vec<_>>();
+        let reviewed = json!(reviews);
+        views.push(json!({"courseId":id,"next":view["next"].take(),"reviewAt":reviewed,
+            "conceptCount":study.concepts.len(),"active":!study.concepts.is_empty() || !study.activities.is_empty(),
+            "examDate":study.exam_date}));
+    }
+    Ok(views)
+}
+
 pub fn generation_context(
     workspace: &Workspace,
     course_id: CourseId,
-) -> StudyResult<(String, String)> {
+) -> StudyResult<(String, String, Vec<String>)> {
     let course = workspace.course(course_id)?;
     let study = read(&workspace.connection()?, course_id, course.title)?;
-    if !study.concepts.is_empty() || !study.attempts.is_empty() {
-        return Err("Start another course to generate a separate plan.".into());
-    }
-    let (topic, syllabus) = study.generation_context();
-    Ok((topic.to_owned(), syllabus.to_owned()))
+    Ok((
+        study.topic,
+        study.syllabus,
+        study
+            .concepts
+            .into_iter()
+            .map(|concept| concept.title)
+            .collect(),
+    ))
 }
 
 #[derive(Debug, Deserialize)]
@@ -952,42 +1086,80 @@ pub fn apply_written_review(
 pub fn install_plan(
     workspace: &Workspace,
     course_id: CourseId,
-    context: (&str, &str),
+    context: (&str, &str, &[String]),
     plan: GeneratedPlan,
 ) -> StudyResult<Value> {
     with_study(workspace, course_id, |study, _| {
-        if !study.concepts.is_empty()
-            || !study.attempts.is_empty()
-            || study.generation_context() != context
+        let (topic, syllabus, existing_titles) = context;
+        if study.topic != topic
+            || study.syllabus != syllabus
+            || study
+                .concepts
+                .iter()
+                .map(|concept| &concept.title)
+                .ne(existing_titles)
         {
             return Err(
                 "Your course changed while the tutor was preparing the plan. Try again.".into(),
             );
         }
-        for (index, item) in plan.concepts.into_iter().enumerate() {
+        let mut titles: HashSet<_> = existing_titles
+            .iter()
+            .map(|title| normalized(title))
+            .collect();
+        let mut prompts: HashSet<_> = study
+            .activities
+            .iter()
+            .flat_map(|activity| &activity.questions)
+            .chain(
+                study
+                    .concepts
+                    .iter()
+                    .filter_map(|concept| concept.course_exam_question.as_ref()),
+            )
+            .map(|question| normalized(&question.prompt))
+            .collect();
+        for item in &plan.concepts {
+            if !titles.insert(normalized(&item.title)) {
+                return Err(format!(
+                    "The course already contains the concept “{}”. Try generating again.",
+                    item.title.trim()
+                ));
+            }
+            if item
+                .questions
+                .iter()
+                .any(|question| !prompts.insert(normalized(&question.prompt)))
+            {
+                return Err("Generated assessment questions must differ from the existing questions. Try generating again.".into());
+            }
+        }
+        for item in plan.concepts {
+            let [diagnostic, practice, quiz, review, exam, course_exam] =
+                item.questions.map(|question| {
+                    let correct = question.choices[question.correct_index].clone();
+                    Question {
+                        id: "q1".into(),
+                        prompt: question.prompt,
+                        choices: question.choices,
+                        points: 1,
+                        key: Key::Exact(correct),
+                        feedback: question.feedback,
+                    }
+                });
             let concept = Concept {
                 id: ConceptId::new(),
                 title: item.title,
                 summary: item.summary,
                 example: item.example,
-                source: if context.1.trim().is_empty() {
+                source: if syllabus.trim().is_empty() {
                     "Tutor-generated lesson".into()
                 } else {
                     "Tutor-generated from your course syllabus".into()
                 },
                 studied: false,
+                course_exam_question: Some(course_exam),
             };
-            let questions = item.questions.map(|question| {
-                let correct = question.choices[question.correct_index].clone();
-                Question {
-                    id: "q1".into(),
-                    prompt: question.prompt,
-                    choices: question.choices,
-                    points: 1,
-                    key: Key::Exact(correct),
-                    feedback: question.feedback,
-                }
-            });
             let assignment = Question {
                 id: "q1".into(),
                 prompt: item.assignment,
@@ -999,8 +1171,8 @@ pub fn install_plan(
             pilot::add(
                 &mut study.activities,
                 &concept,
-                &format!("concept-{index}"),
-                questions,
+                &format!("concept-{}", concept.id),
+                [diagnostic, practice, quiz, review, exam],
                 assignment,
             );
             if let Some(exam) =
@@ -1016,6 +1188,7 @@ pub fn install_plan(
             }
             study.concepts.push(concept);
         }
+        study.refresh_course_mock();
         Ok(true)
     })
 }
@@ -1032,9 +1205,10 @@ fn with_study(
         .map_err(storage)?;
     let mut study = read(&tx, course_id, course.title.clone())?;
     let now = OffsetDateTime::now_utc();
+    let upgraded = study.refresh_course_mock();
     let expired = study.expire(now);
     let updated = change(&mut study, now)?;
-    if expired || updated {
+    if upgraded || expired || updated {
         let document = serde_json::to_string(&study).map_err(storage)?;
         tx.execute(
             "INSERT INTO desktop_study (course_id, document) VALUES (?1, ?2)
@@ -1152,6 +1326,248 @@ mod tests {
             study.view(course, "Statistics".into(), now + Duration::days(8))["next"]["activityId"],
             "interval-review"
         );
+    }
+
+    #[test]
+    fn timed_course_mock_grades_each_concept_and_restores_saved_work() {
+        let mut study = pilot();
+        let now = OffsetDateTime::UNIX_EPOCH;
+        let course = CourseId::new();
+        answer(
+            &mut study,
+            "interval-practice",
+            "Collecting a larger comparable sample",
+            false,
+            now,
+        );
+        answer(&mut study, "centers-practice", "7", false, now);
+        let view = study.view(course, "Statistics".into(), now);
+        let mock = view["activities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|activity| activity["kind"] == "exam" && activity["questionCount"] == 2)
+            .expect("a course with two concepts has a two-question mock");
+        assert!(mock["questions"].as_array().unwrap().is_empty());
+        let mock_id = mock["id"].as_str().unwrap().to_owned();
+        study.start(mock_id.clone(), now).unwrap();
+        let view = study.view(course, "Statistics".into(), now);
+        let activities = view["activities"].as_array().unwrap();
+        let questions = activities
+            .iter()
+            .find(|activity| activity["id"] == mock_id)
+            .unwrap()["questions"]
+            .as_array()
+            .unwrap();
+        assert_ne!(questions[0]["id"], questions[1]["id"]);
+        assert!(
+            questions
+                .iter()
+                .all(|question| question.get("key").is_none())
+        );
+        let attempt_id = study.attempts.last().unwrap().id;
+        let draft = vec![Answer {
+            question_id: questions[0]["id"].as_str().unwrap().to_owned(),
+            text: "It becomes half as large".into(),
+        }];
+        assert!(
+            study
+                .update(attempt_id, draft.clone(), true, false, now)
+                .is_err()
+        );
+        study.update(attempt_id, draft, false, false, now).unwrap();
+        let mut reopened: Study =
+            serde_json::from_str(&serde_json::to_string(&study).unwrap()).unwrap();
+        assert!(!reopened.expire(now + Duration::minutes(3)));
+        assert!(reopened.expire(now + Duration::minutes(4)));
+        let view = reopened.view(course, "Statistics".into(), now + Duration::minutes(4));
+        let attempt = view["attempts"].as_array().unwrap().last().unwrap();
+        assert_eq!(attempt["status"], "timed_out");
+        assert_eq!(attempt["score"], 1);
+        assert_eq!(attempt["maxScore"], 2);
+        assert_eq!(view["concepts"][0]["mastery"], "PROFICIENT");
+        assert_eq!(view["concepts"][1]["mastery"], "DEVELOPING");
+        assert_eq!(view["concepts"][0]["attemptCount"], 2);
+        assert_eq!(view["concepts"][1]["attemptCount"], 2);
+        assert_eq!(view["readiness"]["percent"], 50);
+    }
+
+    fn authored_plan(title: &str, subject: &str) -> GeneratedPlan {
+        let question = |number| {
+            json!({
+                "prompt": format!("{subject} question {number}?"),
+                "choices": ["True", "False"],
+                "correct_index": if number == 6 { 1 } else { 0 },
+                "feedback": "Revisit the lesson."
+            })
+        };
+        GeneratedPlan::from_artifacts(&[
+            json!({"kind": "create_note", "draft": {
+                "title": title, "summary": "Core idea.", "example": "Worked example."
+            }}),
+            json!({"kind": "create_quiz", "draft": {
+                "title": title, "questions": [question(1), question(2), question(3), question(4)]
+            }}),
+            json!({"kind": "set_assignment", "draft": {
+                "title": title, "instructions": "Explain your result.", "format": "written",
+                "rubric": ["Explain the method."]
+            }}),
+            json!({"kind": "set_exam", "draft": {
+                "title": title, "minutes": 2, "questions": [question(5), question(6)]
+            }}),
+        ])
+        .unwrap()
+    }
+
+    #[test]
+    fn appending_verified_concepts_preserves_running_mocks_and_rejects_duplicates() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = Workspace::open(&dir.path().join("tutorio.db")).unwrap();
+        init(&workspace.connection().unwrap()).unwrap();
+        let course = workspace.create_course("Algebra").unwrap().id;
+        let plan = authored_plan("Linear equations", "Linear");
+        assert_eq!(plan.blind_questions().as_array().unwrap().len(), 6);
+        assert!(plan.agrees(&[0, 0, 0, 0, 0, 1]));
+        assert!(!plan.agrees(&[0, 0, 0, 0, 0, 0]));
+        let first = install_plan(&workspace, course, ("Algebra", "", &[]), plan).unwrap();
+        let first_activities = first["activities"].as_array().unwrap();
+        assert!(
+            first_activities
+                .iter()
+                .all(|activity| activity["questionCount"] == 1)
+        );
+        let (topic, syllabus, titles) = generation_context(&workspace, course).unwrap();
+        assert_eq!(titles, ["Linear equations"]);
+        let context = (&*topic, &*syllabus, titles.as_slice());
+        let duplicate = authored_plan("  LINEAR    equations  ", "Something else");
+        assert!(
+            install_plan(&workspace, course, context, duplicate)
+                .unwrap_err()
+                .contains("already contains")
+        );
+        let new_title_repeated_questions = authored_plan("Quadratics", "Linear");
+        assert!(
+            install_plan(&workspace, course, context, new_title_repeated_questions)
+                .unwrap_err()
+                .contains("existing questions")
+        );
+        let two = install_plan(
+            &workspace,
+            course,
+            context,
+            authored_plan("Quadratics", "Quadratic"),
+        )
+        .unwrap();
+        assert!(
+            install_plan(
+                &workspace,
+                course,
+                context,
+                authored_plan("Polynomials", "Polynomial")
+            )
+            .unwrap_err()
+            .contains("course changed")
+        );
+        let course_mock = |view: &Value, size| {
+            view["activities"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .find(|activity| activity["kind"] == "exam" && activity["questionCount"] == size)
+                .unwrap()["id"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        };
+        let mock_id = course_mock(&two, 2);
+        let started = change(
+            &workspace,
+            course,
+            Some(Action::Start {
+                activity_id: mock_id.clone(),
+            }),
+        )
+        .unwrap();
+        let running = &started["attempts"][0];
+        let (topic, syllabus, titles) = generation_context(&workspace, course).unwrap();
+        let three = install_plan(
+            &workspace,
+            course,
+            (&topic, &syllabus, &titles),
+            authored_plan("Polynomials", "Polynomial"),
+        )
+        .unwrap();
+        assert_ne!(course_mock(&three, 3), mock_id);
+        assert_eq!(course_mock(&three, 2), mock_id);
+        assert_eq!(&three["attempts"][0], running);
+        assert_eq!(three["concepts"].as_array().unwrap().len(), 3);
+        let saved_activities = three["activities"].as_array().unwrap();
+        let ids: HashSet<_> = saved_activities
+            .iter()
+            .map(|activity| activity["id"].as_str().unwrap())
+            .collect();
+        assert_eq!(ids.len(), saved_activities.len());
+        assert!(
+            first_activities
+                .iter()
+                .all(|activity| saved_activities.contains(activity))
+        );
+    }
+
+    #[test]
+    fn old_two_concept_documents_get_a_mock_without_double_counting_a_question() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = Workspace::open(&dir.path().join("tutorio.db")).unwrap();
+        let connection = workspace.connection().unwrap();
+        init(&connection).unwrap();
+        let course = workspace.create_course("Statistics").unwrap().id;
+        let mut document = serde_json::to_value(pilot()).unwrap();
+        let activities = document["activities"].as_array_mut().unwrap();
+        activities.retain(|activity| !activity["id"].as_str().unwrap().starts_with("course-mock-"));
+        for activity in activities {
+            activity.as_object_mut().unwrap().remove("mock_concepts");
+        }
+        for concept in document["concepts"].as_array_mut().unwrap() {
+            concept
+                .as_object_mut()
+                .unwrap()
+                .remove("course_exam_question");
+        }
+        connection
+            .execute(
+                "INSERT INTO desktop_study (course_id, document) VALUES (?1, ?2)",
+                params![course.to_string(), document.to_string()],
+            )
+            .unwrap();
+        let view = change(&workspace, course, None).unwrap();
+        let mock = view["activities"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|activity| activity["id"].as_str().unwrap().starts_with("course-mock-"))
+            .unwrap();
+        assert_eq!(mock["questionCount"], 2);
+        let mut study = read(&connection, course, "Statistics".into()).unwrap();
+        let now = OffsetDateTime::UNIX_EPOCH;
+        answer(&mut study, "interval-exam", "It usually grows", false, now);
+        study
+            .start(mock["id"].as_str().unwrap().into(), now)
+            .unwrap();
+        study
+            .update(
+                study.attempts.last().unwrap().id,
+                vec![Answer {
+                    question_id: "interval-exam".into(),
+                    text: "It usually grows".into(),
+                }],
+                false,
+                true,
+                now,
+            )
+            .unwrap();
+        let view = study.view(course, "Statistics".into(), now);
+        assert_eq!(view["concepts"][0]["attemptCount"], 2);
+        assert_eq!(view["concepts"][0]["mastery"], "DEVELOPING");
     }
 
     #[test]

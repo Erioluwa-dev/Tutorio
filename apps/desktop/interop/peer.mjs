@@ -2,9 +2,11 @@ import { spawn } from 'node:child_process';
 import { createInterface } from 'node:readline';
 import path from 'node:path';
 
-const [provider, label, executable = path.join(process.env.LOCALAPPDATA ?? '', 'Tutorio Desktop', 'tutorio-desktop.exe')] = process.argv.slice(2);
+const showSession = process.argv.includes('--show-session-id');
+const [provider, label, executable = path.join(process.env.LOCALAPPDATA ?? '', 'Tutorio Desktop', 'tutorio-desktop.exe'), existingSession] =
+  process.argv.slice(2).filter((argument) => argument !== '--show-session-id');
 if (!provider || !label || !path.isAbsolute(executable)) {
-  process.stderr.write('Usage: node peer.mjs <provider> <reviewer-label> [absolute-path-to-tutorio-desktop.exe]\n');
+  process.stderr.write('Usage: node peer.mjs <provider> <reviewer-label> [absolute-path-to-tutorio-desktop.exe] [private-session-id] [--show-session-id]\n');
   process.exit(2);
 }
 
@@ -60,12 +62,19 @@ output.on('line', (line) => {
 });
 
 try {
-  await request('initialize', {
+  const initialized = await request('initialize', {
     protocolVersion: 1, clientCapabilities: {}, clientInfo: { name: 'tutorio-peer', version: '1' },
   });
-  const { sessionId } = await request('session/new', { cwd: process.cwd(), mcpServers: [] });
+  const options = { cwd: process.cwd(), mcpServers: [] };
+  let sessionId = existingSession;
+  if (sessionId) {
+    if (!initialized.agentCapabilities?.sessionCapabilities?.resume) throw new Error('This Tutorio version does not support resuming a peer session.');
+    await request('session/resume', { ...options, sessionId });
+  } else {
+    ({ sessionId } = await request('session/new', options));
+  }
   const identity = await request('tutorio/register_reviewer', { sessionId, provider, label });
-  emit({ type: 'connected', reviewerId: identity.reviewerId, label });
+  emit({ type: 'connected', reviewerId: identity.reviewerId, label, ...(showSession ? { sessionId } : {}) });
   replies.on('close', close);
   replies.on('line', async (line) => {
     try {

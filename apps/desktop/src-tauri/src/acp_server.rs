@@ -2,11 +2,14 @@ use std::collections::HashSet;
 use std::io::{self, BufRead, Write};
 
 use contracts::EventId;
+use rusqlite::{Connection, params};
 use serde_json::{Value, json};
+use time::OffsetDateTime;
 
 use crate::{council, workspace::Workspace};
 
 const MAX_FRAME: usize = 64 * 1024;
+const SESSION_LIFETIME: i64 = 7 * 24 * 60 * 60;
 
 pub fn run() -> Result<(), String> {
     let root = dirs::data_local_dir().ok_or("The local app data directory is unavailable.")?;
@@ -20,6 +23,8 @@ fn serve(
     mut reader: impl BufRead,
     mut writer: impl Write,
 ) -> io::Result<()> {
+    initialize_sessions(&workspace.connection().map_err(io::Error::other)?)
+        .map_err(io::Error::other)?;
     let mut sessions = HashSet::new();
     let mut initialized = false;
     while let Some(line) = read_frame(&mut reader)? {
@@ -42,7 +47,7 @@ fn serve(
             "initialize" => {
                 initialized = true;
                 Ok(
-                    json!({"protocolVersion":1,"agentCapabilities":{"loadSession":false},
+                    json!({"protocolVersion":1,"agentCapabilities":{"loadSession":false,"sessionCapabilities":{"resume":{}}},
                     "agentInfo":{"name":"tutorio-desktop","title":"Tutorio Desktop","version":env!("CARGO_PKG_VERSION")}}),
                 )
             }
@@ -51,10 +56,21 @@ fn serve(
                 if sessions.len() >= 32 {
                     Err("This connection has too many sessions.".into())
                 } else {
-                    let session = EventId::new();
-                    sessions.insert(session);
-                    Ok(json!({"sessionId":session}))
+                    new_session(workspace).map(|session| {
+                        sessions.insert(session);
+                        json!({"sessionId":session})
+                    })
                 }
+            }
+            "session/resume" if sessions.len() < 32 => {
+                serde_json::from_value::<EventId>(params["sessionId"].clone())
+                    .map_err(|_| "This ACP session is unavailable.".into())
+                    .and_then(|id| {
+                        resume_session(workspace, id).map(|()| {
+                            sessions.insert(id);
+                            json!({})
+                        })
+                    })
             }
             "session/prompt" => match session(params, &sessions) {
                 Ok(owner) => prompt(workspace, owner, params, &mut writer)?,
@@ -92,6 +108,11 @@ fn serve(
                 )
                 .map(|request| json!({"requestId":request,"decision":"pending"}))
             }),
+            "tutorio/execute_permission" => {
+                owned_id(params, &sessions, "requestId").and_then(|(owner, request)| {
+                    council::execute_permission(workspace, owner, request)
+                })
+            }
             "tutorio/permission_status" => {
                 owned_id(params, &sessions, "requestId").and_then(|(owner, request)| {
                     council::permission_status(
@@ -119,6 +140,57 @@ fn serve(
         write_frame(&mut writer, &response)?;
     }
     Ok(())
+}
+
+fn initialize_sessions(db: &Connection) -> Result<(), String> {
+    db.execute_batch(
+        "CREATE TABLE IF NOT EXISTS desktop_acp_sessions (
+            id TEXT PRIMARY KEY, expires INTEGER NOT NULL
+        );",
+    )
+    .map_err(session_error)
+}
+
+fn new_session(workspace: &Workspace) -> Result<EventId, String> {
+    let db = workspace.connection()?;
+    let current = OffsetDateTime::now_utc().unix_timestamp();
+    let id = EventId::new();
+    db.execute(
+        "DELETE FROM desktop_acp_sessions WHERE expires < ?1",
+        [current],
+    )
+    .map_err(session_error)?;
+    let inserted = db
+        .execute(
+            "INSERT INTO desktop_acp_sessions (id, expires)
+         SELECT ?1, ?2 WHERE (SELECT count(*) FROM desktop_acp_sessions WHERE expires >= ?3) < 512",
+            params![id.to_string(), current + SESSION_LIFETIME, current],
+        )
+        .map_err(session_error)?;
+    if inserted == 0 {
+        return Err("Tutorio has too many recent local ACP sessions.".into());
+    }
+    Ok(id)
+}
+
+fn resume_session(workspace: &Workspace, id: EventId) -> Result<(), String> {
+    let current = OffsetDateTime::now_utc().unix_timestamp();
+    let known: bool = workspace
+        .connection()?
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM desktop_acp_sessions WHERE id = ?1 AND expires >= ?2)",
+            params![id.to_string(), current],
+            |row| row.get(0),
+        )
+        .map_err(session_error)?;
+    if !known {
+        return Err("This ACP session is unavailable or expired.".into());
+    }
+    Ok(())
+}
+
+fn session_error(_: rusqlite::Error) -> String {
+    "Tutorio could not open the local ACP session registry.".into()
 }
 
 fn prompt(
@@ -239,5 +311,41 @@ mod tests {
             read_frame(&mut oversized).unwrap_err().kind(),
             io::ErrorKind::InvalidData
         );
+    }
+
+    #[test]
+    fn resumes_the_same_logical_session_across_connections() {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("test.db");
+        let workspace = Workspace::open(&path).unwrap();
+        let db = workspace.connection().unwrap();
+        council::init(&db).unwrap();
+        initialize_sessions(&db).unwrap();
+        let id = new_session(&workspace).unwrap();
+        let handoff =
+            council::queue_handoff(&workspace, id, "Review a synthetic study note.".into())
+                .unwrap();
+        drop(db);
+        drop(workspace);
+        let reopened = Workspace::open(&path).unwrap();
+        let frames = [
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":1}}),
+            json!({"jsonrpc":"2.0","id":2,"method":"session/resume","params":{"sessionId":id}}),
+            json!({"jsonrpc":"2.0","id":3,"method":"tutorio/handoff_status","params":{"sessionId":id,"handoffId":handoff}}),
+        ];
+        let input = frames.map(|frame| frame.to_string()).join("\n");
+        let mut output = Vec::new();
+        serve(&reopened, input.as_bytes(), &mut output).unwrap();
+        let responses: Vec<Value> = String::from_utf8(output)
+            .unwrap()
+            .lines()
+            .map(|line| serde_json::from_str(line).unwrap())
+            .collect();
+        assert!(
+            responses[0]["result"]["agentCapabilities"]["sessionCapabilities"]["resume"]
+                .is_object()
+        );
+        assert!(responses[1]["result"].is_object());
+        assert_eq!(responses[2]["result"]["status"], "queued");
     }
 }

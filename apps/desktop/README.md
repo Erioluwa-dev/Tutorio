@@ -6,7 +6,7 @@ Claude Code 2.1.259 or newer uses its existing login. Course generation exposes 
 
 ## Connect an external reviewer
 
-Council shows the local ACP stdio command for ACP clients. A client can submit a text handoff with `session/prompt` and retrieve its status or result from the same session with `/status <handoff-id>`.
+Council shows the local ACP stdio command for ACP clients. A client can submit a text handoff with `session/prompt` and retrieve its status or result from the same session with `/status <handoff-id>`. Clients can reconnect to a session for seven days with ACP `session/resume` and the original private session ID. This reconnects without replaying earlier messages or file contents.
 
 For a session that should check Tutorio's work, keep the following client open and select its label as **Checker** in Council. The provider name is declared by the caller. Reviewers receive only the assignment or questions sent to their chosen role.
 
@@ -16,4 +16,6 @@ node apps/desktop/interop/peer.mjs codex "My Codex reviewer"
 
 The client writes newline-delimited JSON. Read a `review` event and submit a response on stdin as `{"id":"<job-id>","answer":"<review text>"}`. The answer format is specified in the job prompt. An ACP client can use the same flow with `tutorio/register_reviewer`, `tutorio/next_review`, and `tutorio/complete_review` in the session it created.
 
-External clients can request one-time consent for `read_protected_file` or `delete_file` using `tutorio/request_permission` and can check or consume that decision with `tutorio/permission_status`. Tutorio shows the exact path before recording a decision. It does not run the requested external operation. External session tools remain subject to that client's permissions and sandbox.
+For a peer you intend to reconnect, add `--show-session-id` when you start it. Store the private session ID separately from the public reviewer ID. Pass it as the fourth positional argument on reconnection, after the executable path.
+
+External clients can request one-time consent for `read_protected_file` or `delete_file` using `tutorio/request_permission`. Tutorio shows the exact path before recording a decision. Check the decision with `tutorio/permission_status`, then call `tutorio/execute_permission` with the original session and request IDs. Tutorio can read a single UTF-8 file up to 16 KB or delete a single ordinary local file. It returns file contents only to the requesting session, and records the outcome without the contents. The client's own tools remain subject to its separate permissions and sandbox.

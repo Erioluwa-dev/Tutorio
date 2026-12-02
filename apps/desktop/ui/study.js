@@ -44,6 +44,11 @@ function operationError(error, fallback) {
   return fallback;
 }
 
+function isSensitiveFileName(name) {
+  return /^\.(?:env|ssh|npmrc|netrc|pypirc|git-credentials)/i.test(name)
+    || /(^|[.\s_-])(?:secrets?|credentials?|passwords?|tokens?|api[\s_-]?keys?|private[\s_-]?keys?|id[\s_-](?:rsa|dsa|ecdsa|ed25519)|pem|pfx|p12|key)([.\s_-]|$)/i.test(name);
+}
+
 function emptyCard(title, description) {
   const card = node('div', undefined, 'learning-card');
   card.append(node('h3', title), node('p', description, 'learning-copy'));
@@ -137,6 +142,7 @@ function loadStudy() {
       showSetup(view.concepts.length === 0 && view.activities.length === 0);
       elements['toggle-study-setup'].disabled = false;
       renderStudy();
+      return view;
     })
     .catch((error) => {
       if (study.loading !== loading) return;
@@ -209,40 +215,85 @@ function renderStudy() {
   renderAssessments();
 }
 
+function studyActionLabel(view, conceptCount = view.concepts.length) {
+  if (view.next.activityId) return 'Open assessment';
+  if (view.next.conceptId) return 'Open concept';
+  return conceptCount ? 'View readiness' : 'Open course setup';
+}
+
+function openStudyRecommendation(view) {
+  const next = view.next;
+  if (!next) return;
+  if (next.activityId) {
+    showCoursePane('assessments');
+    if (selectedAttempt()?.activityId === next.activityId) {
+      document.getElementById('assessment-attempt-title')?.focus();
+      return;
+    }
+    selectAttempt(null);
+    renderAssessments();
+    const activity = [...elements['assessment-list'].children].find((item) => item.dataset.activityId === next.activityId);
+    activity?.querySelector('button')?.focus();
+  } else if (next.conceptId) {
+    const note = [...elements['study-concepts'].children].find((item) => item.dataset.conceptId === next.conceptId);
+    note?.querySelector('h3')?.focus();
+  } else if (view.concepts.length) {
+    showCoursePane('readiness');
+  } else {
+    showSetup(true);
+    elements['study-topic'].focus();
+  }
+}
+
+async function refreshTodayRecommendation() {
+  const request = ++state.todayRequest;
+  state.todayRecommendation = null;
+  renderTodayHero();
+
+  let views;
+  try {
+    views = new Map((await invoke('study_today')).map((view) => [view.courseId, view]));
+  } catch {
+    return;
+  }
+  if (request !== state.todayRequest || state.location !== 'today') return;
+  for (const course of state.courses) {
+    const view = views.get(course.id);
+    if (!view?.next) continue;
+    const reviews = view.reviewAt.map(Date.parse).filter(Number.isFinite);
+    const now = Date.now();
+    const due = reviews.filter((at) => at <= now).length;
+    const nextReview = reviews.length ? dateLabel(Math.min(...reviews)) : '';
+    const review = due ? `${due} ${due === 1 ? 'review' : 'reviews'} due` : nextReview && `Next review ${nextReview}`;
+    const days = daysUntil(view.examDate);
+    const examSoon = days !== null && days >= 0 && days <= 7;
+    const priority = due ? 4 : examSoon ? 3 : view.active ? 2 : 1;
+    const urgencyOrder = due ? Math.min(...reviews) : examSoon ? days : Number.POSITIVE_INFINITY;
+    const current = state.todayRecommendation;
+    if (current && (priority < current.priority || (priority === current.priority && urgencyOrder >= current.urgencyOrder))) continue;
+    state.todayRecommendation = {
+      course, priority, urgencyOrder,
+      title: view.next.title,
+      description: view.next.description,
+      actionLabel: studyActionLabel(view, view.conceptCount),
+      urgency: [review, examCountdown(days)].filter(Boolean).join(' · '),
+    };
+  }
+  renderTodayHero();
+}
+
 function renderNotes() {
   const view = study.view;
   const next = view.next;
   const concepts = elements['study-concepts'];
   const nextAction = elements['study-next-action'];
-  const nextConcept = view.concepts.find(({ id }) => id === next?.conceptId);
-  const nextActivity = view.activities.find(({ id }) => id === next?.activityId);
   elements['study-next'].hidden = !next;
   if (next) {
     elements['study-next-title'].textContent = next.title;
     elements['study-next-description'].textContent = next.description;
     nextAction.hidden = false;
-    nextAction.textContent = nextActivity ? 'Open assessment' : nextConcept ? 'Open concept' : view.concepts.length ? 'View readiness' : 'Open course setup';
-    nextAction.onclick = () => {
-      if (nextActivity) {
-        showCoursePane('assessments');
-        if (selectedAttempt()?.activityId === nextActivity.id) {
-          document.getElementById('assessment-attempt-title')?.focus();
-          return;
-        }
-        selectAttempt(null);
-        renderAssessments();
-        const activity = [...elements['assessment-list'].children].find((item) => item.dataset.activityId === nextActivity.id);
-        activity?.querySelector('button')?.focus();
-      } else if (nextConcept) {
-        const note = [...concepts.children].find((item) => item.dataset.conceptId === nextConcept.id);
-        note?.querySelector('h3')?.focus();
-      } else if (view.concepts.length) {
-        showCoursePane('readiness');
-      } else {
-        showSetup(true);
-        elements['study-topic'].focus();
-      }
-    };
+    nextAction.textContent = studyActionLabel(view);
+    nextAction.onclick = () => openStudyRecommendation(view);
   }
   elements['study-notes'].hidden = false;
   elements['study-concept-count'].textContent = `${view.concepts.length} ${view.concepts.length === 1 ? 'concept' : 'concepts'}`;
@@ -423,6 +474,68 @@ function renderAttempt() {
   }
 }
 
+function appendAssignmentFilePicker(field, answer, index, format) {
+  const extensions = format === 'sql' ? ['.sql', '.txt'] : ['.txt', '.md'];
+  const formats = extensions.join(' or ');
+  const picker = node('input');
+  picker.type = 'file';
+  picker.id = `assessment-file-${index + 1}`;
+  picker.accept = extensions.join(',');
+  picker.hidden = true;
+  const open = surfaceButton('Import an answer file', () => picker.click());
+  open.classList.add('assignment-import-button');
+  const detail = node('p', `Import a UTF-8 ${formats} file up to 24 KB to replace the text below. Save the draft or submit when ready.`, 'learning-meta');
+  detail.id = `assessment-file-detail-${index + 1}`;
+  const status = node('p', '', 'learning-meta assignment-file-status');
+  status.id = `assessment-file-status-${index + 1}`;
+  status.setAttribute('role', 'status');
+  open.setAttribute('aria-describedby', detail.id);
+  field.append(open, picker, detail, status);
+
+  let importRequest = 0;
+  function report(message, error = false) {
+    status.textContent = message;
+    status.dataset.tone = error ? 'error' : '';
+  }
+  picker.addEventListener('change', async () => {
+    const file = picker.files[0];
+    if (!file) return;
+    const request = ++importRequest;
+    picker.value = '';
+    if (isSensitiveFileName(file.name)) {
+      report('Choose an answer file without secrets or credentials.', true);
+      return;
+    }
+    if (!extensions.some((extension) => file.name.toLowerCase().endsWith(extension)) || file.size > 24_000) {
+      report(`Choose a ${formats} file up to 24 KB.`, true);
+      return;
+    }
+    const original = answer.value;
+    const isCurrent = () => picker.isConnected && study.pane === 'assessments' && request === importRequest;
+    report('Reading the file…');
+    let contents;
+    try {
+      contents = new TextDecoder('utf-8', { fatal: true }).decode(await file.arrayBuffer());
+    } catch {
+      if (isCurrent()) report('Couldn’t read the file as UTF-8 text.', true);
+      return;
+    }
+    if (!isCurrent()) return;
+    if (study.action || answer.value !== original) {
+      report('The answer changed while reading the file. Choose the file again to replace it.', true);
+      return;
+    }
+    if (!contents.trim() || /[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]/.test(contents)) {
+      report('Choose a UTF-8 text file with a written answer.', true);
+      return;
+    }
+    answer.value = contents;
+    answer.dispatchEvent(new Event('input', { bubbles: true }));
+    report('Answer imported.');
+    answer.focus();
+  });
+}
+
 function renderAnswerForm(panel, activity, attempt) {
   const form = node('form', undefined, 'learning-form answer-form');
   form.id = 'assessment-answer-form';
@@ -462,6 +575,7 @@ function renderAnswerForm(panel, activity, attempt) {
         study.answers.set(question.id, answer.value);
         scheduleExamSave();
       });
+      if (activity.kind === 'assignment') appendAssignmentFilePicker(field, answer, index, activity.format);
       field.append(answer);
     }
     form.append(field);
@@ -606,6 +720,13 @@ function daysUntil(examDate) {
   return Number.isFinite(end) ? Math.round((end - start) / 86400000) : null;
 }
 
+function examCountdown(days) {
+  if (days === null) return '';
+  if (days < 0) return 'Exam date passed';
+  if (days === 0) return 'Exam today';
+  return `${days} ${days === 1 ? 'day' : 'days'} until the exam`;
+}
+
 function renderReadiness() {
   const view = study.view;
   const readiness = view.readiness;
@@ -631,8 +752,7 @@ function renderReadiness() {
   if (days === null) {
     exam.append(node('p', 'No exam date scheduled.', 'learning-copy'));
   } else {
-    const countdown = days < 0 ? 'Exam date passed' : days === 0 ? 'Exam today' : `${days} ${days === 1 ? 'day' : 'days'} until the exam`;
-    exam.append(node('p', `${dateLabel(readiness.examDate)} · ${countdown}`, 'learning-copy'));
+    exam.append(node('p', `${dateLabel(readiness.examDate)} · ${examCountdown(days)}`, 'learning-copy'));
   }
   exam.append(surfaceButton('Edit exam date and target', () => {
     showCoursePane('study');
@@ -686,9 +806,7 @@ elements['study-syllabus-file'].addEventListener('change', async ({ target }) =>
   const file = target.files[0];
   if (!file) return;
   const courseId = study.courseId;
-  const sensitiveName = /^\.env/i.test(file.name)
-    || /(^|[.\s_-])(?:secrets?|credentials?|passwords?|tokens?|api[\s_-]?keys?|private[\s_-]?keys?)([.\s_-]|$)/i.test(file.name);
-  if (sensitiveName) {
+  if (isSensitiveFileName(file.name)) {
     target.value = '';
     surfaceStatus('study', 'Choose a syllabus file. Files named for secrets or credentials can’t be imported.', { error: true });
     return;
