@@ -372,23 +372,31 @@ async function refreshTodayRecommendation() {
 
 function renderNoteBody(text) {
   const wrapper = node('div', undefined, 'note-body');
-  for (const rawBlock of String(text || '').replace(/^(#{1,3} .+)$/gm, '\n\n$1\n\n').split(/\n{2,}/)) {
-    const block = rawBlock.trim();
-    if (!block) continue;
-    if (block.startsWith('### ')) {
-      wrapper.append(node('h4', block.slice(4).trim()));
-    } else if (block.startsWith('## ')) {
-      wrapper.append(node('h4', block.slice(3).trim()));
-    } else if (block.startsWith('# ')) {
-      wrapper.append(node('h4', block.slice(2).trim()));
-    } else if (block.split('\n').every((line) => /^[-*]\s+/.test(line.trim()))) {
-      const list = node('ul', undefined, 'rubric-list');
-      for (const line of block.split('\n')) {
-        list.append(node('li', line.trim().replace(/^[-*]\s+/, '')));
+  const segments = String(text || '').split(/^```[^\n]*\n([\s\S]*?)^```[ \t]*$/gm);
+  for (const [index, segment] of segments.entries()) {
+    if (index % 2 === 1) {
+      const diagram = node('pre', undefined, 'note-diagram');
+      diagram.append(node('code', segment.trimEnd()));
+      wrapper.append(diagram);
+      continue;
+    }
+    const blocks = segment.replace(/^(#{1,3} .+)$/gm, '\n\n$1\n\n').split(/\n{2,}/);
+    for (const rawBlock of blocks) {
+      const block = rawBlock.trim();
+      if (!block) continue;
+      if (/^#{1,3} /.test(block)) {
+        wrapper.append(node('h4', block.replace(/^#{1,3} +/, '')));
+      } else if (block.startsWith('$$') && block.endsWith('$$')) {
+        wrapper.append(node('div', block.slice(2, -2).trim(), 'note-calculation'));
+      } else if (block.split('\n').every((line) => /^[-*]\s+/.test(line.trim()))) {
+        const list = node('ul', undefined, 'rubric-list');
+        for (const line of block.split('\n')) {
+          list.append(node('li', line.trim().replace(/^[-*]\s+/, '')));
+        }
+        wrapper.append(list);
+      } else {
+        wrapper.append(node('p', block, 'learning-copy'));
       }
-      wrapper.append(list);
-    } else {
-      wrapper.append(node('p', block, 'learning-copy'));
     }
   }
   return wrapper;
@@ -431,6 +439,14 @@ async function handleNotesPdf(mode, conceptId = null) {
     surfaceStatus('study', message);
   } catch (error) {
     surfaceStatus('study', operationError(error, 'Couldn’t prepare the PDF study notes.'), { error: true, focus: true });
+  }
+}
+
+async function openConceptVideoSearch(topic) {
+  try {
+    await invoke('open_concept_video_search', { topic });
+  } catch (error) {
+    surfaceStatus('study', operationError(error, 'Couldn’t open YouTube.'), { error: true });
   }
 }
 
@@ -477,6 +493,7 @@ function renderNotes() {
     const footer = node('div', undefined, 'learning-row');
     const buttons = node('div', undefined, 'learning-actions');
     buttons.append(
+      surfaceButton('Find video explanations', () => void openConceptVideoSearch(concept.title)),
       surfaceButton('Open concept guide PDF', () => void handleNotesPdf('open', concept.id)),
       surfaceButton('Save concept guide PDF', () => void handleNotesPdf('save', concept.id)),
       surfaceButton('Mark studied', () => {

@@ -90,7 +90,7 @@ const NOTES_TEMPLATE: &str = r##"// Tutorio study notes template.
 #show heading: set text(font: "Libertinus Serif", fill: ink)
 #show heading: set block(above: 1.45em, below: 0.75em)
 #show heading.where(level: 1, outlined: true): it => {
-  pagebreak(weak: true)
+  if data.concepts.len() > 1 { pagebreak(weak: true) }
   set text(22pt)
   block(below: 0.9em, it)
 }
@@ -130,7 +130,7 @@ const NOTES_TEMPLATE: &str = r##"// Tutorio study notes template.
   #body
 ]
 
-#v(2.6cm)
+#if data.concepts.len() > 1 { v(2.6cm) }
 #text(10pt, fill: accent, tracking: 0.12em, weight: "bold", upper("Tutorio " + data.kind))
 #v(0.3em)
 #text(size: 28pt, weight: "bold", data.course)
@@ -146,6 +146,7 @@ const NOTES_TEMPLATE: &str = r##"// Tutorio study notes template.
 #for concept in data.concepts [
   = #concept.title
   #panel("In short", md(concept.summary, use-math: concept.summary_math))
+  #link(concept.video_search)[Find video explanations on YouTube]
   #if concept.body != "" {
     md(concept.body, use-math: concept.body_math)
   }
@@ -377,6 +378,7 @@ pub fn render_study_pdf(
                 .collect();
             json!({
                 "title": section.title,
+                "video_search": video_search_url(&section.title),
                 "summary": section.summary,
                 "summary_math": can_render_markdown_with_math(&section.summary),
                 "body": section.body,
@@ -442,24 +444,43 @@ pub fn save_to_downloads(course_title: &str, pdf_bytes: &[u8]) -> Result<PathBuf
     Ok(candidate)
 }
 
+pub fn video_search_url(topic: &str) -> String {
+    use std::fmt::Write as _;
+    let mut url = String::from("https://www.youtube.com/results?search_query=");
+    for byte in topic.trim().as_bytes().iter().copied() {
+        if byte.is_ascii_alphanumeric() {
+            url.push(char::from(byte));
+        } else {
+            let _ = write!(url, "%{byte:02X}");
+        }
+    }
+    url.push_str("+explained+worked+example");
+    url
+}
+
 pub fn open_in_viewer(path: &Path) -> Result<(), String> {
+    open_with_default_app(path.as_os_str())
+        .map_err(|_| "Tutorio saved the PDF, but could not open your default PDF viewer.".into())
+}
+
+pub fn open_with_default_app(target: &std::ffi::OsStr) -> std::io::Result<()> {
     #[cfg(target_os = "macos")]
     let mut command = {
         let mut cmd = std::process::Command::new("/usr/bin/open");
-        cmd.arg(path);
+        cmd.arg(target);
         cmd
     };
     #[cfg(target_os = "windows")]
     let mut command = {
         use std::os::windows::process::CommandExt;
         let mut cmd = std::process::Command::new("explorer.exe");
-        cmd.arg(path).creation_flags(0x08000000);
+        cmd.arg(target).creation_flags(0x08000000);
         cmd
     };
     #[cfg(all(unix, not(target_os = "macos")))]
     let mut command = {
         let mut cmd = std::process::Command::new("xdg-open");
-        cmd.arg(path);
+        cmd.arg(target);
         cmd
     };
 
@@ -469,7 +490,7 @@ pub fn open_in_viewer(path: &Path) -> Result<(), String> {
         .stderr(Stdio::null())
         .spawn()
         .map(|_| ())
-        .map_err(|_| "Tutorio saved the PDF, but could not open your default PDF viewer.".into())
+
 }
 
 #[cfg(test)]

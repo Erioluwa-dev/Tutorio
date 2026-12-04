@@ -101,6 +101,16 @@ async fn save_notes_pdf(
 }
 
 #[tauri::command]
+async fn open_concept_video_search(topic: String) -> Result<(), String> {
+    if topic.trim().is_empty() || topic.chars().count() > 150 {
+        return Err("Choose a valid concept to search for.".into());
+    }
+    let url = notes_pdf::video_search_url(&topic);
+    notes_pdf::open_with_default_app(std::ffi::OsStr::new(&url))
+        .map_err(|_| "Could not open YouTube in your browser.".into())
+}
+
+#[tauri::command]
 async fn council_view(workspace: State<'_, Workspace>) -> Result<serde_json::Value, String> {
     council::view(&workspace)
 }
@@ -191,6 +201,7 @@ fn main() {
             upload_study_images,
             open_notes_pdf,
             save_notes_pdf,
+            open_concept_video_search,
             council_view,
             council_pending,
             council_action,
