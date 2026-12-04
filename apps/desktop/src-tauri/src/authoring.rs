@@ -228,6 +228,7 @@ fn schema(fields: &[&str], optional: &[&str]) -> Value {
                 "type":"string","minLength":1,"maxLength":8000,
                 "description":"Clear Markdown study notes with ## subheadings, bullet points, tables where helpful, and inline ($...$) or block ($$...$$) LaTeX math."
             }),
+            "format" => json!({"type":"string","enum":["written"]}),
             "rubric" => json!({"type":"array","minItems":1,"maxItems":5,"items":{"type":"string","minLength":1,"maxLength":400}}),
             "minutes" => json!({"type":"integer","minimum":1,"maximum":180}),
             _ => json!({"type":"string","minLength":1,"maxLength":3000}),
@@ -245,6 +246,9 @@ fn invoke(params: &Value) -> Value {
     let Some(object) = arguments.as_object() else {
         return rejected("Authoring arguments must be an object.");
     };
+    if *name == "set_assignment" && arguments["format"] != "written" {
+        return rejected(r#"Retry set_assignment with "format": "written" and open-ended written instructions."#);
+    }
     let required_ok = fields
         .iter()
         .all(|field| object.contains_key(*field) && valid(field, &arguments[*field]));
