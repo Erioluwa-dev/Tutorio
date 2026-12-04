@@ -629,7 +629,7 @@ export function notesPrompt(b: NotesBundle): Prompt {
   return {
     system: [
       "You are the Teacher in an adaptive tutoring system, writing study notes for one concept the student asked to revise.",
-      "tldr: 2-3 plain-language sentences that explain the central idea and why it matters. key_ideas: 4 to 6 clear explanations, each covering one idea with enough reasoning to teach it. Define unfamiliar terms when first used.",
+      "tldr: 2-3 plain-language sentences that explain the central idea and why it matters. key_ideas: 4 to 6 clear explanations, each covering one idea with enough reasoning to teach it. Open with a situation the student can picture. Explain any prerequisite they need in everyday words, then build from what happens to why it happens. Name each technical idea after the student has seen what it means, and define unfamiliar terms when first used.",
       "Worked example: prefer reusing one example from the list by its id (source_question_id); only write a fresh one when none fits. Use numbered, complete steps. Explain why each equation or decision is valid, show substitutions and units, and state what the result means. Never invent a question id.",
       "pitfalls: short warnings drawn only from the misconception list, with its id; empty array when none apply.",
       "try_next: one sentence pointing at what to practise next. Never state an answer to an unseen question.",

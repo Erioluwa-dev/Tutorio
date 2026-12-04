@@ -300,6 +300,7 @@ fn concept(title: &str, summary: &str, example: &str, course_exam_question: Ques
         source: "Tutorio pilot lesson".into(),
         studied: false,
         course_exam_question: Some(course_exam_question),
+        course_exam_questions: Vec::new(),
     }
 }
 
@@ -310,8 +311,24 @@ pub(super) fn add(
     questions: [Question; 5],
     assignment: Question,
 ) {
+    add_sets(
+        activities,
+        concept,
+        id,
+        questions.map(|question| vec![question]),
+        assignment,
+    );
+}
+
+pub(super) fn add_sets(
+    activities: &mut Vec<Activity>,
+    concept: &Concept,
+    id: &str,
+    questions: [Vec<Question>; 5],
+    assignment: Question,
+) {
     let [diagnostic, practice, quiz, review, exam] = questions;
-    for (kind, title, instructions, question) in [
+    for (kind, title, instructions, questions) in [
         (
             Kind::Diagnostic,
             "Diagnostic",
@@ -321,7 +338,7 @@ pub(super) fn add(
         (
             Kind::Practice,
             "Guided practice",
-            "Try the question. You may refer to the lesson and mark the attempt as assisted.",
+            "Try each question. You may refer to the lesson and mark the attempt as assisted.",
             practice,
         ),
         (
@@ -334,7 +351,7 @@ pub(super) fn add(
             Kind::Assignment,
             "Assignment",
             "Hand in your own work in the response field. The question states what to include.",
-            assignment,
+            vec![assignment],
         ),
         (
             Kind::Review,
@@ -357,7 +374,7 @@ pub(super) fn add(
             Kind::Review => "review",
             Kind::Exam => "exam",
         };
-        let format = match question.key {
+        let format = match &questions[0].key {
             Key::Rubric(_) => "written",
             Key::SqlQuery => "sql",
             Key::Number(_) => "number",
@@ -372,7 +389,7 @@ pub(super) fn add(
             format: format.into(),
             allowed_help: matches!(kind, Kind::Practice | Kind::Assignment),
             duration_minutes: (kind == Kind::Exam).then_some(2),
-            questions: vec![question],
+            questions,
             mock_concepts: BTreeMap::new(),
         });
     }

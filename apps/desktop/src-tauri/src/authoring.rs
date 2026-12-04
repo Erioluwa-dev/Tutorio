@@ -5,13 +5,14 @@ use serde_json::{Map, Value, json};
 
 use crate::acp_server::{read_frame, write_frame};
 use crate::attachments::ResolvedImage;
+use crate::study::{EXAM_DRAFT_SIZE, QUIZ_DRAFT_SIZE};
 
 const TOOLS: [(&str, &str, &[&str], &[&str]); 5] = [
     (
         "create_note",
         "Draft a concept note with Markdown explanation, LaTeX formulas, and a worked example for PDF typesetting.",
-        &["title", "summary", "example"],
-        &["body", "formulas"],
+        &["title", "summary", "body", "example"],
+        &["formulas"],
     ),
     (
         "create_quiz",
@@ -145,7 +146,7 @@ fn serve(
                             json!({
                                 "name": name,
                                 "description": description,
-                                "inputSchema": schema(fields, optional)
+                                "inputSchema": schema(name, fields, optional)
                             })
                         })
                         .to_vec()
@@ -203,11 +204,19 @@ fn protocol(requested: &Value) -> &str {
         .unwrap_or("2025-11-25")
 }
 
-fn schema(fields: &[&str], optional: &[&str]) -> Value {
+fn question_count(tool: &str) -> usize {
+    if tool == "create_quiz" {
+        QUIZ_DRAFT_SIZE
+    } else {
+        EXAM_DRAFT_SIZE
+    }
+}
+
+fn schema(tool: &str, fields: &[&str], optional: &[&str]) -> Value {
     let properties: Map<String, Value> = fields.iter().chain(optional.iter()).map(|name| {
         let description = match *name {
             "questions" => json!({
-                "type":"array","minItems":1,"maxItems":30,"items":{"type":"object",
+                "type":"array","minItems":question_count(tool),"maxItems":question_count(tool),"items":{"type":"object",
                     "required":["prompt","choices","correct_index","feedback"],
                     "properties":{"prompt":{"type":"string"},"choices":{"type":"array","items":{"type":"string"},"minItems":2,"maxItems":5},
                         "correct_index":{"type":"integer","minimum":0},"feedback":{"type":"string"}},
@@ -249,6 +258,12 @@ fn invoke(params: &Value) -> Value {
     if *name == "set_assignment" && arguments["format"] != "written" {
         return rejected(r#"Retry set_assignment with "format": "written" and open-ended written instructions."#);
     }
+    if fields.contains(&"questions") {
+        let expected = question_count(name);
+        if arguments["questions"].as_array().map(Vec::len) != Some(expected) {
+            return rejected(&format!("{name} needs exactly {expected} questions."));
+        }
+    }
     let required_ok = fields
         .iter()
         .all(|field| object.contains_key(*field) && valid(field, &arguments[*field]));
@@ -288,20 +303,19 @@ fn valid(field: &str, value: &Value) -> bool {
             (1..=5).contains(&items.len()) && items.iter().all(|item| valid_text(item, 400))
         }),
         "questions" => value.as_array().is_some_and(|items| {
-            (1..=30).contains(&items.len())
-                && items.iter().all(|item| {
-                    let Some(choices) = item["choices"].as_array() else {
-                        return false;
-                    };
-                    item.as_object().is_some_and(|object| object.len() == 4)
-                        && (2..=5).contains(&choices.len())
-                        && choices.iter().all(|choice| valid_text(choice, 800))
-                        && item["correct_index"]
-                            .as_u64()
-                            .is_some_and(|index| index < choices.len() as u64)
-                        && valid_text(&item["prompt"], 1400)
-                        && valid_text(&item["feedback"], 1400)
-                })
+            items.iter().all(|item| {
+                let Some(choices) = item["choices"].as_array() else {
+                    return false;
+                };
+                item.as_object().is_some_and(|object| object.len() == 4)
+                    && (2..=5).contains(&choices.len())
+                    && choices.iter().all(|choice| valid_text(choice, 800))
+                    && item["correct_index"]
+                        .as_u64()
+                        .is_some_and(|index| index < choices.len() as u64)
+                    && valid_text(&item["prompt"], 1400)
+                    && valid_text(&item["feedback"], 1400)
+            })
         }),
         _ => valid_text(value, 3000),
     }
@@ -338,9 +352,27 @@ mod tests {
     use super::*;
 
     #[test]
+    fn quiz_authoring_rejects_a_single_question() {
+        let quiz = invoke(&json!({
+            "name": "create_quiz",
+            "arguments": {
+                "title": "Sampling",
+                "instructions": "Choose an answer.",
+                "questions": [{
+                    "prompt": "What does a sample estimate?",
+                    "choices": ["A population parameter", "The size of the alphabet"],
+                    "correct_index": 0,
+                    "feedback": "A sample can estimate a population parameter."
+                }]
+            }
+        }));
+        assert_eq!(quiz["isError"], true);
+    }
+
+    #[test]
     fn creates_structured_notes_and_rejects_unavailable_capabilities() {
         let note = invoke(
-            &json!({"name":"create_note","arguments":{"title":"Sampling","summary":"Use a sample to estimate a parameter.","example":"Estimate a population mean."}}),
+            &json!({"name":"create_note","arguments":{"title":"Sampling","summary":"Use a sample to estimate a parameter.","body":"## Foundations\n\nStart by taking a small sample.","example":"Estimate a population mean."}}),
         );
         assert_eq!(note["structuredContent"]["draft"]["title"], "Sampling");
         let rich = invoke(&json!({
@@ -355,7 +387,7 @@ mod tests {
         }));
         assert_eq!(rich["structuredContent"]["draft"]["formulas"][0]["meaning"], "Standard error of the sample mean");
         assert_eq!(
-            invoke(&json!({"name":"create_note","arguments":{"title":"X","summary":"Y","example":"Z","unknown":"nope"}}))["isError"],
+            invoke(&json!({"name":"create_note","arguments":{"title":"X","summary":"Y","body":"Explanation","example":"Z","unknown":"nope"}}))["isError"],
             true
         );
         assert_eq!(invoke(&json!({"name":"read_file"}))["isError"], true);

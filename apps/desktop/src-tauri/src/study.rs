@@ -125,6 +125,8 @@ pub struct Concept {
     studied: bool,
     #[serde(default)]
     course_exam_question: Option<Question>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    course_exam_questions: Vec<Question>,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -220,7 +222,10 @@ pub struct Study {
     attempts: Vec<Attempt>,
 }
 
-#[derive(Deserialize)]
+pub(super) const ASSESSMENT_SIZE: usize = 10;
+pub(super) const QUIZ_DRAFT_SIZE: usize = 4 * ASSESSMENT_SIZE;
+pub(super) const EXAM_DRAFT_SIZE: usize = 2 * ASSESSMENT_SIZE;
+
 pub struct GeneratedPlan {
     concepts: Vec<GeneratedConcept>,
 }
@@ -229,12 +234,11 @@ pub struct GeneratedPlan {
 struct GeneratedConcept {
     title: String,
     summary: String,
-    #[serde(default)]
     body: String,
     #[serde(default)]
     formulas: Vec<Formula>,
     example: String,
-    questions: [GeneratedQuestion; 6],
+    questions: Vec<GeneratedQuestion>,
     assignment: String,
     rubric: Vec<String>,
     exam_minutes: u16,
@@ -274,18 +278,21 @@ impl GeneratedPlan {
                 .ok_or("The tutor omitted a timed assessment.")?;
             let mut questions = quiz["questions"]
                 .as_array()
-                .filter(|items| items.len() == 4)
-                .ok_or("The quiz needs four questions.")?
+                .filter(|items| items.len() == QUIZ_DRAFT_SIZE)
+                .ok_or("Provide ten questions each for diagnostic, practice, transfer and recall.")?
                 .clone();
             let exam_questions = exam["questions"]
                 .as_array()
-                .filter(|items| items.len() == 2)
-                .ok_or("The timed assessment needs two distinct questions.")?;
+                .filter(|items| items.len() == EXAM_DRAFT_SIZE)
+                .ok_or("Provide ten concept mock questions and ten separate course mock questions.")?;
             questions.extend(exam_questions.iter().cloned());
             if assignment["format"] != "written" {
                 return Err("Generated assignments must use the written response format.".into());
             }
-            let body = note.get("body").and_then(Value::as_str).unwrap_or("");
+            let body = note["body"]
+                .as_str()
+                .filter(|text| bounded(text, 8000))
+                .ok_or("The tutor omitted the concept explanation.")?;
             let formulas = note
                 .get("formulas")
                 .filter(|v| v.is_array())
@@ -302,13 +309,12 @@ impl GeneratedPlan {
             || !plan.concepts.iter().all(|concept| {
                 bounded(&concept.title, 120)
                     && bounded(&concept.summary, 3000)
-                    && (concept.body.is_empty() || bounded(&concept.body, 8000))
                     && concept.formulas.len() <= 8
                     && concept.formulas.iter().all(|f| bounded(&f.latex, 600) && bounded(&f.meaning, 400))
                     && bounded(&concept.example, 3000)
                     && bounded(&concept.assignment, 2000)
                     && (1..=5).contains(&concept.rubric.len())
-                    && (1..=180).contains(&concept.exam_minutes)
+                    && (ASSESSMENT_SIZE as u16..=180).contains(&concept.exam_minutes)
                     && concept
                         .rubric
                         .iter()
@@ -507,21 +513,32 @@ impl Study {
             }) else {
                 return false;
             };
-            let (source, variant) = if let Some(question) = &concept.course_exam_question {
-                (question, format!("{}-course", exam.id))
+            let sources = &concept.course_exam_questions;
+            let (sources, separate) = if !sources.is_empty() {
+                (sources.as_slice(), true)
+            } else if let Some(question) = &concept.course_exam_question {
+                (std::slice::from_ref(question), true)
             } else {
-                let Some(question) = exam.questions.first() else {
-                    return false;
-                };
-                (question, exam.id.clone())
+                (exam.questions.get(..1).unwrap_or_default(), false)
             };
-            if !prompts.insert(normalized(&source.prompt)) {
+            if sources.is_empty() {
                 return false;
             }
-            let mut question = source.clone();
-            question.id = variant;
-            mock_concepts.insert(question.id.clone(), concept.id);
-            questions.push(question);
+            for (index, source) in sources.iter().enumerate() {
+                if !prompts.insert(normalized(&source.prompt)) {
+                    return false;
+                }
+                let mut question = source.clone();
+                question.id = if separate && sources.len() == 1 {
+                    format!("{}-course", exam.id)
+                } else if separate {
+                    format!("{}-course-{}", exam.id, index + 1)
+                } else {
+                    exam.id.clone()
+                };
+                mock_concepts.insert(question.id.clone(), concept.id);
+                questions.push(question);
+            }
             duration_minutes = (duration_minutes + exam.duration_minutes.unwrap_or(2)).min(180);
         }
         self.activities.retain(|activity| {
@@ -535,9 +552,10 @@ impl Study {
             id,
             concept_id: self.concepts[0].id,
             kind: Kind::Exam,
-            title: format!("Course mock · {} concepts", questions.len()),
+            title: format!("Course mock · {} concepts", self.concepts.len()),
             instructions: format!(
-                "You have {duration_minutes} minutes to answer one question on each concept. Feedback appears after submission or when time runs out."
+                "You have {duration_minutes} minutes to answer {question_count} questions across your concepts. Feedback appears after submission or when time runs out.",
+                question_count = questions.len()
             ),
             format: "mixed".into(),
             allowed_help: false,
@@ -867,14 +885,17 @@ impl Study {
                     }
                     (score, attempt.max_score, activity.id.clone())
                 } else {
-                    let feedback = attempt.feedback.iter().find(|item| {
+                    let mut items = attempt.feedback.iter().filter(|item| {
                         activity.mock_concepts.get(&item.question_id) == Some(&concept)
-                    })?;
-                    (
-                        feedback.points,
-                        feedback.max_points,
-                        feedback.question_id.clone(),
-                    )
+                    });
+                    let first = items.next()?;
+                    let (score, max_score) = items.fold(
+                        (first.points, first.max_points),
+                        |(score, max_score), item| {
+                            (score + item.points, max_score + item.max_points)
+                        },
+                    );
+                    (score, max_score, first.question_id.clone())
                 };
                 let outcome = if score == max_score {
                     Outcome::Correct
@@ -1214,12 +1235,12 @@ pub fn install_plan(
             .activities
             .iter()
             .flat_map(|activity| &activity.questions)
-            .chain(
-                study
-                    .concepts
+            .chain(study.concepts.iter().flat_map(|concept| {
+                concept
+                    .course_exam_question
                     .iter()
-                    .filter_map(|concept| concept.course_exam_question.as_ref()),
-            )
+                    .chain(&concept.course_exam_questions)
+            }))
             .map(|question| normalized(&question.prompt))
             .collect();
         for item in &plan.concepts {
@@ -1238,18 +1259,27 @@ pub fn install_plan(
             }
         }
         for item in plan.concepts {
-            let [diagnostic, practice, quiz, review, exam, course_exam] =
-                item.questions.map(|question| {
-                    let correct = question.choices[question.correct_index].clone();
-                    Question {
-                        id: "q1".into(),
-                        prompt: question.prompt,
-                        choices: question.choices,
-                        points: 1,
-                        key: Key::Exact(correct),
-                        feedback: question.feedback,
-                    }
-                });
+            let mut questions = item.questions.into_iter();
+            let mut next_questions = || {
+                questions
+                    .by_ref()
+                    .take(ASSESSMENT_SIZE)
+                    .enumerate()
+                    .map(|(index, question)| {
+                        let correct = question.choices[question.correct_index].clone();
+                        Question {
+                            id: format!("q{}", index + 1),
+                            prompt: question.prompt,
+                            choices: question.choices,
+                            points: 1,
+                            key: Key::Exact(correct),
+                            feedback: question.feedback,
+                        }
+                    })
+                    .collect()
+            };
+            let assessments = std::array::from_fn(|_| next_questions());
+            let course_exam_questions = next_questions();
             let concept = Concept {
                 id: ConceptId::new(),
                 title: item.title,
@@ -1263,7 +1293,8 @@ pub fn install_plan(
                     "Tutor-generated from your course syllabus".into()
                 },
                 studied: false,
-                course_exam_question: Some(course_exam),
+                course_exam_question: None,
+                course_exam_questions,
             };
             let assignment = Question {
                 id: "q1".into(),
@@ -1273,11 +1304,11 @@ pub fn install_plan(
                 key: Key::Rubric(item.rubric),
                 feedback: "Add your answer before handing in the assignment.".into(),
             };
-            pilot::add(
+            pilot::add_sets(
                 &mut study.activities,
                 &concept,
                 &format!("concept-{}", concept.id),
-                [diagnostic, practice, quiz, review, exam],
+                assessments,
                 assignment,
             );
             if let Some(exam) =
@@ -1590,23 +1621,23 @@ mod tests {
             json!({
                 "prompt": format!("{subject} question {number}?"),
                 "choices": ["True", "False"],
-                "correct_index": if number == 6 { 1 } else { 0 },
+                "correct_index": if number == 60 { 1 } else { 0 },
                 "feedback": "Revisit the lesson."
             })
         };
         GeneratedPlan::from_artifacts(&[
             json!({"kind": "create_note", "draft": {
-                "title": title, "summary": "Core idea.", "example": "Worked example."
+                "title": title, "summary": "Core idea.", "body": "## Foundations\n\nStart from a familiar example.", "example": "Worked example."
             }}),
             json!({"kind": "create_quiz", "draft": {
-                "title": title, "questions": [question(1), question(2), question(3), question(4)]
+                "title": title, "questions": (1..=40).map(question).collect::<Vec<_>>()
             }}),
             json!({"kind": "set_assignment", "draft": {
                 "title": title, "instructions": "Explain your result.", "format": "written",
                 "rubric": ["Explain the method."]
             }}),
             json!({"kind": "set_exam", "draft": {
-                "title": title, "minutes": 2, "questions": [question(5), question(6)]
+                "title": title, "minutes": 10, "questions": (41..=60).map(question).collect::<Vec<_>>()
             }}),
         ])
         .unwrap()
@@ -1619,16 +1650,21 @@ mod tests {
         init(&workspace.connection().unwrap()).unwrap();
         let course = workspace.create_course("Algebra").unwrap().id;
         let plan = authored_plan("Linear equations", "Linear");
-        assert_eq!(plan.blind_questions().as_array().unwrap().len(), 6);
-        assert!(plan.agrees(&[0, 0, 0, 0, 0, 1]));
-        assert!(!plan.agrees(&[0, 0, 0, 0, 0, 0]));
+        assert_eq!(plan.blind_questions().as_array().unwrap().len(), 60);
+        let mut checks = [0; 60];
+        assert!(!plan.agrees(&checks));
+        checks[59] = 1;
+        assert!(plan.agrees(&checks));
         let first = install_plan(&workspace, course, ("Algebra", "", &[]), plan).unwrap();
         let first_activities = first["activities"].as_array().unwrap();
-        assert!(
-            first_activities
-                .iter()
-                .all(|activity| activity["questionCount"] == 1)
-        );
+        assert!(first_activities.iter().all(|activity| {
+            let expected = if activity["kind"] == "assignment" {
+                1
+            } else {
+                10
+            };
+            activity["questionCount"] == expected
+        }));
         let (topic, syllabus, titles, _, _, _) = generation_context(&workspace, course).unwrap();
         assert_eq!(titles, ["Linear equations"]);
         let context = (&*topic, &*syllabus, titles.as_slice());
@@ -1672,7 +1708,7 @@ mod tests {
                 .unwrap()
                 .to_owned()
         };
-        let mock_id = course_mock(&two, 2);
+        let mock_id = course_mock(&two, 20);
         let started = change(
             &workspace,
             course,
@@ -1690,8 +1726,8 @@ mod tests {
             authored_plan("Polynomials", "Polynomial"),
         )
         .unwrap();
-        assert_ne!(course_mock(&three, 3), mock_id);
-        assert_eq!(course_mock(&three, 2), mock_id);
+        assert_ne!(course_mock(&three, 30), mock_id);
+        assert_eq!(course_mock(&three, 20), mock_id);
         assert_eq!(&three["attempts"][0], running);
         assert_eq!(three["concepts"].as_array().unwrap().len(), 3);
         let saved_activities = three["activities"].as_array().unwrap();
@@ -1704,6 +1740,62 @@ mod tests {
             first_activities
                 .iter()
                 .all(|activity| saved_activities.contains(activity))
+        );
+    }
+
+    #[test]
+    fn generated_course_mock_scores_all_questions_for_each_concept() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = Workspace::open(&dir.path().join("tutorio.db")).unwrap();
+        let connection = workspace.connection().unwrap();
+        init(&connection).unwrap();
+        let course = workspace.create_course("Algebra").unwrap().id;
+        install_plan(
+            &workspace,
+            course,
+            ("Algebra", "", &[]),
+            authored_plan("Linear", "Linear"),
+        )
+        .unwrap();
+        install_plan(
+            &workspace,
+            course,
+            ("Algebra", "", &["Linear".into()]),
+            authored_plan("Quadratic", "Quadratic"),
+        )
+        .unwrap();
+
+        let mut study = read(&connection, course, "Algebra".into()).unwrap();
+        let mock_id = study.course_mock_id().unwrap();
+        let mock = study
+            .activities
+            .iter()
+            .find(|activity| activity.id == mock_id)
+            .unwrap();
+        let answers = mock
+            .questions
+            .iter()
+            .take(9)
+            .map(|question| Answer {
+                question_id: question.id.clone(),
+                text: "True".into(),
+                images: Vec::new(),
+            })
+            .collect();
+        let now = OffsetDateTime::UNIX_EPOCH;
+        study.start(mock_id, now).unwrap();
+        let attempt_id = study.attempts.last().unwrap().id;
+        study.update(attempt_id, answers, false, true, now).unwrap();
+        let attempt = study.attempts.last().unwrap();
+        assert_eq!(attempt.score, Some(9));
+        assert_eq!(attempt.max_score, 20);
+        assert_eq!(
+            study.evidence(study.concepts[0].id)[0].outcome,
+            Outcome::PartiallyCorrect
+        );
+        assert_eq!(
+            study.evidence(study.concepts[1].id)[0].outcome,
+            Outcome::Incorrect
         );
     }
 

@@ -560,7 +560,7 @@ async fn run_agy(
         }
     });
 
-    let timeout_flag = if authoring { "160s" } else { "110s" };
+    let timeout_flag = if authoring { "390s" } else { "110s" };
     let arguments: Vec<String> = vec![
         "--mode".into(),
         "accept-edits".into(),
@@ -781,7 +781,7 @@ async fn spawn_and_collect(
         .take()
         .ok_or_else(|| format!("{display_name} output is unavailable."))?;
 
-    let limit_secs = if authoring { 210 } else { 130 };
+    let limit_secs = if authoring { 420 } else { 130 };
     let max_bytes: u64 = 262_144;
     let result = tokio::time::timeout(Duration::from_secs(limit_secs), async {
         if let (Some(mut input), Some(text)) = (maybe_input, stdin_prompt) {
