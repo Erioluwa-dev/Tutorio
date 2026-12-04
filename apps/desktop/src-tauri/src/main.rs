@@ -3,12 +3,13 @@
 mod acp_server;
 mod authoring;
 mod council;
+mod notes_pdf;
 mod study;
 mod workspace;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use contracts::CourseId;
+use contracts::{ConceptId, CourseId};
 use tauri::{Emitter, Manager, State, WebviewWindow, WindowEvent};
 use workspace::{CourseSummary, Draft, Workspace};
 
@@ -68,6 +69,24 @@ async fn study_action(
         }
         action => study::change(&workspace, course_id, Some(action)),
     }
+}
+
+#[tauri::command]
+async fn open_notes_pdf(
+    workspace: State<'_, Workspace>,
+    course_id: CourseId,
+    concept_id: Option<ConceptId>,
+) -> Result<serde_json::Value, String> {
+    study::open_notes_pdf(&workspace, course_id, concept_id)
+}
+
+#[tauri::command]
+async fn save_notes_pdf(
+    workspace: State<'_, Workspace>,
+    course_id: CourseId,
+    concept_id: Option<ConceptId>,
+) -> Result<serde_json::Value, String> {
+    study::save_notes_pdf(&workspace, course_id, concept_id)
 }
 
 #[tauri::command]
@@ -149,6 +168,8 @@ fn main() {
             study_view,
             study_today,
             study_action,
+            open_notes_pdf,
+            save_notes_pdf,
             council_view,
             council_pending,
             council_action,

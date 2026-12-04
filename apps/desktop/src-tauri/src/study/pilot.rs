@@ -1,4 +1,5 @@
 use super::{Activity, BTreeMap, Concept, Key, Kind, Question, Subject};
+use crate::notes_pdf::Formula;
 use contracts::ConceptId;
 
 pub fn catalog(subject: Subject) -> (Vec<Concept>, Vec<Activity>) {
@@ -6,7 +7,7 @@ pub fn catalog(subject: Subject) -> (Vec<Concept>, Vec<Activity>) {
     let mut activities = Vec::new();
     match subject {
         Subject::Statistics => {
-            let first = concept(
+            let mut first = concept(
                 "Confidence intervals",
                 "A confidence interval reports uncertainty in an estimate. If we repeat the sampling process, a 95% procedure produces intervals that contain the fixed true parameter in about 95% of those repetitions.",
                 "A study estimates mean sleep at 7.1 hours, with a 95% interval of 6.8–7.4. Report the estimate and interval together. A larger sample usually narrows this interval under comparable conditions.",
@@ -21,6 +22,17 @@ pub fn catalog(subject: Subject) -> (Vec<Concept>, Vec<Activity>) {
                     "Quadrupling the sample size doubles the square root in the denominator, which halves the margin of error.",
                 ),
             );
+            first.body = "## Interpreting confidence\n\nA confidence interval pairs a point estimate $\\bar{x}$ with a margin of error $E$:\n\n$$\\bar{x} \\pm z^* \\frac{s}{\\sqrt{n}}$$\n\n- Increasing sample size $n$ shrinks uncertainty proportional to $1/\\sqrt{n}$.\n- Raising confidence (for example from 90% to 99%) increases $z^*$ and widens the interval.".into();
+            first.formulas = vec![
+                Formula {
+                    latex: r"\mathrm{CI} = \bar{x} \pm z^* \frac{s}{\sqrt{n}}".into(),
+                    meaning: "Confidence interval for a population mean".into(),
+                },
+                Formula {
+                    latex: r"\mathrm{SE}(\bar{x}) = \frac{s}{\sqrt{n}}".into(),
+                    meaning: "Standard error of the sample mean".into(),
+                },
+            ];
             add(
                 &mut activities,
                 &first,
@@ -78,7 +90,7 @@ pub fn catalog(subject: Subject) -> (Vec<Concept>, Vec<Activity>) {
             );
             concepts.push(first);
 
-            let next = concept(
+            let mut next = concept(
                 "Mean and median",
                 "The mean divides the sum by the number of values. The median is the middle of the sorted values, or the mean of the middle two for an even number of values. The median is usually less sensitive to an extreme value.",
                 "For 2, 4, 5, 9, 30 the mean is 10 and the median is 5. Replacing 30 with 100 changes the mean, while the median stays 5.",
@@ -88,6 +100,17 @@ pub fn catalog(subject: Subject) -> (Vec<Concept>, Vec<Activity>) {
                     "The middle values remain 6 and 8. Their average is 7.",
                 ),
             );
+            next.body = "## Choosing a measure of centre\n\n- Use the **mean** $\\bar{x}$ when observations are roughly symmetric without extreme outliers.\n- Use the **median** $\\tilde{x}$ when skewed values (such as incomes or housing prices) would pull the average.".into();
+            next.formulas = vec![
+                Formula {
+                    latex: r"\bar{x} = \frac{1}{n}\sum_{i=1}^{n} x_i".into(),
+                    meaning: "Sample mean of n observations".into(),
+                },
+                Formula {
+                    latex: r"\tilde{x} = \frac{x_{(n/2)} + x_{(n/2 + 1)}}{2}".into(),
+                    meaning: "Median for an even number of sorted observations".into(),
+                },
+            ];
             add(
                 &mut activities,
                 &next,
@@ -271,6 +294,8 @@ fn concept(title: &str, summary: &str, example: &str, course_exam_question: Ques
         id: ConceptId::new(),
         title: title.into(),
         summary: summary.into(),
+        body: String::new(),
+        formulas: Vec::new(),
         example: example.into(),
         source: "Tutorio pilot lesson".into(),
         studied: false,

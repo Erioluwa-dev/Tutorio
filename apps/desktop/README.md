@@ -1,8 +1,8 @@
 # Tutorio Desktop
 
-From the **Tutorio Desktop** shortcut, open an existing course or create one. In **Study**, set your topic, target, and exam date. Load a local pilot for statistics, history, or programming, or ask Claude Code to generate a plan. The built-in pilots work offline. Course drafts, submissions, and progress stay in the local SQLite workspace.
+From the **Tutorio Desktop** shortcut, open an existing course or create one. In **Study**, set your topic, target, and exam date. Load a local pilot for statistics, history, or programming, or ask your selected lead tutor to generate a plan. The built-in pilots and PDF study-note typesetting work offline. Course drafts, submissions, PDFs, and progress stay in the local SQLite workspace.
 
-Claude Code 2.1.259 or newer uses its existing login. Course generation exposes Tutorio's structured MCP authoring tools and checks the generated answer key in a fresh session before publishing the activities. Council shows which provider can run under this boundary and which providers are limited to external sessions.
+In **Council**, pick **Claude Code** (with automatic `claude-legacy` fallback on macOS 12 Monterey), **Codex**, **OpenCode**, or **Antigravity (`agy`)** as your **Lead** orchestrator, and choose a **different** tutor as **Checker**. Every unattended tutor runs in auto mode strictly confined to Tutorio's structured MCP authoring tools (with shell, file, and web tools disabled), and a fresh session from the independent checker solves the questions blindly before activities are published. Generated concept notes include typeset LaTeX formulas (`$...$` / `$$...$$`), inline SVG formula cards, and one-click A4 PDF export.
 
 ## Connect an external reviewer
 

@@ -15,11 +15,11 @@ jobs:
             rust-targets: x86_64-pc-windows-msvc
             build-args: --bundles nsis
             bundle-glob: apps/desktop/src-tauri/target/release/bundle/nsis/*.exe
-          # Universal so the DMG runs on both Intel and Apple Silicon Macs.
+          # Intel x86_64 build targeting macOS 12.0 Monterey or newer.
           - os: macos-latest
-            rust-targets: aarch64-apple-darwin,x86_64-apple-darwin
-            build-args: --target universal-apple-darwin --bundles app,dmg
-            bundle-glob: apps/desktop/src-tauri/target/universal-apple-darwin/release/bundle/dmg/*.dmg
+            rust-targets: x86_64-apple-darwin
+            build-args: --target x86_64-apple-darwin --bundles app,dmg
+            bundle-glob: apps/desktop/src-tauri/target/x86_64-apple-darwin/release/bundle/dmg/*.dmg
     runs-on: ${{ matrix.os }}
     env:
       # Keeps compiled C code (bundled SQLite) loadable on macOS Monterey.
@@ -37,7 +37,7 @@ jobs:
           node-version: 22
       - name: Test
         working-directory: apps/desktop/src-tauri
-        run: cargo test --locked
+        run: cargo test
       - name: Bundle
         working-directory: apps/desktop
         run: npx --yes @tauri-apps/cli@2 build ${{ matrix.build-args }}
@@ -64,12 +64,17 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           cat > notes.md <<'EOF'
-          **Windows:** run the `-setup.exe` installer.
-
-          **macOS 12 Monterey or newer (Intel or Apple Silicon):** open the `.dmg` and drag Tutorio Desktop to Applications. The app is not notarized, so remove the download quarantine once before first launch:
+          ### Installers
+          - **Windows (x64):** run the `-setup.exe` installer.
+          - **macOS 12 Monterey or newer (Intel x86_64):** open the `_x64.dmg` and drag **Tutorio Desktop** to `Applications`. Because the app is not notarized, remove the download quarantine once before first launch:
 
           ```sh
           xattr -dr com.apple.quarantine "/Applications/Tutorio Desktop.app"
           ```
+
+          ### Highlights in 0.4.0
+          - **Multi-agent Lead Orchestrator (Auto Mode):** choose **Claude Code** (with automatic `claude-legacy` fallback on macOS Monterey), **Codex**, **OpenCode**, or **Antigravity (`agy`)** as lead tutor — all strictly confined to Tutorio's MCP authoring tools with shell, file, and web tools disabled.
+          - **Independent Checker Enforcement:** requires a checker tutor distinct from the lead tutor for blind answer-key verification and written rubric grading.
+          - **Typeset PDF Study Notes & Formula Cards:** agents author structured Markdown notes with LaTeX equations (`$...$`, `$$...$$`, and key formula summaries), rendered offline into publication-quality A4 PDFs and inline vector SVG formula cards via embedded Typst + MiTeX.
           EOF
           gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "Tutorio Desktop ${TAG#desktop-v}" --notes-file notes.md

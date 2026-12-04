@@ -5,36 +5,44 @@ use serde_json::{Map, Value, json};
 
 use crate::acp_server::{read_frame, write_frame};
 
-const TOOLS: [(&str, &str, &[&str]); 5] = [
+const TOOLS: [(&str, &str, &[&str], &[&str]); 5] = [
     (
         "create_note",
-        "Draft a concept note with a worked example.",
+        "Draft a concept note with Markdown explanation, LaTeX formulas, and a worked example for PDF typesetting.",
         &["title", "summary", "example"],
+        &["body", "formulas"],
     ),
     (
         "create_quiz",
         "Draft quiz questions, choices, keys and feedback.",
         &["title", "instructions", "questions"],
+        &[],
     ),
     (
         "set_assignment",
         "Draft a rubric-based assignment and its submission format.",
         &["title", "instructions", "format", "rubric"],
+        &[],
     ),
     (
         "set_test",
         "Draft a test with a declared time limit and answer release policy.",
         &["title", "instructions", "questions", "minutes"],
+        &[],
     ),
     (
         "set_exam",
         "Draft a timed mock exam with questions and a time limit.",
         &["title", "instructions", "questions", "minutes"],
+        &[],
     ),
 ];
 
 pub fn run() -> io::Result<()> {
-    let mut sink = std::env::var_os("TUTORIO_AUTHORING_RECEIPTS").and_then(|path| {
+    let raw_sink = std::env::args_os()
+        .nth(2)
+        .or_else(|| std::env::var_os("TUTORIO_AUTHORING_RECEIPTS"));
+    let mut sink = raw_sink.and_then(|path| {
         let path = std::fs::canonicalize(path).ok()?;
         let temp = std::fs::canonicalize(std::env::temp_dir()).ok()?;
         if !path.starts_with(temp) || path.file_name()? != "tutorio-authoring-receipts.jsonl" {
@@ -90,8 +98,8 @@ fn serve(
             ),
             "ping" => Some(json!({})),
             "tools/list" => Some(
-                json!({"tools":TOOLS.map(|(name, description, fields)| json!({
-                    "name":name,"description":description,"inputSchema":schema(fields)
+                json!({"tools":TOOLS.map(|(name, description, fields, optional)| json!({
+                    "name":name,"description":description,"inputSchema":schema(fields, optional)
                 }))}),
             ),
             "tools/call" => {
@@ -126,8 +134,8 @@ fn protocol(requested: &Value) -> &str {
         .unwrap_or("2025-11-25")
 }
 
-fn schema(fields: &[&str]) -> Value {
-    let properties: Map<String, Value> = fields.iter().map(|name| {
+fn schema(fields: &[&str], optional: &[&str]) -> Value {
+    let properties: Map<String, Value> = fields.iter().chain(optional.iter()).map(|name| {
         let description = match *name {
             "questions" => json!({
                 "type":"array","minItems":1,"maxItems":30,"items":{"type":"object",
@@ -135,6 +143,21 @@ fn schema(fields: &[&str]) -> Value {
                     "properties":{"prompt":{"type":"string"},"choices":{"type":"array","items":{"type":"string"},"minItems":2,"maxItems":5},
                         "correct_index":{"type":"integer","minimum":0},"feedback":{"type":"string"}},
                     "additionalProperties":false}
+            }),
+            "formulas" => json!({
+                "type":"array","minItems":0,"maxItems":8,
+                "description":"Key mathematical formulas or symbolic definitions in LaTeX (without surrounding $ signs) with plain-language meaning.",
+                "items":{"type":"object",
+                    "required":["latex","meaning"],
+                    "properties":{
+                        "latex":{"type":"string","minLength":1,"maxLength":600},
+                        "meaning":{"type":"string","minLength":1,"maxLength":400}
+                    },
+                    "additionalProperties":false}
+            }),
+            "body" => json!({
+                "type":"string","minLength":1,"maxLength":8000,
+                "description":"Clear Markdown study notes with ## subheadings, bullet points, tables where helpful, and inline ($...$) or block ($$...$$) LaTeX math."
             }),
             "rubric" => json!({"type":"array","minItems":1,"maxItems":5,"items":{"type":"string","minLength":1,"maxLength":400}}),
             "minutes" => json!({"type":"integer","minimum":1,"maximum":180}),
@@ -146,15 +169,26 @@ fn schema(fields: &[&str]) -> Value {
 }
 
 fn invoke(params: &Value) -> Value {
-    let Some((name, _, fields)) = TOOLS.iter().find(|(name, _, _)| params["name"] == *name) else {
+    let Some((name, _, fields, optional)) = TOOLS.iter().find(|(name, _, _, _)| params["name"] == *name) else {
         return rejected("Unknown authoring tool.");
     };
     let arguments = &params["arguments"];
     let Some(object) = arguments.as_object() else {
         return rejected("Authoring arguments must be an object.");
     };
-    if object.len() != fields.len() || !fields.iter().all(|field| valid(field, &arguments[*field]))
-    {
+    let required_ok = fields
+        .iter()
+        .all(|field| object.contains_key(*field) && valid(field, &arguments[*field]));
+    let all_known_and_valid = object.iter().all(|(key, val)| {
+        if fields.contains(&key.as_str()) {
+            true
+        } else if optional.contains(&key.as_str()) {
+            val.is_null() || valid(key, val)
+        } else {
+            false
+        }
+    });
+    if !required_ok || !all_known_and_valid {
         return rejected(
             "The artifact did not match the tool schema. Check all fields and question keys.",
         );
@@ -168,6 +202,15 @@ fn valid(field: &str, value: &Value) -> bool {
         "minutes" => value
             .as_u64()
             .is_some_and(|minutes| (1..=180).contains(&minutes)),
+        "body" => valid_text(value, 8000),
+        "formulas" => value.as_array().is_some_and(|items| {
+            items.len() <= 8
+                && items.iter().all(|item| {
+                    item.as_object().is_some_and(|obj| obj.len() == 2)
+                        && valid_text(&item["latex"], 600)
+                        && valid_text(&item["meaning"], 400)
+                })
+        }),
         "rubric" => value.as_array().is_some_and(|items| {
             (1..=5).contains(&items.len()) && items.iter().all(|item| valid_text(item, 400))
         }),
@@ -211,6 +254,21 @@ mod tests {
             &json!({"name":"create_note","arguments":{"title":"Sampling","summary":"Use a sample to estimate a parameter.","example":"Estimate a population mean."}}),
         );
         assert_eq!(note["structuredContent"]["draft"]["title"], "Sampling");
+        let rich = invoke(&json!({
+            "name": "create_note",
+            "arguments": {
+                "title": "Standard error",
+                "summary": "Spread of the sample mean.",
+                "body": "## Definition\n\n$$\\mathrm{SE}(\\bar{x}) = \\frac{s}{\\sqrt{n}}$$",
+                "formulas": [{"latex": "\\mathrm{SE}(\\bar{x}) = \\frac{s}{\\sqrt{n}}", "meaning": "Standard error of the sample mean"}],
+                "example": "With $s=10$ and $n=25$, $\\mathrm{SE} = 2$."
+            }
+        }));
+        assert_eq!(rich["structuredContent"]["draft"]["formulas"][0]["meaning"], "Standard error of the sample mean");
+        assert_eq!(
+            invoke(&json!({"name":"create_note","arguments":{"title":"X","summary":"Y","example":"Z","unknown":"nope"}}))["isError"],
+            true
+        );
         assert_eq!(invoke(&json!({"name":"read_file"}))["isError"], true);
         assert_eq!(
             invoke(&json!({"name":"set_exam","arguments":{"minutes":0}}))["isError"],

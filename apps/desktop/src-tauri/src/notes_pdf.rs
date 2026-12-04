@@ -1,0 +1,500 @@
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::LazyLock;
+
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use time::{OffsetDateTime, macros::format_description};
+use typst::diag::{FileError, FileResult};
+use typst::foundations::{Bytes, Datetime, Duration as TypstDuration};
+use typst::syntax::{FileId, RootedPath, Source, VirtualPath, VirtualRoot};
+use typst::text::{Font, FontBook};
+use typst::utils::LazyHash;
+use typst::{Library, LibraryExt, World};
+use typst_layout::PagedDocument;
+use typst_pdf::PdfOptions;
+use typst_svg::SvgOptions;
+
+#[derive(Clone, Debug, Default, Deserialize, Eq, PartialEq, Serialize)]
+pub struct Formula {
+    pub latex: String,
+    pub meaning: String,
+}
+
+#[derive(Clone, Debug)]
+pub struct NoteSection {
+    pub title: String,
+    pub summary: String,
+    pub body: String,
+    pub formulas: Vec<Formula>,
+    pub example: String,
+}
+
+struct FontStore {
+    book: LazyHash<FontBook>,
+    fonts: Vec<Font>,
+}
+
+static FONTS: LazyLock<FontStore> = LazyLock::new(|| {
+    let fonts: Vec<Font> = typst_assets::fonts()
+        .flat_map(|data| Font::iter(Bytes::new(data)))
+        .collect();
+    let book = LazyHash::new(FontBook::from_fonts(&fonts));
+    FontStore { book, fonts }
+});
+
+static LIBRARY: LazyLock<LazyHash<Library>> = LazyLock::new(|| LazyHash::new(Library::default()));
+
+const NOTES_TEMPLATE: &str = r##"// Tutorio study notes template.
+#import "@preview/cmarker:0.1.10"
+#import "@preview/mitex:0.2.7": mitex
+
+#let data = json("notes.json")
+#let ink = rgb("#1f2937")
+#let accent = rgb("#2563eb")
+#let soft = rgb("#eff6ff")
+#let warm = rgb("#fff7ed")
+#let warm-edge = rgb("#d97706")
+#let muted = rgb("#6b7280")
+
+#let md(content, use-math: true) = cmarker.render(
+  content,
+  math: if use-math { mitex } else { none },
+  raw-typst: false,
+  set-document-title: false,
+  h1-level: 2,
+  html: (:),
+)
+
+#set document(title: data.course + " · Study notes", author: "Tutorio")
+#set page(
+  paper: "a4",
+  margin: (x: 2.2cm, top: 2.4cm, bottom: 2.2cm),
+  header: context {
+    if counter(page).get().first() > 1 [
+      #set text(8.5pt, fill: muted)
+      #data.course #h(1fr) Study notes
+      #v(-0.6em)
+      #line(length: 100%, stroke: 0.4pt + rgb("#e5e7eb"))
+    ]
+  },
+  footer: context [
+    #set text(8.5pt, fill: muted)
+    Tutorio #h(1fr) #counter(page).display("1 / 1", both: true)
+  ],
+)
+#set text(font: ("Libertinus Serif", "New Computer Modern"), size: 11.5pt, fill: ink, lang: "en")
+#set par(justify: true, leading: 0.72em, spacing: 1.1em)
+#show math.equation: set text(font: "New Computer Modern Math")
+#show math.equation.where(block: true): set block(spacing: 1.1em)
+#show heading: set text(font: "Libertinus Serif", fill: ink)
+#show heading: set block(above: 1.45em, below: 0.75em)
+#show heading.where(level: 1, outlined: true): it => {
+  pagebreak(weak: true)
+  set text(22pt)
+  block(below: 0.9em, it)
+}
+#show heading.where(level: 2): set text(15pt)
+#show heading.where(level: 3): set text(13pt)
+#show heading.where(level: 4): set text(11.5pt, style: "italic")
+#show quote.where(block: true): it => block(
+  width: 100%,
+  inset: (left: 12pt, y: 6pt),
+  stroke: (left: 2pt + rgb("#9ca3af")),
+  text(fill: rgb("#374151"), style: "italic", it.body),
+)
+#show raw: set text(font: "DejaVu Sans Mono", size: 9.5pt)
+#show raw.where(block: true): it => block(
+  fill: rgb("#f3f4f6"),
+  inset: 10pt,
+  radius: 4pt,
+  width: 100%,
+  it,
+)
+#set table(stroke: 0.5pt + rgb("#d1d5db"), inset: 7pt)
+#show table.cell.where(y: 0): set text(weight: "bold")
+#set list(indent: 0.6em)
+#set enum(indent: 0.6em)
+
+#let panel(title, body, fill: soft, edge: accent) = block(
+  width: 100%,
+  fill: fill,
+  inset: (x: 12pt, y: 10pt),
+  radius: 5pt,
+  stroke: (left: 3pt + edge),
+  breakable: true,
+  spacing: 1.2em,
+)[
+  #text(size: 9.5pt, weight: "bold", fill: edge, tracking: 0.06em, upper(title))
+  #v(0.25em)
+  #body
+]
+
+#v(2.6cm)
+#text(10pt, fill: accent, tracking: 0.12em, weight: "bold", upper("Tutorio study notes"))
+#v(0.3em)
+#text(size: 28pt, weight: "bold", data.course)
+#v(0.25em)
+#text(10pt, fill: muted, data.generated)
+#v(0.6em)
+#line(length: 100%, stroke: 0.6pt + rgb("#d1d5db"))
+#if data.concepts.len() > 1 {
+  v(1em)
+  outline(title: text(13pt)[Contents], depth: 1, indent: auto)
+}
+
+#for concept in data.concepts [
+  = #concept.title
+  #panel("In short", md(concept.summary, use-math: concept.summary_math))
+  #if concept.body != "" {
+    md(concept.body, use-math: concept.body_math)
+  }
+  #if concept.formulas.len() > 0 {
+    panel("Key formulas", {
+      for f in concept.formulas {
+        block(width: 100%, breakable: false, spacing: 0.95em)[
+          #if f.valid_math {
+            align(center, mitex(f.latex, block: true))
+          } else {
+            align(center, raw(f.latex))
+          }
+          #if f.meaning != "" {
+            align(center, text(10pt, fill: muted, md(f.meaning, use-math: f.meaning_math)))
+          }
+        ]
+      }
+    })
+  }
+  #if concept.example != "" {
+    panel("Worked example", md(concept.example, use-math: concept.example_math), fill: warm, edge: warm-edge)
+  }
+]
+"##;
+
+fn embedded_package_file(pkg: &str, vpath: &str) -> Option<&'static [u8]> {
+    match (pkg, vpath) {
+        ("@preview/cmarker:0.1.10", "/typst.toml") => Some(include_bytes!(
+            "../typst-packages/cmarker-0.1.10/typst.toml"
+        )),
+        ("@preview/cmarker:0.1.10", "/lib.typ") => {
+            Some(include_bytes!("../typst-packages/cmarker-0.1.10/lib.typ"))
+        }
+        ("@preview/cmarker:0.1.10", "/plugin.wasm") => Some(include_bytes!(
+            "../typst-packages/cmarker-0.1.10/plugin.wasm"
+        )),
+        ("@preview/mitex:0.2.7", "/typst.toml") => {
+            Some(include_bytes!("../typst-packages/mitex-0.2.7/typst.toml"))
+        }
+        ("@preview/mitex:0.2.7", "/lib.typ") => {
+            Some(include_bytes!("../typst-packages/mitex-0.2.7/lib.typ"))
+        }
+        ("@preview/mitex:0.2.7", "/mitex.typ") => {
+            Some(include_bytes!("../typst-packages/mitex-0.2.7/mitex.typ"))
+        }
+        ("@preview/mitex:0.2.7", "/mitex.wasm") => {
+            Some(include_bytes!("../typst-packages/mitex-0.2.7/mitex.wasm"))
+        }
+        ("@preview/mitex:0.2.7", "/specs/mod.typ") => Some(include_bytes!(
+            "../typst-packages/mitex-0.2.7/specs/mod.typ"
+        )),
+        ("@preview/mitex:0.2.7", "/specs/prelude.typ") => Some(include_bytes!(
+            "../typst-packages/mitex-0.2.7/specs/prelude.typ"
+        )),
+        ("@preview/mitex:0.2.7", "/specs/latex/standard.typ") => Some(include_bytes!(
+            "../typst-packages/mitex-0.2.7/specs/latex/standard.typ"
+        )),
+        _ => None,
+    }
+}
+
+struct MemoryWorld {
+    main_id: FileId,
+    main_source: Source,
+    notes_json: Bytes,
+}
+
+impl MemoryWorld {
+    fn new(main_text: String, notes_json: Vec<u8>) -> Self {
+        let main_id = RootedPath::new(
+            VirtualRoot::Project,
+            VirtualPath::new("/main.typ").expect("valid virtual path"),
+        )
+        .intern();
+        let main_source = Source::new(main_id, main_text);
+        Self {
+            main_id,
+            main_source,
+            notes_json: Bytes::new(notes_json),
+        }
+    }
+
+    fn resolve_bytes(&self, id: FileId) -> FileResult<Bytes> {
+        let vpath = id.vpath().get_with_slash();
+        match id.root() {
+            VirtualRoot::Project => match vpath {
+                "/main.typ" => Ok(Bytes::from_string(self.main_source.text().to_owned())),
+                "/notes.json" => Ok(self.notes_json.clone()),
+                _ => Err(FileError::NotFound(PathBuf::from(vpath))),
+            },
+            VirtualRoot::Package(spec) => embedded_package_file(&spec.to_string(), vpath)
+                .map(Bytes::new)
+                .ok_or_else(|| FileError::NotFound(PathBuf::from(vpath))),
+        }
+    }
+}
+
+impl World for MemoryWorld {
+    fn library(&self) -> &LazyHash<Library> {
+        &LIBRARY
+    }
+
+    fn book(&self) -> &LazyHash<FontBook> {
+        &FONTS.book
+    }
+
+    fn main(&self) -> FileId {
+        self.main_id
+    }
+
+    fn source(&self, id: FileId) -> FileResult<Source> {
+        if id == self.main_id {
+            return Ok(self.main_source.clone());
+        }
+        let bytes = self.resolve_bytes(id)?;
+        let text = std::str::from_utf8(bytes.as_slice()).map_err(|_| FileError::InvalidUtf8)?;
+        Ok(Source::new(id, text.to_owned()))
+    }
+
+    fn file(&self, id: FileId) -> FileResult<Bytes> {
+        self.resolve_bytes(id)
+    }
+
+    fn font(&self, index: usize) -> Option<Font> {
+        FONTS.fonts.get(index).cloned()
+    }
+
+    fn today(&self, _offset: Option<TypstDuration>) -> Option<Datetime> {
+        let now = OffsetDateTime::now_utc();
+        Datetime::from_ymd(now.year(), now.month() as u8, now.day())
+    }
+}
+
+fn strip_outer_math_delimiters(latex: &str) -> &str {
+    let s = latex.trim();
+    if let Some(inner) = s.strip_prefix("$$").and_then(|r| r.strip_suffix("$$")) {
+        return inner.trim();
+    }
+    if let Some(inner) = s.strip_prefix("\\[").and_then(|r| r.strip_suffix("\\]")) {
+        return inner.trim();
+    }
+    if let Some(inner) = s.strip_prefix('$').and_then(|r| r.strip_suffix('$'))
+        && !inner.contains('$')
+    {
+        return inner.trim();
+    }
+    s
+}
+
+/// Renders a LaTeX math expression into a crisp inline SVG picture using Typst + MiTeX.
+/// Returns `None` if the expression uses unsupported macros so callers can fall back gracefully.
+pub fn render_formula_svg(latex: &str) -> Option<String> {
+    let cleaned = strip_outer_math_delimiters(latex);
+    if cleaned.is_empty() || cleaned.len() > 800 {
+        return None;
+    }
+    let payload = serde_json::to_vec(&json!({ "latex": cleaned })).ok()?;
+    let snippet = r##"
+#import "@preview/mitex:0.2.7": mitex
+#let data = json("notes.json")
+#set page(width: auto, height: auto, margin: (x: 6pt, y: 5pt), fill: none)
+#set text(font: ("Libertinus Serif", "New Computer Modern"), size: 13pt, fill: rgb("#111827"))
+#show math.equation: set text(font: "New Computer Modern Math")
+#mitex(data.latex, block: true)
+"##
+    .to_owned();
+    let world = MemoryWorld::new(snippet, payload);
+    let document: PagedDocument = typst::compile(&world).output.ok()?;
+    let page = document.pages().first()?;
+    Some(typst_svg::svg(page, &SvgOptions::default()))
+}
+
+fn can_render_markdown_with_math(markdown: &str) -> bool {
+    if !markdown.contains('$') {
+        return true;
+    }
+    let Ok(payload) = serde_json::to_vec(&json!({ "md": markdown })) else {
+        return false;
+    };
+    let snippet = r##"
+#import "@preview/cmarker:0.1.10"
+#import "@preview/mitex:0.2.7": mitex
+#let data = json("notes.json")
+#set page(width: 420pt, height: auto, margin: 8pt)
+#set text(font: ("Libertinus Serif", "New Computer Modern"), size: 11pt)
+#show math.equation: set text(font: "New Computer Modern Math")
+#cmarker.render(data.md, math: mitex, raw-typst: false, set-document-title: false, html: (:))
+"##
+    .to_owned();
+    let world = MemoryWorld::new(snippet, payload);
+    typst::compile::<PagedDocument>(&world).output.is_ok()
+}
+
+pub fn render_notes_pdf(course_title: &str, sections: &[NoteSection]) -> Result<Vec<u8>, String> {
+    if sections.is_empty() {
+        return Err("Add or generate concept notes before exporting a PDF.".into());
+    }
+    let generated = OffsetDateTime::now_utc()
+        .format(format_description!(
+            "Generated [day padding:none] [month repr:long] [year]"
+        ))
+        .unwrap_or_else(|_| "Study notes".into());
+
+    let prepared: Vec<_> = sections
+        .iter()
+        .map(|section| {
+            let formulas: Vec<_> = section
+                .formulas
+                .iter()
+                .map(|f| {
+                    let clean = strip_outer_math_delimiters(&f.latex).to_owned();
+                    let valid_math = render_formula_svg(&clean).is_some();
+                    let meaning_math = can_render_markdown_with_math(&f.meaning);
+                    json!({
+                        "latex": clean,
+                        "valid_math": valid_math,
+                        "meaning": f.meaning,
+                        "meaning_math": meaning_math,
+                    })
+                })
+                .collect();
+            json!({
+                "title": section.title,
+                "summary": section.summary,
+                "summary_math": can_render_markdown_with_math(&section.summary),
+                "body": section.body,
+                "body_math": can_render_markdown_with_math(&section.body),
+                "formulas": formulas,
+                "example": section.example,
+                "example_math": can_render_markdown_with_math(&section.example),
+            })
+        })
+        .collect();
+
+    let data = serde_json::to_vec(&json!({
+        "course": if course_title.trim().is_empty() { "Tutorio Course" } else { course_title.trim() },
+        "generated": generated,
+        "concepts": prepared,
+    }))
+    .map_err(|_| "Could not serialize study notes for PDF layout.".to_owned())?;
+
+    let world = MemoryWorld::new(NOTES_TEMPLATE.to_owned(), data);
+    let document: PagedDocument = typst::compile(&world)
+        .output
+        .map_err(|_| "Tutorio could not typeset the study notes into a PDF.".to_owned())?;
+    typst_pdf::pdf(&document, &PdfOptions::default())
+        .map_err(|_| "Tutorio could not write the PDF document.".to_owned())
+}
+
+pub fn safe_filename_stem(title: &str) -> String {
+    let cleaned: String = title
+        .chars()
+        .map(|ch| {
+            if ch.is_alphanumeric() || matches!(ch, ' ' | '-' | '_') {
+                ch
+            } else {
+                ' '
+            }
+        })
+        .collect();
+    let squashed = cleaned.split_whitespace().collect::<Vec<_>>().join(" ");
+    let trimmed = squashed.trim();
+    if trimmed.is_empty() {
+        "Tutorio Study Notes".into()
+    } else {
+        trimmed.chars().take(60).collect()
+    }
+}
+
+pub fn save_to_downloads(course_title: &str, pdf_bytes: &[u8]) -> Result<PathBuf, String> {
+    let downloads = dirs::download_dir()
+        .or_else(dirs::document_dir)
+        .ok_or_else(|| "Could not locate your Downloads folder.".to_owned())?;
+    std::fs::create_dir_all(&downloads)
+        .map_err(|_| "Could not access your Downloads folder.".to_owned())?;
+    let stem = safe_filename_stem(course_title);
+    let mut candidate = downloads.join(format!("{stem} - Study Notes.pdf"));
+    let mut counter = 2u32;
+    while candidate.exists() && counter <= 200 {
+        candidate = downloads.join(format!("{stem} - Study Notes ({counter}).pdf"));
+        counter += 1;
+    }
+    std::fs::write(&candidate, pdf_bytes)
+        .map_err(|_| "Tutorio could not save the PDF to your Downloads folder.".to_owned())?;
+    Ok(candidate)
+}
+
+pub fn open_in_viewer(path: &Path) -> Result<(), String> {
+    #[cfg(target_os = "macos")]
+    let mut command = {
+        let mut cmd = std::process::Command::new("/usr/bin/open");
+        cmd.arg(path);
+        cmd
+    };
+    #[cfg(target_os = "windows")]
+    let mut command = {
+        use std::os::windows::process::CommandExt;
+        let mut cmd = std::process::Command::new("explorer.exe");
+        cmd.arg(path).creation_flags(0x08000000);
+        cmd
+    };
+    #[cfg(all(unix, not(target_os = "macos")))]
+    let mut command = {
+        let mut cmd = std::process::Command::new("xdg-open");
+        cmd.arg(path);
+        cmd
+    };
+
+    command
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map(|_| ())
+        .map_err(|_| "Tutorio saved the PDF, but could not open your default PDF viewer.".into())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn renders_formula_svg_and_publication_pdf_offline() {
+        let svg = render_formula_svg(r"\bar{x} = \frac{1}{n}\sum_{i=1}^{n} x_i")
+            .expect("formula SVG should render");
+        assert!(svg.contains("<svg"));
+
+        let sections = vec![
+            NoteSection {
+                title: "Confidence intervals".into(),
+                summary: "An interval estimate $\\bar{x} \\pm t^* \\frac{s}{\\sqrt{n}}$ quantifies sampling uncertainty.".into(),
+                body: "## Core idea\n\nLarger samples shrink the standard error $\\mathrm{SE} = s / \\sqrt{n}$.\n\n| Confidence | Multiplier $z^*$ |\n|---|---|\n| 90% | 1.645 |\n| 95% | 1.960 |".into(),
+                formulas: vec![
+                    Formula {
+                        latex: r"\bar{x} \pm z^* \frac{\sigma}{\sqrt{n}}".into(),
+                        meaning: "Confidence interval for a population mean".into(),
+                    },
+                    Formula {
+                        latex: r"\notarealmacro{{{".into(),
+                        meaning: "Graceful fallback when LaTeX is malformed".into(),
+                    },
+                ],
+                example: "For $\\bar{x} = 7.1$, $s = 1.5$, $n = 100$: $7.1 \\pm 1.96 \\times 0.15 = [6.81, 7.39]$.".into(),
+            },
+        ];
+
+        let pdf = render_notes_pdf("Introductory Statistics", &sections)
+            .expect("study notes PDF should compile");
+        assert!(pdf.starts_with(b"%PDF-"));
+        assert!(pdf.len() > 5_000);
+    }
+}

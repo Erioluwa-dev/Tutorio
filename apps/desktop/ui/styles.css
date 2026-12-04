@@ -496,6 +496,23 @@ kbd { padding: 1px 4px; border: 1px solid #dce0d4; border-radius: 4px; backgroun
 .council-entry > .button { justify-self: start; }
 .council-entry .learning-actions { margin-top: 3px; }
 .external-command { overflow-wrap: anywhere; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--sidebar); white-space: pre-wrap; }
+.note-body { display: grid; gap: 9px; }
+.formula-section { display: grid; gap: 9px; margin-top: 2px; }
+.formula-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 10px; }
+.formula-card {
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  gap: 8px;
+  margin: 0;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--paper);
+}
+.formula-svg { display: block; max-width: 100%; height: auto; }
+.formula-code { font-family: Consolas, 'Courier New', monospace; font-size: 13px; overflow-wrap: anywhere; }
+.formula-caption { color: var(--muted); font-size: 13px; text-align: center; line-height: 1.4; }
 
 dialog {
   width: min(475px, calc(100% - 36px));

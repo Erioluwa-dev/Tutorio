@@ -1,0 +1,830 @@
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::sync::{LazyLock, Mutex};
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+
+pub const AGENTS: [(&str, &str); 6] = [
+    ("claude", "Claude Code"),
+    ("codex", "Codex"),
+    ("opencode", "OpenCode"),
+    ("antigravity", "Antigravity"),
+    ("gemini", "Gemini"),
+    ("local", "Built-in verifier"),
+];
+
+pub const LEAD_CAPABLE: [&str; 4] = ["claude", "codex", "antigravity", "opencode"];
+
+#[derive(Clone, Debug)]
+struct Probe {
+    primary: Option<(PathBuf, Option<(u32, u32, u32)>, String)>,
+    fallback: Option<(PathBuf, Option<(u32, u32, u32)>, String)>,
+}
+
+static PROBE_CACHE: LazyLock<Mutex<Option<HashMap<&'static str, Probe>>>> =
+    LazyLock::new(|| Mutex::new(None));
+
+pub fn invalidate_cache() {
+    if let Ok(mut guard) = PROBE_CACHE.lock() {
+        *guard = None;
+    }
+}
+
+fn probes() -> HashMap<&'static str, Probe> {
+    if let Ok(guard) = PROBE_CACHE.lock()
+        && let Some(cached) = guard.as_ref()
+    {
+        return cached.clone();
+    }
+    let mut map = HashMap::new();
+    for id in ["claude", "codex", "opencode", "antigravity", "gemini"] {
+        map.insert(id, probe_agent(id));
+    }
+    if let Ok(mut guard) = PROBE_CACHE.lock() {
+        *guard = Some(map.clone());
+    }
+    map
+}
+
+fn probe_agent(agent: &str) -> Probe {
+    match agent {
+        "claude" => {
+            let primary_bin = valid_executable(contracts::exe::find_program("claude"));
+            let legacy_bin = valid_executable(contracts::exe::find_program("claude-legacy"))
+                .filter(|legacy| primary_bin.as_ref() != Some(legacy));
+            let primary = primary_bin.and_then(|bin| probe_version(&bin));
+            let fallback = legacy_bin.and_then(|bin| probe_version(&bin));
+            match (primary, fallback) {
+                (Some(p), fb) => Probe {
+                    primary: Some(p),
+                    fallback: fb,
+                },
+                (None, Some(fb)) => Probe {
+                    primary: Some(fb),
+                    fallback: None,
+                },
+                (None, None) => Probe {
+                    primary: None,
+                    fallback: None,
+                },
+            }
+        }
+        "antigravity" => Probe {
+            primary: valid_executable(contracts::exe::find_program("agy"))
+                .and_then(|bin| probe_version(&bin)),
+            fallback: None,
+        },
+        "codex" | "opencode" | "gemini" => Probe {
+            primary: valid_executable(contracts::exe::find_program(agent))
+                .and_then(|bin| probe_version(&bin)),
+            fallback: None,
+        },
+        _ => Probe {
+            primary: None,
+            fallback: None,
+        },
+    }
+}
+
+fn valid_executable(path: Option<PathBuf>) -> Option<PathBuf> {
+    path.filter(|p| p.is_absolute())
+}
+
+fn probe_version(binary: &Path) -> Option<(PathBuf, Option<(u32, u32, u32)>, String)> {
+    let mut command = std::process::Command::new(binary);
+    command
+        .arg("--version")
+        .env("PATH", contracts::exe::effective_path())
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000);
+    }
+    let output = command.output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    let line = stdout
+        .lines()
+        .chain(stderr.lines())
+        .map(str::trim)
+        .find(|line| !line.is_empty())
+        .unwrap_or("installed")
+        .to_owned();
+    let semver = parse_semver(&line);
+    Some((binary.to_path_buf(), semver, line))
+}
+
+pub fn parse_semver(text: &str) -> Option<(u32, u32, u32)> {
+    for token in text.split(|c: char| !(c.is_ascii_digit() || c == '.')) {
+        let mut parts = token.trim_matches('.').split('.');
+        if let (Some(a), Some(b), Some(c)) = (parts.next(), parts.next(), parts.next())
+            && parts.next().is_none()
+            && let (Ok(maj), Ok(min), Ok(pat)) = (a.parse(), b.parse(), c.parse())
+        {
+            return Some((maj, min, pat));
+        }
+    }
+    None
+}
+
+pub fn is_lead_capable(agent: &str) -> bool {
+    LEAD_CAPABLE.contains(&agent)
+}
+
+pub fn enabled(agent: &str) -> bool {
+    if agent == "local" {
+        return true;
+    }
+    if !is_lead_capable(agent) {
+        return false;
+    }
+    probes()
+        .get(agent)
+        .is_some_and(|probe| probe.primary.is_some())
+}
+
+pub fn default_roles() -> (String, Option<String>) {
+    let map = probes();
+    let lead = LEAD_CAPABLE
+        .iter()
+        .copied()
+        .find(|id| map.get(id).is_some_and(|p| p.primary.is_some()))
+        .unwrap_or("claude")
+        .to_owned();
+    let checker = LEAD_CAPABLE
+        .iter()
+        .copied()
+        .find(|id| *id != lead && map.get(id).is_some_and(|p| p.primary.is_some()))
+        .map(str::to_owned)
+        .or_else(|| Some("local".into()));
+    (lead, checker)
+}
+
+pub fn view_entries() -> Vec<Value> {
+    let map = probes();
+    AGENTS
+        .map(|(id, label)| {
+            if id == "local" {
+                return json!({
+                    "id": id,
+                    "label": label,
+                    "installed": true,
+                    "mode": "automatic",
+                    "detail": "Checks the built-in pilot answer key offline. Cannot author or blind-check custom plans."
+                });
+            }
+            let probe = map.get(id);
+            let installed = probe.is_some_and(|p| p.primary.is_some())
+                || contracts::exe::find_program(if id == "antigravity" { "agy" } else { id }).is_some();
+            let (mode, detail) = if is_lead_capable(id)
+                && let Some(p) = probe.and_then(|p| p.primary.as_ref())
+            {
+                let version_note = &p.2;
+                let fallback_note = probe
+                    .and_then(|pr| pr.fallback.as_ref())
+                    .map(|fb| format!(" Fallback ready ({}).", fb.2))
+                    .unwrap_or_default();
+                (
+                    "automatic",
+                    format!(
+                        "Auto mode ready ({version_note}). Shell, file, and web tools are disabled; limited to Tutorio tools.{fallback_note}"
+                    ),
+                )
+            } else if installed {
+                (
+                    "restricted",
+                    "Available for external ACP handoffs only.".into(),
+                )
+            } else {
+                (
+                    "unavailable",
+                    "CLI not found on PATH. External ACP-compatible clients can still connect.".into(),
+                )
+            };
+            json!({
+                "id": id,
+                "label": label,
+                "installed": installed,
+                "mode": mode,
+                "detail": detail,
+            })
+        })
+        .to_vec()
+}
+
+pub async fn run(
+    agent: &str,
+    prompt: &str,
+    authoring: bool,
+) -> Result<(String, Vec<Value>), String> {
+    let map = probes();
+    let probe = map
+        .get(agent)
+        .filter(|_| is_lead_capable(agent))
+        .ok_or_else(|| "This tutor is not available for unattended study requests.".to_owned())?;
+    let primary = probe
+        .primary
+        .as_ref()
+        .ok_or_else(|| format!("{} is not installed or could not start.", label_of(agent)))?;
+
+    match agent {
+        "claude" => {
+            match run_claude(&primary.0, primary.1, prompt, authoring).await {
+                Ok(output) => Ok(output),
+                Err(primary_err) => {
+                    if let Some(fallback) = probe.fallback.as_ref() {
+                        run_claude(&fallback.0, fallback.1, prompt, authoring)
+                            .await
+                            .map_err(|fallback_err| {
+                                format!(
+                                    "{primary_err} Fallback Claude CLI also failed: {fallback_err}"
+                                )
+                            })
+                    } else if primary.1.is_none_or(|v| v >= (2, 1, 259)) {
+                        // Retry once without `--permission-prompts` in case the installed binary is an older shim.
+                        run_claude(&primary.0, Some((2, 1, 112)), prompt, authoring)
+                            .await
+                            .map_err(|_| primary_err)
+                    } else {
+                        Err(primary_err)
+                    }
+                }
+            }
+        }
+        "codex" => run_codex(&primary.0, prompt, authoring).await,
+        "antigravity" => run_agy(&primary.0, prompt, authoring).await,
+        "opencode" => run_opencode(&primary.0, prompt, authoring).await,
+        _ => Err("This tutor is not available for unattended study requests.".into()),
+    }
+}
+
+fn label_of(agent: &str) -> &'static str {
+    AGENTS
+        .iter()
+        .find(|(id, _)| *id == agent)
+        .map(|(_, label)| *label)
+        .unwrap_or("The selected tutor")
+}
+
+async fn run_claude(
+    executable: &Path,
+    version: Option<(u32, u32, u32)>,
+    prompt: &str,
+    authoring: bool,
+) -> Result<(String, Vec<Value>), String> {
+    let directory = tempfile::tempdir().map_err(io_err)?;
+    let receipts = directory.path().join("tutorio-authoring-receipts.jsonl");
+    let mut arguments = claude::build_solver_args(None);
+    if version.is_some_and(|v| v < (2, 1, 259))
+        && let Some(idx) = arguments.iter().position(|arg| arg == "--permission-prompts")
+    {
+        arguments.drain(idx..=(idx + 1).min(arguments.len() - 1));
+    }
+    if authoring {
+        std::fs::File::create(&receipts).map_err(io_err)?;
+        let current = std::env::current_exe().map_err(io_err)?;
+        let index = arguments
+            .iter()
+            .position(|argument| argument == "--mcp-config")
+            .ok_or("The authoring tool configuration is unavailable.")?;
+        let current_str = current.to_string_lossy();
+        let receipts_str = receipts.to_string_lossy();
+        arguments[index + 1] = json!({
+            "mcpServers": {
+                "tutorio": {
+                    "type": "stdio",
+                    "command": current_str,
+                    "args": ["--authoring-tools", receipts_str],
+                    "env": { "TUTORIO_AUTHORING_RECEIPTS": receipts_str }
+                }
+            }
+        })
+        .to_string();
+        arguments.extend(["--allowedTools".into(), "mcp__tutorio__*".into()]);
+    }
+    arguments.extend([
+        "--disallowedTools".into(),
+        "Bash,Read,Write,Edit,MultiEdit,Glob,Grep,WebFetch,WebSearch,Task,Agent".into(),
+    ]);
+
+    let extra_env: Vec<(&str, std::ffi::OsString)> = if authoring {
+        vec![("TUTORIO_AUTHORING_RECEIPTS", receipts.as_os_str().to_owned())]
+    } else {
+        Vec::new()
+    };
+
+    let raw = spawn_and_collect(
+        executable,
+        &arguments,
+        directory.path(),
+        Some(prompt),
+        &extra_env,
+        authoring,
+        "Claude Code",
+    )
+    .await?;
+
+    let reply = claude::parse_solver_output(&raw)
+        .map_err(|_| "Claude Code did not return a usable answer.".to_owned())?;
+    let artifacts = if authoring {
+        crate::authoring::receipts(&receipts)?
+    } else {
+        Vec::new()
+    };
+    Ok((reply, artifacts))
+}
+
+async fn run_codex(
+    executable: &Path,
+    prompt: &str,
+    authoring: bool,
+) -> Result<(String, Vec<Value>), String> {
+    let directory = tempfile::tempdir().map_err(io_err)?;
+    let receipts = directory.path().join("tutorio-authoring-receipts.jsonl");
+    let last_message = directory.path().join("tutorio-codex-last.txt");
+
+    let mut arguments: Vec<String> = vec![
+        "exec".into(),
+        "--ephemeral".into(),
+        "--skip-git-repo-check".into(),
+        "--ignore-user-config".into(),
+        "--ignore-rules".into(),
+        "-s".into(),
+        "read-only".into(),
+        "-c".into(),
+        "approval_policy=\"never\"".into(),
+        "-c".into(),
+        "web_search=\"disabled\"".into(),
+        "--disable".into(),
+        "shell_tool".into(),
+        "--disable".into(),
+        "browser_use".into(),
+        "--disable".into(),
+        "computer_use".into(),
+        "--disable".into(),
+        "image_generation".into(),
+        "--disable".into(),
+        "apps".into(),
+        "--disable".into(),
+        "in_app_browser".into(),
+        "-C".into(),
+        directory.path().to_string_lossy().into_owned(),
+        "-o".into(),
+        last_message.to_string_lossy().into_owned(),
+        "--color".into(),
+        "never".into(),
+    ];
+
+    if authoring {
+        std::fs::File::create(&receipts).map_err(io_err)?;
+        let current = std::env::current_exe().map_err(io_err)?;
+        let cmd_toml = serde_json::to_string(&current.to_string_lossy()).map_err(io_err)?;
+        let args_toml = serde_json::to_string(&vec![
+            "--authoring-tools".to_owned(),
+            receipts.to_string_lossy().into_owned(),
+        ])
+        .map_err(io_err)?;
+        arguments.extend([
+            "-c".into(),
+            format!("mcp_servers.tutorio.command={cmd_toml}"),
+            "-c".into(),
+            format!("mcp_servers.tutorio.args={args_toml}"),
+            "-c".into(),
+            "mcp_servers.tutorio.default_tools_approval_mode=\"approve\"".into(),
+        ]);
+    }
+    arguments.push("-".into());
+
+    let extra_env: Vec<(&str, std::ffi::OsString)> = if authoring {
+        vec![("TUTORIO_AUTHORING_RECEIPTS", receipts.as_os_str().to_owned())]
+    } else {
+        Vec::new()
+    };
+
+    let stdout = spawn_and_collect(
+        executable,
+        &arguments,
+        directory.path(),
+        Some(prompt),
+        &extra_env,
+        authoring,
+        "Codex",
+    )
+    .await?;
+
+    let reply = std::fs::read_to_string(&last_message)
+        .ok()
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .unwrap_or_else(|| stdout.trim().to_owned());
+    if reply.is_empty() {
+        return Err("Codex did not return a usable answer.".into());
+    }
+    let artifacts = if authoring {
+        crate::authoring::receipts(&receipts)?
+    } else {
+        Vec::new()
+    };
+    Ok((reply, artifacts))
+}
+
+async fn run_agy(
+    executable: &Path,
+    prompt: &str,
+    authoring: bool,
+) -> Result<(String, Vec<Value>), String> {
+    let directory = tempfile::tempdir().map_err(io_err)?;
+    let receipts = directory.path().join("tutorio-authoring-receipts.jsonl");
+
+    let allowed = if authoring {
+        std::fs::File::create(&receipts).map_err(io_err)?;
+        let current = std::env::current_exe().map_err(io_err)?;
+        let agents_dir = directory.path().join(".agents");
+        std::fs::create_dir_all(&agents_dir).map_err(io_err)?;
+        let current_str = current.to_string_lossy();
+        let receipts_str = receipts.to_string_lossy();
+        let mcp_cfg = json!({
+            "mcpServers": {
+                "tutorio_authoring": {
+                    "command": current_str,
+                    "args": ["--authoring-tools", receipts_str],
+                    "env": { "TUTORIO_AUTHORING_RECEIPTS": receipts_str }
+                }
+            }
+        });
+        std::fs::write(
+            agents_dir.join("mcp_config.json"),
+            serde_json::to_vec(&mcp_cfg).map_err(io_err)?,
+        )
+        .map_err(io_err)?;
+        json!(["mcp(tutorio_authoring/*)"])
+    } else {
+        json!([])
+    };
+
+    let settings = json!({
+        "toolPermission": "request-review",
+        "allowNonWorkspaceAccess": false,
+        "permissions": {
+            "allow": allowed,
+            "deny": [
+                "command(*)",
+                "unsandboxed(*)",
+                "read_file(*)",
+                "write_file(*)",
+                "read_url(*)",
+                "execute_url(*)",
+                "download_url(*)"
+            ]
+        }
+    });
+
+    let timeout_flag = if authoring { "160s" } else { "110s" };
+    let arguments: Vec<String> = vec![
+        "--mode".into(),
+        "auto".into(),
+        "--sandbox".into(),
+        "--output-format".into(),
+        "json".into(),
+        "--disable-slash-commands".into(),
+        "--settings".into(),
+        settings.to_string(),
+        "--print-timeout".into(),
+        timeout_flag.into(),
+        "-p".into(),
+        prompt.to_owned(),
+    ];
+
+    let extra_env: Vec<(&str, std::ffi::OsString)> = if authoring {
+        vec![("TUTORIO_AUTHORING_RECEIPTS", receipts.as_os_str().to_owned())]
+    } else {
+        Vec::new()
+    };
+
+    let raw = spawn_and_collect(
+        executable,
+        &arguments,
+        directory.path(),
+        None,
+        &extra_env,
+        authoring,
+        "Antigravity",
+    )
+    .await?;
+
+    let reply = parse_agy_output(&raw)?;
+    let artifacts = if authoring {
+        crate::authoring::receipts(&receipts)?
+    } else {
+        Vec::new()
+    };
+    Ok((reply, artifacts))
+}
+
+async fn run_opencode(
+    executable: &Path,
+    prompt: &str,
+    authoring: bool,
+) -> Result<(String, Vec<Value>), String> {
+    let directory = tempfile::tempdir().map_err(io_err)?;
+    let receipts = directory.path().join("tutorio-authoring-receipts.jsonl");
+    let config_file = directory.path().join("opencode.json");
+
+    let (mcp, permission) = if authoring {
+        std::fs::File::create(&receipts).map_err(io_err)?;
+        let current = std::env::current_exe().map_err(io_err)?;
+        let current_str = current.to_string_lossy();
+        let receipts_str = receipts.to_string_lossy();
+        (
+            json!({
+                "tutorio": {
+                    "type": "local",
+                    "command": [current_str, "--authoring-tools", receipts_str],
+                    "enabled": true
+                }
+            }),
+            json!({
+                "*": "deny",
+                "tutorio*": "allow"
+            }),
+        )
+    } else {
+        (json!({}), json!({ "*": "deny" }))
+    };
+
+    let config = json!({
+        "$schema": "https://opencode.ai/config.json",
+        "mcp": mcp,
+        "tools": {
+            "bash": false,
+            "edit": false,
+            "write": false,
+            "read": false,
+            "glob": false,
+            "grep": false,
+            "list": false,
+            "webfetch": false,
+            "websearch": false,
+            "patch": false,
+            "todowrite": false,
+            "todoread": false,
+            "task": false
+        },
+        "permission": permission
+    });
+    std::fs::write(&config_file, serde_json::to_vec(&config).map_err(io_err)?).map_err(io_err)?;
+
+    let arguments: Vec<String> = vec!["run".into(), "--format".into(), "json".into(), prompt.into()];
+    let mut extra_env: Vec<(&str, std::ffi::OsString)> =
+        vec![("OPENCODE_CONFIG", config_file.as_os_str().to_owned())];
+    if authoring {
+        extra_env.push(("TUTORIO_AUTHORING_RECEIPTS", receipts.as_os_str().to_owned()));
+    }
+
+    let raw = spawn_and_collect(
+        executable,
+        &arguments,
+        directory.path(),
+        None,
+        &extra_env,
+        authoring,
+        "OpenCode",
+    )
+    .await?;
+
+    let reply = parse_opencode_output(&raw)?;
+    let artifacts = if authoring {
+        crate::authoring::receipts(&receipts)?
+    } else {
+        Vec::new()
+    };
+    Ok((reply, artifacts))
+}
+
+async fn spawn_and_collect(
+    executable: &Path,
+    arguments: &[String],
+    workdir: &Path,
+    stdin_prompt: Option<&str>,
+    extra_env: &[(&str, std::ffi::OsString)],
+    authoring: bool,
+    display_name: &str,
+) -> Result<String, String> {
+    let mut command = tokio::process::Command::new(executable);
+    command
+        .args(arguments)
+        .current_dir(workdir)
+        .env_clear()
+        .env("PATH", contracts::exe::effective_path())
+        .stdin(if stdin_prompt.is_some() {
+            Stdio::piped()
+        } else {
+            Stdio::null()
+        })
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true);
+
+    for key in [
+        "PATHEXT",
+        "SystemRoot",
+        "SystemDrive",
+        "WINDIR",
+        "USERPROFILE",
+        "APPDATA",
+        "LOCALAPPDATA",
+        "ProgramFiles",
+        "ProgramFiles(x86)",
+        "ProgramData",
+        "COMSPEC",
+        "HOMEDRIVE",
+        "HOMEPATH",
+        "HOME",
+        "USER",
+        "LOGNAME",
+        "TEMP",
+        "TMP",
+        "TMPDIR",
+        "XDG_CONFIG_HOME",
+        "XDG_DATA_HOME",
+        "XDG_STATE_HOME",
+        "CODEX_HOME",
+        "ANTHROPIC_API_KEY",
+        "OPENAI_API_KEY",
+        "GEMINI_API_KEY",
+    ] {
+        if let Some(value) = std::env::var_os(key) {
+            command.env(key, value);
+        }
+    }
+    for (key, value) in extra_env {
+        command.env(key, value);
+    }
+    #[cfg(windows)]
+    command.creation_flags(0x08000000);
+
+    let mut child = command
+        .spawn()
+        .map_err(|_| format!("Tutorio could not start {display_name}."))?;
+    let maybe_input = child.stdin.take();
+    let stream = child
+        .stdout
+        .take()
+        .ok_or_else(|| format!("{display_name} output is unavailable."))?;
+
+    let limit_secs = if authoring { 210 } else { 130 };
+    let max_bytes: u64 = 262_144;
+    let result = tokio::time::timeout(Duration::from_secs(limit_secs), async {
+        if let (Some(mut input), Some(text)) = (maybe_input, stdin_prompt) {
+            input.write_all(text.as_bytes()).await?;
+            drop(input);
+        }
+        let mut raw = Vec::new();
+        stream.take(max_bytes + 1).read_to_end(&mut raw).await?;
+        if raw.len() as u64 > max_bytes {
+            return Err(std::io::Error::other("response too long"));
+        }
+        Ok::<_, std::io::Error>((child.wait().await?, raw))
+    })
+    .await
+    .map_err(|_| format!("{display_name} did not answer before the time limit."))?
+    .map_err(|_| format!("{display_name} could not complete the request."))?;
+
+    if !result.0.success() {
+        return Err(format!(
+            "{display_name} returned an error. Check that it is signed in and available."
+        ));
+    }
+    String::from_utf8(result.1).map_err(|_| format!("{display_name} returned an invalid response."))
+}
+
+pub fn parse_agy_output(raw: &str) -> Result<String, String> {
+    let trimmed = raw.trim();
+    let parsed: Value = serde_json::from_str(trimmed)
+        .or_else(|_| {
+            trimmed
+                .lines()
+                .rev()
+                .find_map(|line| serde_json::from_str::<Value>(line.trim()).ok())
+                .ok_or(())
+        })
+        .map_err(|_| "Antigravity returned output that was not valid JSON.".to_owned())?;
+    if parsed
+        .get("status")
+        .and_then(Value::as_str)
+        .is_some_and(|status| !status.eq_ignore_ascii_case("SUCCESS"))
+        || parsed.get("is_error").and_then(Value::as_bool) == Some(true)
+    {
+        return Err("Antigravity reported a failed turn.".into());
+    }
+    parsed
+        .get("response")
+        .or_else(|| parsed.get("result"))
+        .and_then(Value::as_str)
+        .map(|s| s.trim().to_owned())
+        .filter(|s| !s.is_empty())
+        .ok_or_else(|| "Antigravity did not return a usable answer.".into())
+}
+
+pub fn parse_opencode_output(raw: &str) -> Result<String, String> {
+    let mut collected = String::new();
+    for line in raw.lines() {
+        let line = line.trim();
+        if line.is_empty() {
+            continue;
+        }
+        if let Ok(event) = serde_json::from_str::<Value>(line) {
+            if event.get("type").and_then(Value::as_str) == Some("text")
+                && let Some(chunk) = event
+                    .pointer("/part/text")
+                    .or_else(|| event.get("text"))
+                    .and_then(Value::as_str)
+            {
+                collected.push_str(chunk);
+            } else if collected.is_empty()
+                && let Some(direct) = event
+                    .get("response")
+                    .or_else(|| event.get("result"))
+                    .and_then(Value::as_str)
+            {
+                collected.push_str(direct);
+            }
+        }
+    }
+    let trimmed = collected.trim().to_owned();
+    if trimmed.is_empty() {
+        Err("OpenCode did not return a usable answer.".into())
+    } else {
+        Ok(trimmed)
+    }
+}
+
+/// Strips optional Markdown code fences or surrounding commentary from a JSON response so
+/// solver/checker replies from any provider parse reliably.
+pub fn extract_json_payload(reply: &str) -> &str {
+    let trimmed = reply.trim();
+    if let Some(rest) = trimmed.strip_prefix("```") {
+        let after_lang = rest
+            .split_once('\n')
+            .map(|(_, body)| body)
+            .unwrap_or(rest);
+        if let Some(inner) = after_lang.strip_suffix("```") {
+            return inner.trim();
+        }
+    }
+    if (serde_json::from_str::<Value>(trimmed).is_err())
+        && let (Some(start), Some(end)) = (trimmed.find('['), trimmed.rfind(']'))
+        && start < end
+    {
+        let candidate = &trimmed[start..=end];
+        if serde_json::from_str::<Value>(candidate).is_ok() {
+            return candidate;
+        }
+    }
+    trimmed
+}
+
+fn io_err(_: impl std::fmt::Display) -> String {
+    "Tutorio could not prepare the isolated tutor workspace.".into()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parses_agent_versions_and_outputs() {
+        assert_eq!(parse_semver("2.1.336 (Claude Code)"), Some((2, 1, 336)));
+        assert_eq!(parse_semver("codex-cli 0.174.0"), Some((0, 174, 0)));
+        assert_eq!(parse_semver("1.5.24"), Some((1, 5, 24)));
+
+        let agy = r#"{"conversation_id":"abc","status":"SUCCESS","response":"[0, 1]\n"}"#;
+        assert_eq!(parse_agy_output(agy).unwrap(), "[0, 1]");
+
+        let oc = concat!(
+            r#"{"type":"step_start","part":{"type":"step-start"}}"#,
+            "\n",
+            r#"{"type":"text","part":{"type":"text","text":"[5, "}}"#,
+            "\n",
+            r#"{"type":"text","part":{"type":"text","text":"7]"}}"#,
+            "\n"
+        );
+        assert_eq!(parse_opencode_output(oc).unwrap(), "[5, 7]");
+    }
+
+    #[test]
+    fn extracts_json_arrays_from_markdown_fences() {
+        assert_eq!(extract_json_payload("```json\n[1, 2, 3]\n```"), "[1, 2, 3]");
+        assert_eq!(extract_json_payload("Answer:\n[0, 2]"), "[0, 2]");
+        assert_eq!(extract_json_payload("[5, 7]"), "[5, 7]");
+    }
+}

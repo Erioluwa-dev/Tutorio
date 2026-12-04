@@ -282,6 +282,70 @@ async function refreshTodayRecommendation() {
   renderTodayHero();
 }
 
+function renderNoteBody(text) {
+  const wrapper = node('div', undefined, 'note-body');
+  for (const rawBlock of String(text || '').split(/\n{2,}/)) {
+    const block = rawBlock.trim();
+    if (!block) continue;
+    if (block.startsWith('### ')) {
+      wrapper.append(node('h4', block.slice(4).trim()));
+    } else if (block.startsWith('## ')) {
+      wrapper.append(node('h4', block.slice(3).trim()));
+    } else if (block.startsWith('# ')) {
+      wrapper.append(node('h4', block.slice(2).trim()));
+    } else if (block.split('\n').every((line) => /^[-*]\s+/.test(line.trim()))) {
+      const list = node('ul', undefined, 'rubric-list');
+      for (const line of block.split('\n')) {
+        list.append(node('li', line.trim().replace(/^[-*]\s+/, '')));
+      }
+      wrapper.append(list);
+    } else {
+      wrapper.append(node('p', block, 'learning-copy'));
+    }
+  }
+  return wrapper;
+}
+
+function renderFormulaCards(formulas) {
+  const section = node('div', undefined, 'formula-section');
+  section.append(node('h4', 'Key formulas'));
+  const grid = node('div', undefined, 'formula-grid');
+  for (const item of formulas) {
+    const figure = node('figure', undefined, 'formula-card');
+    if (item.svg) {
+      const img = document.createElement('img');
+      img.className = 'formula-svg';
+      img.alt = item.meaning ? `${item.meaning}: ${item.latex}` : item.latex;
+      img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(item.svg)}`;
+      figure.append(img);
+    } else {
+      figure.append(node('code', item.latex, 'formula-code'));
+    }
+    if (item.meaning) {
+      figure.append(node('figcaption', item.meaning, 'formula-caption'));
+    }
+    grid.append(figure);
+  }
+  section.append(grid);
+  return section;
+}
+
+async function handleNotesPdf(mode, conceptId = null) {
+  if (!study.courseId || study.action) return;
+  const command = mode === 'open' ? 'open_notes_pdf' : 'save_notes_pdf';
+  const pending = mode === 'open' ? 'Typesetting PDF study notes…' : 'Saving PDF study notes…';
+  surfaceStatus('study', pending, { focus: false });
+  try {
+    const result = await invoke(command, { courseId: study.courseId, conceptId });
+    const message = mode === 'open'
+      ? 'Opened PDF study notes in your viewer.'
+      : `Saved PDF study notes to ${result?.path ?? 'Downloads'}.`;
+    surfaceStatus('study', message);
+  } catch (error) {
+    surfaceStatus('study', operationError(error, 'Couldn’t prepare the PDF study notes.'), { error: true, focus: true });
+  }
+}
+
 function renderNotes() {
   const view = study.view;
   const next = view.next;
@@ -297,6 +361,7 @@ function renderNotes() {
   }
   elements['study-notes'].hidden = false;
   elements['study-concept-count'].textContent = `${view.concepts.length} ${view.concepts.length === 1 ? 'concept' : 'concepts'}`;
+  elements['study-notes-pdf-actions'].hidden = view.concepts.length === 0;
   concepts.replaceChildren();
   if (!view.concepts.length) {
     concepts.append(emptyCard('No concept notes yet', 'Add a syllabus or load sample material in course setup.'));
@@ -308,20 +373,31 @@ function renderNotes() {
     const title = node('h3', concept.title);
     title.tabIndex = -1;
     card.append(title, node('p', concept.summary, 'learning-copy'));
+    if (concept.body) {
+      card.append(renderNoteBody(concept.body));
+    }
+    if (concept.formulas?.length) {
+      card.append(renderFormulaCards(concept.formulas));
+    }
     if (concept.example) {
-      card.append(node('h4', 'Example'), node('p', concept.example, 'learning-copy'));
+      card.append(node('h4', 'Worked example'), renderNoteBody(concept.example));
     }
     if (concept.source) card.append(node('p', `Source · ${concept.source}`, 'learning-meta'));
     const review = dateLabel(concept.reviewAt);
     const practice = `${concept.attemptCount} ${concept.attemptCount === 1 ? 'attempt' : 'attempts'}`;
     const detail = [labelFor(concept.mastery), practice, review && `Review ${review}`].filter(Boolean).join(' · ');
     const footer = node('div', undefined, 'learning-row');
-    footer.append(node('p', detail, 'learning-meta'), surfaceButton('Mark studied', () => {
-      void changeStudy([{ type: 'record_study', conceptId: concept.id }], {
-        pending: 'Recording study…',
-        success: 'Study recorded.',
-      });
-    }));
+    const buttons = node('div', undefined, 'learning-actions');
+    buttons.append(
+      surfaceButton('Concept PDF', () => void handleNotesPdf('open', concept.id)),
+      surfaceButton('Mark studied', () => {
+        void changeStudy([{ type: 'record_study', conceptId: concept.id }], {
+          pending: 'Recording study…',
+          success: 'Study recorded.',
+        });
+      }),
+    );
+    footer.append(node('p', detail, 'learning-meta'), buttons);
     card.append(footer);
     concepts.append(card);
   }
@@ -826,3 +902,5 @@ elements['study-syllabus-file'].addEventListener('change', async ({ target }) =>
     surfaceStatus('study', 'Couldn’t read the syllabus file.', { error: true });
   }
 });
+elements['open-course-pdf'].addEventListener('click', () => void handleNotesPdf('open'));
+elements['save-course-pdf'].addEventListener('click', () => void handleNotesPdf('save'));

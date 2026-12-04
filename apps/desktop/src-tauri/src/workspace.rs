@@ -168,6 +168,16 @@ impl Workspace {
             .map_err(storage_error)?;
         Ok(connection)
     }
+
+    pub fn notes_dir(&self) -> Result<PathBuf, String> {
+        let dir = self
+            .database
+            .parent()
+            .unwrap_or_else(|| Path::new("."))
+            .join("notes");
+        std::fs::create_dir_all(&dir).map_err(storage_error)?;
+        Ok(dir)
+    }
 }
 
 fn course_summary(

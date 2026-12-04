@@ -13,6 +13,7 @@ use time::{
     macros::format_description,
 };
 
+use crate::notes_pdf::{self, Formula, NoteSection};
 use crate::workspace::Workspace;
 
 type StudyResult<T> = Result<T, String>;
@@ -86,6 +87,10 @@ pub struct Concept {
     id: ConceptId,
     title: String,
     summary: String,
+    #[serde(default)]
+    body: String,
+    #[serde(default)]
+    formulas: Vec<Formula>,
     example: String,
     source: String,
     #[serde(default)]
@@ -190,6 +195,10 @@ pub struct GeneratedPlan {
 struct GeneratedConcept {
     title: String,
     summary: String,
+    #[serde(default)]
+    body: String,
+    #[serde(default)]
+    formulas: Vec<Formula>,
     example: String,
     questions: [GeneratedQuestion; 6],
     assignment: String,
@@ -242,8 +251,15 @@ impl GeneratedPlan {
             if assignment["format"] != "written" {
                 return Err("Generated assignments must use the written response format.".into());
             }
+            let body = note.get("body").and_then(Value::as_str).unwrap_or("");
+            let formulas = note
+                .get("formulas")
+                .filter(|v| v.is_array())
+                .cloned()
+                .unwrap_or_else(|| json!([]));
             concepts.push(serde_json::from_value(json!({
-                "title":title, "summary":note["summary"], "example":note["example"], "questions":questions,
+                "title":title, "summary":note["summary"], "body":body, "formulas":formulas,
+                "example":note["example"], "questions":questions,
                 "assignment":assignment["instructions"], "rubric":assignment["rubric"], "exam_minutes":exam["minutes"],
             })).map_err(|_| "A generated artifact is incomplete.")?);
         }
@@ -252,6 +268,9 @@ impl GeneratedPlan {
             || !plan.concepts.iter().all(|concept| {
                 bounded(&concept.title, 120)
                     && bounded(&concept.summary, 3000)
+                    && (concept.body.is_empty() || bounded(&concept.body, 8000))
+                    && concept.formulas.len() <= 8
+                    && concept.formulas.iter().all(|f| bounded(&f.latex, 600) && bounded(&f.meaning, 400))
                     && bounded(&concept.example, 3000)
                     && bounded(&concept.assignment, 2000)
                     && (1..=5).contains(&concept.rubric.len())
@@ -616,9 +635,17 @@ impl Study {
             "courseId": course, "title": title, "topic": self.topic, "examDate": self.exam_date,
             "targetPercent": self.target_percent, "syllabus": self.syllabus,
             "concepts": concepts.iter().map(|(concept, state, review_at, attempts)| json!({
-                "id": concept.id, "title": concept.title, "summary": concept.summary, "example": concept.example,
+                "id": concept.id, "title": concept.title, "summary": concept.summary,
+                "body": concept.body,
+                "formulas": concept.formulas.iter().map(|f| json!({
+                    "latex": f.latex,
+                    "meaning": f.meaning,
+                    "svg": notes_pdf::render_formula_svg(&f.latex),
+                })).collect::<Vec<_>>(),
+                "example": concept.example,
                 "source": concept.source, "mastery": state, "reviewAt": review_at.map(timestamp), "attemptCount": attempts,
             })).collect::<Vec<_>>(),
+            "notesPdfReady": !self.concepts.is_empty(),
             "activities": self.activities.iter().map(|activity| json!({
                 "id": activity.id, "kind": activity.kind, "title": activity.title, "instructions": activity.instructions,
                 "format": activity.format, "allowedHelp": activity.allowed_help, "durationMinutes": activity.duration_minutes,
@@ -1151,6 +1178,8 @@ pub fn install_plan(
                 id: ConceptId::new(),
                 title: item.title,
                 summary: item.summary,
+                body: item.body,
+                formulas: item.formulas,
                 example: item.example,
                 source: if syllabus.trim().is_empty() {
                     "Tutor-generated lesson".into()
@@ -1218,7 +1247,77 @@ fn with_study(
         .map_err(storage)?;
     }
     tx.commit().map_err(storage)?;
+    if updated && !study.concepts.is_empty()
+        && let Ok(notes_dir) = workspace.notes_dir()
+        && let Ok(pdf) = notes_pdf::render_notes_pdf(&course.title, &sections_for(&study, None))
+    {
+        let _ = std::fs::write(notes_dir.join(format!("{course_id}.pdf")), pdf);
+    }
     Ok(study.view(course_id, course.title, now))
+}
+
+fn sections_for(study: &Study, concept_id: Option<ConceptId>) -> Vec<NoteSection> {
+    study
+        .concepts
+        .iter()
+        .filter(|c| concept_id.is_none_or(|id| c.id == id))
+        .map(|c| NoteSection {
+            title: c.title.clone(),
+            summary: c.summary.clone(),
+            body: c.body.clone(),
+            formulas: c.formulas.clone(),
+            example: c.example.clone(),
+        })
+        .collect()
+}
+
+pub fn open_notes_pdf(
+    workspace: &Workspace,
+    course_id: CourseId,
+    concept_id: Option<ConceptId>,
+) -> StudyResult<Value> {
+    let course = workspace.course(course_id)?;
+    let connection = workspace.connection()?;
+    let study = read(&connection, course_id, course.title.clone())?;
+    let sections = sections_for(&study, concept_id);
+    let doc_title = if let Some(single) = sections.first().filter(|_| concept_id.is_some()) {
+        format!("{} · {}", course.title, single.title)
+    } else {
+        course.title.clone()
+    };
+    let pdf = notes_pdf::render_notes_pdf(&doc_title, &sections)?;
+    let notes_dir = workspace.notes_dir()?;
+    let filename = match concept_id {
+        Some(id) => format!(
+            "{} - {}.pdf",
+            notes_pdf::safe_filename_stem(&doc_title),
+            id
+        ),
+        None => format!("{} - Study Notes.pdf", notes_pdf::safe_filename_stem(&course.title)),
+    };
+    let path = notes_dir.join(filename);
+    std::fs::write(&path, &pdf).map_err(storage)?;
+    notes_pdf::open_in_viewer(&path)?;
+    Ok(json!({ "path": path }))
+}
+
+pub fn save_notes_pdf(
+    workspace: &Workspace,
+    course_id: CourseId,
+    concept_id: Option<ConceptId>,
+) -> StudyResult<Value> {
+    let course = workspace.course(course_id)?;
+    let connection = workspace.connection()?;
+    let study = read(&connection, course_id, course.title.clone())?;
+    let sections = sections_for(&study, concept_id);
+    let doc_title = if let Some(single) = sections.first().filter(|_| concept_id.is_some()) {
+        format!("{} - {}", course.title, single.title)
+    } else {
+        course.title.clone()
+    };
+    let pdf = notes_pdf::render_notes_pdf(&doc_title, &sections)?;
+    let saved = notes_pdf::save_to_downloads(&doc_title, &pdf)?;
+    Ok(json!({ "path": saved }))
 }
 
 fn read(connection: &Connection, course_id: CourseId, title: String) -> StudyResult<Study> {
