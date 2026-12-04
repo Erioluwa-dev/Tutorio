@@ -50,12 +50,12 @@ const NOTES_TEMPLATE: &str = r##"// Tutorio study notes template.
 #import "@preview/mitex:0.2.7": mitex
 
 #let data = json("notes.json")
-#let ink = rgb("#1f2937")
-#let accent = rgb("#2563eb")
-#let soft = rgb("#eff6ff")
-#let warm = rgb("#fff7ed")
-#let warm-edge = rgb("#d97706")
-#let muted = rgb("#6b7280")
+#let ink = rgb("#28382e")
+#let accent = rgb("#214735")
+#let soft = rgb("#edf3eb")
+#let warm = rgb("#f8f5eb")
+#let warm-edge = rgb("#536a42")
+#let muted = rgb("#5e6d60")
 
 #let md(content, use-math: true) = cmarker.render(
   content,
@@ -75,7 +75,7 @@ const NOTES_TEMPLATE: &str = r##"// Tutorio study notes template.
       #set text(8.5pt, fill: muted)
       #data.course #h(1fr) #data.kind
       #v(-0.6em)
-      #line(length: 100%, stroke: 0.4pt + rgb("#e5e7eb"))
+      #line(length: 100%, stroke: 0.4pt + rgb("#dedfd4"))
     ]
   },
   footer: context [
@@ -87,7 +87,7 @@ const NOTES_TEMPLATE: &str = r##"// Tutorio study notes template.
 #set par(justify: false, leading: 0.72em, spacing: 1.1em)
 #show math.equation: set text(font: "New Computer Modern Math")
 #show math.equation.where(block: true): set block(spacing: 1.1em)
-#show heading: set text(font: "Libertinus Serif", fill: ink)
+#show heading: set text(font: "Libertinus Serif", fill: accent)
 #show heading: set block(above: 1.45em, below: 0.75em)
 #show heading.where(level: 1, outlined: true): it => {
   if data.concepts.len() > 1 { pagebreak(weak: true) }
@@ -100,18 +100,18 @@ const NOTES_TEMPLATE: &str = r##"// Tutorio study notes template.
 #show quote.where(block: true): it => block(
   width: 100%,
   inset: (left: 12pt, y: 6pt),
-  stroke: (left: 2pt + rgb("#9ca3af")),
-  text(fill: rgb("#374151"), style: "italic", it.body),
+  stroke: (left: 2pt + rgb("#a9baa8")),
+  text(fill: rgb("#28382e"), style: "italic", it.body),
 )
 #show raw: set text(font: "DejaVu Sans Mono", size: 9.5pt)
 #show raw.where(block: true): it => block(
-  fill: rgb("#f3f4f6"),
+  fill: rgb("#f2f2e9"),
   inset: 10pt,
   radius: 4pt,
   width: 100%,
   it,
 )
-#set table(stroke: 0.5pt + rgb("#d1d5db"), inset: 7pt)
+#set table(stroke: 0.5pt + rgb("#dedfd4"), inset: 7pt)
 #show table.cell.where(y: 0): set text(weight: "bold")
 #set list(indent: 0.6em)
 #set enum(indent: 0.6em)
@@ -131,13 +131,15 @@ const NOTES_TEMPLATE: &str = r##"// Tutorio study notes template.
 ]
 
 #if data.concepts.len() > 1 { v(2.6cm) }
-#text(10pt, fill: accent, tracking: 0.12em, weight: "bold", upper("Tutorio " + data.kind))
+#box(fill: accent, radius: 5pt, inset: (x: 10pt, y: 5pt), text(15pt, fill: rgb("#fffefa"), weight: "bold", "Tutorio"))
+#h(0.65em)
+#text(9pt, fill: accent, tracking: 0.1em, weight: "bold", upper(data.kind))
 #v(0.3em)
-#text(size: 28pt, weight: "bold", data.course)
+#text(size: 26pt, fill: accent, weight: "bold", data.course)
 #v(0.25em)
 #text(10pt, fill: muted, data.generated)
 #v(0.6em)
-#line(length: 100%, stroke: 0.6pt + rgb("#d1d5db"))
+#line(length: 100%, stroke: 0.6pt + rgb("#dedfd4"))
 #if data.concepts.len() > 1 {
   v(1em)
   outline(title: text(13pt)[Contents], depth: 1, indent: auto)

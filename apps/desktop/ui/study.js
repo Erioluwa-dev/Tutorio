@@ -472,7 +472,7 @@ function renderNotes() {
     return;
   }
   for (const concept of view.concepts) {
-    const card = node('article', undefined, 'learning-card');
+    const card = node('article', undefined, 'learning-card study-note-card');
     card.dataset.conceptId = concept.id;
     const title = node('h3', concept.title);
     title.tabIndex = -1;
@@ -484,7 +484,9 @@ function renderNotes() {
       card.append(renderFormulaCards(concept.formulas));
     }
     if (concept.example) {
-      card.append(node('h4', 'Worked example'), renderNoteBody(concept.example));
+      const example = node('section', undefined, 'note-worked-example');
+      example.append(node('h4', 'Worked example'), renderNoteBody(concept.example));
+      card.append(example);
     }
     if (concept.source) card.append(node('p', `Source · ${concept.source}`, 'learning-meta'));
     const review = dateLabel(concept.reviewAt);

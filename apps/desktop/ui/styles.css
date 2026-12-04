@@ -508,6 +508,19 @@ kbd { padding: 1px 4px; border: 1px solid #dce0d4; border-radius: 4px; backgroun
 .council-entry > .button { justify-self: start; }
 .council-entry .learning-actions { margin-top: 3px; }
 .external-command { overflow-wrap: anywhere; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--sidebar); white-space: pre-wrap; }
+.study-note-card { border-top: 3px solid var(--forest); }
+.study-note-card h3 { color: var(--forest); }
+.study-note-card .note-body h4 { color: var(--forest); font-family: var(--serif); font-size: 1.12rem; }
+.note-worked-example {
+  display: grid;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--forest);
+  border-radius: 8px;
+  background: var(--paper);
+}
+.study-note-card .formula-card { background: #edf3eb; }
 .note-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; }
 .note-diagram, .note-calculation { margin: 0; padding: 12px 16px; background: #eef2e9; border-radius: 8px; overflow-x: auto; }
 .note-calculation { white-space: pre-wrap; }
