@@ -2,7 +2,7 @@ name: Desktop release
 
 on:
   push:
-    tags: ["desktop-v*"]
+    tags: ["desktop-v*", "dev-v*"]
   workflow_dispatch:
 
 jobs:
@@ -49,7 +49,7 @@ jobs:
 
   release:
     needs: build
-    if: startsWith(github.ref, 'refs/tags/desktop-v')
+    if: startsWith(github.ref, 'refs/tags/desktop-v') || startsWith(github.ref, 'refs/tags/dev-v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -63,18 +63,23 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
+          VER="${TAG#dev-v}"
+          VER="${VER#desktop-v}"
           cat > notes.md <<'EOF'
+          ### Tutorio Dev Mode — CLI Agent Edition
+          *(The everyday API-key edition of Tutorio uses a separate app identifier so both editions can coexist on the same computer.)*
+
           ### Installers
-          - **Windows (x64):** run the `-setup.exe` installer.
-          - **macOS 12 Monterey or newer (Intel x86_64):** open the `_x64.dmg` and drag **Tutorio Desktop** to `Applications`. Because the app is not notarized, remove the download quarantine once before first launch:
+          - **Windows (x64):** run the `Tutorio.Dev.Mode_*-setup.exe` installer.
+          - **macOS 12 Monterey or newer (Intel x86_64):** open the `_x64.dmg` and drag **Tutorio Dev Mode** to `Applications`. Because the app is not notarized, remove the download quarantine once before first launch:
 
           ```sh
-          xattr -dr com.apple.quarantine "/Applications/Tutorio Desktop.app"
+          xattr -dr com.apple.quarantine "/Applications/Tutorio Dev Mode.app"
           ```
 
-          ### Highlights in 0.4.0
-          - **Multi-agent Lead Orchestrator (Auto Mode):** choose **Claude Code** (with automatic `claude-legacy` fallback on macOS Monterey), **Codex**, **OpenCode**, or **Antigravity (`agy`)** as lead tutor — all strictly confined to Tutorio's MCP authoring tools with shell, file, and web tools disabled.
-          - **Independent Checker Enforcement:** requires a checker tutor distinct from the lead tutor for blind answer-key verification and written rubric grading.
-          - **Typeset PDF Study Notes & Formula Cards:** agents author structured Markdown notes with LaTeX equations (`$...$`, `$$...$$`, and key formula summaries), rendered offline into publication-quality A4 PDFs and inline vector SVG formula cards via embedded Typst + MiTeX.
+          ### Highlights in 0.5.0 (Dev Mode)
+          - **Multimodal Image Viewing Across All 4 Agents:** attach lecture slides, syllabus photos, or past-question screenshots in **Course Setup**, and attach photos of handwritten math/diagrams in **Written Assignments** — inspected by **Claude Code** (plus `claude-legacy` fallback), **Codex**, **OpenCode**, and **Antigravity (`agy`)** inside Tutorio's isolated sandbox.
+          - **Multi-Agent Auto Orchestrator & Distinct Checker:** pick Claude Code, Codex, OpenCode, or Antigravity as Lead in auto mode confined to Tutorio's MCP tools, with an enforced distinct Checker tutor.
+          - **Typeset PDF Study Notes & Formula Cards:** offline Typst + LaTeX math typesetting into A4 PDF booklets and Retina SVG formula cards.
           EOF
-          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "Tutorio Desktop ${TAG#desktop-v}" --notes-file notes.md
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "Tutorio Dev Mode ${VER}" --notes-file notes.md

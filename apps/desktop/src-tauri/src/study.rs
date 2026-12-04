@@ -13,6 +13,7 @@ use time::{
     macros::format_description,
 };
 
+use crate::attachments::{self, ImageRef, MAX_IMAGES_PER_TARGET, ResolvedImage};
 use crate::notes_pdf::{self, Formula, NoteSection};
 use crate::workspace::Workspace;
 
@@ -49,6 +50,8 @@ pub enum Action {
         syllabus: String,
         exam_date: Option<String>,
         target_percent: u8,
+        #[serde(default)]
+        images: Option<Vec<ImageRef>>,
     },
     LoadPilot {
         subject: Subject,
@@ -80,6 +83,8 @@ pub enum Action {
 pub struct Answer {
     question_id: String,
     text: String,
+    #[serde(default)]
+    images: Vec<ImageRef>,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -179,6 +184,8 @@ struct StoredFeedback {
 pub struct Study {
     topic: String,
     syllabus: String,
+    #[serde(default)]
+    images: Vec<ImageRef>,
     exam_date: Option<String>,
     target_percent: u8,
     concepts: Vec<Concept>,
@@ -355,6 +362,7 @@ impl Study {
         Self {
             topic,
             syllabus: String::new(),
+            images: Vec::new(),
             exam_date: None,
             target_percent: 70,
             concepts: Vec::new(),
@@ -370,6 +378,7 @@ impl Study {
                 syllabus,
                 exam_date,
                 target_percent,
+                images,
             } => {
                 if !(1..=150).contains(&topic.trim().chars().count()) || syllabus.len() > 32_000 {
                     return Err(
@@ -382,6 +391,18 @@ impl Study {
                 if let Some(date) = &exam_date {
                     Date::parse(date, format_description!("[year]-[month]-[day]"))
                         .map_err(|_| "Use a valid exam date.")?;
+                }
+                if let Some(next_images) = images {
+                    if next_images.len() > MAX_IMAGES_PER_TARGET
+                        || !next_images
+                            .iter()
+                            .all(|img| attachments::valid_storage_id(&img.id) && bounded(&img.name, 120))
+                    {
+                        return Err(format!(
+                            "Attach up to {MAX_IMAGES_PER_TARGET} valid course images."
+                        ));
+                    }
+                    self.images = next_images;
                 }
                 self.topic = topic.trim().to_owned();
                 self.syllabus = syllabus;
@@ -562,6 +583,11 @@ impl Study {
         let mut checked = BTreeMap::new();
         for answer in answers {
             if answer.text.len() > 24_000
+                || answer.images.len() > MAX_IMAGES_PER_TARGET
+                || !answer
+                    .images
+                    .iter()
+                    .all(|img| attachments::valid_storage_id(&img.id) && bounded(&img.name, 120))
                 || !activity
                     .questions
                     .iter()
@@ -634,6 +660,7 @@ impl Study {
         json!({
             "courseId": course, "title": title, "topic": self.topic, "examDate": self.exam_date,
             "targetPercent": self.target_percent, "syllabus": self.syllabus,
+            "images": self.images,
             "concepts": concepts.iter().map(|(concept, state, review_at, attempts)| json!({
                 "id": concept.id, "title": concept.title, "summary": concept.summary,
                 "body": concept.body,
@@ -840,11 +867,12 @@ fn grade(attempt: &mut Attempt, activity: &Activity, status: Status, now: Offset
         .questions
         .iter()
         .map(|question| {
-            let text = attempt
+            let found_answer = attempt
                 .answers
                 .iter()
-                .find(|answer| answer.question_id == question.id)
-                .map_or("", |answer| answer.text.trim());
+                .find(|answer| answer.question_id == question.id);
+            let text = found_answer.map_or("", |answer| answer.text.trim());
+            let has_images = found_answer.is_some_and(|answer| !answer.images.is_empty());
             let verdict = match &question.key {
                 Key::Exact(expected) => {
                     if text.eq_ignore_ascii_case(expected.trim()) {
@@ -863,7 +891,7 @@ fn grade(attempt: &mut Attempt, activity: &Activity, status: Status, now: Offset
                         Verdict::Incorrect
                     }
                 }
-                Key::Rubric(_) if !text.is_empty() => Verdict::NeedsReview,
+                Key::Rubric(_) if !text.is_empty() || has_images => Verdict::NeedsReview,
                 Key::Rubric(_) => Verdict::Incorrect,
                 Key::SqlQuery => {
                     if sql::correct(text) {
@@ -972,9 +1000,10 @@ pub fn today_views(workspace: &Workspace) -> StudyResult<Vec<Value>> {
 pub fn generation_context(
     workspace: &Workspace,
     course_id: CourseId,
-) -> StudyResult<(String, String, Vec<String>)> {
+) -> StudyResult<(String, String, Vec<String>, Vec<ResolvedImage>)> {
     let course = workspace.course(course_id)?;
     let study = read(&workspace.connection()?, course_id, course.title)?;
+    let images = attachments::resolve_all(workspace, &study.images)?;
     Ok((
         study.topic,
         study.syllabus,
@@ -983,6 +1012,7 @@ pub fn generation_context(
             .into_iter()
             .map(|concept| concept.title)
             .collect(),
+        images,
     ))
 }
 
@@ -998,8 +1028,11 @@ pub struct WrittenSubmission {
     question_id: String,
     question: String,
     answer: String,
+    attached_images: Vec<String>,
     criteria: Vec<String>,
     points: u16,
+    #[serde(skip_serializing)]
+    pub images: Vec<ResolvedImage>,
 }
 
 pub fn written_submission(
@@ -1037,12 +1070,16 @@ pub fn written_submission(
         .iter()
         .find(|answer| answer.question_id == item.question_id)
         .ok_or("This assignment has no written answer.")?;
+    let images = attachments::resolve_all(workspace, &answer.images)?;
+    let attached_images = images.iter().map(|img| img.name.clone()).collect();
     Ok(WrittenSubmission {
         question_id: item.question_id.clone(),
         question: question.prompt.clone(),
         answer: answer.text.clone(),
+        attached_images,
         criteria: criteria.clone(),
         points: question.points,
+        images,
     })
 }
 
@@ -1053,12 +1090,13 @@ pub fn apply_written_review(
     submitted: WrittenSubmission,
     reviews: Vec<CriterionReview>,
 ) -> StudyResult<Value> {
+    let has_images = !submitted.images.is_empty();
     if reviews.len() != submitted.criteria.len()
         || reviews.iter().any(|review| {
             !bounded(&review.feedback, 1000)
                 || (review.met
                     && (!bounded(&review.evidence, 800)
-                        || !submitted.answer.contains(review.evidence.trim())))
+                        || (!has_images && !submitted.answer.contains(review.evidence.trim()))))
         })
     {
         return Err(
@@ -1253,7 +1291,23 @@ fn with_study(
     {
         let _ = std::fs::write(notes_dir.join(format!("{course_id}.pdf")), pdf);
     }
-    Ok(study.view(course_id, course.title, now))
+    let mut view = study.view(course_id, course.title, now);
+    view["images"] = json!(attachments::view_items(workspace, &study.images));
+    if let Some(attempts_json) = view["attempts"].as_array_mut() {
+        for (idx, attempt_obj) in attempts_json.iter_mut().enumerate() {
+            if let Some(stored_attempt) = study.attempts.get(idx)
+                && let Some(answers_json) = attempt_obj["answers"].as_array_mut()
+            {
+                for (a_idx, ans_obj) in answers_json.iter_mut().enumerate() {
+                    if let Some(stored_ans) = stored_attempt.answers.get(a_idx) {
+                        ans_obj["images"] =
+                            json!(attachments::view_items(workspace, &stored_ans.images));
+                    }
+                }
+            }
+        }
+    }
+    Ok(view)
 }
 
 fn sections_for(study: &Study, concept_id: Option<ConceptId>) -> Vec<NoteSection> {
@@ -1364,6 +1418,7 @@ mod tests {
                 vec![Answer {
                     question_id: "q1".into(),
                     text: value.into(),
+                    images: Vec::new(),
                 }],
                 assisted,
                 true,
@@ -1468,6 +1523,7 @@ mod tests {
         let draft = vec![Answer {
             question_id: questions[0]["id"].as_str().unwrap().to_owned(),
             text: "It becomes half as large".into(),
+            images: Vec::new(),
         }];
         assert!(
             study
@@ -1535,7 +1591,7 @@ mod tests {
                 .iter()
                 .all(|activity| activity["questionCount"] == 1)
         );
-        let (topic, syllabus, titles) = generation_context(&workspace, course).unwrap();
+        let (topic, syllabus, titles, _) = generation_context(&workspace, course).unwrap();
         assert_eq!(titles, ["Linear equations"]);
         let context = (&*topic, &*syllabus, titles.as_slice());
         let duplicate = authored_plan("  LINEAR    equations  ", "Something else");
@@ -1588,7 +1644,7 @@ mod tests {
         )
         .unwrap();
         let running = &started["attempts"][0];
-        let (topic, syllabus, titles) = generation_context(&workspace, course).unwrap();
+        let (topic, syllabus, titles, _) = generation_context(&workspace, course).unwrap();
         let three = install_plan(
             &workspace,
             course,
@@ -1658,6 +1714,7 @@ mod tests {
                 vec![Answer {
                     question_id: "interval-exam".into(),
                     text: "It usually grows".into(),
+                    images: Vec::new(),
                 }],
                 false,
                 true,
@@ -1687,6 +1744,7 @@ mod tests {
         let answers = vec![Answer {
             question_id: "q1".into(),
             text: "It usually grows".into(),
+            images: Vec::new(),
         }];
         assert!(study.update(id, answers.clone(), true, false, now).is_err());
         study
@@ -1729,6 +1787,7 @@ mod tests {
         let answers = vec![Answer {
             question_id: "q1".into(),
             text: "It usually grows".into(),
+            images: Vec::new(),
         }];
         change(
             &workspace,
@@ -1764,5 +1823,97 @@ mod tests {
         )
         .unwrap();
         assert_eq!(submitted["attempts"][0]["score"], 1);
+    }
+
+    #[test]
+    fn image_only_written_assignment_enters_review_and_accepts_visual_evidence() {
+        use base64::Engine as _;
+        use base64::prelude::BASE64_STANDARD;
+
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = Workspace::open(&dir.path().join("tutorio.db")).unwrap();
+        init(&workspace.connection().unwrap()).unwrap();
+        let course = workspace.create_course("Statistics").unwrap().id;
+        change(
+            &workspace,
+            course,
+            Some(Action::LoadPilot {
+                subject: Subject::Statistics,
+            }),
+        )
+        .unwrap();
+
+        let png = [
+            0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
+        ];
+        let uploaded = attachments::store_inputs(
+            &workspace,
+            &[attachments::ImageInput {
+                id: None,
+                name: "handwritten-ci.png".into(),
+                mime_type: "image/png".into(),
+                data_base64: Some(BASE64_STANDARD.encode(png)),
+            }],
+            &[],
+        )
+        .unwrap();
+
+        let started = change(
+            &workspace,
+            course,
+            Some(Action::Start {
+                activity_id: "interval-assignment".into(),
+            }),
+        )
+        .unwrap();
+        let attempt_id: AttemptId =
+            serde_json::from_value(started["attempts"][0]["id"].clone()).unwrap();
+
+        let submitted = change(
+            &workspace,
+            course,
+            Some(Action::Submit {
+                attempt_id,
+                answers: vec![Answer {
+                    question_id: "q1".into(),
+                    text: String::new(),
+                    images: uploaded,
+                }],
+                assisted: false,
+            }),
+        )
+        .unwrap();
+        assert_eq!(
+            submitted["attempts"][0]["feedback"][0]["verdict"],
+            "needs_review"
+        );
+
+        let ws = written_submission(&workspace, course, attempt_id).unwrap();
+        assert_eq!(ws.images.len(), 1);
+        let reviewed = apply_written_review(
+            &workspace,
+            course,
+            attempt_id,
+            ws,
+            vec![
+                CriterionReview {
+                    met: true,
+                    evidence: "Mean sleep μ (from handwritten diagram)".into(),
+                    feedback: "Clearly named.".into(),
+                },
+                CriterionReview {
+                    met: true,
+                    evidence: "6.8–7.4 hours".into(),
+                    feedback: "Interval and units stated.".into(),
+                },
+                CriterionReview {
+                    met: true,
+                    evidence: "95% of repeated samples capture μ".into(),
+                    feedback: "Coverage explained.".into(),
+                },
+            ],
+        )
+        .unwrap();
+        assert_eq!(reviewed["attempts"][0]["score"], 3);
     }
 }

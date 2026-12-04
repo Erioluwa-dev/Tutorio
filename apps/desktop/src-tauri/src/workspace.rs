@@ -178,6 +178,16 @@ impl Workspace {
         std::fs::create_dir_all(&dir).map_err(storage_error)?;
         Ok(dir)
     }
+
+    pub fn attachments_dir(&self) -> Result<PathBuf, String> {
+        let dir = self
+            .database
+            .parent()
+            .unwrap_or_else(|| Path::new("."))
+            .join("attachments");
+        std::fs::create_dir_all(&dir).map_err(storage_error)?;
+        Ok(dir)
+    }
 }
 
 fn course_summary(

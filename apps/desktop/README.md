@@ -1,6 +1,8 @@
-# Tutorio Desktop
+# Tutorio Dev Mode
 
-From the **Tutorio Desktop** shortcut, open an existing course or create one. In **Study**, set your topic, target, and exam date. Load a local pilot for statistics, history, or programming, or ask your selected lead tutor to generate a plan. The built-in pilots and PDF study-note typesetting work offline. Course drafts, submissions, PDFs, and progress stay in the local SQLite workspace.
+**Tutorio Dev Mode** is the CLI-agent edition of Tutorio for developers and power learners (alongside the standard **Tutorio** edition powered by a provider API key for everyday users).
+
+From **Tutorio Dev Mode**, open an existing course or create one. In **Study**, set your topic, target, exam date, and attach course images (lecture slides, syllabus photos, or past-question screenshots). Load a local pilot for statistics, history, or programming, or ask your selected lead tutor to generate a plan. In **Assessments**, you can also attach photos of handwritten work or equations to written assignments for multimodal rubric grading. Built-in pilots and PDF study-note typesetting work offline, and all drafts, images, submissions, PDFs, and progress stay in your local SQLite workspace.
 
 In **Council**, pick **Claude Code** (with automatic `claude-legacy` fallback on macOS 12 Monterey), **Codex**, **OpenCode**, or **Antigravity (`agy`)** as your **Lead** orchestrator, and choose a **different** tutor as **Checker**. Every unattended tutor runs in auto mode strictly confined to Tutorio's structured MCP authoring tools (with shell, file, and web tools disabled), and a fresh session from the independent checker solves the questions blindly before activities are published. Generated concept notes include typeset LaTeX formulas (`$...$` / `$$...$$`), inline SVG formula cards, and one-click A4 PDF export.
 

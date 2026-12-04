@@ -7,6 +7,8 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
+use crate::attachments::{self, ResolvedImage};
+
 pub const AGENTS: [(&str, &str); 6] = [
     ("claude", "Claude Code"),
     ("codex", "Codex"),
@@ -196,7 +198,7 @@ pub fn view_entries() -> Vec<Value> {
                 (
                     "automatic",
                     format!(
-                        "Auto mode ready ({version_note}). Shell, file, and web tools are disabled; limited to Tutorio tools.{fallback_note}"
+                        "Auto mode + multimodal vision ready ({version_note}). Shell, file, and web tools are disabled; limited to Tutorio tools.{fallback_note}"
                     ),
                 )
             } else if installed {
@@ -225,6 +227,7 @@ pub async fn run(
     agent: &str,
     prompt: &str,
     authoring: bool,
+    images: &[ResolvedImage],
 ) -> Result<(String, Vec<Value>), String> {
     let map = probes();
     let probe = map
@@ -238,11 +241,11 @@ pub async fn run(
 
     match agent {
         "claude" => {
-            match run_claude(&primary.0, primary.1, prompt, authoring).await {
+            match run_claude(&primary.0, primary.1, prompt, authoring, images).await {
                 Ok(output) => Ok(output),
                 Err(primary_err) => {
                     if let Some(fallback) = probe.fallback.as_ref() {
-                        run_claude(&fallback.0, fallback.1, prompt, authoring)
+                        run_claude(&fallback.0, fallback.1, prompt, authoring, images)
                             .await
                             .map_err(|fallback_err| {
                                 format!(
@@ -251,7 +254,7 @@ pub async fn run(
                             })
                     } else if primary.1.is_none_or(|v| v >= (2, 1, 259)) {
                         // Retry once without `--permission-prompts` in case the installed binary is an older shim.
-                        run_claude(&primary.0, Some((2, 1, 112)), prompt, authoring)
+                        run_claude(&primary.0, Some((2, 1, 112)), prompt, authoring, images)
                             .await
                             .map_err(|_| primary_err)
                     } else {
@@ -260,9 +263,9 @@ pub async fn run(
                 }
             }
         }
-        "codex" => run_codex(&primary.0, prompt, authoring).await,
-        "antigravity" => run_agy(&primary.0, prompt, authoring).await,
-        "opencode" => run_opencode(&primary.0, prompt, authoring).await,
+        "codex" => run_codex(&primary.0, prompt, authoring, images).await,
+        "antigravity" => run_agy(&primary.0, prompt, authoring, images).await,
+        "opencode" => run_opencode(&primary.0, prompt, authoring, images).await,
         _ => Err("This tutor is not available for unattended study requests.".into()),
     }
 }
@@ -280,31 +283,58 @@ async fn run_claude(
     version: Option<(u32, u32, u32)>,
     prompt: &str,
     authoring: bool,
+    images: &[ResolvedImage],
 ) -> Result<(String, Vec<Value>), String> {
     let directory = tempfile::tempdir().map_err(io_err)?;
     let receipts = directory.path().join("tutorio-authoring-receipts.jsonl");
+    let staged = if images.is_empty() {
+        None
+    } else {
+        Some(attachments::stage_for_agent(directory.path(), images)?)
+    };
     let mut arguments = claude::build_solver_args(None);
     if version.is_some_and(|v| v < (2, 1, 259))
         && let Some(idx) = arguments.iter().position(|arg| arg == "--permission-prompts")
     {
         arguments.drain(idx..=(idx + 1).min(arguments.len() - 1));
     }
-    if authoring {
-        std::fs::File::create(&receipts).map_err(io_err)?;
+    let mut extra_env: Vec<(&str, std::ffi::OsString)> = Vec::new();
+    if authoring || staged.is_some() {
         let current = std::env::current_exe().map_err(io_err)?;
         let index = arguments
             .iter()
             .position(|argument| argument == "--mcp-config")
             .ok_or("The authoring tool configuration is unavailable.")?;
         let current_str = current.to_string_lossy();
-        let receipts_str = receipts.to_string_lossy();
+        let mut mcp_args: Vec<String> = Vec::new();
+        let mut mcp_env = serde_json::Map::new();
+        if authoring {
+            std::fs::File::create(&receipts).map_err(io_err)?;
+            let receipts_str = receipts.to_string_lossy().into_owned();
+            mcp_args.push("--authoring-tools".into());
+            mcp_args.push(receipts_str.clone());
+            mcp_env.insert("TUTORIO_AUTHORING_RECEIPTS".into(), json!(receipts_str));
+            extra_env.push(("TUTORIO_AUTHORING_RECEIPTS", receipts.as_os_str().to_owned()));
+            if let Some((_, _, manifest)) = &staged {
+                let manifest_str = manifest.to_string_lossy().into_owned();
+                mcp_args.push(manifest_str.clone());
+                mcp_env.insert("TUTORIO_VISION_IMAGES".into(), json!(manifest_str));
+                extra_env.push(("TUTORIO_VISION_IMAGES", manifest.as_os_str().to_owned()));
+            }
+        } else if let Some((_, _, manifest)) = &staged {
+            let manifest_str = manifest.to_string_lossy().into_owned();
+            mcp_args.push("--vision-tools".into());
+            mcp_args.push(manifest_str.clone());
+            mcp_env.insert("TUTORIO_VISION_IMAGES".into(), json!(manifest_str));
+            extra_env.push(("TUTORIO_VISION_IMAGES", manifest.as_os_str().to_owned()));
+        }
         arguments[index + 1] = json!({
             "mcpServers": {
                 "tutorio": {
                     "type": "stdio",
                     "command": current_str,
-                    "args": ["--authoring-tools", receipts_str],
-                    "env": { "TUTORIO_AUTHORING_RECEIPTS": receipts_str }
+                    "args": mcp_args,
+                    "env": mcp_env
                 }
             }
         })
@@ -315,12 +345,6 @@ async fn run_claude(
         "--disallowedTools".into(),
         "Bash,Read,Write,Edit,MultiEdit,Glob,Grep,WebFetch,WebSearch,Task,Agent".into(),
     ]);
-
-    let extra_env: Vec<(&str, std::ffi::OsString)> = if authoring {
-        vec![("TUTORIO_AUTHORING_RECEIPTS", receipts.as_os_str().to_owned())]
-    } else {
-        Vec::new()
-    };
 
     let raw = spawn_and_collect(
         executable,
@@ -347,10 +371,16 @@ async fn run_codex(
     executable: &Path,
     prompt: &str,
     authoring: bool,
+    images: &[ResolvedImage],
 ) -> Result<(String, Vec<Value>), String> {
     let directory = tempfile::tempdir().map_err(io_err)?;
     let receipts = directory.path().join("tutorio-authoring-receipts.jsonl");
     let last_message = directory.path().join("tutorio-codex-last.txt");
+    let staged = if images.is_empty() {
+        None
+    } else {
+        Some(attachments::stage_for_agent(directory.path(), images)?)
+    };
 
     let mut arguments: Vec<String> = vec![
         "exec".into(),
@@ -384,15 +414,33 @@ async fn run_codex(
         "never".into(),
     ];
 
-    if authoring {
-        std::fs::File::create(&receipts).map_err(io_err)?;
+    if let Some((_, ref staged_paths, _)) = staged {
+        for image_path in staged_paths {
+            arguments.push("-i".into());
+            arguments.push(image_path.to_string_lossy().into_owned());
+        }
+    }
+
+    let mut extra_env: Vec<(&str, std::ffi::OsString)> = Vec::new();
+    if authoring || staged.is_some() {
         let current = std::env::current_exe().map_err(io_err)?;
         let cmd_toml = serde_json::to_string(&current.to_string_lossy()).map_err(io_err)?;
-        let args_toml = serde_json::to_string(&vec![
-            "--authoring-tools".to_owned(),
-            receipts.to_string_lossy().into_owned(),
-        ])
-        .map_err(io_err)?;
+        let mut mcp_args: Vec<String> = Vec::new();
+        if authoring {
+            std::fs::File::create(&receipts).map_err(io_err)?;
+            mcp_args.push("--authoring-tools".into());
+            mcp_args.push(receipts.to_string_lossy().into_owned());
+            extra_env.push(("TUTORIO_AUTHORING_RECEIPTS", receipts.as_os_str().to_owned()));
+            if let Some((_, _, ref manifest)) = staged {
+                mcp_args.push(manifest.to_string_lossy().into_owned());
+                extra_env.push(("TUTORIO_VISION_IMAGES", manifest.as_os_str().to_owned()));
+            }
+        } else if let Some((_, _, ref manifest)) = staged {
+            mcp_args.push("--vision-tools".into());
+            mcp_args.push(manifest.to_string_lossy().into_owned());
+            extra_env.push(("TUTORIO_VISION_IMAGES", manifest.as_os_str().to_owned()));
+        }
+        let args_toml = serde_json::to_string(&mcp_args).map_err(io_err)?;
         arguments.extend([
             "-c".into(),
             format!("mcp_servers.tutorio.command={cmd_toml}"),
@@ -403,12 +451,6 @@ async fn run_codex(
         ]);
     }
     arguments.push("-".into());
-
-    let extra_env: Vec<(&str, std::ffi::OsString)> = if authoring {
-        vec![("TUTORIO_AUTHORING_RECEIPTS", receipts.as_os_str().to_owned())]
-    } else {
-        Vec::new()
-    };
 
     let stdout = spawn_and_collect(
         executable,
@@ -441,22 +483,36 @@ async fn run_agy(
     executable: &Path,
     prompt: &str,
     authoring: bool,
+    images: &[ResolvedImage],
 ) -> Result<(String, Vec<Value>), String> {
     let directory = tempfile::tempdir().map_err(io_err)?;
-    let receipts = directory.path().join("tutorio-authoring-receipts.jsonl");
+    let workdir = std::fs::canonicalize(directory.path()).unwrap_or_else(|_| directory.path().to_path_buf());
+    let receipts = workdir.join("tutorio-authoring-receipts.jsonl");
+    let staged = if images.is_empty() {
+        None
+    } else {
+        Some(attachments::stage_for_agent(&workdir, images)?)
+    };
 
-    let allowed = if authoring {
+    let mut allowed: Vec<String> = Vec::new();
+    let mut extra_env: Vec<(&str, std::ffi::OsString)> = Vec::new();
+    if authoring {
         std::fs::File::create(&receipts).map_err(io_err)?;
         let current = std::env::current_exe().map_err(io_err)?;
-        let agents_dir = directory.path().join(".agents");
+        let agents_dir = workdir.join(".agents");
         std::fs::create_dir_all(&agents_dir).map_err(io_err)?;
         let current_str = current.to_string_lossy();
         let receipts_str = receipts.to_string_lossy();
+        let mut mcp_args = vec!["--authoring-tools".to_owned(), receipts_str.clone().into_owned()];
+        if let Some((_, _, ref manifest)) = staged {
+            mcp_args.push(manifest.to_string_lossy().into_owned());
+            extra_env.push(("TUTORIO_VISION_IMAGES", manifest.as_os_str().to_owned()));
+        }
         let mcp_cfg = json!({
             "mcpServers": {
                 "tutorio_authoring": {
                     "command": current_str,
-                    "args": ["--authoring-tools", receipts_str],
+                    "args": mcp_args,
                     "env": { "TUTORIO_AUTHORING_RECEIPTS": receipts_str }
                 }
             }
@@ -466,32 +522,48 @@ async fn run_agy(
             serde_json::to_vec(&mcp_cfg).map_err(io_err)?,
         )
         .map_err(io_err)?;
-        json!(["mcp(tutorio_authoring/*)"])
+        allowed.push("mcp(tutorio_authoring/*)".into());
+        extra_env.push(("TUTORIO_AUTHORING_RECEIPTS", receipts.as_os_str().to_owned()));
+    }
+
+    let mut deny: Vec<&str> = vec![
+        "command(*)",
+        "unsandboxed(*)",
+        "write_file(*)",
+        "read_url(*)",
+        "execute_url(*)",
+        "download_url(*)",
+    ];
+    let effective_prompt = if let Some((ref attach_dir, ref staged_paths, _)) = staged {
+        allowed.push(format!("read_file({})", attach_dir.display()));
+        let rel_list: Vec<String> = staged_paths
+            .iter()
+            .filter_map(|p| p.file_name().and_then(|n| n.to_str()))
+            .map(|name| format!("attachments/{name}"))
+            .collect();
+        format!(
+            "Learner-attached images staged in this workspace: {}. Inspect every listed image file with read_file before answering.\n\n{prompt}",
+            rel_list.join(", ")
+        )
     } else {
-        json!([])
+        deny.push("read_file(*)");
+        prompt.to_owned()
     };
 
     let settings = json!({
+        "agentMode": "accept-edits",
         "toolPermission": "request-review",
         "allowNonWorkspaceAccess": false,
         "permissions": {
             "allow": allowed,
-            "deny": [
-                "command(*)",
-                "unsandboxed(*)",
-                "read_file(*)",
-                "write_file(*)",
-                "read_url(*)",
-                "execute_url(*)",
-                "download_url(*)"
-            ]
+            "deny": deny
         }
     });
 
     let timeout_flag = if authoring { "160s" } else { "110s" };
     let arguments: Vec<String> = vec![
         "--mode".into(),
-        "auto".into(),
+        "accept-edits".into(),
         "--sandbox".into(),
         "--output-format".into(),
         "json".into(),
@@ -501,19 +573,13 @@ async fn run_agy(
         "--print-timeout".into(),
         timeout_flag.into(),
         "-p".into(),
-        prompt.to_owned(),
+        effective_prompt,
     ];
-
-    let extra_env: Vec<(&str, std::ffi::OsString)> = if authoring {
-        vec![("TUTORIO_AUTHORING_RECEIPTS", receipts.as_os_str().to_owned())]
-    } else {
-        Vec::new()
-    };
 
     let raw = spawn_and_collect(
         executable,
         &arguments,
-        directory.path(),
+        &workdir,
         None,
         &extra_env,
         authoring,
@@ -534,21 +600,53 @@ async fn run_opencode(
     executable: &Path,
     prompt: &str,
     authoring: bool,
+    images: &[ResolvedImage],
 ) -> Result<(String, Vec<Value>), String> {
     let directory = tempfile::tempdir().map_err(io_err)?;
     let receipts = directory.path().join("tutorio-authoring-receipts.jsonl");
     let config_file = directory.path().join("opencode.json");
+    let staged = if images.is_empty() {
+        None
+    } else {
+        Some(attachments::stage_for_agent(directory.path(), images)?)
+    };
 
+    let mut extra_env: Vec<(&str, std::ffi::OsString)> =
+        vec![("OPENCODE_CONFIG", config_file.as_os_str().to_owned())];
     let (mcp, permission) = if authoring {
         std::fs::File::create(&receipts).map_err(io_err)?;
         let current = std::env::current_exe().map_err(io_err)?;
-        let current_str = current.to_string_lossy();
-        let receipts_str = receipts.to_string_lossy();
+        let current_str = current.to_string_lossy().into_owned();
+        let receipts_str = receipts.to_string_lossy().into_owned();
+        let mut cmd = vec![current_str, "--authoring-tools".into(), receipts_str];
+        if let Some((_, _, ref manifest)) = staged {
+            cmd.push(manifest.to_string_lossy().into_owned());
+            extra_env.push(("TUTORIO_VISION_IMAGES", manifest.as_os_str().to_owned()));
+        }
+        extra_env.push(("TUTORIO_AUTHORING_RECEIPTS", receipts.as_os_str().to_owned()));
         (
             json!({
                 "tutorio": {
                     "type": "local",
-                    "command": [current_str, "--authoring-tools", receipts_str],
+                    "command": cmd,
+                    "enabled": true
+                }
+            }),
+            json!({
+                "*": "deny",
+                "tutorio*": "allow"
+            }),
+        )
+    } else if let Some((_, _, ref manifest)) = staged {
+        let current = std::env::current_exe().map_err(io_err)?;
+        let current_str = current.to_string_lossy().into_owned();
+        let manifest_str = manifest.to_string_lossy().into_owned();
+        extra_env.push(("TUTORIO_VISION_IMAGES", manifest.as_os_str().to_owned()));
+        (
+            json!({
+                "tutorio": {
+                    "type": "local",
+                    "command": [current_str, "--vision-tools", manifest_str],
                     "enabled": true
                 }
             }),
@@ -583,12 +681,14 @@ async fn run_opencode(
     });
     std::fs::write(&config_file, serde_json::to_vec(&config).map_err(io_err)?).map_err(io_err)?;
 
-    let arguments: Vec<String> = vec!["run".into(), "--format".into(), "json".into(), prompt.into()];
-    let mut extra_env: Vec<(&str, std::ffi::OsString)> =
-        vec![("OPENCODE_CONFIG", config_file.as_os_str().to_owned())];
-    if authoring {
-        extra_env.push(("TUTORIO_AUTHORING_RECEIPTS", receipts.as_os_str().to_owned()));
+    let mut arguments: Vec<String> = vec!["run".into(), "--format".into(), "json".into()];
+    if let Some((_, ref staged_paths, _)) = staged {
+        for image_path in staged_paths {
+            arguments.push("-f".into());
+            arguments.push(image_path.to_string_lossy().into_owned());
+        }
     }
+    arguments.push(prompt.into());
 
     let raw = spawn_and_collect(
         executable,

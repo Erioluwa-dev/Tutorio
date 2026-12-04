@@ -1,6 +1,7 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 
 mod acp_server;
+mod attachments;
 mod authoring;
 mod council;
 mod notes_pdf;
@@ -9,6 +10,7 @@ mod workspace;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use attachments::ImageInput;
 use contracts::{ConceptId, CourseId};
 use tauri::{Emitter, Manager, State, WebviewWindow, WindowEvent};
 use workspace::{CourseSummary, Draft, Workspace};
@@ -72,6 +74,15 @@ async fn study_action(
 }
 
 #[tauri::command]
+async fn upload_study_images(
+    workspace: State<'_, Workspace>,
+    images: Vec<ImageInput>,
+) -> Result<Vec<serde_json::Value>, String> {
+    let stored = attachments::store_inputs(&workspace, &images, &[])?;
+    Ok(attachments::view_items(&workspace, &stored))
+}
+
+#[tauri::command]
 async fn open_notes_pdf(
     workspace: State<'_, Workspace>,
     course_id: CourseId,
@@ -131,6 +142,15 @@ fn main() {
     }
     if std::env::args_os()
         .nth(1)
+        .is_some_and(|argument| argument == "--vision-tools")
+    {
+        if authoring::run_vision_only().is_err() {
+            std::process::exit(1);
+        }
+        return;
+    }
+    if std::env::args_os()
+        .nth(1)
         .is_some_and(|argument| argument == "--acp")
     {
         if acp_server::run().is_err() {
@@ -168,6 +188,7 @@ fn main() {
             study_view,
             study_today,
             study_action,
+            upload_study_images,
             open_notes_pdf,
             save_notes_pdf,
             council_view,
@@ -177,5 +198,5 @@ fn main() {
             close_window
         ])
         .run(tauri::generate_context!())
-        .expect("could not start Tutorio Desktop");
+        .expect("could not start Tutorio Dev Mode");
 }

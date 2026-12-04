@@ -3,7 +3,10 @@ import { createInterface } from 'node:readline';
 import path from 'node:path';
 
 const showSession = process.argv.includes('--show-session-id');
-const [provider, label, executable = path.join(process.env.LOCALAPPDATA ?? '', 'Tutorio Desktop', 'tutorio-desktop.exe'), existingSession] =
+const defaultExecutable = process.platform === 'darwin'
+  ? '/Applications/Tutorio Dev Mode.app/Contents/MacOS/tutorio-desktop'
+  : path.join(process.env.LOCALAPPDATA ?? '', 'Tutorio Dev Mode', 'tutorio-desktop.exe');
+const [provider, label, executable = defaultExecutable, existingSession] =
   process.argv.slice(2).filter((argument) => argument !== '--show-session-id');
 if (!provider || !label || !path.isAbsolute(executable)) {
   process.stderr.write('Usage: node peer.mjs <provider> <reviewer-label> [absolute-path-to-tutorio-desktop.exe] [private-session-id] [--show-session-id]\n');

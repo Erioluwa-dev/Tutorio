@@ -4,7 +4,7 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="light">
-    <title>Tutorio</title>
+    <title>Tutorio Dev Mode</title>
     <link rel="stylesheet" href="styles.css">
     <script src="app.js" defer></script>
     <script src="study.js" defer></script>
@@ -17,6 +17,7 @@
         <div class="brand">
           <span class="brand-mark" data-icon="book"></span>
           <span>Tutorio</span>
+          <span class="brand-badge">Dev</span>
         </div>
 
         <nav class="navigation" aria-label="Workspace">
@@ -39,7 +40,7 @@
 
         <div class="sidebar-footer">
           <span class="storage-mark" data-icon="device"></span>
-          <span>Local workspace</span>
+          <span>Local workspace · Dev Mode</span>
         </div>
       </aside>
 
@@ -176,11 +177,15 @@
                   <label class="learning-field">Or choose a plain-text syllabus
                     <input id="study-syllabus-file" type="file" accept=".txt,text/plain">
                   </label>
+                  <label class="learning-field">Attach course images (slides, syllabus photos, or past questions — up to 4)
+                    <input id="study-course-images" type="file" accept="image/png,image/jpeg,image/webp,image/gif" multiple>
+                  </label>
+                  <div id="study-course-image-list" class="attachment-grid" hidden></div>
                   <div class="learning-actions">
                     <button type="submit" id="study-save" class="button button-primary">Save setup</button>
                     <button type="submit" id="study-generate" class="button button-secondary" aria-describedby="study-generation-detail">Generate study plan</button>
                   </div>
-                  <p id="study-generation-detail" class="learning-meta">Your lead tutor receives the topic and syllabus. A separate agent session checks the questions without seeing the proposed answers.</p>
+                  <p id="study-generation-detail" class="learning-meta">Your lead tutor inspects the topic, syllabus, and any attached course images. A separate checker tutor solves the questions blindly before activities are saved.</p>
                 </form>
                 <form id="study-pilot" class="learning-form pilot-form">
                   <label class="learning-field">Sample course material
@@ -235,7 +240,7 @@
               <span class="course-mark" data-icon="council"></span>
               <div>
                 <h1 id="council-title" tabindex="-1">Council</h1>
-                <p class="intro">Choose who prepares and checks your study material.</p>
+                <p class="intro">Dev Mode — choose which local CLI tutors prepare, inspect images, and verify your study material.</p>
               </div>
             </div>
             <div id="council-status" class="status-panel" hidden>

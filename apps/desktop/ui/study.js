@@ -1,6 +1,10 @@
 'use strict';
 
 const coursePanes = ['draft', 'study', 'assessments', 'readiness'];
+const MAX_IMAGES_PER_TARGET = 4;
+const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+const ALLOWED_IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/webp', 'image/gif']);
+
 const study = {
   courseId: null,
   pane: 'draft',
@@ -8,7 +12,9 @@ const study = {
   loading: null,
   action: null,
   attemptId: null,
+  courseImages: [],
   answers: new Map(),
+  answerImages: new Map(),
   assisted: false,
   timer: null,
   autosaveTimer: null,
@@ -76,12 +82,89 @@ function showSetup(open) {
   elements['toggle-study-setup'].setAttribute('aria-expanded', String(open));
 }
 
+function stripImagePreview({ id, name, mimeType, sizeBytes }) {
+  return { id, name, mimeType, sizeBytes };
+}
+
+function arrayBufferToBase64(buffer) {
+  const bytes = new Uint8Array(buffer);
+  let binary = '';
+  const chunk = 0x8000;
+  for (let offset = 0; offset < bytes.length; offset += chunk) {
+    binary += String.fromCharCode(...bytes.subarray(offset, offset + chunk));
+  }
+  return btoa(binary);
+}
+
+async function uploadSelectedImages(fileList, existingCount) {
+  const files = [...fileList];
+  if (!files.length) return [];
+  if (existingCount + files.length > MAX_IMAGES_PER_TARGET) {
+    throw `Attach up to ${MAX_IMAGES_PER_TARGET} images here.`;
+  }
+  const payloads = [];
+  for (const file of files) {
+    if (isSensitiveFileName(file.name)) {
+      throw 'Choose study images without secret or credential filenames.';
+    }
+    if (!ALLOWED_IMAGE_TYPES.has(file.type) && !/\.(png|jpe?g|webp|gif)$/i.test(file.name)) {
+      throw 'Choose PNG, JPEG, WebP, or GIF images only.';
+    }
+    if (!file.size || file.size > MAX_IMAGE_BYTES) {
+      throw 'Each attached image must be under 4 MB.';
+    }
+    const dataBase64 = arrayBufferToBase64(await file.arrayBuffer());
+    payloads.push({
+      name: file.name,
+      mimeType: file.type || 'image/png',
+      dataBase64,
+    });
+  }
+  return invoke('upload_study_images', { images: payloads });
+}
+
+function renderAttachmentGrid(container, items, onRemove = null) {
+  container.replaceChildren();
+  container.hidden = !items?.length;
+  if (!items?.length) return;
+  for (const [index, item] of items.entries()) {
+    const card = node('figure', undefined, 'attachment-card');
+    if (item.dataUrl) {
+      const thumb = document.createElement('img');
+      thumb.className = 'attachment-thumb';
+      thumb.src = item.dataUrl;
+      thumb.alt = item.name;
+      card.append(thumb);
+    }
+    const meta = node('div', undefined, 'attachment-meta');
+    meta.append(node('figcaption', item.name, 'attachment-name'));
+    if (onRemove) {
+      const remove = surfaceButton('Remove', () => onRemove(index));
+      remove.classList.add('attachment-remove');
+      remove.setAttribute('aria-label', `Remove ${item.name}`);
+      meta.append(remove);
+    }
+    card.append(meta);
+    container.append(card);
+  }
+}
+
+function renderCourseImageList() {
+  renderAttachmentGrid(elements['study-course-image-list'], study.courseImages, (index) => {
+    study.courseImages.splice(index, 1);
+    renderCourseImageList();
+  });
+}
+
 function renderSetup(view) {
   elements['study-topic'].value = view.topic ?? '';
   elements['study-syllabus'].value = view.syllabus ?? '';
   elements['study-exam-date'].value = view.examDate ?? '';
   elements['study-target'].value = view.targetPercent;
   elements['study-syllabus-file'].value = '';
+  elements['study-course-images'].value = '';
+  study.courseImages = [...(view.images ?? [])];
+  renderCourseImageList();
 }
 
 function showCoursePane(pane, moveFocus = true) {
@@ -112,11 +195,13 @@ function resetStudy(courseId) {
   clearInterval(study.timer);
   Object.assign(study, {
     courseId, view: null, loading: null, action: null, attemptId: null,
-    answers: new Map(), assisted: false, timer: null,
+    courseImages: [], answers: new Map(), answerImages: new Map(), assisted: false, timer: null,
   });
   showSetup(false);
   elements['study-configure'].reset();
   elements['study-pilot'].reset();
+  elements['study-course-image-list'].replaceChildren();
+  elements['study-course-image-list'].hidden = true;
   elements['study-next'].hidden = true;
   elements['study-notes'].hidden = true;
   elements['toggle-study-setup'].disabled = true;
@@ -410,6 +495,9 @@ function selectedAttempt() {
 function selectAttempt(attempt) {
   study.attemptId = attempt?.id ?? null;
   study.answers = new Map(attempt?.answers.map(({ questionId, text }) => [questionId, text]));
+  study.answerImages = new Map(
+    attempt?.answers.map(({ questionId, images }) => [questionId, [...(images ?? [])]]) ?? [],
+  );
   study.assisted = attempt?.assisted ?? false;
 }
 
@@ -487,13 +575,28 @@ function renderAssessmentList() {
 }
 
 function answerRows() {
-  return [...study.answers].filter(([, text]) => text.trim()).map(([questionId, text]) => ({ questionId, text }));
+  const keys = new Set([...study.answers.keys(), ...study.answerImages.keys()]);
+  const rows = [];
+  for (const questionId of keys) {
+    const text = study.answers.get(questionId) ?? '';
+    const images = (study.answerImages.get(questionId) ?? []).map(stripImagePreview);
+    if (text.trim() || images.length > 0) {
+      rows.push({ questionId, text, images });
+    }
+  }
+  return rows;
+}
+
+function sameAnswerImages(left = [], right = []) {
+  return left.length === right.length && left.every((img, idx) => img.id === right[idx]?.id);
 }
 
 function attemptDirty(attempt) {
   const answers = answerRows();
   return study.assisted !== attempt.assisted || answers.length !== attempt.answers.length
-    || answers.some(({ questionId, text }) => !attempt.answers.some((answer) => answer.questionId === questionId && answer.text === text));
+    || answers.some(({ questionId, text, images }) => !attempt.answers.some((answer) => (
+      answer.questionId === questionId && answer.text === text && sameAnswerImages(images, answer.images)
+    )));
 }
 
 function saveCurrentAttempt(restoreFocus = true) {
@@ -612,6 +715,54 @@ function appendAssignmentFilePicker(field, answer, index, format) {
   });
 }
 
+function appendAssignmentImagePicker(field, questionId, index) {
+  const picker = node('input');
+  picker.type = 'file';
+  picker.id = `assessment-images-${index + 1}`;
+  picker.accept = 'image/png,image/jpeg,image/webp,image/gif';
+  picker.multiple = true;
+  picker.hidden = true;
+  const open = surfaceButton('Attach handwritten/work images', () => picker.click());
+  open.classList.add('assignment-import-button');
+  const detail = node('p', 'Attach up to 4 PNG, JPEG, WebP, or GIF photos (up to 4 MB each) of handwritten equations, diagrams, or worked steps.', 'learning-meta');
+  const status = node('p', '', 'learning-meta assignment-file-status');
+  status.setAttribute('role', 'status');
+  const grid = node('div', undefined, 'attachment-grid');
+
+  function refreshGrid() {
+    const list = study.answerImages.get(questionId) ?? [];
+    renderAttachmentGrid(grid, list, (removeIdx) => {
+      list.splice(removeIdx, 1);
+      study.answerImages.set(questionId, list);
+      refreshGrid();
+      scheduleExamSave();
+    });
+  }
+  refreshGrid();
+
+  picker.addEventListener('change', async () => {
+    const chosen = picker.files;
+    if (!chosen?.length) return;
+    const current = study.answerImages.get(questionId) ?? [];
+    status.textContent = 'Uploading image(s)…';
+    status.dataset.tone = '';
+    try {
+      const uploaded = await uploadSelectedImages(chosen, current.length);
+      study.answerImages.set(questionId, [...current, ...uploaded]);
+      refreshGrid();
+      scheduleExamSave();
+      status.textContent = `${uploaded.length === 1 ? '1 image' : `${uploaded.length} images`} attached.`;
+    } catch (error) {
+      status.textContent = operationError(error, 'Couldn’t attach the selected image(s).');
+      status.dataset.tone = 'error';
+    } finally {
+      picker.value = '';
+    }
+  });
+
+  field.append(open, picker, detail, status, grid);
+}
+
 function renderAnswerForm(panel, activity, attempt) {
   const form = node('form', undefined, 'learning-form answer-form');
   form.id = 'assessment-answer-form';
@@ -651,7 +802,10 @@ function renderAnswerForm(panel, activity, attempt) {
         study.answers.set(question.id, answer.value);
         scheduleExamSave();
       });
-      if (activity.kind === 'assignment') appendAssignmentFilePicker(field, answer, index, activity.format);
+      if (activity.kind === 'assignment') {
+        appendAssignmentFilePicker(field, answer, index, activity.format);
+        if (activity.format === 'written') appendAssignmentImagePicker(field, question.id, index);
+      }
       field.append(answer);
     }
     form.append(field);
@@ -782,7 +936,12 @@ function renderResults(panel, activity, attempt) {
     if (question) item.append(node('h5', question.prompt));
     item.append(node('p', score, 'learning-kicker'), node('p', feedback.message, 'learning-copy'));
     const answer = attempt.answers.find(({ questionId }) => questionId === feedback.questionId);
-    if (answer) item.append(node('p', `Your answer · ${answer.text}`, 'learning-meta'));
+    if (answer?.text) item.append(node('p', `Your answer · ${answer.text}`, 'learning-meta'));
+    if (answer?.images?.length) {
+      const grid = node('div', undefined, 'attachment-grid');
+      renderAttachmentGrid(grid, answer.images);
+      item.append(grid);
+    }
     results.append(item);
   }
   panel.append(results);
@@ -859,6 +1018,7 @@ elements['study-configure'].addEventListener('submit', (event) => {
     syllabus: elements['study-syllabus'].value.trim(),
     examDate: elements['study-exam-date'].value || null,
     targetPercent: elements['study-target'].valueAsNumber,
+    images: study.courseImages.map(stripImagePreview),
   }];
   if (generate) actions.push({ type: 'generate' });
   void changeStudy(actions, {
@@ -904,3 +1064,20 @@ elements['study-syllabus-file'].addEventListener('change', async ({ target }) =>
 });
 elements['open-course-pdf'].addEventListener('click', () => void handleNotesPdf('open'));
 elements['save-course-pdf'].addEventListener('click', () => void handleNotesPdf('save'));
+elements['study-course-images'].addEventListener('change', async ({ target }) => {
+  if (!target.files?.length) return;
+  const courseId = study.courseId;
+  surfaceStatus('study', 'Attaching course image(s)…');
+  try {
+    const uploaded = await uploadSelectedImages(target.files, study.courseImages.length);
+    if (study.courseId !== courseId) return;
+    study.courseImages = [...study.courseImages, ...uploaded];
+    renderCourseImageList();
+    surfaceStatus('study', 'Course image(s) attached. Save setup or generate your study plan to keep them with this course.');
+  } catch (error) {
+    if (study.courseId !== courseId) return;
+    surfaceStatus('study', operationError(error, 'Couldn’t attach the selected image(s).'), { error: true });
+  } finally {
+    target.value = '';
+  }
+});

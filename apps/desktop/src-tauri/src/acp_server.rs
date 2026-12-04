@@ -13,7 +13,7 @@ const SESSION_LIFETIME: i64 = 7 * 24 * 60 * 60;
 
 pub fn run() -> Result<(), String> {
     let root = dirs::data_local_dir().ok_or("The local app data directory is unavailable.")?;
-    let workspace = Workspace::open(&root.join("dev.erioluwa.tutorio.desktop").join("tutorio.db"))?;
+    let workspace = Workspace::open(&root.join("dev.erioluwa.tutorio.devmode").join("tutorio.db"))?;
     council::init(&workspace.connection()?)?;
     serve(&workspace, io::stdin().lock(), io::stdout().lock()).map_err(|error| error.to_string())
 }
@@ -48,7 +48,7 @@ fn serve(
                 initialized = true;
                 Ok(
                     json!({"protocolVersion":1,"agentCapabilities":{"loadSession":false,"sessionCapabilities":{"resume":{}}},
-                    "agentInfo":{"name":"tutorio-desktop","title":"Tutorio Desktop","version":env!("CARGO_PKG_VERSION")}}),
+                    "agentInfo":{"name":"tutorio-dev-mode","title":"Tutorio Dev Mode","version":env!("CARGO_PKG_VERSION")}}),
                 )
             }
             _ if !initialized => Err("Initialize the ACP session first.".into()),

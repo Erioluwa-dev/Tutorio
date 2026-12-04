@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Tutorio Desktop",
-  "version": "0.4.0",
-  "identifier": "dev.erioluwa.tutorio.desktop",
+  "productName": "Tutorio Dev Mode",
+  "version": "0.5.0",
+  "identifier": "dev.erioluwa.tutorio.devmode",
   "build": {
     "frontendDist": "../ui"
   },
@@ -10,7 +10,7 @@
     "withGlobalTauri": true,
     "windows": [
       {
-        "title": "Tutorio Desktop",
+        "title": "Tutorio Dev Mode",
         "width": 1120,
         "height": 660,
         "minWidth": 720,
@@ -33,7 +33,7 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "shortDescription": "A personal study workspace",
+    "shortDescription": "Tutorio Dev Mode — Multi-agent CLI study workspace",
     "windows": {
       "nsis": {
         "installMode": "currentUser"

@@ -4,6 +4,7 @@ use std::path::Path;
 use serde_json::{Map, Value, json};
 
 use crate::acp_server::{read_frame, write_frame};
+use crate::attachments::ResolvedImage;
 
 const TOOLS: [(&str, &str, &[&str], &[&str]); 5] = [
     (
@@ -41,6 +42,7 @@ const TOOLS: [(&str, &str, &[&str], &[&str]); 5] = [
 pub fn run() -> io::Result<()> {
     let raw_sink = std::env::args_os()
         .nth(2)
+        .filter(|arg| !arg.is_empty())
         .or_else(|| std::env::var_os("TUTORIO_AUTHORING_RECEIPTS"));
     let mut sink = raw_sink.and_then(|path| {
         let path = std::fs::canonicalize(path).ok()?;
@@ -50,11 +52,48 @@ pub fn run() -> io::Result<()> {
         }
         std::fs::OpenOptions::new().append(true).open(path).ok()
     });
+    let images = load_vision_manifest(
+        std::env::args_os()
+            .nth(3)
+            .or_else(|| std::env::var_os("TUTORIO_VISION_IMAGES")),
+    );
     serve(
         io::stdin().lock(),
         io::stdout().lock(),
         sink.as_mut().map(|file| file as &mut dyn Write),
+        &images,
+        true,
     )
+}
+
+pub fn run_vision_only() -> io::Result<()> {
+    let images = load_vision_manifest(
+        std::env::args_os()
+            .nth(2)
+            .or_else(|| std::env::var_os("TUTORIO_VISION_IMAGES")),
+    );
+    serve(io::stdin().lock(), io::stdout().lock(), None, &images, false)
+}
+
+fn load_vision_manifest(raw: Option<std::ffi::OsString>) -> Vec<ResolvedImage> {
+    let Some(raw) = raw.filter(|arg| !arg.is_empty()) else {
+        return Vec::new();
+    };
+    let Ok(path) = std::fs::canonicalize(raw) else {
+        return Vec::new();
+    };
+    let Ok(temp) = std::fs::canonicalize(std::env::temp_dir()) else {
+        return Vec::new();
+    };
+    if !path.starts_with(temp)
+        || path.file_name().and_then(|n| n.to_str()) != Some("tutorio-vision-images.json")
+    {
+        return Vec::new();
+    }
+    std::fs::read(&path)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<Vec<ResolvedImage>>(&bytes).ok())
+        .unwrap_or_default()
 }
 
 pub fn receipts(path: &Path) -> Result<Vec<Value>, String> {
@@ -80,6 +119,8 @@ fn serve(
     mut reader: impl BufRead,
     mut writer: impl Write,
     mut sink: Option<&mut dyn Write>,
+    images: &[ResolvedImage],
+    allow_authoring: bool,
 ) -> io::Result<()> {
     while let Some(line) = read_frame(&mut reader)? {
         let Ok(request) = serde_json::from_slice::<Value>(&line) else {
@@ -97,13 +138,41 @@ fn serve(
                 "serverInfo":{"name":"tutorio-authoring","version":env!("CARGO_PKG_VERSION")}}),
             ),
             "ping" => Some(json!({})),
-            "tools/list" => Some(
-                json!({"tools":TOOLS.map(|(name, description, fields, optional)| json!({
-                    "name":name,"description":description,"inputSchema":schema(fields, optional)
-                }))}),
-            ),
+            "tools/list" => {
+                let mut tools: Vec<Value> = if allow_authoring {
+                    TOOLS
+                        .map(|(name, description, fields, optional)| {
+                            json!({
+                                "name": name,
+                                "description": description,
+                                "inputSchema": schema(fields, optional)
+                            })
+                        })
+                        .to_vec()
+                } else {
+                    Vec::new()
+                };
+                if !images.is_empty() {
+                    tools.push(json!({
+                        "name": "view_attached_images",
+                        "description": "Inspect the images attached by the learner (lecture slides, syllabus pages, past questions, or handwritten assignment work).",
+                        "inputSchema": {
+                            "type": "object",
+                            "properties": {},
+                            "additionalProperties": false
+                        }
+                    }));
+                }
+                Some(json!({ "tools": tools }))
+            }
             "tools/call" => {
-                let mut result = invoke(params);
+                let mut result = if params["name"] == "view_attached_images" && !images.is_empty() {
+                    view_images_response(images)
+                } else if allow_authoring {
+                    invoke(params)
+                } else {
+                    rejected("Unknown tool.")
+                };
                 if let Some(artifact) = result.get("structuredContent")
                     && let Some(log) = sink.as_deref_mut()
                     && write_frame(log, artifact).is_err()
@@ -242,6 +311,22 @@ fn valid_text(value: &Value, max: usize) -> bool {
 
 fn rejected(message: &str) -> Value {
     json!({"content":[{"type":"text","text":message}],"isError":true})
+}
+
+fn view_images_response(images: &[ResolvedImage]) -> Value {
+    let mut content = Vec::with_capacity(images.len() * 2);
+    for (index, img) in images.iter().enumerate() {
+        content.push(json!({
+            "type": "text",
+            "text": format!("Attached image {} ({}):", index + 1, img.name),
+        }));
+        content.push(json!({
+            "type": "image",
+            "data": img.data_base64,
+            "mimeType": img.mime_type,
+        }));
+    }
+    json!({ "content": content })
 }
 
 #[cfg(test)]
