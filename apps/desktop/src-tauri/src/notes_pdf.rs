@@ -66,14 +66,14 @@ const NOTES_TEMPLATE: &str = r##"// Tutorio study notes template.
   html: (:),
 )
 
-#set document(title: data.course + " · Study notes", author: "Tutorio")
+#set document(title: data.course + " · " + data.kind, author: "Tutorio")
 #set page(
   paper: "a4",
   margin: (x: 2.2cm, top: 2.4cm, bottom: 2.2cm),
   header: context {
     if counter(page).get().first() > 1 [
       #set text(8.5pt, fill: muted)
-      #data.course #h(1fr) Study notes
+      #data.course #h(1fr) #data.kind
       #v(-0.6em)
       #line(length: 100%, stroke: 0.4pt + rgb("#e5e7eb"))
     ]
@@ -84,7 +84,7 @@ const NOTES_TEMPLATE: &str = r##"// Tutorio study notes template.
   ],
 )
 #set text(font: ("Libertinus Serif", "New Computer Modern"), size: 11.5pt, fill: ink, lang: "en")
-#set par(justify: true, leading: 0.72em, spacing: 1.1em)
+#set par(justify: false, leading: 0.72em, spacing: 1.1em)
 #show math.equation: set text(font: "New Computer Modern Math")
 #show math.equation.where(block: true): set block(spacing: 1.1em)
 #show heading: set text(font: "Libertinus Serif", fill: ink)
@@ -131,7 +131,7 @@ const NOTES_TEMPLATE: &str = r##"// Tutorio study notes template.
 ]
 
 #v(2.6cm)
-#text(10pt, fill: accent, tracking: 0.12em, weight: "bold", upper("Tutorio study notes"))
+#text(10pt, fill: accent, tracking: 0.12em, weight: "bold", upper("Tutorio " + data.kind))
 #v(0.3em)
 #text(size: 28pt, weight: "bold", data.course)
 #v(0.25em)
@@ -340,6 +340,14 @@ fn can_render_markdown_with_math(markdown: &str) -> bool {
 }
 
 pub fn render_notes_pdf(course_title: &str, sections: &[NoteSection]) -> Result<Vec<u8>, String> {
+    render_study_pdf(course_title, sections, false)
+}
+
+pub fn render_study_pdf(
+    course_title: &str,
+    sections: &[NoteSection],
+    concept_guide: bool,
+) -> Result<Vec<u8>, String> {
     if sections.is_empty() {
         return Err("Add or generate concept notes before exporting a PDF.".into());
     }
@@ -383,6 +391,7 @@ pub fn render_notes_pdf(course_title: &str, sections: &[NoteSection]) -> Result<
     let data = serde_json::to_vec(&json!({
         "course": if course_title.trim().is_empty() { "Tutorio Course" } else { course_title.trim() },
         "generated": generated,
+        "kind": if concept_guide { "Concept guide" } else { "Study notes" },
         "concepts": prepared,
     }))
     .map_err(|_| "Could not serialize study notes for PDF layout.".to_owned())?;

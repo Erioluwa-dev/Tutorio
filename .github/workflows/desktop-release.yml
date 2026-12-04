@@ -77,9 +77,9 @@ jobs:
           xattr -dr com.apple.quarantine "/Applications/Tutorio Dev Mode.app"
           ```
 
-          ### Highlights in 0.5.0 (Dev Mode)
-          - **Multimodal Image Viewing Across All 4 Agents:** attach lecture slides, syllabus photos, or past-question screenshots in **Course Setup**, and attach photos of handwritten math/diagrams in **Written Assignments** — inspected by **Claude Code** (plus `claude-legacy` fallback), **Codex**, **OpenCode**, and **Antigravity (`agy`)** inside Tutorio's isolated sandbox.
-          - **Multi-Agent Auto Orchestrator & Distinct Checker:** pick Claude Code, Codex, OpenCode, or Antigravity as Lead in auto mode confined to Tutorio's MCP tools, with an enforced distinct Checker tutor.
-          - **Typeset PDF Study Notes & Formula Cards:** offline Typst + LaTeX math typesetting into A4 PDF booklets and Retina SVG formula cards.
+          ### Study updates
+          - Choose your topic familiarity and university level in Course Setup.
+          - Newly generated notes explain key ideas, formulas and worked steps in more depth.
+          - Open or save a concept guide PDF or the full course notes PDF.
           EOF
           gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "Tutorio Dev Mode ${VER}" --notes-file notes.md

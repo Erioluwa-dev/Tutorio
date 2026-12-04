@@ -163,6 +163,21 @@
                   <label class="learning-field">Topic
                     <input id="study-topic" type="text" maxlength="150" placeholder="e.g. Descriptive statistics" required>
                   </label>
+                  <label>Topic familiarity
+                    <input id="study-familiarity" type="range" min="0" max="2" step="1" value="0" aria-valuetext="Beginner">
+                    <output id="study-familiarity-label" for="study-familiarity">Beginner</output>
+                  </label>
+                  <label>University level
+                    <select id="study-university-level">
+                      <option value="">Unspecified</option>
+                      <option value="100">100 Level</option>
+                      <option value="200">200 Level</option>
+                      <option value="300">300 Level</option>
+                      <option value="400">400 Level</option>
+                      <option value="500">500 Level</option>
+                      <option value="600">600 Level</option>
+                    </select>
+                  </label>
                   <div class="learning-fields">
                     <label class="learning-field">Exam date
                       <input id="study-exam-date" type="date">
@@ -211,8 +226,8 @@
                     <span id="study-concept-count" class="section-count"></span>
                   </div>
                   <div id="study-notes-pdf-actions" class="learning-actions" hidden>
-                    <button type="button" id="open-course-pdf" class="button button-primary">Open PDF notes</button>
-                    <button type="button" id="save-course-pdf" class="button button-secondary">Save PDF to Downloads</button>
+                    <button type="button" id="open-course-pdf" class="button button-primary">Open course notes PDF</button>
+                    <button type="button" id="save-course-pdf" class="button button-secondary">Save course notes PDF</button>
                   </div>
                 </div>
                 <div id="study-concepts" class="learning-stack"></div>

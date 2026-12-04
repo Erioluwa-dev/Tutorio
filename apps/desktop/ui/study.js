@@ -158,6 +158,9 @@ function renderCourseImageList() {
 
 function renderSetup(view) {
   elements['study-topic'].value = view.topic ?? '';
+  elements['study-familiarity'].value = String(Math.max(0, familiarityLevels.indexOf(view.familiarity)));
+  syncFamiliarityLabel();
+  elements['study-university-level'].value = view.universityLevel ?? '';
   elements['study-syllabus'].value = view.syllabus ?? '';
   elements['study-exam-date'].value = view.examDate ?? '';
   elements['study-target'].value = view.targetPercent;
@@ -369,7 +372,7 @@ async function refreshTodayRecommendation() {
 
 function renderNoteBody(text) {
   const wrapper = node('div', undefined, 'note-body');
-  for (const rawBlock of String(text || '').split(/\n{2,}/)) {
+  for (const rawBlock of String(text || '').replace(/^(#{1,3} .+)$/gm, '\n\n$1\n\n').split(/\n{2,}/)) {
     const block = rawBlock.trim();
     if (!block) continue;
     if (block.startsWith('### ')) {
@@ -474,7 +477,8 @@ function renderNotes() {
     const footer = node('div', undefined, 'learning-row');
     const buttons = node('div', undefined, 'learning-actions');
     buttons.append(
-      surfaceButton('Concept PDF', () => void handleNotesPdf('open', concept.id)),
+      surfaceButton('Open concept guide PDF', () => void handleNotesPdf('open', concept.id)),
+      surfaceButton('Save concept guide PDF', () => void handleNotesPdf('save', concept.id)),
       surfaceButton('Mark studied', () => {
         void changeStudy([{ type: 'record_study', conceptId: concept.id }], {
           pending: 'Recording study…',
@@ -1009,6 +1013,17 @@ elements['retry-study'].addEventListener('click', () => {
   void loadStudy();
 });
 elements['toggle-study-setup'].addEventListener('click', () => showSetup(elements['study-setup'].hidden));
+const familiarityLevels = ['beginner', 'intermediate', 'advanced'];
+
+function syncFamiliarityLabel() {
+  const slider = elements['study-familiarity'];
+  const level = familiarityLevels[slider.valueAsNumber];
+  const label = level[0].toUpperCase() + level.slice(1);
+  slider.setAttribute('aria-valuetext', label);
+  elements['study-familiarity-label'].value = label;
+}
+
+elements['study-familiarity'].addEventListener('input', syncFamiliarityLabel);
 elements['study-configure'].addEventListener('submit', (event) => {
   event.preventDefault();
   const generate = event.submitter?.id === 'study-generate';
@@ -1016,6 +1031,8 @@ elements['study-configure'].addEventListener('submit', (event) => {
     type: 'configure',
     topic: elements['study-topic'].value.trim(),
     syllabus: elements['study-syllabus'].value.trim(),
+    familiarity: familiarityLevels[elements['study-familiarity'].valueAsNumber],
+    universityLevel: Number(elements['study-university-level'].value) || null,
     examDate: elements['study-exam-date'].value || null,
     targetPercent: elements['study-target'].valueAsNumber,
     images: study.courseImages.map(stripImagePreview),

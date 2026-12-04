@@ -38,6 +38,25 @@ pub enum Subject {
     Programming,
 }
 
+#[derive(Clone, Copy, Default, Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Familiarity {
+    #[default]
+    Beginner,
+    Intermediate,
+    Advanced,
+}
+
+impl Familiarity {
+    pub fn guidance(self) -> &'static str {
+        match self {
+            Self::Beginner => "Define prerequisites and symbols, build intuition first, and show every reasoning step.",
+            Self::Intermediate => "Connect familiar fundamentals to the new idea and explain the decisions in each worked step.",
+            Self::Advanced => "Explain assumptions, edge cases and deeper connections, and keep routine calculations brief.",
+        }
+    }
+}
+
 #[derive(Deserialize)]
 #[serde(
     tag = "type",
@@ -50,6 +69,10 @@ pub enum Action {
         syllabus: String,
         exam_date: Option<String>,
         target_percent: u8,
+        #[serde(default)]
+        familiarity: Familiarity,
+        #[serde(default)]
+        university_level: Option<u16>,
         #[serde(default)]
         images: Option<Vec<ImageRef>>,
     },
@@ -188,6 +211,10 @@ pub struct Study {
     images: Vec<ImageRef>,
     exam_date: Option<String>,
     target_percent: u8,
+    #[serde(default)]
+    familiarity: Familiarity,
+    #[serde(default)]
+    university_level: Option<u16>,
     concepts: Vec<Concept>,
     activities: Vec<Activity>,
     attempts: Vec<Attempt>,
@@ -365,6 +392,8 @@ impl Study {
             images: Vec::new(),
             exam_date: None,
             target_percent: 70,
+            familiarity: Familiarity::default(),
+            university_level: None,
             concepts: Vec::new(),
             activities: Vec::new(),
             attempts: Vec::new(),
@@ -378,6 +407,8 @@ impl Study {
                 syllabus,
                 exam_date,
                 target_percent,
+                familiarity,
+                university_level,
                 images,
             } => {
                 if !(1..=150).contains(&topic.trim().chars().count()) || syllabus.len() > 32_000 {
@@ -387,6 +418,9 @@ impl Study {
                 }
                 if !(1..=100).contains(&target_percent) {
                     return Err("The target score must be between 1 and 100 percent.".into());
+                }
+                if university_level.is_some_and(|level| ![100, 200, 300, 400, 500, 600].contains(&level)) {
+                    return Err("Choose a university level from the list.".into());
                 }
                 if let Some(date) = &exam_date {
                     Date::parse(date, format_description!("[year]-[month]-[day]"))
@@ -408,6 +442,8 @@ impl Study {
                 self.syllabus = syllabus;
                 self.exam_date = exam_date;
                 self.target_percent = target_percent;
+                self.familiarity = familiarity;
+                self.university_level = university_level;
             }
             Action::LoadPilot { subject } => {
                 if !self.attempts.is_empty() || self.concepts.iter().any(|concept| concept.studied)
@@ -659,7 +695,7 @@ impl Study {
         let next = self.next(&concepts, now);
         json!({
             "courseId": course, "title": title, "topic": self.topic, "examDate": self.exam_date,
-            "targetPercent": self.target_percent, "syllabus": self.syllabus,
+            "targetPercent": self.target_percent, "familiarity": self.familiarity, "universityLevel": self.university_level, "syllabus": self.syllabus,
             "images": self.images,
             "concepts": concepts.iter().map(|(concept, state, review_at, attempts)| json!({
                 "id": concept.id, "title": concept.title, "summary": concept.summary,
@@ -691,7 +727,7 @@ impl Study {
             })).collect::<Vec<_>>(),
             "next": next,
             "readiness": {"percent": percent, "covered": covered, "total": concepts.len(),
-                "targetPercent": self.target_percent, "examDate": self.exam_date},
+                "targetPercent": self.target_percent, "familiarity": self.familiarity, "universityLevel": self.university_level, "examDate": self.exam_date},
         })
     }
 
@@ -1000,7 +1036,7 @@ pub fn today_views(workspace: &Workspace) -> StudyResult<Vec<Value>> {
 pub fn generation_context(
     workspace: &Workspace,
     course_id: CourseId,
-) -> StudyResult<(String, String, Vec<String>, Vec<ResolvedImage>)> {
+) -> StudyResult<(String, String, Vec<String>, Vec<ResolvedImage>, Familiarity, Option<u16>)> {
     let course = workspace.course(course_id)?;
     let study = read(&workspace.connection()?, course_id, course.title)?;
     let images = attachments::resolve_all(workspace, &study.images)?;
@@ -1013,6 +1049,8 @@ pub fn generation_context(
             .map(|concept| concept.title)
             .collect(),
         images,
+        study.familiarity,
+        study.university_level,
     ))
 }
 
@@ -1339,7 +1377,7 @@ pub fn open_notes_pdf(
     } else {
         course.title.clone()
     };
-    let pdf = notes_pdf::render_notes_pdf(&doc_title, &sections)?;
+    let pdf = notes_pdf::render_study_pdf(&doc_title, &sections, concept_id.is_some())?;
     let notes_dir = workspace.notes_dir()?;
     let filename = match concept_id {
         Some(id) => format!(
@@ -1369,7 +1407,7 @@ pub fn save_notes_pdf(
     } else {
         course.title.clone()
     };
-    let pdf = notes_pdf::render_notes_pdf(&doc_title, &sections)?;
+    let pdf = notes_pdf::render_study_pdf(&doc_title, &sections, concept_id.is_some())?;
     let saved = notes_pdf::save_to_downloads(&doc_title, &pdf)?;
     Ok(json!({ "path": saved }))
 }
@@ -1591,7 +1629,7 @@ mod tests {
                 .iter()
                 .all(|activity| activity["questionCount"] == 1)
         );
-        let (topic, syllabus, titles, _) = generation_context(&workspace, course).unwrap();
+        let (topic, syllabus, titles, _, _, _) = generation_context(&workspace, course).unwrap();
         assert_eq!(titles, ["Linear equations"]);
         let context = (&*topic, &*syllabus, titles.as_slice());
         let duplicate = authored_plan("  LINEAR    equations  ", "Something else");
@@ -1644,7 +1682,7 @@ mod tests {
         )
         .unwrap();
         let running = &started["attempts"][0];
-        let (topic, syllabus, titles, _) = generation_context(&workspace, course).unwrap();
+        let (topic, syllabus, titles, _, _, _) = generation_context(&workspace, course).unwrap();
         let three = install_plan(
             &workspace,
             course,
