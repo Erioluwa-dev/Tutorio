@@ -370,8 +370,61 @@ async function refreshTodayRecommendation() {
   renderTodayHero();
 }
 
-function renderNoteBody(text) {
-  const wrapper = node('div', undefined, 'note-body');
+const INLINE_MATH_SYMBOLS = {
+  times: '×', cdot: '·', div: '÷', pm: '±', approx: '≈', neq: '≠', ne: '≠', le: '≤', leq: '≤', ge: '≥', geq: '≥',
+  to: '→', rightarrow: '→', Rightarrow: '⇒', infty: '∞', degree: '°', circ: '°', percent: '%',
+  alpha: 'α', beta: 'β', gamma: 'γ', delta: 'δ', Delta: 'Δ', theta: 'θ', lambda: 'λ', mu: 'μ', pi: 'π',
+  rho: 'ρ', sigma: 'σ', Sigma: 'Σ', omega: 'ω', Omega: 'Ω', phi: 'φ', epsilon: 'ε',
+};
+const SUPERSCRIPTS = { 0: '⁰', 1: '¹', 2: '²', 3: '³', 4: '⁴', 5: '⁵', 6: '⁶', 7: '⁷', 8: '⁸', 9: '⁹', '-': '⁻', n: 'ⁿ' };
+
+/** Turns simple inline LaTeX into the symbols a person would write by hand; null when it is too complex. */
+function handwrittenMath(latex) {
+  let text = latex
+    .replace(/\^\{?\\circ\}?/g, '°')
+    .replace(/\\(?:text|mathrm|operatorname)\{([^{}]*)\}/g, '$1')
+    .replace(/\\frac\{([^{}]*)\}\{([^{}]*)\}/g, (_, a, b) => `${/^\w+$/.test(a) ? a : `(${a})`}/${/^\w+$/.test(b) ? b : `(${b})`}`)
+    .replace(/\\sqrt\{([^{}]*)\}/g, (_, a) => (/^\w+$/.test(a) ? `√${a}` : `√(${a})`))
+    .replace(/\\[,;: !]/g, ' ')
+    .replace(/\\%/g, '%')
+    .replace(/\\([A-Za-z]+)/g, (match, name) => INLINE_MATH_SYMBOLS[name] ?? match)
+    .replace(/\^\{?([0-9n-]+)\}?/g, (match, power) => (
+      [...power].every((ch) => SUPERSCRIPTS[ch]) ? [...power].map((ch) => SUPERSCRIPTS[ch]).join('') : match
+    ))
+    .replace(/_\{([^{}]*)\}/g, '_$1')
+    .replace(/[{}]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  return text === '' || text.includes('\\') ? null : text;
+}
+
+/** Appends text with **bold** as a highlighter mark and simple $math$ written out by hand. */
+function appendHandwrittenInline(parent, text) {
+  for (const [index, part] of text.split(/\*\*([^*]+)\*\*/g).entries()) {
+    if (!part) continue;
+    const target = index % 2 === 1 ? node('strong', undefined, 'note-highlight') : parent;
+    for (const [mathIndex, piece] of part.split(/\$(?=\S)([^$\n]*?\S)\$(?!\d)/g).entries()) {
+      if (!piece) continue;
+      if (mathIndex % 2 === 0) {
+        target.append(document.createTextNode(piece));
+      } else {
+        const written = handwrittenMath(piece);
+        target.append(written === null ? node('code', piece) : node('span', written, 'note-inline-math'));
+      }
+    }
+    if (target !== parent) parent.append(target);
+  }
+}
+
+function renderNoteBody(text, { handwritten = false, math = [] } = {}) {
+  const wrapper = node('div', undefined, handwritten ? 'note-body note-handwritten' : 'note-body');
+  const pictures = new Map(math.filter((item) => item?.svg).map((item) => [item.latex, item.svg]));
+  const textNode = (tag, content, className) => {
+    if (!handwritten) return node(tag, content, className);
+    const element = node(tag, undefined, className);
+    appendHandwrittenInline(element, content);
+    return element;
+  };
   const segments = String(text || '').split(/^```[^\n]*\n([\s\S]*?)^```[ \t]*$/gm);
   for (const [index, segment] of segments.entries()) {
     if (index % 2 === 1) {
@@ -385,17 +438,29 @@ function renderNoteBody(text) {
       const block = rawBlock.trim();
       if (!block) continue;
       if (/^#{1,3} /.test(block)) {
-        wrapper.append(node('h4', block.replace(/^#{1,3} +/, '')));
+        wrapper.append(textNode('h4', block.replace(/^#{1,3} +/, '')));
       } else if (block.startsWith('$$') && block.endsWith('$$')) {
-        wrapper.append(node('div', block.slice(2, -2).trim(), 'note-calculation'));
+        const latex = block.slice(2, -2).trim();
+        const svg = pictures.get(latex);
+        if (svg) {
+          const line = node('div', undefined, 'note-calculation note-calculation-picture');
+          const img = document.createElement('img');
+          img.className = 'formula-svg';
+          img.alt = latex;
+          img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+          line.append(img);
+          wrapper.append(line);
+        } else {
+          wrapper.append(node('div', latex, 'note-calculation'));
+        }
       } else if (block.split('\n').every((line) => /^[-*]\s+/.test(line.trim()))) {
         const list = node('ul', undefined, 'rubric-list');
         for (const line of block.split('\n')) {
-          list.append(node('li', line.trim().replace(/^[-*]\s+/, '')));
+          list.append(textNode('li', line.trim().replace(/^[-*]\s+/, '')));
         }
         wrapper.append(list);
       } else {
-        wrapper.append(node('p', block, 'learning-copy'));
+        wrapper.append(textNode('p', block, 'learning-copy'));
       }
     }
   }
@@ -485,7 +550,10 @@ function renderNotes() {
     }
     if (concept.example) {
       const example = node('section', undefined, 'note-worked-example');
-      example.append(node('h4', 'Worked example'), renderNoteBody(concept.example));
+      example.append(
+        node('h4', 'Worked example', 'note-worked-title'),
+        renderNoteBody(concept.example, { handwritten: true, math: concept.exampleMath }),
+      );
       card.append(example);
     }
     if (concept.source) card.append(node('p', `Source · ${concept.source}`, 'learning-meta'));

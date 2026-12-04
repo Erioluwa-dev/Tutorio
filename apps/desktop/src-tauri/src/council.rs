@@ -360,7 +360,9 @@ Give one worked example. State what is given and what to find. Sketch or organiz
 Use a short heading for each step. Explain why the method applies before doing the calculation.
 Show the original rule, substitution with units, and simplification on separate display-math
 lines with blank lines around them. For non-mathematical examples, explain the observations
-and decisions in order. Finish by interpreting the result and checking whether it makes sense.
+and decisions in order. Write the working like a careful student's handwritten page: one move per
+line, and a short plain-English note before each line saying what you did, such as 'divide both
+sides by 2'. Mark the final answer in **bold**. Finish by interpreting the result and checking whether it makes sense.
 
 In create_quiz, supply {quiz_size} distinct questions in four groups of {assessment_size},
 in this order: diagnostic, guided practice, transfer quiz, and spaced recall. Test foundations,

@@ -1,6 +1,7 @@
 use std::path::{Path, PathBuf};
+use std::collections::HashMap;
 use std::process::Stdio;
-use std::sync::LazyLock;
+use std::sync::{LazyLock, Mutex};
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -30,6 +31,9 @@ pub struct NoteSection {
     pub example: String,
 }
 
+/// Patrick Hand (SIL Open Font License 1.1, see ui/fonts/PatrickHand-OFL.txt), used for worked examples.
+const HANDWRITING_FONT: &[u8] = include_bytes!("../../ui/fonts/PatrickHand-Regular.ttf");
+
 struct FontStore {
     book: LazyHash<FontBook>,
     fonts: Vec<Font>,
@@ -37,6 +41,7 @@ struct FontStore {
 
 static FONTS: LazyLock<FontStore> = LazyLock::new(|| {
     let fonts: Vec<Font> = typst_assets::fonts()
+        .chain([HANDWRITING_FONT])
         .flat_map(|data| Font::iter(Bytes::new(data)))
         .collect();
     let book = LazyHash::new(FontBook::from_fonts(&fonts));
@@ -56,6 +61,13 @@ const NOTES_TEMPLATE: &str = r##"// Tutorio study notes template.
 #let warm = rgb("#f8f5eb")
 #let warm-edge = rgb("#536a42")
 #let muted = rgb("#5e6d60")
+#let pen = rgb("#1d3f8f")
+#let hand = ("Patrick Hand", "Libertinus Serif", "New Computer Modern")
+#let squared-paper = tiling(size: (14pt, 14pt))[
+  #place(rect(width: 14pt, height: 14pt, fill: rgb("#fffdf6")))
+  #place(line(start: (0pt, 0pt), end: (14pt, 0pt), stroke: 0.4pt + rgb("#dbe4f0")))
+  #place(line(start: (0pt, 0pt), end: (0pt, 14pt), stroke: 0.4pt + rgb("#dbe4f0")))
+]
 
 #let md(content, use-math: true) = cmarker.render(
   content,
@@ -130,6 +142,31 @@ const NOTES_TEMPLATE: &str = r##"// Tutorio study notes template.
   #body
 ]
 
+// Worked examples look like neat working on squared paper: a handwritten pen line for every move,
+// a red margin, underlined step headings and highlighter for key results. Equations stay typeset.
+#let notebook(body) = block(
+  width: 100%,
+  fill: squared-paper,
+  inset: (left: 20pt, right: 14pt, y: 12pt),
+  radius: 3pt,
+  stroke: (left: 1.4pt + rgb("#e3898a"), rest: 0.5pt + rgb("#dbe4f0")),
+  breakable: true,
+  spacing: 1.2em,
+)[
+  #set text(font: hand, size: 13.5pt, fill: pen)
+  #set par(leading: 0.8em)
+  #set heading(outlined: false)
+  #show heading: it => block(above: 1.1em, below: 0.55em, text(
+    font: hand, size: 15pt, weight: "regular", style: "normal", fill: pen,
+    underline(stroke: 1pt + pen, offset: 3pt, it.body),
+  ))
+  #show strong: it => highlight(fill: rgb("#fff1a8"), top-edge: 0.9em, it.body)
+  #show math.equation: set text(fill: pen)
+  #text(17pt, underline(stroke: 1.2pt + pen, offset: 3.5pt)[Worked example])
+  #v(0.3em)
+  #body
+]
+
 #if data.concepts.len() > 1 { v(2.6cm) }
 #box(fill: accent, radius: 5pt, inset: (x: 10pt, y: 5pt), text(15pt, fill: rgb("#fffefa"), weight: "bold", "Tutorio"))
 #h(0.65em)
@@ -169,7 +206,7 @@ const NOTES_TEMPLATE: &str = r##"// Tutorio study notes template.
     })
   }
   #if concept.example != "" {
-    panel("Worked example", md(concept.example, use-math: concept.example_math), fill: warm, edge: warm-edge)
+    notebook(md(concept.example, use-math: concept.example_math))
   }
 ]
 "##;
@@ -301,16 +338,57 @@ fn strip_outer_math_delimiters(latex: &str) -> &str {
 /// Renders a LaTeX math expression into a crisp inline SVG picture using Typst + MiTeX.
 /// Returns `None` if the expression uses unsupported macros so callers can fall back gracefully.
 pub fn render_formula_svg(latex: &str) -> Option<String> {
+    render_math_svg(latex, "#111827")
+}
+
+/// Pen-blue SVG for one line of a worked example, to match the handwritten working around it.
+pub fn render_working_svg(latex: &str) -> Option<String> {
+    render_math_svg(latex, "#1d3f8f")
+}
+
+/// Display-math lines (`$$...$$`) in a worked example, keyed by their trimmed LaTeX as the UI splits them.
+pub fn working_math(markdown: &str) -> Vec<(String, String)> {
+    let mut seen = std::collections::HashSet::new();
+    markdown
+        .split("$$")
+        .skip(1)
+        .step_by(2)
+        .map(str::trim)
+        .filter(|latex| !latex.is_empty() && seen.insert(*latex))
+        .take(40)
+        .filter_map(|latex| render_working_svg(latex).map(|svg| (latex.to_owned(), svg)))
+        .collect()
+}
+
+static MATH_SVGS: LazyLock<Mutex<HashMap<(String, &'static str), Option<String>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+fn render_math_svg(latex: &str, ink: &'static str) -> Option<String> {
     let cleaned = strip_outer_math_delimiters(latex);
     if cleaned.is_empty() || cleaned.len() > 800 {
         return None;
     }
-    let payload = serde_json::to_vec(&json!({ "latex": cleaned })).ok()?;
+    let key = (cleaned.to_owned(), ink);
+    if let Some(hit) = MATH_SVGS.lock().ok().and_then(|cache| cache.get(&key).cloned()) {
+        return hit;
+    }
+    let svg = typeset_math_svg(cleaned, ink);
+    if let Ok(mut cache) = MATH_SVGS.lock() {
+        if cache.len() >= 1024 {
+            cache.clear();
+        }
+        cache.insert(key, svg.clone());
+    }
+    svg
+}
+
+fn typeset_math_svg(cleaned: &str, ink: &str) -> Option<String> {
+    let payload = serde_json::to_vec(&json!({ "latex": cleaned, "ink": ink })).ok()?;
     let snippet = r##"
 #import "@preview/mitex:0.2.7": mitex
 #let data = json("notes.json")
 #set page(width: auto, height: auto, margin: (x: 6pt, y: 5pt), fill: none)
-#set text(font: ("Libertinus Serif", "New Computer Modern"), size: 13pt, fill: rgb("#111827"))
+#set text(font: ("Libertinus Serif", "New Computer Modern"), size: 13pt, fill: rgb(data.ink))
 #show math.equation: set text(font: "New Computer Modern Math")
 #mitex(data.latex, block: true)
 "##
@@ -520,7 +598,7 @@ mod tests {
                         meaning: "Graceful fallback when LaTeX is malformed".into(),
                     },
                 ],
-                example: "For $\\bar{x} = 7.1$, $s = 1.5$, $n = 100$: $7.1 \\pm 1.96 \\times 0.15 = [6.81, 7.39]$.".into(),
+                example: "## Step 1: Write the rule\n\nFor $\\bar{x} = 7.1$, $s = 1.5$, $n = 100$:\n\n$$\\bar{x} \\pm 1.96 \\frac{s}{\\sqrt{n}}$$\n\n### Step 2: Substitute\n\n$$7.1 \\pm 1.96 \\times 0.15$$\n\nSo the interval is **[6.81, 7.39]**.".into(),
             },
         ];
 
@@ -528,5 +606,16 @@ mod tests {
             .expect("study notes PDF should compile");
         assert!(pdf.starts_with(b"%PDF-"));
         assert!(pdf.len() > 5_000);
+    }
+
+    #[test]
+    fn worked_example_lines_render_as_pen_math() {
+        let example = "Given $n = 4$.\n\n$$\\sqrt{n} = 2$$\n\nAgain:\n\n$$ \\sqrt{n} = 2 $$\n\n$$\\notarealmacro{{{$$";
+        let lines = working_math(example);
+        assert_eq!(lines.len(), 1);
+        assert_eq!(lines[0].0, r"\sqrt{n} = 2");
+        assert!(lines[0].1.contains("<svg"));
+        assert!(lines[0].1.contains("#1d3f8f"));
+        assert!(working_math("No display maths here, just $x$.").is_empty());
     }
 }

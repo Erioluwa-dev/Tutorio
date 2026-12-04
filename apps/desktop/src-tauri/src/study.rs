@@ -724,6 +724,8 @@ impl Study {
                     "svg": notes_pdf::render_formula_svg(&f.latex),
                 })).collect::<Vec<_>>(),
                 "example": concept.example,
+                "exampleMath": notes_pdf::working_math(&concept.example).into_iter()
+                    .map(|(latex, svg)| json!({ "latex": latex, "svg": svg })).collect::<Vec<_>>(),
                 "source": concept.source, "mastery": state, "reviewAt": review_at.map(timestamp), "attemptCount": attempts,
             })).collect::<Vec<_>>(),
             "notesPdfReady": !self.concepts.is_empty(),
