@@ -411,7 +411,7 @@ function handwrittenMath(latex) {
 function appendRichInline(parent, text, { handwritten = false, inlinePictures = new Map() } = {}) {
   const source = String(text ?? '');
   if (!source) return;
-  const tokenPattern = /`([^`\n]+)`|\$(?=\S)([^$\n]*?\S)\$(?!\d)|\*\*([^*\n]+)\*\*|(?<!\*)\*([^*\n]+)\*(?!\*)/g;
+  const tokenPattern = /`([^`\n]+)`|\$(?=\S)([^$\n]*?\S)\$(?!\d)|\*\*(?=\S)([^\n]*?\S)\*\*|\*(?!\*)(?=\S)([^*\n]*?\S)\*(?!\*)/g;
   let lastIndex = 0;
   let match;
   while ((match = tokenPattern.exec(source)) !== null) {
@@ -1463,9 +1463,14 @@ elements['roadmap-replan'].addEventListener('click', () => {
     success: 'Course subtopic roadmap is ready.',
   });
 });
+let lastConfigureSubmitter = null;
+for (const id of ['study-save', 'study-plan-roadmap', 'study-generate']) {
+  elements[id].addEventListener('click', () => { lastConfigureSubmitter = id; });
+}
 elements['study-configure'].addEventListener('submit', (event) => {
   event.preventDefault();
-  const submitterId = event.submitter?.id;
+  const submitterId = event.submitter?.id ?? lastConfigureSubmitter;
+  lastConfigureSubmitter = null;
   const generate = submitterId === 'study-generate';
   const planRoadmap = submitterId === 'study-plan-roadmap';
   const actions = [{
