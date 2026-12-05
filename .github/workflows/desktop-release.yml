@@ -77,8 +77,12 @@ jobs:
           xattr -dr com.apple.quarantine "/Applications/Tutorio Dev Mode.app"
           ```
 
-          ### Fix in 0.5.2
-          - Course generation checks the assignment format as the tutor submits it and tells the tutor how to correct it.
+          ### New in 0.5.3
+          - Worked examples look like neat handwritten working on squared paper, in the app and in concept guide PDFs, with each step written on its own line.
+          - Notes start from a familiar situation, explain the basics in everyday words, and only then give the formal terms and formulas.
+          - Concept guides include a labelled diagram, and a button that finds video explanations on YouTube.
+          - Each concept now has 10 questions for each diagnostic, practice, transfer quiz, recall review and mock, plus 10 for the course mock.
+          - "Generate next concept" adds one concept at a time.
 
           ### Study updates
           - Choose your topic familiarity and university level in Course Setup.
