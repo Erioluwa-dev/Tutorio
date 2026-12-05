@@ -8,8 +8,8 @@ use time::OffsetDateTime;
 
 use crate::{council, workspace::Workspace};
 
-/// Largest single message: room for 40 questions with hand-drawn diagram descriptions.
-const MAX_FRAME: usize = 512 * 1024;
+/// Largest single message: room for comprehensive chapters and 40 questions with diagrams.
+const MAX_FRAME: usize = 2 * 1024 * 1024;
 const SESSION_LIFETIME: i64 = 7 * 24 * 60 * 60;
 
 pub fn run() -> Result<(), String> {

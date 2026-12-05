@@ -118,7 +118,7 @@ fn owner_by_role(db: &Connection, role: &str) -> CouncilResult<Option<String>> {
 }
 
 pub async fn solve(workspace: &Workspace, role: &str, prompt: &str) -> CouncilResult<String> {
-    if prompt.len() > 48_000 {
+    if prompt.len() > 120_000 {
         return Err("The review input is too large for an external session.".into());
     }
     let job = EventId::new().to_string();

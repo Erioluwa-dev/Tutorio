@@ -66,7 +66,10 @@ async fn study_action(
     action: study::Action,
 ) -> Result<serde_json::Value, String> {
     match action {
-        study::Action::Generate => council::generate(&workspace, course_id).await,
+        study::Action::PlanRoadmap => council::plan_roadmap(&workspace, course_id).await,
+        study::Action::Generate { subtopic } => {
+            council::generate(&workspace, course_id, subtopic).await
+        }
         study::Action::ReviewWritten { attempt_id } => {
             council::review_written(&workspace, course_id, attempt_id).await
         }

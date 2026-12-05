@@ -198,9 +198,10 @@
                   <div id="study-course-image-list" class="attachment-grid" hidden></div>
                   <div class="learning-actions">
                     <button type="submit" id="study-save" class="button button-primary">Save setup</button>
-                    <button type="submit" id="study-generate" class="button button-secondary" aria-describedby="study-generation-detail">Generate next concept</button>
+                    <button type="submit" id="study-plan-roadmap" class="button button-secondary">Plan subtopic roadmap</button>
+                    <button type="submit" id="study-generate" class="button button-secondary" aria-describedby="study-generation-detail">Generate next chapter</button>
                   </div>
-                  <p id="study-generation-detail" class="learning-meta">Generate a concept guide and its assessments from the topic, syllabus, and attached images. A separate tutor checks the answer keys before the activities are saved.</p>
+                  <p id="study-generation-detail" class="learning-meta">Tutorio first maps out all subtopics and nuances of your subject, then authors textbook-depth chapters, diagrams, worked examples, and 80 blind-checked questions per chapter.</p>
                 </form>
                 <form id="study-pilot" class="learning-form pilot-form">
                   <label class="learning-field">Sample course material
@@ -218,6 +219,19 @@
                 <h3 id="study-next-title"></h3>
                 <p id="study-next-description" class="learning-copy"></p>
                 <button type="button" id="study-next-action" class="button button-primary" hidden></button>
+              </section>
+              <section id="study-roadmap" class="learning-stack" aria-labelledby="study-roadmap-title" hidden>
+                <div class="section-heading">
+                  <div>
+                    <h2 id="study-roadmap-title">Course roadmap</h2>
+                    <span id="study-roadmap-count" class="section-count"></span>
+                  </div>
+                  <div id="study-roadmap-actions" class="learning-actions">
+                    <button type="button" id="roadmap-generate-next" class="button button-primary" hidden>Generate next chapter</button>
+                    <button type="button" id="roadmap-replan" class="button button-secondary">Refresh roadmap</button>
+                  </div>
+                </div>
+                <div id="study-roadmap-items" class="roadmap-list"></div>
               </section>
               <section id="study-notes" class="learning-stack" aria-labelledby="study-notes-title" hidden>
                 <div class="section-heading">

@@ -10,9 +10,9 @@ pub const KINDS: [&str; 16] = [
 ];
 
 /// Most diagrams a single concept note may carry.
-pub const MAX_PER_NOTE: usize = 6;
+pub const MAX_PER_NOTE: usize = 10;
 
-const MAX_BYTES: usize = 8_000;
+const MAX_BYTES: usize = 12_000;
 
 const GUIDE: &str = "A hand-drawn diagram. Tutorio computes the geometry and draws it in pen from these fields, \
 so give real values from the lesson and keep labels short ($...$ is allowed for symbols). Fields by kind: \

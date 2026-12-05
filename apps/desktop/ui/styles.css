@@ -518,9 +518,139 @@ kbd { padding: 1px 4px; border: 1px solid #dce0d4; border-radius: 4px; backgroun
 .council-entry > .button { justify-self: start; }
 .council-entry .learning-actions { margin-top: 3px; }
 .external-command { overflow-wrap: anywhere; padding: 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--sidebar); white-space: pre-wrap; }
-.study-note-card { border-top: 3px solid var(--forest); }
-.study-note-card h3 { color: var(--forest); }
-.study-note-card .note-body h4 { color: var(--forest); font-family: var(--serif); font-size: 1.12rem; }
+.study-note-card { border-top: 3px solid var(--forest); gap: 14px; }
+.study-note-card h3 { color: var(--forest); font-size: clamp(26px, 3.2vw, 33px); line-height: 1.15; }
+.study-note-card .note-body h4, .study-note-card .note-body .note-h2 {
+  margin-top: 10px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid #e5e8dd;
+  color: var(--forest);
+  font-family: var(--serif);
+  font-size: 1.3rem;
+  font-weight: 400;
+}
+.study-note-card .note-body .note-h3 {
+  margin-top: 6px;
+  color: var(--forest);
+  font-size: 1.05rem;
+  font-weight: 700;
+}
+.study-note-card .note-body .note-h4 {
+  margin: 4px 0 0;
+  color: var(--muted);
+  font-size: 0.96rem;
+  font-style: italic;
+  font-weight: 650;
+}
+.note-summary-banner {
+  display: grid;
+  gap: 5px;
+  padding: 12px 15px;
+  border-left: 3px solid var(--forest);
+  border-radius: 7px;
+  background: #edf3eb;
+}
+.note-summary-label {
+  color: var(--forest);
+  font-size: 11px;
+  font-weight: 750;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.note-summary-banner .learning-copy { color: var(--ink); }
+.note-toc {
+  display: grid;
+  gap: 8px;
+  padding: 11px 14px;
+  border: 1px solid #dce3d5;
+  border-radius: 9px;
+  background: #f6f8f1;
+}
+.note-toc-label {
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 750;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+.note-toc-links { display: flex; flex-wrap: wrap; gap: 6px; }
+.note-toc-chip {
+  min-height: 30px;
+  padding: 4px 10px;
+  border: 1px solid #ced8c8;
+  border-radius: 99px;
+  color: var(--forest);
+  background: var(--white);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+.note-toc-chip:hover { background: #e7eee1; }
+.note-strong { color: var(--ink); font-weight: 700; }
+.note-em { font-style: italic; }
+.note-inline-code {
+  padding: 1px 5px;
+  border: 1px solid #dfe3d6;
+  border-radius: 4px;
+  color: #1f3b2c;
+  background: #f2f4ec;
+  font-family: ui-monospace, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+}
+.inline-math-svg {
+  display: inline-block;
+  vertical-align: middle;
+  max-width: 100%;
+  height: auto;
+  margin: 0 1px;
+}
+.note-table-wrap { overflow-x: auto; border: 1px solid var(--line); border-radius: 9px; background: var(--white); }
+.note-table { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 1.5; }
+.note-table th, .note-table td { padding: 9px 12px; border-bottom: 1px solid #e7e9df; vertical-align: top; text-align: left; }
+.note-table tr:last-child td { border-bottom: 0; }
+.note-table th { color: var(--forest); background: #f3f6ee; font-weight: 700; }
+.note-table .align-center { text-align: center; }
+.note-table .align-end { text-align: right; }
+.note-callout {
+  display: grid;
+  gap: 5px;
+  margin: 2px 0;
+  padding: 11px 15px;
+  border-left: 3px solid #7d967b;
+  border-radius: 0 8px 8px 0;
+  background: #f5f7ef;
+}
+.note-callout[data-callout='warning'], .note-callout[data-callout='caution'] {
+  border-left-color: #b76b35;
+  background: #fcf4ec;
+}
+.note-callout[data-callout='important'] {
+  border-left-color: var(--forest);
+  background: #eef4ec;
+}
+.note-callout-title {
+  color: var(--forest);
+  font-size: 11.5px;
+  font-weight: 750;
+  letter-spacing: 0.07em;
+  text-transform: uppercase;
+}
+.note-callout .learning-copy { color: var(--ink); }
+.note-divider { width: 100%; border: 0; border-top: 1px solid var(--line); margin: 6px 0; }
+.note-ordered-list { list-style: decimal; }
+.roadmap-list { display: grid; gap: 11px; }
+.roadmap-card { border-left: 3px solid #b8c8b3; }
+.roadmap-card-done { border-left-color: var(--forest); background: #fbfdf9; }
+.roadmap-heading { display: grid; gap: 2px; min-width: 0; }
+.roadmap-subtopics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(240px, 100%), 1fr));
+  gap: 5px 18px;
+  margin: 2px 0 0;
+  padding-left: 20px;
+  color: var(--muted);
+  font-size: 13.5px;
+  line-height: 1.45;
+}
 /* Worked examples read like neat handwritten working on squared paper. */
 .note-worked-example {
   display: grid;
@@ -573,7 +703,9 @@ kbd { padding: 1px 4px; border: 1px solid #dce0d4; border-radius: 4px; backgroun
 .note-highlight { font-weight: 400; padding: 0 3px; background: linear-gradient(transparent 40%, #fff1a8 40%, #fff1a8 92%, transparent 92%); }
 .note-inline-math { white-space: nowrap; }
 .study-note-card .formula-card { background: #edf3eb; }
-.note-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; }
+.note-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 11px; }
+.note-body > .learning-copy, .note-body .rubric-list { color: var(--ink); line-height: 1.68; }
+.note-handwritten > .learning-copy, .note-handwritten .rubric-list { color: var(--pen); line-height: 1.55; }
 .note-diagram, .note-calculation { margin: 0; padding: 12px 16px; background: #eef2e9; border-radius: 8px; overflow-x: auto; }
 .note-calculation { white-space: pre-wrap; }
 .formula-section { display: grid; gap: 9px; margin-top: 2px; }

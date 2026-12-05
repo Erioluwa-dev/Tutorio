@@ -5,12 +5,22 @@ use serde_json::{Map, Value, json};
 
 use crate::acp_server::{read_frame, write_frame};
 use crate::attachments::ResolvedImage;
-use crate::study::{EXAM_DRAFT_SIZE, MOCK_MIN_MINUTES, QUIZ_DRAFT_SIZE};
+use crate::study::{
+    EXAM_DRAFT_SIZE, MAX_FORMULAS, MOCK_MIN_MINUTES, NOTE_BODY_MAX, NOTE_EXAMPLE_MAX,
+    NOTE_SUMMARY_MAX, QUESTION_FEEDBACK_MAX, QUESTION_PROMPT_MAX, QUIZ_DRAFT_SIZE,
+    ROADMAP_MAX_ITEMS, ROADMAP_MIN_ITEMS,
+};
 
-const TOOLS: [(&str, &str, &[&str], &[&str]); 6] = [
+const TOOLS: [(&str, &str, &[&str], &[&str]); 7] = [
+    (
+        "set_roadmap",
+        "Draft a structured subtopic roadmap ordered from foundational prerequisites to advanced nuances, derivations, and synthesis.",
+        &["items"],
+        &[],
+    ),
     (
         "create_note",
-        "Draft a concept note with Markdown explanation, LaTeX formulas, hand-drawn diagrams and a worked example. \
+        "Draft an exhaustive, textbook-grade concept chapter with Markdown explanations, derivations, nuances, misconceptions, LaTeX formulas, hand-drawn diagrams and progressive worked examples. \
          Place diagram N on its own line as [[diagram N]] in the body or example.",
         &["title", "summary", "body", "example"],
         &["formulas", "diagrams"],
@@ -114,7 +124,7 @@ pub fn receipts(path: &Path) -> Result<Vec<Value>, String> {
     while let Some(frame) =
         read_frame(&mut reader).map_err(|_| "The artifacts exceeded the allowed size.")?
     {
-        if frames.len() >= 32 {
+        if frames.len() >= 64 {
             return Err("The tutor returned too many artifacts.".into());
         }
         frames.push(
@@ -225,6 +235,27 @@ fn question_count(tool: &str) -> Option<usize> {
 fn schema(tool: &str, fields: &[&str], optional: &[&str]) -> Value {
     let properties: Map<String, Value> = fields.iter().chain(optional.iter()).map(|name| {
         let description = match *name {
+            "items" => json!({
+                "type": "array",
+                "minItems": ROADMAP_MIN_ITEMS,
+                "maxItems": ROADMAP_MAX_ITEMS,
+                "description": "Ordered subtopic chapters covering every foundational concept, derivation, nuance, and edge case of the subject.",
+                "items": {
+                    "type": "object",
+                    "required": ["title", "summary", "subtopics"],
+                    "properties": {
+                        "title": { "type": "string", "minLength": 1, "maxLength": 140 },
+                        "summary": { "type": "string", "minLength": 1, "maxLength": 1500 },
+                        "subtopics": {
+                            "type": "array",
+                            "minItems": 3,
+                            "maxItems": 10,
+                            "items": { "type": "string", "minLength": 1, "maxLength": 350 }
+                        }
+                    },
+                    "additionalProperties": false
+                }
+            }),
             "questions" => {
                 let (min, max) = question_count(tool).map_or((1, 80), |count| (count, count));
                 let mut required = vec!["prompt", "choices", "correct_index", "feedback"];
@@ -235,8 +266,10 @@ fn schema(tool: &str, fields: &[&str], optional: &[&str]) -> Value {
                     "type":"array","minItems":min,"maxItems":max,"items":{"type":"object",
                         "required":required,
                         "properties":{"number":{"type":"integer","minimum":1},
-                            "prompt":{"type":"string"},"choices":{"type":"array","items":{"type":"string"},"minItems":2,"maxItems":5},
-                            "correct_index":{"type":"integer","minimum":0},"feedback":{"type":"string"},
+                            "prompt":{"type":"string","maxLength":QUESTION_PROMPT_MAX},
+                            "choices":{"type":"array","items":{"type":"string","maxLength":1000},"minItems":2,"maxItems":5},
+                            "correct_index":{"type":"integer","minimum":0},
+                            "feedback":{"type":"string","maxLength":QUESTION_FEEDBACK_MAX,"description":"Thorough step-by-step explanation of why the correct choice holds and why distractors fail."},
                             "diagram":crate::diagram::schema()},
                         "additionalProperties":false}
                 })
@@ -247,24 +280,32 @@ fn schema(tool: &str, fields: &[&str], optional: &[&str]) -> Value {
                 "items":crate::diagram::schema()
             }),
             "formulas" => json!({
-                "type":"array","minItems":0,"maxItems":8,
-                "description":"Key mathematical formulas or symbolic definitions in LaTeX (without surrounding $ signs) with plain-language meaning.",
+                "type":"array","minItems":0,"maxItems":MAX_FORMULAS,
+                "description":"Key mathematical formulas or symbolic definitions in LaTeX (without surrounding $ signs) with plain-language meaning, symbol definitions, and when each applies.",
                 "items":{"type":"object",
                     "required":["latex","meaning"],
                     "properties":{
-                        "latex":{"type":"string","minLength":1,"maxLength":600},
-                        "meaning":{"type":"string","minLength":1,"maxLength":400}
+                        "latex":{"type":"string","minLength":1,"maxLength":800},
+                        "meaning":{"type":"string","minLength":1,"maxLength":600}
                     },
                     "additionalProperties":false}
             }),
+            "summary" => json!({
+                "type":"string","minLength":1,"maxLength":NOTE_SUMMARY_MAX,
+                "description":"Executive overview of the subtopic: core idea, why it matters, and how its pieces fit together."
+            }),
             "body" => json!({
-                "type":"string","minLength":1,"maxLength":8000,
-                "description":"Clear Markdown study notes with ## subheadings, bullet points, tables where helpful, and inline ($...$) or block ($$...$$) LaTeX math."
+                "type":"string","minLength":1,"maxLength":NOTE_BODY_MAX,
+                "description":"Comprehensive, textbook-grade Markdown chapter with ## and ### headings, derivations, nuances, boundary cases, common misconceptions, comparison tables, callouts, and inline ($...$) or block ($$...$$) LaTeX math."
+            }),
+            "example" => json!({
+                "type":"string","minLength":1,"maxLength":NOTE_EXAMPLE_MAX,
+                "description":"Two to four progressive worked examples (foundational -> multi-step synthesis -> edge-case/nuance) with step headings, plain-English move notes before $$...$$ display math lines, and **bold** final answers."
             }),
             "format" => json!({"type":"string","enum":["written"]}),
-            "rubric" => json!({"type":"array","minItems":1,"maxItems":5,"items":{"type":"string","minLength":1,"maxLength":400}}),
+            "rubric" => json!({"type":"array","minItems":1,"maxItems":6,"items":{"type":"string","minLength":1,"maxLength":600}}),
             "minutes" => json!({"type":"integer","minimum":if tool == "set_exam" { MOCK_MIN_MINUTES } else { 1 },"maximum":180}),
-            _ => json!({"type":"string","minLength":1,"maxLength":3000}),
+            _ => json!({"type":"string","minLength":1,"maxLength":4000}),
         };
         ((*name).into(), description)
     }).collect();
@@ -340,20 +381,44 @@ fn diagram_problem(arguments: &Value) -> Option<String> {
 
 fn valid(field: &str, value: &Value) -> bool {
     match field {
+        "items" => value.as_array().is_some_and(|items| {
+            let mut titles = std::collections::HashSet::new();
+            (ROADMAP_MIN_ITEMS..=ROADMAP_MAX_ITEMS).contains(&items.len())
+                && items.iter().all(|item| {
+                    item.as_object().is_some_and(|obj| obj.len() == 3)
+                        && valid_text(&item["title"], 140)
+                        && titles.insert(
+                            item["title"]
+                                .as_str()
+                                .unwrap_or("")
+                                .split_whitespace()
+                                .collect::<Vec<_>>()
+                                .join(" ")
+                                .to_lowercase(),
+                        )
+                        && valid_text(&item["summary"], 1500)
+                        && item["subtopics"].as_array().is_some_and(|subs| {
+                            (3..=10).contains(&subs.len())
+                                && subs.iter().all(|sub| valid_text(sub, 350))
+                        })
+                })
+        }),
         "minutes" => value
             .as_u64()
             .is_some_and(|minutes| (1..=180).contains(&minutes)),
-        "body" => valid_text(value, 8000),
+        "summary" => valid_text(value, NOTE_SUMMARY_MAX),
+        "body" => valid_text(value, NOTE_BODY_MAX),
+        "example" => valid_text(value, NOTE_EXAMPLE_MAX),
         "formulas" => value.as_array().is_some_and(|items| {
-            items.len() <= 8
+            items.len() <= MAX_FORMULAS
                 && items.iter().all(|item| {
                     item.as_object().is_some_and(|obj| obj.len() == 2)
-                        && valid_text(&item["latex"], 600)
-                        && valid_text(&item["meaning"], 400)
+                        && valid_text(&item["latex"], 800)
+                        && valid_text(&item["meaning"], 600)
                 })
         }),
         "rubric" => value.as_array().is_some_and(|items| {
-            (1..=5).contains(&items.len()) && items.iter().all(|item| valid_text(item, 400))
+            (1..=6).contains(&items.len()) && items.iter().all(|item| valid_text(item, 600))
         }),
         "diagrams" => value.as_array().is_some_and(|items| items.iter().all(Value::is_object)),
         "questions" => value.as_array().is_some_and(|items| {
@@ -369,15 +434,15 @@ fn valid(field: &str, value: &Value) -> bool {
                 })
                     && item.get("number").is_none_or(|n| n.as_u64().is_some_and(|n| (1..=200).contains(&n)))
                     && (2..=5).contains(&choices.len())
-                    && choices.iter().all(|choice| valid_text(choice, 800))
+                    && choices.iter().all(|choice| valid_text(choice, 1000))
                     && item["correct_index"]
                         .as_u64()
                         .is_some_and(|index| index < choices.len() as u64)
-                    && valid_text(&item["prompt"], 1400)
-                    && valid_text(&item["feedback"], 1400)
+                    && valid_text(&item["prompt"], QUESTION_PROMPT_MAX)
+                    && valid_text(&item["feedback"], QUESTION_FEEDBACK_MAX)
             })
         }),
-        _ => valid_text(value, 3000),
+        _ => valid_text(value, 4000),
     }
 }
 
@@ -481,5 +546,42 @@ mod tests {
             invoke(&json!({"name":"set_exam","arguments":{"minutes":0}}))["isError"],
             true
         );
+
+        let roadmap = invoke(&json!({
+            "name": "set_roadmap",
+            "arguments": {
+                "items": [
+                    {"title": "Frames and Inertia", "summary": "Inertial frames and Newton's First Law.", "subtopics": ["Galilean relativity", "Inertial vs non-inertial frames", "Equilibrium vs rest"]},
+                    {"title": "Momentum and Second Law", "summary": "Force as rate of change of momentum.", "subtopics": ["Linear momentum", "F = dp/dt vs F = ma", "Units and vector components"]},
+                    {"title": "Action-Reaction Pairs", "summary": "Newton's Third Law and interaction pairs.", "subtopics": ["Identifying true pairs", "Why pairs never cancel on one body", "Tension and normal misconceptions"]}
+                ]
+            }
+        }));
+        assert_eq!(roadmap["structuredContent"]["kind"], "set_roadmap");
+
+        let dup_roadmap = invoke(&json!({
+            "name": "set_roadmap",
+            "arguments": {
+                "items": [
+                    {"title": "Inertia", "summary": "A", "subtopics": ["1", "2", "3"]},
+                    {"title": "  inertia ", "summary": "B", "subtopics": ["1", "2", "3"]},
+                    {"title": "Friction", "summary": "C", "subtopics": ["1", "2", "3"]}
+                ]
+            }
+        }));
+        assert_eq!(dup_roadmap["isError"], true);
+
+        let deep_body = "## Theory\n\n".to_owned() + &"Detailed derivation and nuance paragraph. ".repeat(350);
+        let deep_examples = "### Worked Example 1\n\n".to_owned() + &"Step-by-step calculation and check. ".repeat(150);
+        let deep_note = invoke(&json!({
+            "name": "create_note",
+            "arguments": {
+                "title": "Newton's Second Law",
+                "summary": "Momentum rate and vector dynamics.",
+                "body": deep_body,
+                "example": deep_examples
+            }
+        }));
+        assert_eq!(deep_note["structuredContent"]["kind"], "create_note");
     }
 }

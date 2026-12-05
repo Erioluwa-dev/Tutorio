@@ -353,13 +353,27 @@ pub fn render_formula_svg(latex: &str) -> Option<String> {
     render_math_svg(latex, "#111827")
 }
 
-/// Pen-blue SVG for one line of a worked example, to match the handwritten working around it.
-pub fn render_working_svg(latex: &str) -> Option<String> {
-    render_math_svg(latex, "#1d3f8f")
+/// Display-math lines (`$$...$$`) in a note body, keyed by their trimmed LaTeX.
+pub fn body_math(markdown: &str) -> Vec<(String, String)> {
+    display_math_svgs(markdown, "#1f2f25", 80)
 }
 
 /// Display-math lines (`$$...$$`) in a worked example, keyed by their trimmed LaTeX as the UI splits them.
 pub fn working_math(markdown: &str) -> Vec<(String, String)> {
+    display_math_svgs(markdown, "#1d3f8f", 60)
+}
+
+/// Inline math (`$...$`) in a note body, rendered as compact inline SVGs.
+pub fn inline_math(markdown: &str) -> Vec<(String, String)> {
+    inline_math_svgs(markdown, "#1f2f25", 120)
+}
+
+/// Inline math (`$...$`) in a worked example, rendered in pen blue as a fallback for complex expressions.
+pub fn inline_math_pen(markdown: &str) -> Vec<(String, String)> {
+    inline_math_svgs(markdown, "#1d3f8f", 80)
+}
+
+fn display_math_svgs(markdown: &str, ink: &'static str, limit: usize) -> Vec<(String, String)> {
     let mut seen = std::collections::HashSet::new();
     markdown
         .split("$$")
@@ -367,26 +381,104 @@ pub fn working_math(markdown: &str) -> Vec<(String, String)> {
         .step_by(2)
         .map(str::trim)
         .filter(|latex| !latex.is_empty() && seen.insert(*latex))
-        .take(40)
-        .filter_map(|latex| render_working_svg(latex).map(|svg| (latex.to_owned(), svg)))
+        .take(limit)
+        .filter_map(|latex| render_math_svg(latex, ink).map(|svg| (latex.to_owned(), svg)))
         .collect()
 }
 
-static MATH_SVGS: LazyLock<Mutex<HashMap<(String, &'static str), Option<String>>>> =
+fn inline_math_svgs(markdown: &str, ink: &'static str, limit: usize) -> Vec<(String, String)> {
+    let mut seen = std::collections::HashSet::new();
+    let mut results = Vec::new();
+    let without_display: String = markdown
+        .split("$$")
+        .enumerate()
+        .filter_map(|(index, part)| (index % 2 == 0).then_some(part))
+        .collect::<Vec<_>>()
+        .join("\n");
+    let mut in_fence = false;
+    for line in without_display.lines() {
+        if line.trim_start().starts_with("```") {
+            in_fence = !in_fence;
+            continue;
+        }
+        if in_fence {
+            continue;
+        }
+        for token in extract_inline_math_tokens(line) {
+            if seen.insert(token.clone()) {
+                if let Some(svg) = render_inline_math_svg(&token, ink) {
+                    results.push((token, svg));
+                    if results.len() >= limit {
+                        return results;
+                    }
+                }
+            }
+        }
+    }
+    results
+}
+
+fn extract_inline_math_tokens(line: &str) -> Vec<String> {
+    let bytes = line.as_bytes();
+    let mut tokens = Vec::new();
+    let mut i = 0;
+    let mut in_code = false;
+    while i < bytes.len() {
+        if bytes[i] == b'`' {
+            in_code = !in_code;
+            i += 1;
+            continue;
+        }
+        if !in_code && bytes[i] == b'$' {
+            let start = i + 1;
+            if start < bytes.len() && !bytes[start].is_ascii_whitespace() && bytes[start] != b'$' {
+                let mut end = start;
+                while end < bytes.len() && bytes[end] != b'$' {
+                    end += 1;
+                }
+                if end < bytes.len()
+                    && !bytes[end - 1].is_ascii_whitespace()
+                    && bytes.get(end + 1).is_none_or(|next| !next.is_ascii_digit())
+                {
+                    if let Some(slice) = line.get(start..end) {
+                        let trimmed = slice.trim();
+                        if !trimmed.is_empty() {
+                            tokens.push(trimmed.to_owned());
+                        }
+                    }
+                    i = end + 1;
+                    continue;
+                }
+            }
+        }
+        i += 1;
+    }
+    tokens
+}
+
+static MATH_SVGS: LazyLock<Mutex<HashMap<(String, &'static str, bool), Option<String>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
 fn render_math_svg(latex: &str, ink: &'static str) -> Option<String> {
+    render_math_svg_mode(latex, ink, true)
+}
+
+fn render_inline_math_svg(latex: &str, ink: &'static str) -> Option<String> {
+    render_math_svg_mode(latex, ink, false)
+}
+
+fn render_math_svg_mode(latex: &str, ink: &'static str, block: bool) -> Option<String> {
     let cleaned = strip_outer_math_delimiters(latex);
     if cleaned.is_empty() || cleaned.len() > 800 {
         return None;
     }
-    let key = (cleaned.to_owned(), ink);
+    let key = (cleaned.to_owned(), ink, block);
     if let Some(hit) = MATH_SVGS.lock().ok().and_then(|cache| cache.get(&key).cloned()) {
         return hit;
     }
-    let svg = typeset_math_svg(cleaned, ink);
+    let svg = typeset_math_svg(cleaned, ink, block);
     if let Ok(mut cache) = MATH_SVGS.lock() {
-        if cache.len() >= 1024 {
+        if cache.len() >= 4096 {
             cache.clear();
         }
         cache.insert(key, svg.clone());
@@ -394,15 +486,15 @@ fn render_math_svg(latex: &str, ink: &'static str) -> Option<String> {
     svg
 }
 
-fn typeset_math_svg(cleaned: &str, ink: &str) -> Option<String> {
-    let payload = serde_json::to_vec(&json!({ "latex": cleaned, "ink": ink })).ok()?;
+fn typeset_math_svg(cleaned: &str, ink: &str, block: bool) -> Option<String> {
+    let payload = serde_json::to_vec(&json!({ "latex": cleaned, "ink": ink, "block": block })).ok()?;
     let snippet = r##"
 #import "@preview/mitex:0.2.7": mitex
 #let data = json("notes.json")
-#set page(width: auto, height: auto, margin: (x: 6pt, y: 5pt), fill: none)
-#set text(font: ("Libertinus Serif", "New Computer Modern"), size: 13pt, fill: rgb(data.ink))
+#set page(width: auto, height: auto, margin: if data.block { (x: 6pt, y: 5pt) } else { (x: 1.5pt, y: 1.5pt) }, fill: none)
+#set text(font: ("Libertinus Serif", "New Computer Modern"), size: if data.block { 13pt } else { 11.5pt }, fill: rgb(data.ink))
 #show math.equation: set text(font: "New Computer Modern Math")
-#mitex(data.latex, block: true)
+#mitex(data.latex, block: data.block)
 "##
     .to_owned();
     let world = MemoryWorld::new(snippet, payload);
@@ -699,5 +791,15 @@ mod tests {
         assert!(lines[0].1.contains("<svg"));
         assert!(lines[0].1.contains("#1d3f8f"));
         assert!(working_math("No display maths here, just $x$.").is_empty());
+
+        let prose = "For force $\\vec{F} = m\\vec{a}$ costing $5 to $10, kinetic energy is $K = \\frac{1}{2}mv^2$, not `$raw$`, with:\n\n$$\\sum F_x = m a_x$$";
+        let display = body_math(prose);
+        assert_eq!(display.len(), 1);
+        assert_eq!(display[0].0, r"\sum F_x = m a_x");
+        let inlines = inline_math(prose);
+        assert_eq!(inlines.len(), 2);
+        assert_eq!(inlines[0].0, r"\vec{F} = m\vec{a}");
+        assert_eq!(inlines[1].0, r"K = \frac{1}{2}mv^2");
+        assert!(inlines[0].1.contains("<svg"));
     }
 }

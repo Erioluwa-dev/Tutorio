@@ -560,7 +560,7 @@ async fn run_agy(
         }
     });
 
-    let timeout_flag = if authoring { "570s" } else { "110s" };
+    let timeout_flag = if authoring { "870s" } else { "110s" };
     let arguments: Vec<String> = vec![
         "--mode".into(),
         "accept-edits".into(),
@@ -781,9 +781,9 @@ async fn spawn_and_collect(
         .take()
         .ok_or_else(|| format!("{display_name} output is unavailable."))?;
 
-    let limit_secs = if authoring { 600 } else { 130 };
-    // Authoring runs may echo 80 questions and their diagrams in the transcript.
-    let max_bytes: u64 = if authoring { 1_048_576 } else { 262_144 };
+    let limit_secs = if authoring { 900 } else { 130 };
+    // Authoring runs may write textbook-length notes, 80 questions with rich feedback, and diagrams.
+    let max_bytes: u64 = if authoring { 4_194_304 } else { 524_288 };
     let result = tokio::time::timeout(Duration::from_secs(limit_secs), async {
         if let (Some(mut input), Some(text)) = (maybe_input, stdin_prompt) {
             input.write_all(text.as_bytes()).await?;

@@ -50,9 +50,9 @@ pub enum Familiarity {
 impl Familiarity {
     pub fn guidance(self) -> &'static str {
         match self {
-            Self::Beginner => "Define prerequisites and symbols, build intuition first, and show every reasoning step.",
-            Self::Intermediate => "Connect familiar fundamentals to the new idea and explain the decisions in each worked step.",
-            Self::Advanced => "Explain assumptions, edge cases and deeper connections, and keep routine calculations brief.",
+            Self::Beginner => "Start from zero assumed jargon: define every prerequisite, symbol, unit, and sign convention in plain language, build physical or concrete intuition before formalism, derive relationships step by step, and show every reasoning move.",
+            Self::Intermediate => "Connect familiar fundamentals to the full formal theory, derive key relationships, unpack subtle nuances, assumptions, and failure modes, and explain every decision in multi-step problems.",
+            Self::Advanced => "Cover rigorous derivations, hidden assumptions, limiting and boundary regimes, non-ideal edge cases, counter-examples, and synthesis across topics while keeping notation explicit.",
         }
     }
 }
@@ -79,7 +79,11 @@ pub enum Action {
     LoadPilot {
         subject: Subject,
     },
-    Generate,
+    PlanRoadmap,
+    Generate {
+        #[serde(default)]
+        subtopic: Option<String>,
+    },
     ReviewWritten {
         attempt_id: AttemptId,
     },
@@ -210,6 +214,14 @@ struct StoredFeedback {
     max_points: u16,
 }
 
+#[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
+pub struct RoadmapItem {
+    pub title: String,
+    pub summary: String,
+    #[serde(default)]
+    pub subtopics: Vec<String>,
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 pub struct Study {
     topic: String,
@@ -222,6 +234,8 @@ pub struct Study {
     familiarity: Familiarity,
     #[serde(default)]
     university_level: Option<u16>,
+    #[serde(default)]
+    roadmap: Vec<RoadmapItem>,
     concepts: Vec<Concept>,
     activities: Vec<Activity>,
     attempts: Vec<Attempt>,
@@ -238,7 +252,15 @@ pub(super) const EXAM_DRAFT_SIZE: usize = CONCEPT_MOCK_SIZE + COURSE_MOCK_SHARE;
 /// Shortest time allowed for a concept mock.
 pub(super) const MOCK_MIN_MINUTES: u16 = 30;
 /// Written assignments a concept may have.
-pub(super) const MAX_ASSIGNMENTS: usize = 2;
+pub(super) const MAX_ASSIGNMENTS: usize = 3;
+pub(super) const NOTE_SUMMARY_MAX: usize = 4_000;
+pub(super) const NOTE_BODY_MAX: usize = 48_000;
+pub(super) const NOTE_EXAMPLE_MAX: usize = 18_000;
+pub(super) const MAX_FORMULAS: usize = 16;
+pub(super) const QUESTION_PROMPT_MAX: usize = 2_400;
+pub(super) const QUESTION_FEEDBACK_MAX: usize = 2_800;
+pub(super) const ROADMAP_MIN_ITEMS: usize = 3;
+pub(super) const ROADMAP_MAX_ITEMS: usize = 16;
 /// Generated concepts needed before the whole-course mock opens, so it always has 30 or more questions.
 const COURSE_MOCK_MIN_CONCEPTS: usize = 3;
 
@@ -335,7 +357,7 @@ impl GeneratedPlan {
                 .unwrap_or_else(|| json!([]));
             let body = note["body"]
                 .as_str()
-                .filter(|text| bounded(text, 8000))
+                .filter(|text| bounded(text, NOTE_BODY_MAX))
                 .ok_or("The tutor omitted the concept explanation.")?;
             let formulas = note
                 .get("formulas")
@@ -351,18 +373,18 @@ impl GeneratedPlan {
         let plan = Self { concepts };
         if !(1..=6).contains(&plan.concepts.len())
             || !plan.concepts.iter().all(|concept| {
-                bounded(&concept.title, 120)
-                    && bounded(&concept.summary, 3000)
-                    && concept.formulas.len() <= 8
-                    && concept.formulas.iter().all(|f| bounded(&f.latex, 600) && bounded(&f.meaning, 400))
-                    && bounded(&concept.example, 3000)
+                bounded(&concept.title, 140)
+                    && bounded(&concept.summary, NOTE_SUMMARY_MAX)
+                    && concept.formulas.len() <= MAX_FORMULAS
+                    && concept.formulas.iter().all(|f| bounded(&f.latex, 800) && bounded(&f.meaning, 600))
+                    && bounded(&concept.example, NOTE_EXAMPLE_MAX)
                     && concept.diagrams.len() <= crate::diagram::MAX_PER_NOTE
                     && concept.diagrams.iter().all(|d| crate::diagram::validate(d).is_ok())
                     && (1..=MAX_ASSIGNMENTS).contains(&concept.assignments.len())
                     && concept.assignments.iter().all(|assignment| {
-                        bounded(&assignment.instructions, 2000)
-                            && (1..=5).contains(&assignment.rubric.len())
-                            && assignment.rubric.iter().all(|criterion| bounded(criterion, 400))
+                        bounded(&assignment.instructions, 4000)
+                            && (1..=6).contains(&assignment.rubric.len())
+                            && assignment.rubric.iter().all(|criterion| bounded(criterion, 600))
                     })
                     && (MOCK_MIN_MINUTES..=180).contains(&concept.exam_minutes)
                     && concept.questions.iter().all(question_ok)
@@ -500,12 +522,36 @@ impl GeneratedPlan {
     }
 }
 
+pub fn roadmap_from_artifacts(artifacts: &[Value]) -> StudyResult<Vec<RoadmapItem>> {
+    let draft = artifacts
+        .iter()
+        .rev()
+        .find(|item| item["kind"] == "set_roadmap")
+        .map(|item| &item["draft"]["items"])
+        .ok_or("The tutor did not return a course roadmap. Try again.")?;
+    let items: Vec<RoadmapItem> = serde_json::from_value(draft.clone())
+        .map_err(|_| "The course roadmap was incomplete.")?;
+    let mut seen = HashSet::new();
+    if !(ROADMAP_MIN_ITEMS..=ROADMAP_MAX_ITEMS).contains(&items.len())
+        || !items.iter().all(|item| {
+            bounded(&item.title, 140)
+                && seen.insert(normalized(&item.title))
+                && bounded(&item.summary, 1500)
+                && (3..=10).contains(&item.subtopics.len())
+                && item.subtopics.iter().all(|sub| bounded(sub, 350))
+        })
+    {
+        return Err("The tutor returned an incomplete or duplicate course roadmap.".into());
+    }
+    Ok(items)
+}
+
 fn question_ok(question: &GeneratedQuestion) -> bool {
     (2..=5).contains(&question.choices.len())
         && question.correct_index < question.choices.len()
-        && bounded(&question.prompt, 1400)
-        && bounded(&question.feedback, 1400)
-        && question.choices.iter().all(|choice| bounded(choice, 800))
+        && bounded(&question.prompt, QUESTION_PROMPT_MAX)
+        && bounded(&question.feedback, QUESTION_FEEDBACK_MAX)
+        && question.choices.iter().all(|choice| bounded(choice, 1000))
         && question.choices.iter().enumerate().all(|(index, choice)| {
             !question.choices[..index]
                 .iter()
@@ -535,6 +581,7 @@ impl Study {
             target_percent: 70,
             familiarity: Familiarity::default(),
             university_level: None,
+            roadmap: Vec::new(),
             concepts: Vec::new(),
             activities: Vec::new(),
             attempts: Vec::new(),
@@ -595,11 +642,12 @@ impl Study {
                     );
                 }
                 let (concepts, activities) = pilot::catalog(subject);
+                self.roadmap.clear();
                 self.concepts = concepts;
                 self.activities = activities;
                 self.refresh_course_mock();
             }
-            Action::Generate | Action::ReviewWritten { .. } => {
+            Action::PlanRoadmap | Action::Generate { .. } | Action::ReviewWritten { .. } => {
                 return Err("The selected tutor could not generate a study plan.".into());
             }
             Action::RecordStudy { concept_id } => {
@@ -859,13 +907,39 @@ impl Study {
             covered * 100 / concepts.len()
         };
         let next = self.next(&concepts, now);
+        let roadmap_view: Vec<_> = self
+            .roadmap
+            .iter()
+            .map(|item| {
+                let matched = self
+                    .concepts
+                    .iter()
+                    .find(|c| normalized(&c.title) == normalized(&item.title));
+                json!({
+                    "title": item.title,
+                    "summary": item.summary,
+                    "subtopics": item.subtopics,
+                    "conceptId": matched.map(|c| c.id),
+                    "generated": matched.is_some(),
+                })
+            })
+            .collect();
+        let roadmap_generated = roadmap_view
+            .iter()
+            .filter(|item| item["generated"] == true)
+            .count();
         json!({
             "courseId": course, "title": title, "topic": self.topic, "examDate": self.exam_date,
             "targetPercent": self.target_percent, "familiarity": self.familiarity, "universityLevel": self.university_level, "syllabus": self.syllabus,
             "images": self.images,
+            "roadmap": roadmap_view,
             "concepts": concepts.iter().map(|(concept, state, review_at, attempts)| json!({
                 "id": concept.id, "title": concept.title, "summary": concept.summary,
                 "body": concept.body,
+                "bodyMath": notes_pdf::body_math(&concept.body).into_iter()
+                    .map(|(latex, svg)| json!({ "latex": latex, "svg": svg })).collect::<Vec<_>>(),
+                "inlineMath": notes_pdf::inline_math(&concept.body).into_iter()
+                    .map(|(latex, svg)| json!({ "latex": latex, "svg": svg })).collect::<Vec<_>>(),
                 "formulas": concept.formulas.iter().map(|f| json!({
                     "latex": f.latex,
                     "meaning": f.meaning,
@@ -874,6 +948,8 @@ impl Study {
                 "example": concept.example,
                 "diagrams": concept.diagrams.iter().map(|diagram| json!({ "svg": notes_pdf::render_diagram_svg(diagram) })).collect::<Vec<_>>(),
                 "exampleMath": notes_pdf::working_math(&concept.example).into_iter()
+                    .map(|(latex, svg)| json!({ "latex": latex, "svg": svg })).collect::<Vec<_>>(),
+                "exampleInlineMath": notes_pdf::inline_math_pen(&concept.example).into_iter()
                     .map(|(latex, svg)| json!({ "latex": latex, "svg": svg })).collect::<Vec<_>>(),
                 "source": concept.source, "mastery": state, "reviewAt": review_at.map(timestamp), "attemptCount": attempts,
             })).collect::<Vec<_>>(),
@@ -901,7 +977,17 @@ impl Study {
             })).collect::<Vec<_>>(),
             "next": next,
             "readiness": {"percent": percent, "covered": covered, "total": concepts.len(),
+                "roadmapTotal": self.roadmap.len(), "roadmapGenerated": roadmap_generated,
                 "targetPercent": self.target_percent, "familiarity": self.familiarity, "universityLevel": self.university_level, "examDate": self.exam_date},
+        })
+    }
+
+    fn next_ungenerated_roadmap(&self) -> Option<(usize, &RoadmapItem)> {
+        self.roadmap.iter().enumerate().find(|(_, item)| {
+            !self
+                .concepts
+                .iter()
+                .any(|c| normalized(&c.title) == normalized(&item.title))
         })
     }
 
@@ -918,6 +1004,17 @@ impl Study {
             })
         };
         let recommendation = |title: String, description, concept, activity: Option<&Activity>| json!({"title": title, "description": description, "conceptId": concept, "activityId": activity.map(|activity| activity.id.as_str())});
+        if concepts.is_empty()
+            && let Some((index, item)) = self.next_ungenerated_roadmap()
+        {
+            return json!({
+                "title": format!("Generate Chapter {} · {}", index + 1, item.title),
+                "description": item.summary,
+                "conceptId": Value::Null,
+                "activityId": Value::Null,
+                "roadmapSubtopic": item.title,
+            });
+        }
         if let Some((concept, _, _, _)) = concepts
             .iter()
             .find(|(_, _, due, _)| due.is_some_and(|due| due <= now))
@@ -979,6 +1076,15 @@ impl Study {
                     activity,
                 );
             }
+        }
+        if let Some((index, item)) = self.next_ungenerated_roadmap() {
+            return json!({
+                "title": format!("Generate Chapter {} · {}", index + 1, item.title),
+                "description": item.summary,
+                "conceptId": Value::Null,
+                "activityId": Value::Null,
+                "roadmapSubtopic": item.title,
+            });
         }
         let uncompleted = |activity: &&Activity| {
             !self.attempts.iter().any(|attempt| {
@@ -1210,25 +1316,54 @@ pub fn today_views(workspace: &Workspace) -> StudyResult<Vec<Value>> {
     Ok(views)
 }
 
+pub struct GenerationContext {
+    pub topic: String,
+    pub syllabus: String,
+    pub existing_titles: Vec<String>,
+    pub roadmap: Vec<RoadmapItem>,
+    pub images: Vec<ResolvedImage>,
+    pub familiarity: Familiarity,
+    pub university_level: Option<u16>,
+}
+
 pub fn generation_context(
     workspace: &Workspace,
     course_id: CourseId,
-) -> StudyResult<(String, String, Vec<String>, Vec<ResolvedImage>, Familiarity, Option<u16>)> {
+) -> StudyResult<GenerationContext> {
     let course = workspace.course(course_id)?;
     let study = read(&workspace.connection()?, course_id, course.title)?;
     let images = attachments::resolve_all(workspace, &study.images)?;
-    Ok((
-        study.topic,
-        study.syllabus,
-        study
+    Ok(GenerationContext {
+        topic: study.topic,
+        syllabus: study.syllabus,
+        existing_titles: study
             .concepts
             .into_iter()
             .map(|concept| concept.title)
             .collect(),
+        roadmap: study.roadmap,
         images,
-        study.familiarity,
-        study.university_level,
-    ))
+        familiarity: study.familiarity,
+        university_level: study.university_level,
+    })
+}
+
+pub fn install_roadmap(
+    workspace: &Workspace,
+    course_id: CourseId,
+    context: (&str, &str),
+    roadmap: Vec<RoadmapItem>,
+) -> StudyResult<Value> {
+    with_study(workspace, course_id, |study, _| {
+        let (topic, syllabus) = context;
+        if study.topic != topic || study.syllabus != syllabus {
+            return Err(
+                "Your course changed while the tutor was planning the roadmap. Try again.".into(),
+            );
+        }
+        study.roadmap = roadmap;
+        Ok(true)
+    })
 }
 
 #[derive(Debug, Deserialize)]
@@ -1838,9 +1973,9 @@ mod tests {
             };
             activity["questionCount"] == expected
         }));
-        let (topic, syllabus, titles, _, _, _) = generation_context(&workspace, course).unwrap();
-        assert_eq!(titles, ["Linear equations"]);
-        let context = (&*topic, &*syllabus, titles.as_slice());
+        let ctx = generation_context(&workspace, course).unwrap();
+        assert_eq!(ctx.existing_titles, ["Linear equations"]);
+        let context = (ctx.topic.as_str(), ctx.syllabus.as_str(), ctx.existing_titles.as_slice());
         let duplicate = authored_plan("  LINEAR    equations  ", "Something else");
         assert!(
             install_plan(&workspace, course, context, duplicate)
@@ -1882,11 +2017,11 @@ mod tests {
                 .map(|activity| activity["id"].as_str().unwrap().to_owned())
         };
         assert_eq!(course_mock(&two, 20), None, "the course mock waits for three concepts");
-        let (topic, syllabus, titles, _, _, _) = generation_context(&workspace, course).unwrap();
+        let ctx = generation_context(&workspace, course).unwrap();
         let two = install_plan(
             &workspace,
             course,
-            (&topic, &syllabus, &titles),
+            (&ctx.topic, &ctx.syllabus, &ctx.existing_titles),
             authored_plan("Exponentials", "Exponential"),
         )
         .unwrap();
@@ -1900,11 +2035,11 @@ mod tests {
         )
         .unwrap();
         let running = &started["attempts"][0];
-        let (topic, syllabus, titles, _, _, _) = generation_context(&workspace, course).unwrap();
+        let ctx = generation_context(&workspace, course).unwrap();
         let three = install_plan(
             &workspace,
             course,
-            (&topic, &syllabus, &titles),
+            (&ctx.topic, &ctx.syllabus, &ctx.existing_titles),
             authored_plan("Polynomials", "Polynomial"),
         )
         .unwrap();
@@ -2255,5 +2390,52 @@ mod tests {
         )
         .unwrap();
         assert_eq!(reviewed["attempts"][0]["score"], 3);
+    }
+
+    #[test]
+    fn roadmap_guides_chapter_order_and_deserializes_generate_actions() {
+        let bare: Action = serde_json::from_value(json!({"type": "generate"})).unwrap();
+        assert!(matches!(bare, Action::Generate { subtopic: None }));
+        let targeted: Action = serde_json::from_value(
+            json!({"type": "generate", "subtopic": "Action-Reaction Pairs"}),
+        )
+        .unwrap();
+        assert!(
+            matches!(targeted, Action::Generate { subtopic: Some(ref s) } if s == "Action-Reaction Pairs")
+        );
+        let plan_action: Action = serde_json::from_value(json!({"type": "plan_roadmap"})).unwrap();
+        assert!(matches!(plan_action, Action::PlanRoadmap));
+
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = Workspace::open(&dir.path().join("tutorio.db")).unwrap();
+        init(&workspace.connection().unwrap()).unwrap();
+        let course = workspace.create_course("Newton's Laws").unwrap().id;
+        let roadmap = roadmap_from_artifacts(&[json!({
+            "kind": "set_roadmap",
+            "draft": {
+                "items": [
+                    {"title": "Inertial Frames", "summary": "First law and reference frames.", "subtopics": ["Galilean invariance", "Equilibrium", "Inertial observers"]},
+                    {"title": "Momentum and F = dp/dt", "summary": "Second law and variable mass.", "subtopics": ["Impulse", "Constant vs variable mass", "Vector resolution"]},
+                    {"title": "Action-Reaction Pairs", "summary": "Third law nuances.", "subtopics": ["Force pairs", "Horse-cart paradox", "Internal cancellation"]}
+                ]
+            }
+        })])
+        .unwrap();
+        let view = install_roadmap(&workspace, course, ("Newton's Laws", ""), roadmap).unwrap();
+        assert_eq!(view["roadmap"].as_array().unwrap().len(), 3);
+        assert_eq!(view["next"]["roadmapSubtopic"], "Inertial Frames");
+        assert_eq!(view["readiness"]["roadmapTotal"], 3);
+        assert_eq!(view["readiness"]["roadmapGenerated"], 0);
+
+        let after_ch1 = install_plan(
+            &workspace,
+            course,
+            ("Newton's Laws", "", &[]),
+            authored_plan("Inertial Frames", "Frames"),
+        )
+        .unwrap();
+        assert_eq!(after_ch1["roadmap"][0]["generated"], true);
+        assert_eq!(after_ch1["roadmap"][1]["generated"], false);
+        assert_eq!(after_ch1["readiness"]["roadmapGenerated"], 1);
     }
 }

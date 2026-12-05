@@ -206,6 +206,8 @@ function resetStudy(courseId) {
   elements['study-course-image-list'].replaceChildren();
   elements['study-course-image-list'].hidden = true;
   elements['study-next'].hidden = true;
+  elements['study-roadmap'].hidden = true;
+  elements['study-roadmap-items'].replaceChildren();
   elements['study-notes'].hidden = true;
   elements['toggle-study-setup'].disabled = true;
   elements['assessment-list'].replaceChildren();
@@ -227,7 +229,7 @@ function loadStudy() {
       study.view = view;
       surfaceStatus('study', '');
       renderSetup(view);
-      showSetup(view.concepts.length === 0 && view.activities.length === 0);
+      showSetup(view.concepts.length === 0 && view.activities.length === 0 && !(view.roadmap?.length));
       elements['toggle-study-setup'].disabled = false;
       renderStudy();
       return view;
@@ -247,7 +249,7 @@ function loadStudy() {
 function setStudyBusy(busy) {
   elements['study-configure'].inert = busy;
   elements['study-pilot'].inert = busy;
-  for (const id of ['study-notes', 'study-next', 'assessment-list', 'assessment-attempt']) {
+  for (const id of ['study-roadmap', 'study-notes', 'study-next', 'assessment-list', 'assessment-attempt']) {
     elements[id].inert = busy;
   }
 }
@@ -294,6 +296,7 @@ function changeStudy(actions, { pending, success = '', setup = false, applied, r
 }
 
 function renderStudyContent() {
+  renderRoadmap();
   renderNotes();
   renderReadiness();
 }
@@ -303,9 +306,10 @@ function renderStudy() {
   renderAssessments();
 }
 
-function studyActionLabel(view, conceptCount = view.concepts.length) {
+function studyActionLabel(view, conceptCount = view.concepts?.length ?? 0) {
   if (view.next.activityId) return 'Open assessment';
   if (view.next.conceptId) return 'Open concept';
+  if (view.next.roadmapSubtopic) return 'Open roadmap';
   return conceptCount ? 'View readiness' : 'Open course setup';
 }
 
@@ -323,8 +327,13 @@ function openStudyRecommendation(view) {
     const activity = [...elements['assessment-list'].children].find((item) => item.dataset.activityId === next.activityId);
     activity?.querySelector('button')?.focus();
   } else if (next.conceptId) {
+    showCoursePane('study');
     const note = [...elements['study-concepts'].children].find((item) => item.dataset.conceptId === next.conceptId);
     note?.querySelector('h3')?.focus();
+  } else if (next.roadmapSubtopic) {
+    showCoursePane('study');
+    const item = [...elements['study-roadmap-items'].children].find((card) => card.dataset.subtopic === next.roadmapSubtopic);
+    (item?.querySelector('button') ?? elements['roadmap-generate-next'])?.focus();
   } else if (view.concepts.length) {
     showCoursePane('readiness');
   } else {
@@ -398,22 +407,66 @@ function handwrittenMath(latex) {
   return text === '' || text.includes('\\') ? null : text;
 }
 
-/** Appends text with **bold** as a highlighter mark and simple $math$ written out by hand. */
-function appendHandwrittenInline(parent, text) {
-  for (const [index, part] of text.split(/\*\*([^*]+)\*\*/g).entries()) {
-    if (!part) continue;
-    const target = index % 2 === 1 ? node('strong', undefined, 'note-highlight') : parent;
-    for (const [mathIndex, piece] of part.split(/\$(?=\S)([^$\n]*?\S)\$(?!\d)/g).entries()) {
-      if (!piece) continue;
-      if (mathIndex % 2 === 0) {
-        target.append(document.createTextNode(piece));
-      } else {
-        const written = handwrittenMath(piece);
-        target.append(written === null ? node('code', piece) : node('span', written, 'note-inline-math'));
-      }
+/** Renders inline Markdown (**bold**, *italic*, `code`, and $math$ with Typst SVG or handwritten fallback). */
+function appendRichInline(parent, text, { handwritten = false, inlinePictures = new Map() } = {}) {
+  const source = String(text ?? '');
+  if (!source) return;
+  const tokenPattern = /`([^`\n]+)`|\$(?=\S)([^$\n]*?\S)\$(?!\d)|\*\*([^*\n]+)\*\*|(?<!\*)\*([^*\n]+)\*(?!\*)/g;
+  let lastIndex = 0;
+  let match;
+  while ((match = tokenPattern.exec(source)) !== null) {
+    if (match.index > lastIndex) {
+      parent.append(document.createTextNode(source.slice(lastIndex, match.index)));
     }
-    if (target !== parent) parent.append(target);
+    const [, codeSpan, mathSpan, boldSpan, italicSpan] = match;
+    if (codeSpan !== undefined) {
+      parent.append(node('code', codeSpan, 'note-inline-code'));
+    } else if (mathSpan !== undefined) {
+      const trimmedMath = mathSpan.trim();
+      const svg = inlinePictures.get(trimmedMath);
+      if (handwritten) {
+        const written = handwrittenMath(trimmedMath);
+        if (written !== null) {
+          parent.append(node('span', written, 'note-inline-math'));
+        } else if (svg) {
+          const img = document.createElement('img');
+          img.className = 'inline-math-svg';
+          img.alt = trimmedMath;
+          img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+          parent.append(img);
+        } else {
+          parent.append(node('code', trimmedMath, 'note-inline-code'));
+        }
+      } else if (svg) {
+        const img = document.createElement('img');
+        img.className = 'inline-math-svg';
+        img.alt = trimmedMath;
+        img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+        parent.append(img);
+      } else {
+        const written = handwrittenMath(trimmedMath);
+        parent.append(written === null ? node('code', trimmedMath, 'note-inline-code') : node('span', written, 'note-inline-math'));
+      }
+    } else if (boldSpan !== undefined) {
+      const strong = node('strong', undefined, handwritten ? 'note-highlight' : 'note-strong');
+      appendRichInline(strong, boldSpan, { handwritten, inlinePictures });
+      parent.append(strong);
+    } else if (italicSpan !== undefined) {
+      const em = node('em', undefined, 'note-em');
+      appendRichInline(em, italicSpan, { handwritten, inlinePictures });
+      parent.append(em);
+    }
+    lastIndex = tokenPattern.lastIndex;
   }
+  if (lastIndex < source.length) {
+    parent.append(document.createTextNode(source.slice(lastIndex)));
+  }
+}
+
+function richNode(tag, content, className, options) {
+  const element = node(tag, undefined, className);
+  appendRichInline(element, content, options);
+  return element;
 }
 
 const DIAGRAM_MARKER = /^\[\[\s*diagram\s+(\d+)\s*\]\]$/i;
@@ -442,15 +495,127 @@ function diagramFigure(diagram, label = 'Diagram') {
   return figure;
 }
 
-function renderNoteBody(text, { handwritten = false, math = [], diagrams = [], extraDiagrams = [] } = {}) {
+function splitTableCells(line) {
+  let trimmed = line.trim();
+  if (trimmed.startsWith('|')) trimmed = trimmed.slice(1);
+  if (trimmed.endsWith('|') && !trimmed.endsWith('\\|')) trimmed = trimmed.slice(0, -1);
+  const cells = [];
+  let current = '';
+  let inCode = false;
+  let inMath = false;
+  for (let i = 0; i < trimmed.length; i += 1) {
+    const ch = trimmed[i];
+    if (ch === '\\' && i + 1 < trimmed.length) {
+      current += trimmed[i + 1];
+      i += 1;
+      continue;
+    }
+    if (ch === '`') inCode = !inCode;
+    else if (ch === '$' && !inCode) inMath = !inMath;
+    if (ch === '|' && !inCode && !inMath) {
+      cells.push(current.trim());
+      current = '';
+    } else {
+      current += ch;
+    }
+  }
+  cells.push(current.trim());
+  return cells;
+}
+
+function isMarkdownTable(lines) {
+  if (lines.length < 2) return false;
+  if (!lines[0].includes('|') || !lines[1].includes('|')) return false;
+  const sep = splitTableCells(lines[1]);
+  return sep.length >= 2 && sep.every((cell) => /^:?-{2,}:?$/.test(cell));
+}
+
+function renderMarkdownTable(lines, inlineOpts) {
+  const headers = splitTableCells(lines[0]);
+  const alignments = splitTableCells(lines[1]).map((cell) => {
+    if (cell.startsWith(':') && cell.endsWith(':')) return 'center';
+    if (cell.endsWith(':')) return 'end';
+    return 'start';
+  });
+  const wrap = node('div', undefined, 'note-table-wrap');
+  const table = node('table', undefined, 'note-table');
+  const thead = node('thead');
+  const headRow = node('tr');
+  headers.forEach((header, idx) => {
+    const th = richNode('th', header, `align-${alignments[idx] || 'start'}`, inlineOpts);
+    headRow.append(th);
+  });
+  thead.append(headRow);
+  table.append(thead);
+  const tbody = node('tbody');
+  for (const rowLine of lines.slice(2)) {
+    if (!rowLine.trim() || !rowLine.includes('|')) continue;
+    const cells = splitTableCells(rowLine);
+    const tr = node('tr');
+    headers.forEach((_, idx) => {
+      const td = richNode('td', cells[idx] ?? '', `align-${alignments[idx] || 'start'}`, inlineOpts);
+      tr.append(td);
+    });
+    tbody.append(tr);
+  }
+  table.append(tbody);
+  wrap.append(table);
+  return wrap;
+}
+
+function renderListBlock(lines, ordered, inlineOpts) {
+  const list = node(ordered ? 'ol' : 'ul', undefined, ordered ? 'rubric-list note-ordered-list' : 'rubric-list');
+  const markerPattern = ordered ? /^\s*\d+[.)]\s+(.*)$/ : /^\s*[-*+]\s+(.*)$/;
+  let currentItem = null;
+  let currentText = '';
+  const flushItem = () => {
+    if (currentItem !== null) {
+      appendRichInline(currentItem, currentText.trim(), inlineOpts);
+      list.append(currentItem);
+    }
+    currentItem = null;
+    currentText = '';
+  };
+  for (const line of lines) {
+    const match = markerPattern.exec(line);
+    if (match) {
+      flushItem();
+      currentItem = node('li');
+      currentText = match[1];
+    } else if (currentItem !== null) {
+      currentText += ` ${line.trim()}`;
+    }
+  }
+  flushItem();
+  return list;
+}
+
+function renderCalloutBlock(lines, inlineOpts) {
+  const stripped = lines.map((line) => line.replace(/^\s*>\s?/, ''));
+  const alertMatch = /^\[!(NOTE|TIP|IMPORTANT|WARNING|CAUTION)\]\s*(.*)$/i.exec(stripped[0] ?? '');
+  const quote = node('blockquote', undefined, 'note-callout');
+  if (alertMatch) {
+    const kind = alertMatch[1].toUpperCase();
+    quote.dataset.callout = kind.toLowerCase();
+    quote.append(node('p', kind, 'note-callout-title'));
+    const restFirst = alertMatch[2]?.trim();
+    const remaining = [restFirst, ...stripped.slice(1)].filter((line) => line !== undefined && line.trim() !== '');
+    if (remaining.length) {
+      quote.append(richNode('p', remaining.join('\n'), 'learning-copy', inlineOpts));
+    }
+  } else {
+    quote.append(richNode('p', stripped.join('\n').trim(), 'learning-copy', inlineOpts));
+  }
+  return quote;
+}
+
+function renderNoteBody(text, { handwritten = false, math = [], inlineMath = [], diagrams = [], extraDiagrams = [], outlineIdPrefix = '' } = {}) {
   const wrapper = node('div', undefined, handwritten ? 'note-body note-handwritten' : 'note-body');
   const pictures = new Map(math.filter((item) => item?.svg).map((item) => [item.latex, item.svg]));
-  const textNode = (tag, content, className) => {
-    if (!handwritten) return node(tag, content, className);
-    const element = node(tag, undefined, className);
-    appendHandwrittenInline(element, content);
-    return element;
-  };
+  const inlinePictures = new Map(inlineMath.filter((item) => item?.svg).map((item) => [item.latex, item.svg]));
+  const inlineOpts = { handwritten, inlinePictures };
+  const sectionHeadings = [];
+
   const segments = String(text || '').split(/^```[^\n]*\n([\s\S]*?)^```[ \t]*$/gm);
   for (const [index, segment] of segments.entries()) {
     if (index % 2 === 1) {
@@ -460,8 +625,10 @@ function renderNoteBody(text, { handwritten = false, math = [], diagrams = [], e
       continue;
     }
     const blocks = segment
-      .replace(/^(#{1,3} .+)$/gm, '\n\n$1\n\n')
+      .replace(/\$\$[\s\S]*?\$\$/g, (displayBlock) => `\n\n${displayBlock.trim()}\n\n`)
+      .replace(/^(#{1,4}\s+.+)$/gm, '\n\n$1\n\n')
       .replace(/^[ \t]*(\[\[\s*diagram\s+\d+\s*\]\])[ \t]*$/gim, '\n\n$1\n\n')
+      .replace(/^[ \t]*(?:---+|\*\*\*+)[ \t]*$/gm, '\n\n---\n\n')
       .split(/\n{2,}/);
     for (const rawBlock of blocks) {
       const block = rawBlock.trim();
@@ -470,9 +637,29 @@ function renderNoteBody(text, { handwritten = false, math = [], diagrams = [], e
       if (marker) {
         const figure = diagramFigure(diagrams[Number(marker[1]) - 1], `Diagram ${marker[1]}`);
         if (figure) wrapper.append(figure);
-      } else if (/^#{1,3} /.test(block)) {
-        wrapper.append(textNode('h4', block.replace(/^#{1,3} +/, '')));
-      } else if (block.startsWith('$$') && block.endsWith('$$')) {
+        continue;
+      }
+      if (block === '---') {
+        wrapper.append(node('hr', undefined, 'note-divider'));
+        continue;
+      }
+      const headingMatch = /^(#{1,4})\s+(.+)$/.exec(block);
+      if (headingMatch && !block.includes('\n')) {
+        const level = headingMatch[1].length;
+        const headingText = headingMatch[2].trim();
+        const tag = level <= 2 ? 'h4' : level === 3 ? 'h5' : 'h6';
+        const className = level <= 2 ? 'note-h2' : level === 3 ? 'note-h3' : 'note-h4';
+        const headingEl = richNode(tag, headingText, className, inlineOpts);
+        if (!handwritten && level <= 2 && outlineIdPrefix) {
+          const anchorId = `${outlineIdPrefix}-sec-${sectionHeadings.length + 1}`;
+          headingEl.id = anchorId;
+          headingEl.tabIndex = -1;
+          sectionHeadings.push({ id: anchorId, label: headingText.replace(/[*`$]/g, '').trim() });
+        }
+        wrapper.append(headingEl);
+        continue;
+      }
+      if (block.startsWith('$$') && block.endsWith('$$')) {
         const latex = block.slice(2, -2).trim();
         const svg = pictures.get(latex);
         if (svg) {
@@ -486,16 +673,39 @@ function renderNoteBody(text, { handwritten = false, math = [], diagrams = [], e
         } else {
           wrapper.append(node('div', latex, 'note-calculation'));
         }
-      } else if (block.split('\n').every((line) => /^[-*]\s+/.test(line.trim()))) {
-        const list = node('ul', undefined, 'rubric-list');
-        for (const line of block.split('\n')) {
-          list.append(textNode('li', line.trim().replace(/^[-*]\s+/, '')));
-        }
-        wrapper.append(list);
+        continue;
+      }
+      const lines = block.split('\n');
+      if (isMarkdownTable(lines)) {
+        wrapper.append(renderMarkdownTable(lines, inlineOpts));
+      } else if (lines.every((line) => /^\s*>/.test(line))) {
+        wrapper.append(renderCalloutBlock(lines, inlineOpts));
+      } else if (/^\s*[-*+]\s+/.test(lines[0])) {
+        wrapper.append(renderListBlock(lines, false, inlineOpts));
+      } else if (/^\s*\d+[.)]\s+/.test(lines[0])) {
+        wrapper.append(renderListBlock(lines, true, inlineOpts));
       } else {
-        wrapper.append(textNode('p', block, 'learning-copy'));
+        wrapper.append(richNode('p', block, 'learning-copy', inlineOpts));
       }
     }
+  }
+  if (!handwritten && sectionHeadings.length >= 3) {
+    const toc = node('nav', undefined, 'note-toc');
+    toc.setAttribute('aria-label', 'Chapter sections');
+    toc.append(node('span', 'In this chapter', 'note-toc-label'));
+    const tocList = node('div', undefined, 'note-toc-links');
+    for (const sec of sectionHeadings) {
+      const jump = node('button', sec.label, 'note-toc-chip');
+      jump.type = 'button';
+      jump.addEventListener('click', () => {
+        const target = document.getElementById(sec.id);
+        target?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        target?.focus({ preventScroll: true });
+      });
+      tocList.append(jump);
+    }
+    toc.append(tocList);
+    wrapper.prepend(toc);
   }
   for (const number of extraDiagrams) {
     const figure = diagramFigure(diagrams[number - 1], `Diagram ${number}`);
@@ -552,6 +762,60 @@ async function openConceptVideoSearch(topic) {
   }
 }
 
+function renderRoadmap() {
+  const view = study.view;
+  const roadmap = view.roadmap ?? [];
+  const section = elements['study-roadmap'];
+  const list = elements['study-roadmap-items'];
+  list.replaceChildren();
+  section.hidden = roadmap.length === 0;
+  if (!roadmap.length) return;
+  const generatedCount = roadmap.filter((item) => item.generated).length;
+  elements['study-roadmap-count'].textContent = `${generatedCount} of ${roadmap.length} chapters generated`;
+  const nextPending = roadmap.find((item) => !item.generated);
+  elements['roadmap-generate-next'].hidden = !nextPending;
+  elements['roadmap-generate-next'].onclick = () => {
+    if (!nextPending) return;
+    void changeStudy([{ type: 'generate', subtopic: nextPending.title }], {
+      pending: `Authoring comprehensive chapter “${nextPending.title}” and blind-checking 80 questions…`,
+      success: `Chapter “${nextPending.title}” is ready.`,
+    });
+  };
+  for (const [index, item] of roadmap.entries()) {
+    const card = node('article', undefined, `learning-card roadmap-card${item.generated ? ' roadmap-card-done' : ''}`);
+    card.dataset.subtopic = item.title;
+    const header = node('div', undefined, 'learning-row');
+    const copy = node('div', undefined, 'roadmap-heading');
+    const kicker = node('p', `Chapter ${index + 1} · ${item.generated ? 'Generated' : 'Planned'}`, 'learning-kicker');
+    copy.append(kicker, node('h3', item.title));
+    const action = item.generated && item.conceptId
+      ? surfaceButton('Read chapter', () => {
+        const note = [...elements['study-concepts'].children].find((el) => el.dataset.conceptId === item.conceptId);
+        note?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        note?.querySelector('h3')?.focus({ preventScroll: true });
+      }, 'secondary')
+      : surfaceButton('Generate chapter', () => {
+        void changeStudy([{ type: 'generate', subtopic: item.title }], {
+          pending: `Authoring comprehensive chapter “${item.title}” and blind-checking 80 questions…`,
+          success: `Chapter “${item.title}” is ready.`,
+        });
+      }, item === nextPending ? 'primary' : 'secondary');
+    header.append(copy, action);
+    card.append(header);
+    if (item.summary) {
+      card.append(richNode('p', item.summary, 'learning-copy'));
+    }
+    if (item.subtopics?.length) {
+      const subList = node('ul', undefined, 'roadmap-subtopics');
+      for (const sub of item.subtopics) {
+        subList.append(richNode('li', sub));
+      }
+      card.append(subList);
+    }
+    list.append(card);
+  }
+}
+
 function renderNotes() {
   const view = study.view;
   const next = view.next;
@@ -562,15 +826,27 @@ function renderNotes() {
     elements['study-next-title'].textContent = next.title;
     elements['study-next-description'].textContent = next.description;
     nextAction.hidden = false;
-    nextAction.textContent = studyActionLabel(view);
-    nextAction.onclick = () => openStudyRecommendation(view);
+    nextAction.textContent = next.roadmapSubtopic ? 'Generate chapter' : studyActionLabel(view);
+    nextAction.onclick = () => {
+      if (next.roadmapSubtopic) {
+        void changeStudy([{ type: 'generate', subtopic: next.roadmapSubtopic }], {
+          pending: `Authoring comprehensive chapter “${next.roadmapSubtopic}” and blind-checking 80 questions…`,
+          success: `Chapter “${next.roadmapSubtopic}” is ready.`,
+        });
+      } else {
+        openStudyRecommendation(view);
+      }
+    };
   }
   elements['study-notes'].hidden = false;
-  elements['study-concept-count'].textContent = `${view.concepts.length} ${view.concepts.length === 1 ? 'concept' : 'concepts'}`;
+  elements['study-concept-count'].textContent = `${view.concepts.length} ${view.concepts.length === 1 ? 'chapter' : 'chapters'}`;
   elements['study-notes-pdf-actions'].hidden = view.concepts.length === 0;
   concepts.replaceChildren();
   if (!view.concepts.length) {
-    concepts.append(emptyCard('No concept notes yet', 'Add a syllabus or load sample material in course setup.'));
+    const emptyMsg = view.roadmap?.length
+      ? 'Your subtopic roadmap is ready above. Generate Chapter 1 (or any subtopic) to create its full textbook guide, diagrams, worked examples, and 80 checked questions.'
+      : 'Plan a subtopic roadmap or generate Chapter 1 from course setup.';
+    concepts.append(emptyCard('No chapters generated yet', emptyMsg));
     return;
   }
   for (const concept of view.concepts) {
@@ -578,12 +854,25 @@ function renderNotes() {
     card.dataset.conceptId = concept.id;
     const title = node('h3', concept.title);
     title.tabIndex = -1;
-    card.append(title, node('p', concept.summary, 'learning-copy'));
+    const summaryBox = node('div', undefined, 'note-summary-banner');
+    summaryBox.append(
+      node('p', 'Overview', 'note-summary-label'),
+      richNode('p', concept.summary, 'learning-copy', {
+        inlinePictures: new Map((concept.inlineMath ?? []).filter((m) => m?.svg).map((m) => [m.latex, m.svg])),
+      }),
+    );
+    card.append(title, summaryBox);
     const diagrams = concept.diagrams || [];
     const placed = placedDiagrams(concept.body, concept.example);
     const unplaced = diagrams.map((_, index) => index + 1).filter((number) => !placed.has(number));
     if (concept.body || unplaced.length) {
-      card.append(renderNoteBody(concept.body, { diagrams, extraDiagrams: unplaced }));
+      card.append(renderNoteBody(concept.body, {
+        math: concept.bodyMath ?? [],
+        inlineMath: concept.inlineMath ?? [],
+        diagrams,
+        extraDiagrams: unplaced,
+        outlineIdPrefix: `concept-${concept.id}`,
+      }));
     }
     if (concept.formulas?.length) {
       card.append(renderFormulaCards(concept.formulas));
@@ -591,8 +880,13 @@ function renderNotes() {
     if (concept.example) {
       const example = node('section', undefined, 'note-worked-example');
       example.append(
-        node('h4', 'Worked example', 'note-worked-title'),
-        renderNoteBody(concept.example, { handwritten: true, math: concept.exampleMath, diagrams }),
+        node('h4', 'Worked examples', 'note-worked-title'),
+        renderNoteBody(concept.example, {
+          handwritten: true,
+          math: concept.exampleMath ?? [],
+          inlineMath: concept.exampleInlineMath ?? [],
+          diagrams,
+        }),
       );
       card.append(example);
     }
@@ -906,7 +1200,7 @@ function renderAnswerForm(panel, activity, attempt) {
   for (const [index, question] of activity.questions.entries()) {
     const field = node('fieldset', undefined, 'answer-field');
     const points = `${question.points} ${question.points === 1 ? 'point' : 'points'}`;
-    const label = node('legend', `${index + 1}. ${question.prompt}`);
+    const label = richNode('legend', `${index + 1}. ${question.prompt}`);
     field.append(label);
     const questionFigure = diagramFigure({ svg: question.diagramSvg }, `Diagram for question ${index + 1}`);
     if (questionFigure) field.append(questionFigure);
@@ -923,7 +1217,7 @@ function renderAnswerForm(panel, activity, attempt) {
           study.answers.set(question.id, input.value);
           scheduleExamSave();
         });
-        option.append(input, node('span', choice));
+        option.append(input, richNode('span', choice));
         field.append(option);
       }
     } else {
@@ -1068,11 +1362,11 @@ function renderResults(panel, activity, attempt) {
     const verdict = labelFor(feedback.verdict);
     const score = feedback.points == null || feedback.verdict === 'needs_review' ? verdict : `${verdict} · ${feedback.points} / ${feedback.maxPoints} points`;
     if (question) {
-      item.append(node('h5', question.prompt));
+      item.append(richNode('h5', question.prompt));
       const figure = diagramFigure({ svg: question.diagramSvg }, 'Question diagram');
       if (figure) item.append(figure);
     }
-    item.append(node('p', score, 'learning-kicker'), node('p', feedback.message, 'learning-copy'));
+    item.append(node('p', score, 'learning-kicker'), renderNoteBody(feedback.message));
     const answer = attempt.answers.find(({ questionId }) => questionId === feedback.questionId);
     if (answer?.text) item.append(node('p', `Your answer · ${answer.text}`, 'learning-meta'));
     if (answer?.images?.length) {
@@ -1111,8 +1405,13 @@ function renderReadiness() {
   const coverage = node('div');
   actual.append(node('strong', `${readiness.percent}%`), node('span', 'Current readiness'));
   target.append(node('strong', `${readiness.targetPercent}%`), node('span', 'Target score'));
-  coverage.append(node('strong', `${readiness.covered} / ${readiness.total}`), node('span', 'Concepts covered'));
+  coverage.append(node('strong', `${readiness.covered} / ${readiness.total}`), node('span', 'Chapters mastered'));
   metrics.append(actual, target, coverage);
+  if (readiness.roadmapTotal) {
+    const planned = node('div');
+    planned.append(node('strong', `${readiness.roadmapGenerated ?? 0} / ${readiness.roadmapTotal}`), node('span', 'Roadmap generated'));
+    metrics.append(planned);
+  }
   const progress = node('progress');
   progress.max = 100;
   progress.value = readiness.percent;
@@ -1158,9 +1457,17 @@ function syncFamiliarityLabel() {
 }
 
 elements['study-familiarity'].addEventListener('input', syncFamiliarityLabel);
+elements['roadmap-replan'].addEventListener('click', () => {
+  void changeStudy([{ type: 'plan_roadmap' }], {
+    pending: 'Planning exhaustive subtopic roadmap…',
+    success: 'Course subtopic roadmap is ready.',
+  });
+});
 elements['study-configure'].addEventListener('submit', (event) => {
   event.preventDefault();
-  const generate = event.submitter?.id === 'study-generate';
+  const submitterId = event.submitter?.id;
+  const generate = submitterId === 'study-generate';
+  const planRoadmap = submitterId === 'study-plan-roadmap';
   const actions = [{
     type: 'configure',
     topic: elements['study-topic'].value.trim(),
@@ -1171,12 +1478,23 @@ elements['study-configure'].addEventListener('submit', (event) => {
     targetPercent: elements['study-target'].valueAsNumber,
     images: study.courseImages.map(stripImagePreview),
   }];
-  if (generate) actions.push({ type: 'generate' });
+  if (planRoadmap) actions.push({ type: 'plan_roadmap' });
+  else if (generate) actions.push({ type: 'generate' });
+  const pending = planRoadmap
+    ? 'Planning exhaustive subtopic roadmap…'
+    : generate
+      ? 'Planning roadmap and authoring comprehensive chapter…'
+      : 'Saving course setup…';
+  const success = planRoadmap
+    ? 'Course subtopic roadmap is ready.'
+    : generate
+      ? 'Study material is ready.'
+      : 'Course setup saved.';
   void changeStudy(actions, {
-    pending: generate ? 'Generating study material…' : 'Saving course setup…',
-    success: generate ? 'Study material is ready.' : 'Course setup saved.',
+    pending,
+    success,
     setup: true,
-    applied() { if (generate) showSetup(false); },
+    applied() { if (generate || planRoadmap) showSetup(false); },
   });
 });
 elements['study-pilot'].addEventListener('submit', (event) => {

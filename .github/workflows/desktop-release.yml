@@ -77,12 +77,11 @@ jobs:
           xattr -dr com.apple.quarantine "/Applications/Tutorio Dev Mode.app"
           ```
 
-          ### New in 0.5.3
-          - Worked examples look like neat handwritten working on squared paper, in the app and in concept guide PDFs, with each step written on its own line.
-          - Notes start from a familiar situation, explain the basics in everyday words, and only then give the formal terms and formulas.
-          - Concept guides include a labelled diagram, and a button that finds video explanations on YouTube.
-          - Each concept now has 10 questions for each diagnostic, practice, transfer quiz, recall review and mock, plus 10 for the course mock.
-          - "Generate next concept" adds one concept at a time.
+          ### New in 0.5.4
+          - Course subtopic roadmaps: Tutorio now maps out a full ordered sequence of subtopic chapters (foundations, derivations, nuances, edge cases, and traps) before generating chapters, and lets you generate any chapter from the Course Roadmap.
+          - Textbook-depth chapters: expanded chapter limits (up to 48 KB body, 18 KB worked examples, 16 formulas, and 10 pen-drawn diagrams) with first-principles derivations, boundary/failure modes, dedicated misconceptions sections, and 2–4 progressive worked examples.
+          - Unrestricted mastery assessments: the 80 blind-checked questions per chapter now test both chapter material and broader domain extensions, synthesis, and exam curveballs beyond the notes, paired with thorough step-by-step teaching feedback.
+          - Upgraded in-app study reader: inline and display Typst SVG math, Markdown comparison tables, callout blocks, ordered/bulleted lists, and chapter section jump chips.
 
           ### Study updates
           - Choose your topic familiarity and university level in Course Setup.
