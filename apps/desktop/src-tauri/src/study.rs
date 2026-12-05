@@ -362,19 +362,21 @@ pub struct GeneratedPlan {
 #[derive(Deserialize)]
 struct GeneratedConcept {
     title: String,
+    #[cfg(test)]
     summary: String,
+    #[cfg(test)]
     body: String,
+    #[cfg(test)]
     #[serde(default)]
     formulas: Vec<Formula>,
+    #[cfg(test)]
     example: String,
+    #[cfg(test)]
     #[serde(default)]
     diagrams: Vec<Value>,
     questions: Vec<GeneratedQuestion>,
     #[cfg(test)]
     assignments: Vec<GeneratedAssignment>,
-    #[cfg(not(test))]
-    #[serde(default)]
-    _unused: (),
     exam_minutes: u16,
 }
 
@@ -1059,7 +1061,7 @@ impl Study {
                     .map(|(latex, svg)| json!({ "latex": latex, "svg": svg })).collect::<Vec<_>>(),
                 "exampleInlineMath": notes_pdf::inline_math_pen(&concept.example).into_iter()
                     .map(|(latex, svg)| json!({ "latex": latex, "svg": svg })).collect::<Vec<_>>(),
-                "assessmentOptions": [Assessment::Quiz, Assessment::Mock].into_iter()
+                "assessmentOptions": ([Assessment::Quiz, Assessment::Mock]).into_iter()
                     .filter(|kind| !assessment_exists(self, concept.id, *kind))
                     .map(|kind| json!({
                         "kind": if matches!(kind, Assessment::Quiz) { "quiz" } else { "mock" },
@@ -1709,12 +1711,20 @@ impl GeneratedPlan {
             0
         };
         Ok(Self { concepts: vec![GeneratedConcept {
-            title: title.to_owned(), summary: String::new(), body: String::new(),
-            formulas: Vec::new(), example: String::new(), diagrams: Vec::new(), questions,
+            title: title.to_owned(),
+            #[cfg(test)]
+            summary: String::new(),
+            #[cfg(test)]
+            body: String::new(),
+            #[cfg(test)]
+            formulas: Vec::new(),
+            #[cfg(test)]
+            example: String::new(),
+            #[cfg(test)]
+            diagrams: Vec::new(),
+            questions,
             #[cfg(test)]
             assignments: Vec::new(),
-            #[cfg(not(test))]
-            _unused: (),
             exam_minutes,
         }] })
     }

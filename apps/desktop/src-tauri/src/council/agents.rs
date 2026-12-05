@@ -788,7 +788,7 @@ async fn spawn_and_collect(
         .ok_or_else(|| format!("{display_name} output is unavailable."))?;
 
     let limit_secs = if authoring { 900 } else { 130 };
-    // Authoring runs may write textbook-length notes, 80 questions with rich feedback, and diagrams.
+    // Authoring runs may write full study guides or checked assessments with diagrams.
     let max_bytes: u64 = if authoring { 4_194_304 } else { 524_288 };
     let result = tokio::time::timeout(Duration::from_secs(limit_secs), async {
         if let (Some(mut input), Some(text)) = (maybe_input, stdin_prompt) {
