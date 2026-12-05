@@ -565,6 +565,11 @@ kbd { padding: 1px 4px; border: 1px solid #dce0d4; border-radius: 4px; backgroun
 .note-handwritten .note-diagram { background: rgba(255, 255, 255, 0.75); border: 1px dashed var(--grid); }
 .note-handwritten code { font-family: var(--hand); font-size: 1em; }
 .note-handwritten .note-diagram code { font-family: ui-monospace, Menlo, monospace; font-size: 0.82rem; }
+/* Hand-drawn diagrams: pen sketches on the page, sized to the card. */
+.note-figure { margin: 6px 0; padding: 10px; border-radius: 8px; background: #fffdf6; border: 1px solid var(--grid); text-align: center; }
+.note-figure-img { display: inline-block; max-width: 100%; height: auto; }
+.note-handwritten .note-figure { background: rgba(255, 255, 255, 0.7); }
+.answer-field .note-figure { margin: 4px 0 8px; }
 .note-highlight { font-weight: 400; padding: 0 3px; background: linear-gradient(transparent 40%, #fff1a8 40%, #fff1a8 92%, transparent 92%); }
 .note-inline-math { white-space: nowrap; }
 .study-note-card .formula-card { background: #edf3eb; }

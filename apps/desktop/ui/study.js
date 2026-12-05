@@ -416,7 +416,33 @@ function appendHandwrittenInline(parent, text) {
   }
 }
 
-function renderNoteBody(text, { handwritten = false, math = [] } = {}) {
+const DIAGRAM_MARKER = /^\[\[\s*diagram\s+(\d+)\s*\]\]$/i;
+
+/** Diagram numbers placed with [[diagram N]] lines in any of the texts. */
+function placedDiagrams(...texts) {
+  const placed = new Set();
+  for (const text of texts) {
+    for (const line of String(text || '').split('\n')) {
+      const match = DIAGRAM_MARKER.exec(line.trim());
+      if (match) placed.add(Number(match[1]));
+    }
+  }
+  return placed;
+}
+
+/** A hand-drawn diagram drawn by Tutorio as SVG; nothing when it could not be drawn. */
+function diagramFigure(diagram, label = 'Diagram') {
+  if (!diagram?.svg) return null;
+  const figure = node('figure', undefined, 'note-figure');
+  const img = document.createElement('img');
+  img.className = 'note-figure-img';
+  img.alt = label;
+  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(diagram.svg)}`;
+  figure.append(img);
+  return figure;
+}
+
+function renderNoteBody(text, { handwritten = false, math = [], diagrams = [], extraDiagrams = [] } = {}) {
   const wrapper = node('div', undefined, handwritten ? 'note-body note-handwritten' : 'note-body');
   const pictures = new Map(math.filter((item) => item?.svg).map((item) => [item.latex, item.svg]));
   const textNode = (tag, content, className) => {
@@ -433,11 +459,18 @@ function renderNoteBody(text, { handwritten = false, math = [] } = {}) {
       wrapper.append(diagram);
       continue;
     }
-    const blocks = segment.replace(/^(#{1,3} .+)$/gm, '\n\n$1\n\n').split(/\n{2,}/);
+    const blocks = segment
+      .replace(/^(#{1,3} .+)$/gm, '\n\n$1\n\n')
+      .replace(/^[ \t]*(\[\[\s*diagram\s+\d+\s*\]\])[ \t]*$/gim, '\n\n$1\n\n')
+      .split(/\n{2,}/);
     for (const rawBlock of blocks) {
       const block = rawBlock.trim();
       if (!block) continue;
-      if (/^#{1,3} /.test(block)) {
+      const marker = DIAGRAM_MARKER.exec(block);
+      if (marker) {
+        const figure = diagramFigure(diagrams[Number(marker[1]) - 1], `Diagram ${marker[1]}`);
+        if (figure) wrapper.append(figure);
+      } else if (/^#{1,3} /.test(block)) {
         wrapper.append(textNode('h4', block.replace(/^#{1,3} +/, '')));
       } else if (block.startsWith('$$') && block.endsWith('$$')) {
         const latex = block.slice(2, -2).trim();
@@ -463,6 +496,10 @@ function renderNoteBody(text, { handwritten = false, math = [] } = {}) {
         wrapper.append(textNode('p', block, 'learning-copy'));
       }
     }
+  }
+  for (const number of extraDiagrams) {
+    const figure = diagramFigure(diagrams[number - 1], `Diagram ${number}`);
+    if (figure) wrapper.append(figure);
   }
   return wrapper;
 }
@@ -542,8 +579,11 @@ function renderNotes() {
     const title = node('h3', concept.title);
     title.tabIndex = -1;
     card.append(title, node('p', concept.summary, 'learning-copy'));
-    if (concept.body) {
-      card.append(renderNoteBody(concept.body));
+    const diagrams = concept.diagrams || [];
+    const placed = placedDiagrams(concept.body, concept.example);
+    const unplaced = diagrams.map((_, index) => index + 1).filter((number) => !placed.has(number));
+    if (concept.body || unplaced.length) {
+      card.append(renderNoteBody(concept.body, { diagrams, extraDiagrams: unplaced }));
     }
     if (concept.formulas?.length) {
       card.append(renderFormulaCards(concept.formulas));
@@ -552,7 +592,7 @@ function renderNotes() {
       const example = node('section', undefined, 'note-worked-example');
       example.append(
         node('h4', 'Worked example', 'note-worked-title'),
-        renderNoteBody(concept.example, { handwritten: true, math: concept.exampleMath }),
+        renderNoteBody(concept.example, { handwritten: true, math: concept.exampleMath, diagrams }),
       );
       card.append(example);
     }
@@ -867,7 +907,10 @@ function renderAnswerForm(panel, activity, attempt) {
     const field = node('fieldset', undefined, 'answer-field');
     const points = `${question.points} ${question.points === 1 ? 'point' : 'points'}`;
     const label = node('legend', `${index + 1}. ${question.prompt}`);
-    field.append(label, node('p', points, 'learning-meta'));
+    field.append(label);
+    const questionFigure = diagramFigure({ svg: question.diagramSvg }, `Diagram for question ${index + 1}`);
+    if (questionFigure) field.append(questionFigure);
+    field.append(node('p', points, 'learning-meta'));
     if (question.choices.length) {
       for (const choice of question.choices) {
         const option = node('label', undefined, 'answer-choice');
@@ -1024,7 +1067,11 @@ function renderResults(panel, activity, attempt) {
     const item = node('article', undefined, 'feedback-item');
     const verdict = labelFor(feedback.verdict);
     const score = feedback.points == null || feedback.verdict === 'needs_review' ? verdict : `${verdict} · ${feedback.points} / ${feedback.maxPoints} points`;
-    if (question) item.append(node('h5', question.prompt));
+    if (question) {
+      item.append(node('h5', question.prompt));
+      const figure = diagramFigure({ svg: question.diagramSvg }, 'Question diagram');
+      if (figure) item.append(figure);
+    }
     item.append(node('p', score, 'learning-kicker'), node('p', feedback.message, 'learning-copy'));
     const answer = attempt.answers.find(({ questionId }) => questionId === feedback.questionId);
     if (answer?.text) item.append(node('p', `Your answer · ${answer.text}`, 'learning-meta'));

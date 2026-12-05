@@ -4,7 +4,7 @@ use std::process::Stdio;
 use std::sync::{LazyLock, Mutex};
 
 use serde::{Deserialize, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 use time::{OffsetDateTime, macros::format_description};
 use typst::diag::{FileError, FileResult};
 use typst::foundations::{Bytes, Datetime, Duration as TypstDuration};
@@ -29,7 +29,12 @@ pub struct NoteSection {
     pub body: String,
     pub formulas: Vec<Formula>,
     pub example: String,
+    /// Hand-drawn diagrams placed with `[[diagram N]]` lines in the body or example.
+    pub diagrams: Vec<Value>,
 }
+
+/// The hand-drawn diagram library, served to Typst as `/diagram.typ`.
+const DIAGRAM_LIB: &str = include_str!("diagram.typ");
 
 /// Patrick Hand (SIL Open Font License 1.1, see ui/fonts/PatrickHand-OFL.txt), used for worked examples.
 const HANDWRITING_FONT: &[u8] = include_bytes!("../../ui/fonts/PatrickHand-Regular.ttf");
@@ -54,6 +59,7 @@ const NOTES_TEMPLATE: &str = r##"// Tutorio study notes template.
 #import "@preview/cmarker:0.1.10"
 #import "@preview/mitex:0.2.7": mitex
 
+#import "diagram.typ": diagram
 #let data = json("notes.json")
 #let ink = rgb("#28382e")
 #let accent = rgb("#214735")
@@ -182,12 +188,17 @@ const NOTES_TEMPLATE: &str = r##"// Tutorio study notes template.
   outline(title: text(13pt)[Contents], depth: 1, indent: auto)
 }
 
+// A note's text with its diagrams drawn where the tutor placed them.
+#let parts(list) = for part in list {
+  if "diagram" in part { block(width: 100%, spacing: 1.2em, align(center, diagram(part.diagram))) } else { md(part.md, use-math: part.math) }
+}
+
 #for concept in data.concepts [
   = #concept.title
   #panel("In short", md(concept.summary, use-math: concept.summary_math))
   #link(concept.video_search)[Find video explanations on YouTube]
-  #if concept.body != "" {
-    md(concept.body, use-math: concept.body_math)
+  #if concept.body_parts.len() > 0 {
+    parts(concept.body_parts)
   }
   #if concept.formulas.len() > 0 {
     panel("Key formulas", {
@@ -206,7 +217,7 @@ const NOTES_TEMPLATE: &str = r##"// Tutorio study notes template.
     })
   }
   #if concept.example != "" {
-    notebook(md(concept.example, use-math: concept.example_math))
+    notebook(parts(concept.example_parts))
   }
 ]
 "##;
@@ -274,6 +285,7 @@ impl MemoryWorld {
             VirtualRoot::Project => match vpath {
                 "/main.typ" => Ok(Bytes::from_string(self.main_source.text().to_owned())),
                 "/notes.json" => Ok(self.notes_json.clone()),
+                "/diagram.typ" => Ok(Bytes::from_string(DIAGRAM_LIB.to_owned())),
                 _ => Err(FileError::NotFound(PathBuf::from(vpath))),
             },
             VirtualRoot::Package(spec) => embedded_package_file(&spec.to_string(), vpath)
@@ -399,6 +411,71 @@ fn typeset_math_svg(cleaned: &str, ink: &str) -> Option<String> {
     Some(typst_svg::svg(page, &SvgOptions::default()))
 }
 
+static DIAGRAM_SVGS: LazyLock<Mutex<HashMap<String, Option<String>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// Draws one hand-drawn diagram as SVG for the app. `None` when the description cannot be drawn.
+pub fn render_diagram_svg(spec: &Value) -> Option<String> {
+    let key = serde_json::to_string(spec).ok()?;
+    if let Some(hit) = DIAGRAM_SVGS.lock().ok().and_then(|cache| cache.get(&key).cloned()) {
+        return hit;
+    }
+    let svg = typeset_diagram_svg(&key);
+    if let Ok(mut cache) = DIAGRAM_SVGS.lock() {
+        if cache.len() >= 512 {
+            cache.clear();
+        }
+        cache.insert(key, svg.clone());
+    }
+    svg
+}
+
+fn typeset_diagram_svg(spec_json: &str) -> Option<String> {
+    let payload = format!("{{\"spec\":{spec_json}}}").into_bytes();
+    let snippet = r##"
+#import "diagram.typ": diagram
+#let data = json("notes.json")
+#set page(width: auto, height: auto, margin: 4pt, fill: none)
+#set text(font: ("Libertinus Serif", "New Computer Modern"), size: 12pt)
+#show math.equation: set text(font: "New Computer Modern Math")
+#diagram(data.spec)
+"##
+    .to_owned();
+    let world = MemoryWorld::new(snippet, payload);
+    let document: PagedDocument = typst::compile(&world).output.ok()?;
+    let page = document.pages().first()?;
+    Some(typst_svg::svg(page, &SvgOptions::default()))
+}
+
+/// Splits Markdown around `[[diagram N]]` lines into text and diagram parts for the PDF template,
+/// then appends any diagrams listed in `extra` (ones the tutor never placed).
+fn note_parts(markdown: &str, diagrams: &[Value], extra: &[usize]) -> Vec<Value> {
+    let mut parts = Vec::new();
+    let mut text = String::new();
+    let flush = |text: &mut String, parts: &mut Vec<Value>| {
+        if !text.trim().is_empty() {
+            parts.push(json!({ "md": text.as_str(), "math": can_render_markdown_with_math(text) }));
+        }
+        text.clear();
+    };
+    for line in markdown.lines() {
+        match crate::diagram::marker(line).and_then(|n| diagrams.get(n - 1)) {
+            Some(spec) => {
+                flush(&mut text, &mut parts);
+                parts.push(json!({ "diagram": spec }));
+            }
+            None if crate::diagram::marker(line).is_some() => {}
+            None => {
+                text.push_str(line);
+                text.push('\n');
+            }
+        }
+    }
+    flush(&mut text, &mut parts);
+    parts.extend(extra.iter().filter_map(|n| diagrams.get(n - 1)).map(|spec| json!({ "diagram": spec })));
+    parts
+}
+
 fn can_render_markdown_with_math(markdown: &str) -> bool {
     if !markdown.contains('$') {
         return true;
@@ -456,16 +533,17 @@ pub fn render_study_pdf(
                     })
                 })
                 .collect();
+            let placed = crate::diagram::referenced(&[section.body.as_str(), section.example.as_str()]);
+            let unplaced: Vec<usize> = (1..=section.diagrams.len()).filter(|n| !placed.contains(n)).collect();
             json!({
                 "title": section.title,
                 "video_search": video_search_url(&section.title),
                 "summary": section.summary,
                 "summary_math": can_render_markdown_with_math(&section.summary),
-                "body": section.body,
-                "body_math": can_render_markdown_with_math(&section.body),
+                "body_parts": note_parts(&section.body, &section.diagrams, &unplaced),
                 "formulas": formulas,
                 "example": section.example,
-                "example_math": can_render_markdown_with_math(&section.example),
+                "example_parts": note_parts(&section.example, &section.diagrams, &[]),
             })
         })
         .collect();
@@ -598,7 +676,11 @@ mod tests {
                         meaning: "Graceful fallback when LaTeX is malformed".into(),
                     },
                 ],
-                example: "## Step 1: Write the rule\n\nFor $\\bar{x} = 7.1$, $s = 1.5$, $n = 100$:\n\n$$\\bar{x} \\pm 1.96 \\frac{s}{\\sqrt{n}}$$\n\n### Step 2: Substitute\n\n$$7.1 \\pm 1.96 \\times 0.15$$\n\nSo the interval is **[6.81, 7.39]**.".into(),
+                example: "[[diagram 2]]\n\n## Step 1: Write the rule\n\nFor $\\bar{x} = 7.1$, $s = 1.5$, $n = 100$:\n\n$$\\bar{x} \\pm 1.96 \\frac{s}{\\sqrt{n}}$$\n\n### Step 2: Substitute\n\n$$7.1 \\pm 1.96 \\times 0.15$$\n\nSo the interval is **[6.81, 7.39]**.".into(),
+                diagrams: vec![
+                    json!({"kind": "graph", "x_label": "t (s)", "y_label": "v (m/s)", "series": [{"points": [[0, 0], [4, 20], [8, 20]]}], "shade": {"series": 0, "from": 0, "to": 4, "label": "distance"}}),
+                    json!({"kind": "geometry", "circle": {"centre": "O", "radius": 5}, "points": [{"name": "A", "angle": 200}, {"name": "B", "angle": -20}], "segments": [{"from": "A", "to": "B", "label": "chord"}]}),
+                ],
             },
         ];
 

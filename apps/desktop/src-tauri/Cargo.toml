@@ -17,7 +17,7 @@ serde_json = "1"
 tauri = { version = "2", features = [] }
 time = { version = "0.3", features = ["formatting", "macros", "parsing"] }
 tempfile = "3"
-tokio = { version = "1", features = ["io-util", "process", "time"] }
+tokio = { version = "1", features = ["io-util", "macros", "process", "time"] }
 typst = "0.15.1"
 typst-assets = { version = "0.15.1", features = ["fonts"] }
 typst-layout = "0.15.1"

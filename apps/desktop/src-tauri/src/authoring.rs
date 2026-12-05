@@ -5,14 +5,15 @@ use serde_json::{Map, Value, json};
 
 use crate::acp_server::{read_frame, write_frame};
 use crate::attachments::ResolvedImage;
-use crate::study::{EXAM_DRAFT_SIZE, QUIZ_DRAFT_SIZE};
+use crate::study::{EXAM_DRAFT_SIZE, MOCK_MIN_MINUTES, QUIZ_DRAFT_SIZE};
 
-const TOOLS: [(&str, &str, &[&str], &[&str]); 5] = [
+const TOOLS: [(&str, &str, &[&str], &[&str]); 6] = [
     (
         "create_note",
-        "Draft a concept note with Markdown explanation, LaTeX formulas, and a worked example for PDF typesetting.",
+        "Draft a concept note with Markdown explanation, LaTeX formulas, hand-drawn diagrams and a worked example. \
+         Place diagram N on its own line as [[diagram N]] in the body or example.",
         &["title", "summary", "body", "example"],
-        &["formulas"],
+        &["formulas", "diagrams"],
     ),
     (
         "create_quiz",
@@ -38,7 +39,15 @@ const TOOLS: [(&str, &str, &[&str], &[&str]); 5] = [
         &["title", "instructions", "questions", "minutes"],
         &[],
     ),
+    (
+        "replace_questions",
+        "Replace questions the independent checker disagreed with, keeping each question's number.",
+        &["questions"],
+        &[],
+    ),
 ];
+
+const QUESTION_KEYS: [&str; 6] = ["prompt", "choices", "correct_index", "feedback", "diagram", "number"];
 
 pub fn run() -> io::Result<()> {
     let raw_sink = std::env::args_os()
@@ -204,23 +213,38 @@ fn protocol(requested: &Value) -> &str {
         .unwrap_or("2025-11-25")
 }
 
-fn question_count(tool: &str) -> usize {
-    if tool == "create_quiz" {
-        QUIZ_DRAFT_SIZE
-    } else {
-        EXAM_DRAFT_SIZE
+/// Exact number of questions a tool needs, or `None` when any number up to the limit is fine.
+fn question_count(tool: &str) -> Option<usize> {
+    match tool {
+        "create_quiz" => Some(QUIZ_DRAFT_SIZE),
+        "set_exam" => Some(EXAM_DRAFT_SIZE),
+        _ => None,
     }
 }
 
 fn schema(tool: &str, fields: &[&str], optional: &[&str]) -> Value {
     let properties: Map<String, Value> = fields.iter().chain(optional.iter()).map(|name| {
         let description = match *name {
-            "questions" => json!({
-                "type":"array","minItems":question_count(tool),"maxItems":question_count(tool),"items":{"type":"object",
-                    "required":["prompt","choices","correct_index","feedback"],
-                    "properties":{"prompt":{"type":"string"},"choices":{"type":"array","items":{"type":"string"},"minItems":2,"maxItems":5},
-                        "correct_index":{"type":"integer","minimum":0},"feedback":{"type":"string"}},
-                    "additionalProperties":false}
+            "questions" => {
+                let (min, max) = question_count(tool).map_or((1, 80), |count| (count, count));
+                let mut required = vec!["prompt", "choices", "correct_index", "feedback"];
+                if tool == "replace_questions" {
+                    required.push("number");
+                }
+                json!({
+                    "type":"array","minItems":min,"maxItems":max,"items":{"type":"object",
+                        "required":required,
+                        "properties":{"number":{"type":"integer","minimum":1},
+                            "prompt":{"type":"string"},"choices":{"type":"array","items":{"type":"string"},"minItems":2,"maxItems":5},
+                            "correct_index":{"type":"integer","minimum":0},"feedback":{"type":"string"},
+                            "diagram":crate::diagram::schema()},
+                        "additionalProperties":false}
+                })
+            }
+            "diagrams" => json!({
+                "type":"array","minItems":0,"maxItems":crate::diagram::MAX_PER_NOTE,
+                "description":"Hand-drawn diagrams for the note, numbered from 1. Put [[diagram N]] on its own line where each belongs.",
+                "items":crate::diagram::schema()
             }),
             "formulas" => json!({
                 "type":"array","minItems":0,"maxItems":8,
@@ -239,7 +263,7 @@ fn schema(tool: &str, fields: &[&str], optional: &[&str]) -> Value {
             }),
             "format" => json!({"type":"string","enum":["written"]}),
             "rubric" => json!({"type":"array","minItems":1,"maxItems":5,"items":{"type":"string","minLength":1,"maxLength":400}}),
-            "minutes" => json!({"type":"integer","minimum":1,"maximum":180}),
+            "minutes" => json!({"type":"integer","minimum":if tool == "set_exam" { MOCK_MIN_MINUTES } else { 1 },"maximum":180}),
             _ => json!({"type":"string","minLength":1,"maxLength":3000}),
         };
         ((*name).into(), description)
@@ -258,11 +282,18 @@ fn invoke(params: &Value) -> Value {
     if *name == "set_assignment" && arguments["format"] != "written" {
         return rejected(r#"Retry set_assignment with "format": "written" and open-ended written instructions."#);
     }
-    if fields.contains(&"questions") {
-        let expected = question_count(name);
-        if arguments["questions"].as_array().map(Vec::len) != Some(expected) {
-            return rejected(&format!("{name} needs exactly {expected} questions."));
-        }
+    if let Some(expected) = question_count(name)
+        && arguments["questions"].as_array().map(Vec::len) != Some(expected)
+    {
+        return rejected(&format!("{name} needs exactly {expected} questions."));
+    }
+    if *name == "set_exam"
+        && arguments["minutes"].as_u64().is_some_and(|minutes| minutes < u64::from(MOCK_MIN_MINUTES))
+    {
+        return rejected(&format!("set_exam needs at least {MOCK_MIN_MINUTES} minutes for its questions."));
+    }
+    if let Some(problem) = diagram_problem(arguments) {
+        return rejected(&problem);
     }
     let required_ok = fields
         .iter()
@@ -285,6 +316,28 @@ fn invoke(params: &Value) -> Value {
     json!({"content":[{"type":"text","text":"Structured draft accepted. Return the draft to Tutorio for course validation before use."}],"structuredContent":artifact})
 }
 
+/// Explains the first diagram that cannot be drawn, so the tutor can fix it and call the tool again.
+fn diagram_problem(arguments: &Value) -> Option<String> {
+    if let Some(diagrams) = arguments.get("diagrams").and_then(Value::as_array) {
+        if diagrams.len() > crate::diagram::MAX_PER_NOTE {
+            return Some(format!("Use at most {} diagrams in a note.", crate::diagram::MAX_PER_NOTE));
+        }
+        for (index, diagram) in diagrams.iter().enumerate() {
+            if let Err(problem) = crate::diagram::validate(diagram) {
+                return Some(format!("Diagram {}: {problem}", index + 1));
+            }
+        }
+    }
+    for (index, question) in arguments["questions"].as_array().into_iter().flatten().enumerate() {
+        if let Some(diagram) = question.get("diagram").filter(|d| !d.is_null())
+            && let Err(problem) = crate::diagram::validate(diagram)
+        {
+            return Some(format!("Question {} diagram: {problem}", index + 1));
+        }
+    }
+    None
+}
+
 fn valid(field: &str, value: &Value) -> bool {
     match field {
         "minutes" => value
@@ -302,12 +355,19 @@ fn valid(field: &str, value: &Value) -> bool {
         "rubric" => value.as_array().is_some_and(|items| {
             (1..=5).contains(&items.len()) && items.iter().all(|item| valid_text(item, 400))
         }),
+        "diagrams" => value.as_array().is_some_and(|items| items.iter().all(Value::is_object)),
         "questions" => value.as_array().is_some_and(|items| {
             items.iter().all(|item| {
                 let Some(choices) = item["choices"].as_array() else {
                     return false;
                 };
-                item.as_object().is_some_and(|object| object.len() == 4)
+                item.as_object().is_some_and(|object| {
+                    object.keys().all(|key| QUESTION_KEYS.contains(&key.as_str()))
+                        && ["prompt", "choices", "correct_index", "feedback"]
+                            .iter()
+                            .all(|key| object.contains_key(*key))
+                })
+                    && item.get("number").is_none_or(|n| n.as_u64().is_some_and(|n| (1..=200).contains(&n)))
                     && (2..=5).contains(&choices.len())
                     && choices.iter().all(|choice| valid_text(choice, 800))
                     && item["correct_index"]
@@ -367,6 +427,32 @@ mod tests {
             }
         }));
         assert_eq!(quiz["isError"], true);
+    }
+
+    #[test]
+    fn notes_and_questions_carry_drawable_diagrams() {
+        let circle = json!({"kind": "geometry", "circle": {"centre": "O", "radius": 4},
+            "points": [{"name": "A", "angle": 30}], "segments": [{"from": "O", "to": "A", "label": "r"}]});
+        let note = invoke(&json!({"name": "create_note", "arguments": {
+            "title": "Circles", "summary": "Radius.", "body": "## Picture\n\n[[diagram 1]]", "example": "Use r.",
+            "diagrams": [circle]
+        }}));
+        assert_eq!(note["structuredContent"]["draft"]["diagrams"][0]["kind"], "geometry");
+        let broken = invoke(&json!({"name": "create_note", "arguments": {
+            "title": "Circles", "summary": "Radius.", "body": "Text", "example": "Use r.",
+            "diagrams": [{"kind": "hologram"}]
+        }}));
+        assert_eq!(broken["isError"], true);
+        assert!(broken["content"][0]["text"].as_str().unwrap().contains("Diagram 1"));
+        let repaired = invoke(&json!({"name": "replace_questions", "arguments": {"questions": [{
+            "number": 3, "prompt": "Which line is the radius?", "choices": ["OA", "AB"], "correct_index": 0,
+            "feedback": "A radius joins the centre to the circle.", "diagram": circle
+        }]}}));
+        assert_eq!(repaired["structuredContent"]["kind"], "replace_questions");
+        let unknown_key = invoke(&json!({"name": "replace_questions", "arguments": {"questions": [{
+            "number": 3, "prompt": "Q?", "choices": ["a", "b"], "correct_index": 0, "feedback": "F", "hint": "no"
+        }]}}));
+        assert_eq!(unknown_key["isError"], true);
     }
 
     #[test]

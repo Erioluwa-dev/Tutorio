@@ -4,6 +4,7 @@ mod acp_server;
 mod attachments;
 mod authoring;
 mod council;
+mod diagram;
 mod notes_pdf;
 mod study;
 mod workspace;

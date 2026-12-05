@@ -301,6 +301,7 @@ fn concept(title: &str, summary: &str, example: &str, course_exam_question: Ques
         studied: false,
         course_exam_question: Some(course_exam_question),
         course_exam_questions: Vec::new(),
+        diagrams: Vec::new(),
     }
 }
 
@@ -316,7 +317,7 @@ pub(super) fn add(
         concept,
         id,
         questions.map(|question| vec![question]),
-        assignment,
+        vec![assignment],
     );
 }
 
@@ -325,56 +326,67 @@ pub(super) fn add_sets(
     concept: &Concept,
     id: &str,
     questions: [Vec<Question>; 5],
-    assignment: Question,
+    assignments: Vec<Question>,
 ) {
     let [diagnostic, practice, quiz, review, exam] = questions;
-    for (kind, title, instructions, questions) in [
+    let assignment_count = assignments.len();
+    let mut sets = vec![
         (
             Kind::Diagnostic,
-            "Diagnostic",
+            "Diagnostic".to_owned(),
             "Answer independently so the tutor can find any gaps.",
             diagnostic,
+            "diagnostic".to_owned(),
         ),
         (
             Kind::Practice,
-            "Guided practice",
+            "Guided practice".to_owned(),
             "Try each question. You may refer to the lesson and mark the attempt as assisted.",
             practice,
+            "practice".to_owned(),
         ),
         (
             Kind::Quiz,
-            "Transfer quiz",
+            "Transfer quiz".to_owned(),
             "Apply the idea to a new example without looking up the answer.",
             quiz,
+            "quiz".to_owned(),
         ),
-        (
+    ];
+    // The first assignment keeps the usual id so older courses and links still match.
+    for (index, assignment) in assignments.into_iter().enumerate() {
+        let (title, suffix) = if index == 0 {
+            (if assignment_count > 1 { "Assignment 1" } else { "Assignment" }.to_owned(), "assignment".to_owned())
+        } else {
+            (format!("Assignment {}", index + 1), format!("assignment-{}", index + 1))
+        };
+        sets.push((
             Kind::Assignment,
-            "Assignment",
+            title,
             "Hand in your own work in the response field. The question states what to include.",
             vec![assignment],
-        ),
-        (
-            Kind::Review,
-            "Recall review",
-            "Try to answer from memory before reopening the note.",
-            review,
-        ),
-        (
-            Kind::Exam,
-            "Timed mock",
-            "Complete this short mock in two minutes. Feedback appears after submission or when time runs out.",
-            exam,
-        ),
-    ] {
-        let suffix = match kind {
-            Kind::Diagnostic => "diagnostic",
-            Kind::Practice => "practice",
-            Kind::Quiz => "quiz",
-            Kind::Assignment => "assignment",
-            Kind::Review => "review",
-            Kind::Exam => "exam",
+            suffix,
+        ));
+    }
+    sets.push((
+        Kind::Review,
+        "Recall review".to_owned(),
+        "Try to answer from memory before reopening the note.",
+        review,
+        "review".to_owned(),
+    ));
+    sets.push((
+        Kind::Exam,
+        "Timed mock".to_owned(),
+        "Complete this short mock in two minutes. Feedback appears after submission or when time runs out.",
+        exam,
+        "exam".to_owned(),
+    ));
+    for (kind, title, instructions, questions, suffix) in sets {
+        let Some(first) = questions.first() else {
+            continue;
         };
-        let format = match &questions[0].key {
+        let format = match &first.key {
             Key::Rubric(_) => "written",
             Key::SqlQuery => "sql",
             Key::Number(_) => "number",
@@ -403,6 +415,7 @@ fn choice(prompt: &str, choices: &[&str], index: usize, feedback: &str) -> Quest
         points: 1,
         key: Key::Exact(choices[index].into()),
         feedback: feedback.into(),
+        diagram: None,
     }
 }
 
@@ -414,6 +427,7 @@ fn number(prompt: &str, answer: f64, feedback: &str) -> Question {
         points: 1,
         key: Key::Number(answer),
         feedback: feedback.into(),
+        diagram: None,
     }
 }
 
@@ -425,5 +439,6 @@ fn written(prompt: &str, rubric: &[&str]) -> Question {
         points: 3,
         key: Key::Rubric(rubric.iter().map(|criterion| (*criterion).into()).collect()),
         feedback: "Add your answer before handing in the assignment.".into(),
+        diagram: None,
     }
 }
