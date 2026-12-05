@@ -559,6 +559,23 @@ kbd { padding: 1px 4px; border: 1px solid #dce0d4; border-radius: 4px; backgroun
   text-transform: uppercase;
 }
 .note-summary-banner .learning-copy { color: var(--ink); }
+.note-go-deeper {
+  border: 1px solid var(--grid);
+  border-radius: 7px;
+  padding: 0 15px;
+}
+.note-go-deeper[open] { padding-bottom: 12px; }
+.note-go-deeper-title {
+  cursor: pointer;
+  padding: 11px 0;
+  color: var(--forest);
+  font-weight: 700;
+}
+.note-go-deeper-title:focus-visible {
+  outline: 2px solid var(--forest);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
 .note-toc {
   display: grid;
   gap: 8px;

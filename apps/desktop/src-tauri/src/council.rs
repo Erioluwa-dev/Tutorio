@@ -471,59 +471,62 @@ pub async fn generate(
         (study::ASSESSMENT_SIZE, study::CONCEPT_MOCK_SIZE, study::COURSE_MOCK_SHARE);
     let (quiz_size, exam_size, mock_minutes) =
         (study::QUIZ_DRAFT_SIZE, study::EXAM_DRAFT_SIZE, study::MOCK_MIN_MINUTES);
-    let max_diagrams = crate::diagram::MAX_PER_NOTE;
+    let (max_diagrams, max_formulas, word_limit) =
+        (study::NOTE_DIAGRAM_LIMIT, study::NOTE_FORMULA_LIMIT, study::NOTE_WORD_LIMIT);
 
-    // Stage 1: exhaustive textbook-grade lesson chapter and written assignments.
+    // Stage 1: a focused concept note (core + optional Go deeper) and written assignments.
     let note_prompt = format!(
-        "{context} Add one comprehensive, textbook-grade chapter to the Tutorio course.
+        "{context} Add one concept note to the Tutorio course.
 {target_directive}
 
-CRITICAL DEPTH REQUIREMENT: Do NOT write a short summary or superficial 200-word note. Write a rich,
-elaborative, self-contained masterclass chapter (typically 2,000–5,000+ words in body) that teaches
-every nook, cranny, foundation, derivation, nuance, and edge case of this subtopic so a student could
-master both fundamentals and tough university exam twists from this chapter alone.
+LENGTH: `summary`, `body` and `example` together must stay within {word_limit} words (math spans count
+as one word). Aim for about 1,500 words of core body, at most 400 words of Go deeper and about 500 words
+of worked examples. A longer note is rejected, so write it tight from the start. The note serves two
+uses: learning the idea for the first time, and revising it before an exam.
 
-Structure `body` clearly using Markdown `##` and `###` headings (with blank lines around them), bulleted
-and numbered lists, Markdown comparison tables (`| ... | ... |`) where contrasting cases/regimes helps,
-and `>` blockquotes for key insights or pitfall callouts:
-1. Intuition & First Principles: Start with a vivid, concrete real-world or physical scene and a guiding
-   question. Explain prerequisite ideas in plain language before introducing formal notation.
-2. Core Theory, Derivations & Mechanics: Develop every concept, law, theorem, or mechanism step by step.
-   Define every technical term, symbol, sign/direction convention, and unit when it first appears. Show
-   *why* each rule or formula takes its form (include clear derivations or logical build-ups rather than
-   stating equations out of thin air).
-3. Every Nuance, Special Case & Boundary Condition: Thoroughly unpack subtle distinctions, hidden
-   assumptions, limiting cases, coupled/multi-part setups, and *where the standard rule breaks down or
-   changes form* (for example, constant-mass F = ma vs. variable-mass F = dp/dt, inertial vs.
-   non-inertial frames, static vs. kinetic thresholds, corner inputs, historical counter-arguments, etc.).
-4. Common Misconceptions & Traps: Include a dedicated `## Common Misconceptions and Exam Traps` section
-   contrasting seductive wrong intuitions against what actually happens and why, with concrete
-   counter-examples.
-5. Quick Self-Checks: Weave 2–3 short conceptual self-check questions into the chapter and immediately
-   explain their answers.
+Write for balance, not exhaustiveness:
+- Explain each idea once. Do not restate a point as a callout, then a tip, then a summary.
+- Use each scenario once. A situation worked in the body must not return as a worked example or
+  self-check; pick a fresh one.
+- No closing summary: `summary` is the recap and the formulas list is the revision sheet.
+- Leave out side topics that are not needed to understand this subtopic, or put them in Go deeper.
+
+`summary`: 2 to 4 plain sentences giving the core idea and why it matters.
+
+`body`, in Markdown with `##` and `###` headings (blank lines around them), lists, and `>` callouts
+used sparingly:
+1. Hook: one short, concrete scene and the question it raises (a short paragraph, not a section of its own
+   when it fits in two or three sentences).
+2. Core ideas: 3 to 5 tight `##` sections that build the idea from the scene. Define each term, symbol,
+   sign convention and unit the first time it appears. Derive a formula only when the derivation teaches
+   why it holds; otherwise state it and say what it means.
+3. One short self-check question with its answer, placed where it tests the hardest idea.
+4. `## Common Misconceptions`: a table of the 4 or 5 most common wrong ideas, one line each for the
+   wrong idea, what actually happens, and a quick counter-example. Fold exam traps into it.
+5. `## Go deeper` (optional, always last in `body`): extension material for strong students, such as
+   limiting cases, real-world magnitudes, historical refinements or where the idea breaks down. A few short
+   paragraphs or bullets; skip it when the core already covers the topic.
 
 Formulas & LaTeX: Use `$...$` for inline math and `$$...$$` on its own block (with blank lines around it)
-for display equations. Populate `formulas` with all key equations/definitions as `latex` (without dollar
-signs) and `meaning` (naming every symbol, unit, and when the formula applies), or `[]` for non-symbolic
-topics.
+for display equations. Put in `formulas` only the {max_formulas} or fewer equations a student would use or
+revise, each as `latex` (without dollar signs) and a one- or two-sentence `meaning` naming its symbols,
+units and when it applies, or `[]` for non-symbolic topics.
 
 Draw, do not describe in text: Whenever a picture clarifies geometry, graphs, motion, free-body forces,
 vectors, circuits, lenses/mirrors, waves, atoms, particles, lab apparatus, processes, cycles, timelines,
-or structures, add it to `diagrams` (up to {max_diagrams}) using the closest kind with real values and
-labels from the lesson. Put `[[diagram N]]` on its own line right where diagram N belongs (in `body` or
-`example`) and follow it with a sentence on what to notice. Never draw ASCII/text-character diagrams.
+or structures, add it to `diagrams` (at most {max_diagrams}, so pick the ones that teach most) using the
+closest kind with real values and labels from the lesson. Label angles with the value the text uses.
+Put `[[diagram N]]` on its own line right where diagram N belongs (in `body` or `example`) and follow it
+with a sentence on what to notice. Never draw ASCII/text-character diagrams.
 
-Progressive Worked Examples (`example`): Do NOT stop at a single toy example. Provide **2 to 4 distinct,
-fully worked examples** under headings (`### Worked Example 1: ...`, `### Worked Example 2: ...`, etc.)
-progressing in depth:
-- Example 1: Foundational application building confidence in the core method.
-- Example 2: Multi-step or coupled problem combining several ideas, equations, or components.
-- Example 3 (and 4 when helpful): Subtle nuance, boundary/limiting case, or classic exam trap.
-For every worked example: state Given and Find; include a `[[diagram N]]` sketch when spatial/graphical;
-explain why the method applies before calculating; write the working like a careful student's handwritten
-notebook page—one move per line, with a short plain-English note before each `$$...$$` display-math line
-saying what you did (e.g., 'resolve along the incline and substitute μ_k = 0.25'), carrying units; mark
-each final answer in **bold**; and finish by interpreting the result and checking limiting/unit sanity.
+Worked examples (`example`): two fully worked examples under `### Worked Example 1: ...` and
+`### Worked Example 2: ...` (a third only when the topic truly needs it):
+- Example 1: a foundational application of the core method.
+- Example 2: an edge case, multi-step problem or classic exam trap.
+For each: state Given and Find; include a `[[diagram N]]` sketch when spatial or graphical; say in one
+line why the method applies; write the working like a careful student's handwritten notebook page, one
+move per line, with a short plain-English note before each `$$...$$` display-math line, carrying units;
+mark each final answer in **bold**; and end with one line checking units or a limiting case.
 
 Written Assignments (`set_assignment`): Create 1 to 3 open-ended written assignments testing derivation,
 explanation of nuances/misconceptions, and multi-step synthesis, each with specific rubric criteria.

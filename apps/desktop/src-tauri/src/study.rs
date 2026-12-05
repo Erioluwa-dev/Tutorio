@@ -257,6 +257,58 @@ pub(super) const NOTE_SUMMARY_MAX: usize = 4_000;
 pub(super) const NOTE_BODY_MAX: usize = 48_000;
 pub(super) const NOTE_EXAMPLE_MAX: usize = 18_000;
 pub(super) const MAX_FORMULAS: usize = 16;
+/// Most words a newly written concept note may hold across its summary, body and worked examples.
+/// Together with the formula and diagram caps below this keeps a concept guide PDF within 12 pages.
+/// Older stored notes stay valid under the larger stored-size limits above.
+pub(super) const NOTE_WORD_LIMIT: usize = 2_500;
+/// Key formulas a newly written note may list.
+pub(super) const NOTE_FORMULA_LIMIT: usize = 6;
+/// Diagrams a newly written note may draw.
+pub(super) const NOTE_DIAGRAM_LIMIT: usize = 4;
+/// The heading that starts a note's optional extension material, always last in `body`.
+pub(super) const GO_DEEPER_HEADING: &str = "## Go deeper";
+
+/// Words a reader sees in note Markdown. Each `$...$` or `$$...$$` span counts as one word,
+/// `[[diagram N]]` lines and Markdown punctuation (table rules, `#`, `>`) count as none.
+pub(super) fn note_words(markdown: &str) -> usize {
+    let mut words = 0;
+    let mut rest = markdown;
+    while let Some(start) = rest.find('$') {
+        words += prose_words(&rest[..start]);
+        let fence = if rest[start..].starts_with("$$") { "$$" } else { "$" };
+        let after = &rest[start + fence.len()..];
+        match after.find(fence) {
+            Some(end) => {
+                words += 1;
+                rest = &after[end + fence.len()..];
+            }
+            None => {
+                rest = after;
+            }
+        }
+    }
+    words + prose_words(rest)
+}
+
+fn prose_words(text: &str) -> usize {
+    text.lines()
+        .filter(|line| crate::diagram::marker(line).is_none())
+        .flat_map(str::split_whitespace)
+        .filter(|token| token.chars().any(char::is_alphanumeric))
+        .count()
+}
+
+/// Splits a note body into its core part and its optional `## Go deeper` part (heading removed).
+pub(super) fn split_go_deeper(body: &str) -> (&str, &str) {
+    let mut offset = 0;
+    for line in body.split_inclusive('\n') {
+        if line.trim().eq_ignore_ascii_case(GO_DEEPER_HEADING) {
+            return (&body[..offset], &body[offset + line.len()..]);
+        }
+        offset += line.len();
+    }
+    (body, "")
+}
 pub(super) const QUESTION_PROMPT_MAX: usize = 2_400;
 pub(super) const QUESTION_FEEDBACK_MAX: usize = 2_800;
 pub(super) const ROADMAP_MIN_ITEMS: usize = 3;
@@ -1764,6 +1816,21 @@ fn storage(_: impl std::fmt::Display) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn note_words_count_math_spans_once_and_skip_markup() {
+        use super::note_words;
+        assert_eq!(note_words("## The law\n\nForce $F = ma$ holds."), 5);
+        assert_eq!(note_words("$$a' = a - \\frac{dV}{dt}$$\n\n[[diagram 2]]\n\n| A | B |\n|---|---|\n> Note"), 4);
+        assert_eq!(note_words("Costs $5 today"), 3);
+    }
+
+    #[test]
+    fn go_deeper_splits_off_the_last_section() {
+        use super::split_go_deeper;
+        assert_eq!(split_go_deeper("## Core\n\nIdea.\n\n## Go deeper\n\nMore."), ("## Core\n\nIdea.\n\n", "\nMore."));
+        assert_eq!(split_go_deeper("## Core\n\nIdea."), ("## Core\n\nIdea.", ""));
+    }
+
     use super::*;
 
     fn pilot() -> Study {

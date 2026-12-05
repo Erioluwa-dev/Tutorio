@@ -609,6 +609,14 @@ function renderCalloutBlock(lines, inlineOpts) {
   return quote;
 }
 
+/** Splits a note body at its `## Go deeper` heading into the core part and the optional extension part. */
+function splitGoDeeper(body) {
+  const text = String(body || '');
+  const match = /^[ \t]*##[ \t]+Go deeper[ \t]*$/im.exec(text);
+  if (!match) return { core: text, deeper: '' };
+  return { core: text.slice(0, match.index), deeper: text.slice(match.index + match[0].length).trim() };
+}
+
 function renderNoteBody(text, { handwritten = false, math = [], inlineMath = [], diagrams = [], extraDiagrams = [], outlineIdPrefix = '' } = {}) {
   const wrapper = node('div', undefined, handwritten ? 'note-body note-handwritten' : 'note-body');
   const pictures = new Map(math.filter((item) => item?.svg).map((item) => [item.latex, item.svg]));
@@ -844,7 +852,7 @@ function renderNotes() {
   concepts.replaceChildren();
   if (!view.concepts.length) {
     const emptyMsg = view.roadmap?.length
-      ? 'Your subtopic roadmap is ready above. Generate Chapter 1 (or any subtopic) to create its full textbook guide, diagrams, worked examples, and 80 checked questions.'
+      ? 'Your subtopic roadmap is ready above. Generate Chapter 1 (or any subtopic) to create its concept note, diagrams, worked examples, and 80 checked questions.'
       : 'Plan a subtopic roadmap or generate Chapter 1 from course setup.';
     concepts.append(emptyCard('No chapters generated yet', emptyMsg));
     return;
@@ -865,8 +873,9 @@ function renderNotes() {
     const diagrams = concept.diagrams || [];
     const placed = placedDiagrams(concept.body, concept.example);
     const unplaced = diagrams.map((_, index) => index + 1).filter((number) => !placed.has(number));
-    if (concept.body || unplaced.length) {
-      card.append(renderNoteBody(concept.body, {
+    const { core, deeper } = splitGoDeeper(concept.body);
+    if (core || unplaced.length) {
+      card.append(renderNoteBody(core, {
         math: concept.bodyMath ?? [],
         inlineMath: concept.inlineMath ?? [],
         diagrams,
@@ -889,6 +898,18 @@ function renderNotes() {
         }),
       );
       card.append(example);
+    }
+    if (deeper) {
+      const more = node('details', undefined, 'note-go-deeper');
+      more.append(
+        node('summary', 'Go deeper', 'note-go-deeper-title'),
+        renderNoteBody(deeper, {
+          math: concept.bodyMath ?? [],
+          inlineMath: concept.inlineMath ?? [],
+          diagrams,
+        }),
+      );
+      card.append(more);
     }
     if (concept.source) card.append(node('p', `Source · ${concept.source}`, 'learning-meta'));
     const review = dateLabel(concept.reviewAt);

@@ -219,6 +219,11 @@ const NOTES_TEMPLATE: &str = r##"// Tutorio study notes template.
   #if concept.example != "" {
     notebook(parts(concept.example_parts))
   }
+  #if concept.deeper_parts.len() > 0 {
+    heading(level: 2)[Go deeper]
+    text(10pt, fill: muted)[Optional extension material for when the core ideas feel solid.]
+    parts(concept.deeper_parts)
+  }
 ]
 "##;
 
@@ -593,11 +598,11 @@ pub fn render_notes_pdf(course_title: &str, sections: &[NoteSection]) -> Result<
     render_study_pdf(course_title, sections, false)
 }
 
-pub fn render_study_pdf(
+fn typeset_study(
     course_title: &str,
     sections: &[NoteSection],
     concept_guide: bool,
-) -> Result<Vec<u8>, String> {
+) -> Result<PagedDocument, String> {
     if sections.is_empty() {
         return Err("Add or generate concept notes before exporting a PDF.".into());
     }
@@ -627,12 +632,14 @@ pub fn render_study_pdf(
                 .collect();
             let placed = crate::diagram::referenced(&[section.body.as_str(), section.example.as_str()]);
             let unplaced: Vec<usize> = (1..=section.diagrams.len()).filter(|n| !placed.contains(n)).collect();
+            let (core, deeper) = crate::study::split_go_deeper(&section.body);
             json!({
                 "title": section.title,
                 "video_search": video_search_url(&section.title),
                 "summary": section.summary,
                 "summary_math": can_render_markdown_with_math(&section.summary),
-                "body_parts": note_parts(&section.body, &section.diagrams, &unplaced),
+                "body_parts": note_parts(core, &section.diagrams, &unplaced),
+                "deeper_parts": note_parts(deeper, &section.diagrams, &[]),
                 "formulas": formulas,
                 "example": section.example,
                 "example_parts": note_parts(&section.example, &section.diagrams, &[]),
@@ -649,9 +656,17 @@ pub fn render_study_pdf(
     .map_err(|_| "Could not serialize study notes for PDF layout.".to_owned())?;
 
     let world = MemoryWorld::new(NOTES_TEMPLATE.to_owned(), data);
-    let document: PagedDocument = typst::compile(&world)
+    typst::compile(&world)
         .output
-        .map_err(|_| "Tutorio could not typeset the study notes into a PDF.".to_owned())?;
+        .map_err(|_| "Tutorio could not typeset the study notes into a PDF.".to_owned())
+}
+
+pub fn render_study_pdf(
+    course_title: &str,
+    sections: &[NoteSection],
+    concept_guide: bool,
+) -> Result<Vec<u8>, String> {
+    let document = typeset_study(course_title, sections, concept_guide)?;
     typst_pdf::pdf(&document, &PdfOptions::default())
         .map_err(|_| "Tutorio could not write the PDF document.".to_owned())
 }
@@ -780,6 +795,52 @@ mod tests {
             .expect("study notes PDF should compile");
         assert!(pdf.starts_with(b"%PDF-"));
         assert!(pdf.len() > 5_000);
+    }
+
+    /// A note at every authoring limit (2,500 words, 6 formulas, 4 diagrams) must fit in 12 pages.
+    #[test]
+    fn note_at_the_limits_fits_in_twelve_pages() {
+        let paragraph = |n: usize| "A free puck keeps its velocity because no net force acts on it here. ".repeat(n);
+        let mut body = String::new();
+        for (index, heading) in ["The law", "According to whom", "Inertial frames", "Not just F = 0"].iter().enumerate() {
+            body += &format!("## {heading}\n\n{}\n\n$$a' = a - \\frac{{dV}}{{dt}}$$\n\n{}\n\n[[diagram {}]]\n\n", paragraph(14), paragraph(14), index + 1);
+        }
+        body += "## Common Misconceptions\n\n| Wrong idea | What happens | Counter-example |\n|---|---|---|\n";
+        for _ in 0..5 {
+            body += "| Motion needs a force | Force changes motion | A coasting probe keeps going |\n";
+        }
+        body += &format!("\n## Go deeper\n\n{}\n\n{}\n", paragraph(14), paragraph(14));
+        let mut example = String::new();
+        for number in 1..=2 {
+            example += &format!("### Worked Example {number}: A puck seen from a cart\n\nGiven and find.\n\n");
+            for _ in 0..8 {
+                example += "Subtract the cart's position from the puck's:\n\n$$x'' = 3.0 t - 1.0 t^2$$\n\n";
+            }
+            example += &format!("{}\n\nSo **a'' = -2.0 m/s^2**.\n\n", paragraph(6));
+        }
+        let summary = paragraph(4);
+        let words = crate::study::note_words(&summary) + crate::study::note_words(&body) + crate::study::note_words(&example);
+        assert!((2_300..=crate::study::NOTE_WORD_LIMIT).contains(&words), "sample has {words} words");
+
+        let graph = json!({"kind": "graph", "x_label": "t (s)", "y_label": "x (m)", "series": [{"points": [[0, 0], [1.5, 2.25], [3, 0]]}]});
+        let geometry = json!({"kind": "geometry", "circle": {"centre": "O", "radius": 5}, "points": [{"name": "A", "angle": 200}, {"name": "B", "angle": -20}], "segments": [{"from": "A", "to": "B", "label": "path"}]});
+        let section = NoteSection {
+            title: "Newton's First Law and Inertial Frames".into(),
+            summary,
+            body,
+            formulas: (0..crate::study::NOTE_FORMULA_LIMIT)
+                .map(|_| Formula {
+                    latex: r"\vec{a}' = \vec{a} - \frac{d\vec{V}}{dt}".into(),
+                    meaning: "Acceleration seen from a frame moving with velocity V; constant V leaves it unchanged.".into(),
+                })
+                .collect(),
+            example,
+            diagrams: vec![graph.clone(), geometry.clone(), graph, geometry],
+        };
+        assert_eq!(section.diagrams.len(), crate::study::NOTE_DIAGRAM_LIMIT);
+        let pages = typeset_study("Mechanics", &[section], true).expect("note should typeset").pages().len();
+        assert!(pages <= 12, "a note at the limits took {pages} pages");
+        eprintln!("note at the limits: {words} words, {pages} pages");
     }
 
     #[test]

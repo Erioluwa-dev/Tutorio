@@ -6,9 +6,9 @@ use serde_json::{Map, Value, json};
 use crate::acp_server::{read_frame, write_frame};
 use crate::attachments::ResolvedImage;
 use crate::study::{
-    EXAM_DRAFT_SIZE, MAX_FORMULAS, MOCK_MIN_MINUTES, NOTE_BODY_MAX, NOTE_EXAMPLE_MAX,
-    NOTE_SUMMARY_MAX, QUESTION_FEEDBACK_MAX, QUESTION_PROMPT_MAX, QUIZ_DRAFT_SIZE,
-    ROADMAP_MAX_ITEMS, ROADMAP_MIN_ITEMS,
+    EXAM_DRAFT_SIZE, GO_DEEPER_HEADING, MOCK_MIN_MINUTES, NOTE_BODY_MAX, NOTE_DIAGRAM_LIMIT,
+    NOTE_EXAMPLE_MAX, NOTE_FORMULA_LIMIT, NOTE_SUMMARY_MAX, NOTE_WORD_LIMIT, QUESTION_FEEDBACK_MAX,
+    QUESTION_PROMPT_MAX, QUIZ_DRAFT_SIZE, ROADMAP_MAX_ITEMS, ROADMAP_MIN_ITEMS, note_words,
 };
 
 const TOOLS: [(&str, &str, &[&str], &[&str]); 7] = [
@@ -20,7 +20,7 @@ const TOOLS: [(&str, &str, &[&str], &[&str]); 7] = [
     ),
     (
         "create_note",
-        "Draft an exhaustive, textbook-grade concept chapter with Markdown explanations, derivations, nuances, misconceptions, LaTeX formulas, hand-drawn diagrams and progressive worked examples. \
+        "Draft a focused concept note of at most 2,500 words in total: a core explanation, an optional closing `## Go deeper` section, key formulas, hand-drawn diagrams and two or three worked examples. \
          Place diagram N on its own line as [[diagram N]] in the body or example.",
         &["title", "summary", "body", "example"],
         &["formulas", "diagrams"],
@@ -275,13 +275,13 @@ fn schema(tool: &str, fields: &[&str], optional: &[&str]) -> Value {
                 })
             }
             "diagrams" => json!({
-                "type":"array","minItems":0,"maxItems":crate::diagram::MAX_PER_NOTE,
+                "type":"array","minItems":0,"maxItems":NOTE_DIAGRAM_LIMIT,
                 "description":"Hand-drawn diagrams for the note, numbered from 1. Put [[diagram N]] on its own line where each belongs.",
                 "items":crate::diagram::schema()
             }),
             "formulas" => json!({
-                "type":"array","minItems":0,"maxItems":MAX_FORMULAS,
-                "description":"Key mathematical formulas or symbolic definitions in LaTeX (without surrounding $ signs) with plain-language meaning, symbol definitions, and when each applies.",
+                "type":"array","minItems":0,"maxItems":NOTE_FORMULA_LIMIT,
+                "description":"Only the formulas a student would actually use or revise (at most 6), in LaTeX without surrounding $ signs, each with a one- or two-sentence meaning naming its symbols, units and when it applies.",
                 "items":{"type":"object",
                     "required":["latex","meaning"],
                     "properties":{
@@ -292,15 +292,15 @@ fn schema(tool: &str, fields: &[&str], optional: &[&str]) -> Value {
             }),
             "summary" => json!({
                 "type":"string","minLength":1,"maxLength":NOTE_SUMMARY_MAX,
-                "description":"Executive overview of the subtopic: core idea, why it matters, and how its pieces fit together."
+                "description":"2 to 4 sentences: the core idea and why it matters. It doubles as the revision summary, so the body never repeats it."
             }),
             "body" => json!({
                 "type":"string","minLength":1,"maxLength":NOTE_BODY_MAX,
-                "description":"Comprehensive, textbook-grade Markdown chapter with ## and ### headings, derivations, nuances, boundary cases, common misconceptions, comparison tables, callouts, and inline ($...$) or block ($$...$$) LaTeX math."
+                "description":"Focused Markdown note with ## and ### headings: the core ideas, a short misconceptions table, and optionally a final `## Go deeper` section for extension material. Inline ($...$) or block ($$...$$) LaTeX math. Summary, body and example together stay within 2,500 words."
             }),
             "example" => json!({
                 "type":"string","minLength":1,"maxLength":NOTE_EXAMPLE_MAX,
-                "description":"Two to four progressive worked examples (foundational -> multi-step synthesis -> edge-case/nuance) with step headings, plain-English move notes before $$...$$ display math lines, and **bold** final answers."
+                "description":"Two worked examples (three only when the topic truly needs it): one foundational, one edge case or exam trap, each using a scenario not already worked in the body. Step headings, plain-English move notes before $$...$$ display math lines, and **bold** final answers."
             }),
             "format" => json!({"type":"string","enum":["written"]}),
             "rubric" => json!({"type":"array","minItems":1,"maxItems":6,"items":{"type":"string","minLength":1,"maxLength":600}}),
@@ -336,6 +336,11 @@ fn invoke(params: &Value) -> Value {
     if let Some(problem) = diagram_problem(arguments) {
         return rejected(&problem);
     }
+    if *name == "create_note"
+        && let Some(problem) = note_length_problem(arguments)
+    {
+        return rejected(&problem);
+    }
     let required_ok = fields
         .iter()
         .all(|field| object.contains_key(*field) && valid(field, &arguments[*field]));
@@ -357,11 +362,28 @@ fn invoke(params: &Value) -> Value {
     json!({"content":[{"type":"text","text":"Structured draft accepted. Return the draft to Tutorio for course validation before use."}],"structuredContent":artifact})
 }
 
+/// Rejects a note longer than the word limit, naming each part's count so the tutor knows what to cut.
+fn note_length_problem(arguments: &Value) -> Option<String> {
+    let words = |field: &str| arguments[field].as_str().map_or(0, note_words);
+    let body = arguments["body"].as_str().unwrap_or_default();
+    let (core, deeper) = crate::study::split_go_deeper(body);
+    let (summary, example) = (words("summary"), words("example"));
+    let (core, deeper) = (note_words(core), note_words(deeper));
+    let total = summary + core + deeper + example;
+    (total > NOTE_WORD_LIMIT).then(|| {
+        format!(
+            "The note has {total} words; the limit is {NOTE_WORD_LIMIT}. \
+             Counts: summary {summary}, core body {core}, {GO_DEEPER_HEADING} {deeper}, worked examples {example}. \
+             Cut repetition and side topics first, then call create_note again with the whole shorter note."
+        )
+    })
+}
+
 /// Explains the first diagram that cannot be drawn, so the tutor can fix it and call the tool again.
 fn diagram_problem(arguments: &Value) -> Option<String> {
     if let Some(diagrams) = arguments.get("diagrams").and_then(Value::as_array) {
-        if diagrams.len() > crate::diagram::MAX_PER_NOTE {
-            return Some(format!("Use at most {} diagrams in a note.", crate::diagram::MAX_PER_NOTE));
+        if diagrams.len() > NOTE_DIAGRAM_LIMIT {
+            return Some(format!("Use at most {NOTE_DIAGRAM_LIMIT} diagrams in a note."));
         }
         for (index, diagram) in diagrams.iter().enumerate() {
             if let Err(problem) = crate::diagram::validate(diagram) {
@@ -410,7 +432,7 @@ fn valid(field: &str, value: &Value) -> bool {
         "body" => valid_text(value, NOTE_BODY_MAX),
         "example" => valid_text(value, NOTE_EXAMPLE_MAX),
         "formulas" => value.as_array().is_some_and(|items| {
-            items.len() <= MAX_FORMULAS
+            items.len() <= NOTE_FORMULA_LIMIT
                 && items.iter().all(|item| {
                     item.as_object().is_some_and(|obj| obj.len() == 2)
                         && valid_text(&item["latex"], 800)
@@ -571,17 +593,29 @@ mod tests {
         }));
         assert_eq!(dup_roadmap["isError"], true);
 
-        let deep_body = "## Theory\n\n".to_owned() + &"Detailed derivation and nuance paragraph. ".repeat(350);
-        let deep_examples = "### Worked Example 1\n\n".to_owned() + &"Step-by-step calculation and check. ".repeat(150);
-        let deep_note = invoke(&json!({
-            "name": "create_note",
-            "arguments": {
-                "title": "Newton's Second Law",
-                "summary": "Momentum rate and vector dynamics.",
-                "body": deep_body,
-                "example": deep_examples
-            }
-        }));
-        assert_eq!(deep_note["structuredContent"]["kind"], "create_note");
+        // Summary 5 + core (1 + 380*5 + 1 formula) + Go deeper 60*5 + examples (3 + 70*4) = 2,490 words.
+        let body = "## Theory\n\n".to_owned()
+            + &"Detailed derivation and nuance paragraph. ".repeat(380)
+            + "$$F = ma$$\n\n## Go deeper\n\n"
+            + &"Extension material for strong students. ".repeat(60);
+        let examples = "### Worked Example 1\n\n".to_owned() + &"Step-by-step calculation and check. ".repeat(70);
+        let note = |body: &str| {
+            invoke(&json!({
+                "name": "create_note",
+                "arguments": {
+                    "title": "Newton's Second Law",
+                    "summary": "Momentum rate and vector dynamics.",
+                    "body": body,
+                    "example": examples
+                }
+            }))
+        };
+        assert_eq!(note(&body)["structuredContent"]["kind"], "create_note");
+
+        let long = note(&(body.clone() + &" Another sentence here.".repeat(20)));
+        assert_eq!(long["isError"], true);
+        let reason = long["content"][0]["text"].as_str().unwrap();
+        assert!(reason.contains("the limit is 2500"), "{reason}");
+        assert!(reason.contains("## Go deeper 360"), "{reason}");
     }
 }
