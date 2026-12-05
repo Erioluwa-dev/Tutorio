@@ -10,9 +10,13 @@ Topic → diagnostic → targeted teaching → practice → evaluation → misco
 
 The MVP ships with one hand-authored topic, **recursion**, and can also build a verified course for basic programming, maths, physics, and chemistry topics (open topics, D-8). Mastery is earned in steps: DEVELOPING, PROFICIENT, then MASTERED after an independent correct answer at least 7 days later (spaced review). Study notes with export and dashboard due-review entry points are implemented. Due reviews open a dedicated review session (G-013): one fresh question per due concept, one nudge at most.
 
+## Editions
+- **Tutorio** (web, `apps/web`): the standard edition, powered by a provider API key through the runtime model gateway.
+- **Tutorio Dev Mode** (desktop, `apps/desktop`, currently 0.5.6): a Tauri app for developers and power learners that uses a local CLI coding agent (Claude Code, Codex, OpenCode or Antigravity) as the lead tutor and a different one as an independent checker. It builds subtopic roadmaps, study guides with worked examples and diagrams, and opt-in assessments, and keeps everything in a local SQLite workspace. It runs on macOS 12 Monterey. See [`apps/desktop/README.md`](apps/desktop/README.md).
+
 ## Getting started
 
-Requires [Bun](https://bun.sh). Copy `.env.example` to `.env.local` at the repo root and set the database URL and at least one model key (`GEMINI_API_KEY`, `OPENROUTER_API_KEY` or `CLEANAPIS_API_KEY`). `.env.local` is untracked; never commit it.
+Requires [Bun](https://bun.sh) (the workspace scripts call `bun run`). Copy `.env.example` to `.env.local` at the repo root and set the database URL and at least one model key (`GEMINI_API_KEY`, `OPENROUTER_API_KEY` or `CLEANAPIS_API_KEY`). `.env.local` is untracked; never commit it.
 
 ```bash
 bun install
@@ -25,7 +29,7 @@ Other commands:
 - `bun run test:pg` runs the database tests against a real Postgres server.
 - From `packages/learning`: `bun run bench:generation` runs the generation benchmark against real models (slow; it paces itself for free-tier rate limits and writes to the untracked `benchmark-results/`), and `bun run bench:score <review.csv>` scores a filled-in key review.
 
-Layout: `apps/web` (Next.js), `packages/core` (pure rules: mastery, selection, grading, review schedule), `packages/db` (Drizzle and repositories), `packages/learning` (the learning service and course generation), `packages/ai` (the model gateway), `packages/content` (the recursion curriculum and benchmark requests).
+Layout: `apps/web` (Next.js), `apps/desktop` (Dev Mode: Tauri app and UI), `apps/shell` (Rust crates behind Dev Mode: agent engine, ACP, MCP authoring tools, verification and local store), `packages/core` (pure rules: mastery, selection, grading, review schedule), `packages/db` (Drizzle and repositories), `packages/learning` (the learning service and course generation), `packages/ai` (the model gateway), `packages/content` (the recursion curriculum and benchmark requests).
 
 ## Two separate kinds of "model" in this project
 
@@ -64,6 +68,13 @@ The product is not "a council of chatbots." Agents are an internal orchestration
 - [`docs/07_SECURITY_PRIVACY.md`](docs/07_SECURITY_PRIVACY.md) — security, privacy, abuse, and safety requirements
 - [`docs/08_EXECUTION_PLAN.md`](docs/08_EXECUTION_PLAN.md) — phased delivery plan and task split
 - [`docs/09_AGENT_WORK_PROTOCOL.md`](docs/09_AGENT_WORK_PROTOCOL.md) — rules for development-agent collaboration
+- [`docs/10_SCREEN_PLAN.md`](docs/10_SCREEN_PLAN.md) — screen plan
+- [`docs/11_INPUT_OUTPUT_AND_TOOLS.md`](docs/11_INPUT_OUTPUT_AND_TOOLS.md) — input, output and tools
+- [`docs/12_MATERIALS_AND_EXAM_PREP.md`](docs/12_MATERIALS_AND_EXAM_PREP.md) — study materials, past questions and exam prep
+- [`docs/13_FRONTEND_REDESIGN.md`](docs/13_FRONTEND_REDESIGN.md) — semester-first frontend redesign
+- [`docs/14_PHASE_3G_BUILD_PLAN.md`](docs/14_PHASE_3G_BUILD_PLAN.md) — Phase 3g build plan
+- [`docs/15_LOCAL_HANDOFF.md`](docs/15_LOCAL_HANDOFF.md) — local handoff for the remaining Phase 3g and 3h work
+- [`docs/MODEL_SELECTION_RUNBOOK.md`](docs/MODEL_SELECTION_RUNBOOK.md) — how runtime models are chosen per tier
 - [`docs/PROGRESS.md`](docs/PROGRESS.md) — checklist of what is built and what is left
 - [`docs/PROJECT_STATUS_AUDIT_2026-10-18.md`](docs/PROJECT_STATUS_AUDIT_2026-10-18.md) — audit findings, evidence, and PR #1 remediation status
 - [`docs/AUDIT_REPRODUCTION.md`](docs/AUDIT_REPRODUCTION.md) — manual audit commands and their scope
