@@ -32,6 +32,36 @@ pub enum Kind {
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "snake_case")]
+pub enum Assessment {
+    Quiz,
+    Mock,
+}
+
+impl Assessment {
+    pub fn kind(self) -> Kind {
+        match self {
+            Self::Quiz => Kind::Quiz,
+            Self::Mock => Kind::Exam,
+        }
+    }
+
+    pub fn count(self) -> usize {
+        match self {
+            Self::Quiz => ASSESSMENT_SIZE,
+            Self::Mock => CONCEPT_MOCK_SIZE,
+        }
+    }
+
+    pub fn tool(self) -> &'static str {
+        match self {
+            Self::Quiz => "create_quiz",
+            Self::Mock => "set_exam",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Subject {
     Statistics,
     History,
@@ -83,6 +113,10 @@ pub enum Action {
     Generate {
         #[serde(default)]
         subtopic: Option<String>,
+    },
+    GenerateAssessment {
+        concept_id: ConceptId,
+        assessment: Assessment,
     },
     ReviewWritten {
         attempt_id: AttemptId,
@@ -246,12 +280,16 @@ pub(super) const ASSESSMENT_SIZE: usize = 10;
 /// Questions in each concept's timed mock.
 pub(super) const CONCEPT_MOCK_SIZE: usize = 30;
 /// Questions each concept keeps back for the whole-course mock.
+#[cfg(test)]
 pub(super) const COURSE_MOCK_SHARE: usize = ASSESSMENT_SIZE;
+#[cfg(test)]
 pub(super) const QUIZ_DRAFT_SIZE: usize = 4 * ASSESSMENT_SIZE;
+#[cfg(test)]
 pub(super) const EXAM_DRAFT_SIZE: usize = CONCEPT_MOCK_SIZE + COURSE_MOCK_SHARE;
 /// Shortest time allowed for a concept mock.
 pub(super) const MOCK_MIN_MINUTES: u16 = 30;
 /// Written assignments a concept may have.
+#[cfg(test)]
 pub(super) const MAX_ASSIGNMENTS: usize = 3;
 pub(super) const NOTE_SUMMARY_MAX: usize = 4_000;
 pub(super) const NOTE_BODY_MAX: usize = 48_000;
@@ -266,6 +304,7 @@ pub(super) const NOTE_FORMULA_LIMIT: usize = 6;
 /// Diagrams a newly written note may draw.
 pub(super) const NOTE_DIAGRAM_LIMIT: usize = 4;
 /// The heading that starts a note's optional extension material, always last in `body`.
+const PRACTICE_DIRECTION: &str = "Cover the solution to the last worked example and solve it independently. Explain why the method applies, then compare your reasoning with the worked solution.";
 pub(super) const GO_DEEPER_HEADING: &str = "## Go deeper";
 
 /// Words a reader sees in note Markdown. Each `$...$` or `$$...$$` span counts as one word,
@@ -311,8 +350,8 @@ pub(super) fn split_go_deeper(body: &str) -> (&str, &str) {
 }
 pub(super) const QUESTION_PROMPT_MAX: usize = 2_400;
 pub(super) const QUESTION_FEEDBACK_MAX: usize = 2_800;
-pub(super) const ROADMAP_MIN_ITEMS: usize = 3;
-pub(super) const ROADMAP_MAX_ITEMS: usize = 16;
+pub(super) const ROADMAP_MIN_ITEMS: usize = 1;
+pub(super) const ROADMAP_MAX_ITEMS: usize = 3;
 /// Generated concepts needed before the whole-course mock opens, so it always has 30 or more questions.
 const COURSE_MOCK_MIN_CONCEPTS: usize = 3;
 
@@ -331,10 +370,15 @@ struct GeneratedConcept {
     #[serde(default)]
     diagrams: Vec<Value>,
     questions: Vec<GeneratedQuestion>,
+    #[cfg(test)]
     assignments: Vec<GeneratedAssignment>,
+    #[cfg(not(test))]
+    #[serde(default)]
+    _unused: (),
     exam_minutes: u16,
 }
 
+#[cfg(test)]
 #[derive(Deserialize)]
 struct GeneratedAssignment {
     instructions: String,
@@ -352,6 +396,7 @@ struct GeneratedQuestion {
 }
 
 impl GeneratedPlan {
+    #[cfg(test)]
     pub fn from_artifacts(artifacts: &[Value]) -> StudyResult<Self> {
         let mut concepts = Vec::new();
         for note in artifacts
@@ -589,7 +634,7 @@ pub fn roadmap_from_artifacts(artifacts: &[Value]) -> StudyResult<Vec<RoadmapIte
             bounded(&item.title, 140)
                 && seen.insert(normalized(&item.title))
                 && bounded(&item.summary, 1500)
-                && (3..=10).contains(&item.subtopics.len())
+                && (1..=10).contains(&item.subtopics.len())
                 && item.subtopics.iter().all(|sub| bounded(sub, 350))
         })
     {
@@ -699,7 +744,7 @@ impl Study {
                 self.activities = activities;
                 self.refresh_course_mock();
             }
-            Action::PlanRoadmap | Action::Generate { .. } | Action::ReviewWritten { .. } => {
+            Action::PlanRoadmap | Action::Generate { .. } | Action::GenerateAssessment { .. } | Action::ReviewWritten { .. } => {
                 return Err("The selected tutor could not generate a study plan.".into());
             }
             Action::RecordStudy { concept_id } => {
@@ -725,9 +770,13 @@ impl Study {
     }
 
     fn course_mock_id(&self) -> Option<String> {
-        // Older and sample courses keep one course question per concept and open the mock at two
-        // concepts. Generated concepts keep ten back, so three of them give a mock of 30 or more.
-        let needed = if self.concepts.iter().any(|concept| !concept.course_exam_questions.is_empty()) {
+        let opted_in = self.activities.iter().any(|activity| {
+            activity.kind == Kind::Exam && activity.mock_concepts.is_empty()
+                && activity.id.ends_with("-set_exam")
+        });
+        let needed = if opted_in {
+            1
+        } else if self.concepts.iter().any(|concept| !concept.course_exam_questions.is_empty()) {
             COURSE_MOCK_MIN_CONCEPTS
         } else {
             2
@@ -756,7 +805,10 @@ impl Study {
                 return false;
             };
             let sources = &concept.course_exam_questions;
-            let (sources, separate) = if !sources.is_empty() {
+            let (sources, separate) = if exam.id.ends_with("-set_exam") {
+                let share = CONCEPT_MOCK_SIZE.div_ceil(self.concepts.len());
+                (exam.questions.get(..share).unwrap_or_default(), true)
+            } else if !sources.is_empty() {
                 (sources.as_slice(), true)
             } else if let Some(question) = &concept.course_exam_question {
                 (std::slice::from_ref(question), true)
@@ -788,6 +840,10 @@ impl Study {
                 exam.duration_minutes.unwrap_or(2)
             };
             duration_minutes = duration_minutes.saturating_add(minutes).min(180);
+        }
+        let has_opted_in_mock = self.activities.iter().any(|activity| activity.id.ends_with("-set_exam"));
+        if has_opted_in_mock && questions.len() < CONCEPT_MOCK_SIZE {
+            return false;
         }
         self.activities.retain(|activity| {
             activity.mock_concepts.is_empty()
@@ -1003,6 +1059,13 @@ impl Study {
                     .map(|(latex, svg)| json!({ "latex": latex, "svg": svg })).collect::<Vec<_>>(),
                 "exampleInlineMath": notes_pdf::inline_math_pen(&concept.example).into_iter()
                     .map(|(latex, svg)| json!({ "latex": latex, "svg": svg })).collect::<Vec<_>>(),
+                "assessmentOptions": [Assessment::Quiz, Assessment::Mock].into_iter()
+                    .filter(|kind| !assessment_exists(self, concept.id, *kind))
+                    .map(|kind| json!({
+                        "kind": if matches!(kind, Assessment::Quiz) { "quiz" } else { "mock" },
+                        "count": kind.count(),
+                    })).collect::<Vec<_>>(),
+                "practiceDirection": PRACTICE_DIRECTION,
                 "source": concept.source, "mastery": state, "reviewAt": review_at.map(timestamp), "attemptCount": attempts,
             })).collect::<Vec<_>>(),
             "notesPdfReady": !self.concepts.is_empty(),
@@ -1117,6 +1180,9 @@ impl Study {
                         })
                     })
                     .or_else(|| find_activity(concept.id, Kind::Quiz));
+                if activity.is_none() {
+                    continue;
+                }
                 return recommendation(
                     format!("Practice {}", concept.title),
                     if retry {
@@ -1352,6 +1418,7 @@ pub fn today_views(workspace: &Workspace) -> StudyResult<Vec<Value>> {
         let Ok(mut study) = serde_json::from_str::<Study>(&document) else {
             continue;
         };
+        study.roadmap = compact_legacy_roadmap(study.roadmap);
         study.expire(now);
         let mut view = study.view(id, study.topic.clone(), now);
         let reviews = view["concepts"]
@@ -1550,6 +1617,153 @@ pub fn apply_written_review(
     })
 }
 
+pub fn install_note(
+    workspace: &Workspace,
+    course_id: CourseId,
+    context: &GenerationContext,
+    artifacts: &[Value],
+    expected_title: &str,
+) -> StudyResult<Value> {
+    let draft = artifacts.iter().rev()
+        .find(|item| item["kind"] == "create_note")
+        .map(|item| &item["draft"])
+        .ok_or("The tutor did not write a study guide.")?;
+    if draft["title"].as_str() != Some(expected_title) {
+        return Err("The tutor returned a guide for a different topic.".into());
+    }
+    let concept: Concept = serde_json::from_value(json!({
+        "id": ConceptId::new(), "title": expected_title, "summary": draft["summary"],
+        "body": draft["body"], "example": draft["example"],
+        "formulas": draft.get("formulas").filter(|v| !v.is_null()).cloned().unwrap_or(json!([])),
+        "diagrams": draft.get("diagrams").filter(|v| !v.is_null()).cloned().unwrap_or(json!([])),
+        "source": if context.syllabus.trim().is_empty() {
+            "Tutor-generated lesson"
+        } else {
+            "Tutor-generated from your course syllabus"
+        },
+    })).map_err(|_| "The tutor returned an incomplete study guide.")?;
+    with_study(workspace, course_id, |study, _| {
+        if study.topic != context.topic || study.syllabus != context.syllabus
+            || study.roadmap != context.roadmap
+        {
+            return Err("The course changed while the guide was being written. Try again.".into());
+        }
+        if study.concepts.iter().any(|item| normalized(&item.title) == normalized(expected_title)) {
+            return Err("This topic already has a study guide.".into());
+        }
+        study.concepts.push(concept);
+        Ok(true)
+    })
+}
+
+fn assessment_exists(study: &Study, concept_id: ConceptId, assessment: Assessment) -> bool {
+    study.activities.iter().any(|activity| {
+        activity.concept_id == concept_id && activity.kind == assessment.kind()
+            && activity.mock_concepts.is_empty()
+    })
+}
+
+pub fn assessment_reference(
+    workspace: &Workspace,
+    course_id: CourseId,
+    concept_id: ConceptId,
+    assessment: Assessment,
+) -> StudyResult<Value> {
+    let course = workspace.course(course_id)?;
+    let study = read(&workspace.connection()?, course_id, course.title)?;
+    let concept = study.concepts.iter().find(|item| item.id == concept_id)
+        .ok_or("Open a saved study guide before generating an assessment.")?;
+    if assessment_exists(&study, concept_id, assessment) {
+        return Err("This assessment has already been generated.".into());
+    }
+    let subtopics = study.roadmap.iter()
+        .find(|item| normalized(&item.title) == normalized(&concept.title))
+        .map(|item| &item.subtopics);
+    Ok(json!({
+        "title": concept.title,
+        "subtopics": subtopics,
+        "summary": concept.summary,
+        "body": concept.body,
+    }))
+}
+
+impl GeneratedPlan {
+    pub fn from_assessment(artifacts: &[Value], assessment: Assessment, title: &str) -> StudyResult<Self> {
+        let draft = artifacts.iter().rev()
+            .find(|item| item["kind"] == assessment.tool() && item["draft"]["title"] == title)
+            .map(|item| &item["draft"])
+            .ok_or("The tutor did not return the approved assessment.")?;
+        let questions: Vec<GeneratedQuestion> = serde_json::from_value(draft["questions"].clone())
+            .map_err(|_| "The tutor returned incomplete questions.")?;
+        let mut seen = HashSet::new();
+        if questions.len() != assessment.count() || !questions.iter().all(|q| {
+            question_ok(q) && seen.insert(normalized(&q.prompt))
+        }) {
+            return Err("The tutor returned invalid or duplicate questions.".into());
+        }
+        let exam_minutes = if matches!(assessment, Assessment::Mock) {
+            draft["minutes"].as_u64().and_then(|n| u16::try_from(n).ok())
+                .filter(|n| (MOCK_MIN_MINUTES..=180).contains(n))
+                .ok_or("The tutor returned an invalid mock duration.")?
+        } else {
+            0
+        };
+        Ok(Self { concepts: vec![GeneratedConcept {
+            title: title.to_owned(), summary: String::new(), body: String::new(),
+            formulas: Vec::new(), example: String::new(), diagrams: Vec::new(), questions,
+            #[cfg(test)]
+            assignments: Vec::new(),
+            #[cfg(not(test))]
+            _unused: (),
+            exam_minutes,
+        }] })
+    }
+}
+
+pub fn install_assessment(
+    workspace: &Workspace,
+    course_id: CourseId,
+    concept_id: ConceptId,
+    assessment: Assessment,
+    mut plan: GeneratedPlan,
+) -> StudyResult<Value> {
+    let item = plan.concepts.pop().ok_or("No verified assessment to save.")?;
+    with_study(workspace, course_id, |study, _| {
+        if !study.concepts.iter().any(|concept| concept.id == concept_id && concept.title == item.title) {
+            return Err("The study guide changed while the assessment was being prepared.".into());
+        }
+        if assessment_exists(study, concept_id, assessment) {
+            return Ok(false);
+        }
+        let existing: HashSet<_> = study.activities.iter()
+            .flat_map(|activity| &activity.questions)
+            .map(|question| normalized(&question.prompt)).collect();
+        if item.questions.iter().any(|question| existing.contains(&normalized(&question.prompt))) {
+            return Err("The generated assessment repeats an existing question.".into());
+        }
+        let (label, instructions, duration_minutes) = match assessment {
+            Assessment::Quiz => ("Practice quiz", "Answer each question, then review the feedback after submitting.".into(), None),
+            Assessment::Mock => ("Timed mock", format!("Complete the mock in {} minutes. Feedback appears after submission or the deadline.", item.exam_minutes), Some(item.exam_minutes)),
+        };
+        let questions = item.questions.into_iter().enumerate().map(|(index, question)| {
+            let correct = question.choices[question.correct_index].clone();
+            Question {
+                id: format!("q{}", index + 1), prompt: question.prompt, choices: question.choices,
+                points: 1, key: Key::Exact(correct), feedback: question.feedback, diagram: question.diagram,
+            }
+        }).collect();
+        study.activities.push(Activity {
+            id: format!("{concept_id}-{}", assessment.tool()), concept_id, kind: assessment.kind(),
+            title: format!("{label} · {}", item.title), instructions, format: "multiple_choice".into(),
+            allowed_help: matches!(assessment, Assessment::Quiz), duration_minutes, questions,
+            mock_concepts: BTreeMap::new(),
+        });
+        study.refresh_course_mock();
+        Ok(true)
+    })
+}
+
+#[cfg(test)]
 pub fn install_plan(
     workspace: &Workspace,
     course_id: CourseId,
@@ -1743,6 +1957,7 @@ fn sections_for(study: &Study, concept_id: Option<ConceptId>) -> Vec<NoteSection
             formulas: c.formulas.clone(),
             example: c.example.clone(),
             diagrams: c.diagrams.clone(),
+            practice: PRACTICE_DIRECTION,
         })
         .collect()
 }
@@ -1805,9 +2020,32 @@ fn read(connection: &Connection, course_id: CourseId, title: String) -> StudyRes
         )
         .optional()
         .map_err(storage)?;
-    content
+    let mut study: Study = content
         .map(|payload| serde_json::from_str(&payload).map_err(storage))
-        .unwrap_or_else(|| Ok(Study::new(title)))
+        .unwrap_or_else(|| Ok(Study::new(title)))?;
+    study.roadmap = compact_legacy_roadmap(study.roadmap);
+    Ok(study)
+}
+
+fn compact_legacy_roadmap(roadmap: Vec<RoadmapItem>) -> Vec<RoadmapItem> {
+    if roadmap.len() <= ROADMAP_MAX_ITEMS {
+        return roadmap;
+    }
+    let size = roadmap.len().div_ceil(ROADMAP_MAX_ITEMS);
+    roadmap.chunks(size).collect::<Vec<_>>().into_iter().enumerate().map(|(index, group)| {
+        let first = &group[0];
+        if group.len() == 1 {
+            return first.clone();
+        }
+        let last = &group[group.len() - 1];
+        let start: String = first.title.chars().take(55).collect();
+        let end: String = last.title.chars().take(55).collect();
+        RoadmapItem {
+            title: format!("{} · {start} to {end}", index + 1),
+            summary: format!("Covers {} related topics from your original roadmap.", group.len()),
+            subtopics: group.iter().map(|item| format!("{}: {}", item.title, item.subtopics.join(", "))).collect(),
+        }
+    }).collect()
 }
 
 fn storage(_: impl std::fmt::Display) -> String {
@@ -2457,6 +2695,43 @@ mod tests {
         )
         .unwrap();
         assert_eq!(reviewed["attempts"][0]["score"], 3);
+    }
+
+    #[test]
+    fn saves_notes_before_any_assessment_and_adds_only_the_requested_quiz() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = Workspace::open(&dir.path().join("tutorio.db")).unwrap();
+        init(&workspace.connection().unwrap()).unwrap();
+        let course = workspace.create_course("Mechanics").unwrap().id;
+        let topic = "Forces and motion";
+        let items = vec![RoadmapItem {
+            title: topic.into(), summary: "Explain motion from forces.".into(),
+            subtopics: vec!["Newton's laws".into()],
+        }];
+        install_roadmap(&workspace, course, ("Mechanics", ""), items).unwrap();
+        let context = generation_context(&workspace, course).unwrap();
+        let note = json!({"kind": "create_note", "draft": {
+            "title": topic, "summary": "Net force determines acceleration.",
+            "body": "## Newton's second law\n\nUse force to find acceleration.",
+            "example": "Worked example for a moving cart."
+        }});
+        let view = install_note(&workspace, course, &context, &[note], topic).unwrap();
+        assert_eq!(view["roadmap"][0]["generated"], true);
+        assert_eq!(view["activities"], json!([]));
+        let concept = serde_json::from_value(view["concepts"][0]["id"].clone()).unwrap();
+        let assessment = Assessment::Quiz;
+        let questions: Vec<Value> = (1..=assessment.count()).map(|n| json!({
+            "prompt": format!("Forces problem {n}?"), "choices": ["A", "B"],
+            "correct_index": 0, "feedback": "Use the net force."
+        })).collect();
+        let quiz = json!({"kind": "create_quiz", "draft": {"title": topic, "questions": questions}});
+        let plan = GeneratedPlan::from_assessment(&[quiz], assessment, topic).unwrap();
+        let view = install_assessment(&workspace, course, concept, assessment, plan).unwrap();
+        assert_eq!(view["activities"].as_array().unwrap().len(), 1);
+        assert_eq!(view["activities"][0]["kind"], "quiz");
+        assert_eq!(view["activities"][0]["questionCount"], assessment.count());
+        assert_eq!(view["concepts"][0]["title"], topic);
+        assert!(assessment_reference(&workspace, course, concept, assessment).is_err());
     }
 
     #[test]

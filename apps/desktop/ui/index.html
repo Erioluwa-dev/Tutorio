@@ -198,10 +198,10 @@
                   <div id="study-course-image-list" class="attachment-grid" hidden></div>
                   <div class="learning-actions">
                     <button type="submit" id="study-save" class="button button-primary">Save setup</button>
-                    <button type="submit" id="study-plan-roadmap" class="button button-secondary">Plan subtopic roadmap</button>
-                    <button type="submit" id="study-generate" class="button button-secondary" aria-describedby="study-generation-detail">Generate next chapter</button>
+                    <button type="submit" id="study-plan-roadmap" class="button button-secondary">Plan roadmap</button>
+                    <button type="submit" id="study-generate" class="button button-secondary" aria-describedby="study-generation-detail">Generate next guide</button>
                   </div>
-                  <p id="study-generation-detail" class="learning-meta">Tutorio first maps out all subtopics and nuances of your subject, then writes a focused concept note (with an optional Go deeper section), diagrams, worked examples, and 80 blind-checked questions per chapter.</p>
+                  <p id="study-generation-detail" class="learning-meta">Tutorio groups the syllabus into up to three topics. Each guide includes explanations, real-life applications, worked examples, and independent practice directions.</p>
                 </form>
                 <form id="study-pilot" class="learning-form pilot-form">
                   <label class="learning-field">Sample course material
@@ -227,7 +227,7 @@
                     <span id="study-roadmap-count" class="section-count"></span>
                   </div>
                   <div id="study-roadmap-actions" class="learning-actions">
-                    <button type="button" id="roadmap-generate-next" class="button button-primary" hidden>Generate next chapter</button>
+                    <button type="button" id="roadmap-generate-next" class="button button-primary" hidden>Generate next guide</button>
                     <button type="button" id="roadmap-replan" class="button button-secondary">Refresh roadmap</button>
                   </div>
                 </div>
@@ -316,6 +316,19 @@
         <button type="button" id="keep-editing" class="button button-secondary" data-decision="keep" autofocus>Keep editing</button>
         <button type="button" id="discard-draft" class="button button-danger" data-decision="discard">Discard changes</button>
         <button type="button" id="save-and-continue" class="button button-primary" data-decision="save">Save and continue</button>
+      </div>
+    </dialog>
+
+    <dialog id="assessment-generation-dialog" aria-labelledby="assessment-generation-title" aria-describedby="assessment-generation-detail">
+      <div class="dialog-heading">
+        <div>
+          <h2 id="assessment-generation-title"></h2>
+          <p id="assessment-generation-detail"></p>
+        </div>
+      </div>
+      <div class="dialog-actions">
+        <button type="button" id="assessment-generation-cancel" class="button button-secondary" autofocus>Cancel</button>
+        <button type="button" id="assessment-generation-confirm" class="button button-primary"></button>
       </div>
     </dialog>
 

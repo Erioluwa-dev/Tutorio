@@ -29,6 +29,7 @@ pub struct NoteSection {
     pub body: String,
     pub formulas: Vec<Formula>,
     pub example: String,
+    pub practice: &'static str,
     /// Hand-drawn diagrams placed with `[[diagram N]]` lines in the body or example.
     pub diagrams: Vec<Value>,
 }
@@ -223,6 +224,10 @@ const NOTES_TEMPLATE: &str = r##"// Tutorio study notes template.
     heading(level: 2)[Go deeper]
     text(10pt, fill: muted)[Optional extension material for when the core ideas feel solid.]
     parts(concept.deeper_parts)
+  }
+  #if concept.example != "" and concept.practice != "" {
+    heading(level: 2)[Class exercise]
+    concept.practice
   }
 ]
 "##;
@@ -642,6 +647,7 @@ fn typeset_study(
                 "deeper_parts": note_parts(deeper, &section.diagrams, &[]),
                 "formulas": formulas,
                 "example": section.example,
+                "practice": section.practice,
                 "example_parts": note_parts(&section.example, &section.diagrams, &[]),
             })
         })
@@ -784,6 +790,7 @@ mod tests {
                     },
                 ],
                 example: "[[diagram 2]]\n\n## Step 1: Write the rule\n\nFor $\\bar{x} = 7.1$, $s = 1.5$, $n = 100$:\n\n$$\\bar{x} \\pm 1.96 \\frac{s}{\\sqrt{n}}$$\n\n### Step 2: Substitute\n\n$$7.1 \\pm 1.96 \\times 0.15$$\n\nSo the interval is **[6.81, 7.39]**.".into(),
+                practice: "",
                 diagrams: vec![
                     json!({"kind": "graph", "x_label": "t (s)", "y_label": "v (m/s)", "series": [{"points": [[0, 0], [4, 20], [8, 20]]}], "shade": {"series": 0, "from": 0, "to": 4, "label": "distance"}}),
                     json!({"kind": "geometry", "circle": {"centre": "O", "radius": 5}, "points": [{"name": "A", "angle": 200}, {"name": "B", "angle": -20}], "segments": [{"from": "A", "to": "B", "label": "chord"}]}),
@@ -835,6 +842,7 @@ mod tests {
                 })
                 .collect(),
             example,
+            practice: "",
             diagrams: vec![graph.clone(), geometry.clone(), graph, geometry],
         };
         assert_eq!(section.diagrams.len(), crate::study::NOTE_DIAGRAM_LIMIT);

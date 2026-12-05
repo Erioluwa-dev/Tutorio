@@ -6,9 +6,9 @@ use serde_json::{Map, Value, json};
 use crate::acp_server::{read_frame, write_frame};
 use crate::attachments::ResolvedImage;
 use crate::study::{
-    EXAM_DRAFT_SIZE, GO_DEEPER_HEADING, MOCK_MIN_MINUTES, NOTE_BODY_MAX, NOTE_DIAGRAM_LIMIT,
+    ASSESSMENT_SIZE, CONCEPT_MOCK_SIZE, GO_DEEPER_HEADING, MOCK_MIN_MINUTES, NOTE_BODY_MAX, NOTE_DIAGRAM_LIMIT,
     NOTE_EXAMPLE_MAX, NOTE_FORMULA_LIMIT, NOTE_SUMMARY_MAX, NOTE_WORD_LIMIT, QUESTION_FEEDBACK_MAX,
-    QUESTION_PROMPT_MAX, QUIZ_DRAFT_SIZE, ROADMAP_MAX_ITEMS, ROADMAP_MIN_ITEMS, note_words,
+    QUESTION_PROMPT_MAX, ROADMAP_MAX_ITEMS, ROADMAP_MIN_ITEMS, note_words,
 };
 
 const TOOLS: [(&str, &str, &[&str], &[&str]); 7] = [
@@ -20,7 +20,7 @@ const TOOLS: [(&str, &str, &[&str], &[&str]); 7] = [
     ),
     (
         "create_note",
-        "Draft a focused concept note of at most 2,500 words in total: a core explanation, an optional closing `## Go deeper` section, key formulas, hand-drawn diagrams and two or three worked examples. \
+        "Draft a focused concept note of at most 2,500 words in total: formal definitions and explanations, real-life applications, key formulas, diagrams, and progressive worked examples. \
          Place diagram N on its own line as [[diagram N]] in the body or example.",
         &["title", "summary", "body", "example"],
         &["formulas", "diagrams"],
@@ -60,8 +60,9 @@ const TOOLS: [(&str, &str, &[&str], &[&str]); 7] = [
 const QUESTION_KEYS: [&str; 6] = ["prompt", "choices", "correct_index", "feedback", "diagram", "number"];
 
 pub fn run() -> io::Result<()> {
+    let tool = std::env::args().nth(2);
     let raw_sink = std::env::args_os()
-        .nth(2)
+        .nth(3)
         .filter(|arg| !arg.is_empty())
         .or_else(|| std::env::var_os("TUTORIO_AUTHORING_RECEIPTS"));
     let mut sink = raw_sink.and_then(|path| {
@@ -74,7 +75,7 @@ pub fn run() -> io::Result<()> {
     });
     let images = load_vision_manifest(
         std::env::args_os()
-            .nth(3)
+            .nth(4)
             .or_else(|| std::env::var_os("TUTORIO_VISION_IMAGES")),
     );
     serve(
@@ -82,7 +83,7 @@ pub fn run() -> io::Result<()> {
         io::stdout().lock(),
         sink.as_mut().map(|file| file as &mut dyn Write),
         &images,
-        true,
+        tool.as_deref(),
     )
 }
 
@@ -92,7 +93,7 @@ pub fn run_vision_only() -> io::Result<()> {
             .nth(2)
             .or_else(|| std::env::var_os("TUTORIO_VISION_IMAGES")),
     );
-    serve(io::stdin().lock(), io::stdout().lock(), None, &images, false)
+    serve(io::stdin().lock(), io::stdout().lock(), None, &images, None)
 }
 
 fn load_vision_manifest(raw: Option<std::ffi::OsString>) -> Vec<ResolvedImage> {
@@ -140,7 +141,7 @@ fn serve(
     mut writer: impl Write,
     mut sink: Option<&mut dyn Write>,
     images: &[ResolvedImage],
-    allow_authoring: bool,
+    tool: Option<&str>,
 ) -> io::Result<()> {
     while let Some(line) = read_frame(&mut reader)? {
         let Ok(request) = serde_json::from_slice::<Value>(&line) else {
@@ -159,19 +160,14 @@ fn serve(
             ),
             "ping" => Some(json!({})),
             "tools/list" => {
-                let mut tools: Vec<Value> = if allow_authoring {
-                    TOOLS
-                        .map(|(name, description, fields, optional)| {
-                            json!({
-                                "name": name,
-                                "description": description,
-                                "inputSchema": schema(name, fields, optional)
-                            })
-                        })
-                        .to_vec()
-                } else {
-                    Vec::new()
-                };
+                let mut tools: Vec<Value> = TOOLS.iter()
+                    .filter(|(name, _, _, _)| Some(*name) == tool)
+                    .map(|(name, description, fields, optional)| json!({
+                        "name": name,
+                        "description": description,
+                        "inputSchema": schema(name, fields, optional),
+                    }))
+                    .collect();
                 if !images.is_empty() {
                     tools.push(json!({
                         "name": "view_attached_images",
@@ -188,7 +184,7 @@ fn serve(
             "tools/call" => {
                 let mut result = if params["name"] == "view_attached_images" && !images.is_empty() {
                     view_images_response(images)
-                } else if allow_authoring {
+                } else if tool.is_some_and(|name| params["name"] == name) {
                     invoke(params)
                 } else {
                     rejected("Unknown tool.")
@@ -226,8 +222,8 @@ fn protocol(requested: &Value) -> &str {
 /// Exact number of questions a tool needs, or `None` when any number up to the limit is fine.
 fn question_count(tool: &str) -> Option<usize> {
     match tool {
-        "create_quiz" => Some(QUIZ_DRAFT_SIZE),
-        "set_exam" => Some(EXAM_DRAFT_SIZE),
+        "create_quiz" => Some(ASSESSMENT_SIZE),
+        "set_exam" => Some(CONCEPT_MOCK_SIZE),
         _ => None,
     }
 }
@@ -239,7 +235,7 @@ fn schema(tool: &str, fields: &[&str], optional: &[&str]) -> Value {
                 "type": "array",
                 "minItems": ROADMAP_MIN_ITEMS,
                 "maxItems": ROADMAP_MAX_ITEMS,
-                "description": "Ordered subtopic chapters covering every foundational concept, derivation, nuance, and edge case of the subject.",
+                "description": "One to three ordered topics grouping the syllabus into coherent study guides.",
                 "items": {
                     "type": "object",
                     "required": ["title", "summary", "subtopics"],
@@ -248,7 +244,7 @@ fn schema(tool: &str, fields: &[&str], optional: &[&str]) -> Value {
                         "summary": { "type": "string", "minLength": 1, "maxLength": 1500 },
                         "subtopics": {
                             "type": "array",
-                            "minItems": 3,
+                            "minItems": 1,
                             "maxItems": 10,
                             "items": { "type": "string", "minLength": 1, "maxLength": 350 }
                         }
@@ -420,7 +416,7 @@ fn valid(field: &str, value: &Value) -> bool {
                         )
                         && valid_text(&item["summary"], 1500)
                         && item["subtopics"].as_array().is_some_and(|subs| {
-                            (3..=10).contains(&subs.len())
+                            (1..=10).contains(&subs.len())
                                 && subs.iter().all(|sub| valid_text(sub, 350))
                         })
                 })
@@ -497,6 +493,29 @@ fn view_images_response(images: &[ResolvedImage]) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn notes_session_cannot_author_an_assessment() {
+        let mut requests = Vec::new();
+        let mut replies = Vec::new();
+        let mut receipts = Vec::new();
+        write_frame(&mut requests, &json!({"id": 1, "method": "tools/list"})).unwrap();
+        write_frame(&mut requests, &json!({"id": 2, "method": "tools/call", "params": {
+            "name": "set_assignment", "arguments": {
+                "title": "Rates", "instructions": "Explain your answer.", "format": "written",
+                "rubric": ["Explain the method."]
+            }
+        }})).unwrap();
+        serve(requests.as_slice(), &mut replies, Some(&mut receipts), &[], Some("create_note")).unwrap();
+        let mut frames = replies.as_slice();
+        let list: Value = serde_json::from_slice(&read_frame(&mut frames).unwrap().unwrap()).unwrap();
+        let call: Value = serde_json::from_slice(&read_frame(&mut frames).unwrap().unwrap()).unwrap();
+        let tools = list["result"]["tools"].as_array().unwrap();
+        assert_eq!(tools.len(), 1);
+        assert_eq!(tools[0]["name"], "create_note");
+        assert_eq!(call["result"]["isError"], true);
+        assert!(receipts.is_empty());
+    }
 
     #[test]
     fn quiz_authoring_rejects_a_single_question() {

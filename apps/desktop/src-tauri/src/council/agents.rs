@@ -226,7 +226,7 @@ pub fn view_entries() -> Vec<Value> {
 pub async fn run(
     agent: &str,
     prompt: &str,
-    authoring: bool,
+    tool: Option<&str>,
     images: &[ResolvedImage],
 ) -> Result<(String, Vec<Value>), String> {
     let map = probes();
@@ -241,11 +241,11 @@ pub async fn run(
 
     match agent {
         "claude" => {
-            match run_claude(&primary.0, primary.1, prompt, authoring, images).await {
+            match run_claude(&primary.0, primary.1, prompt, tool, images).await {
                 Ok(output) => Ok(output),
                 Err(primary_err) => {
                     if let Some(fallback) = probe.fallback.as_ref() {
-                        run_claude(&fallback.0, fallback.1, prompt, authoring, images)
+                        run_claude(&fallback.0, fallback.1, prompt, tool, images)
                             .await
                             .map_err(|fallback_err| {
                                 format!(
@@ -254,7 +254,7 @@ pub async fn run(
                             })
                     } else if primary.1.is_none_or(|v| v >= (2, 1, 259)) {
                         // Retry once without `--permission-prompts` in case the installed binary is an older shim.
-                        run_claude(&primary.0, Some((2, 1, 112)), prompt, authoring, images)
+                        run_claude(&primary.0, Some((2, 1, 112)), prompt, tool, images)
                             .await
                             .map_err(|_| primary_err)
                     } else {
@@ -263,9 +263,9 @@ pub async fn run(
                 }
             }
         }
-        "codex" => run_codex(&primary.0, prompt, authoring, images).await,
-        "antigravity" => run_agy(&primary.0, prompt, authoring, images).await,
-        "opencode" => run_opencode(&primary.0, prompt, authoring, images).await,
+        "codex" => run_codex(&primary.0, prompt, tool, images).await,
+        "antigravity" => run_agy(&primary.0, prompt, tool, images).await,
+        "opencode" => run_opencode(&primary.0, prompt, tool, images).await,
         _ => Err("This tutor is not available for unattended study requests.".into()),
     }
 }
@@ -282,9 +282,10 @@ async fn run_claude(
     executable: &Path,
     version: Option<(u32, u32, u32)>,
     prompt: &str,
-    authoring: bool,
+    tool: Option<&str>,
     images: &[ResolvedImage],
 ) -> Result<(String, Vec<Value>), String> {
+    let authoring = tool.is_some();
     let directory = tempfile::tempdir().map_err(io_err)?;
     let receipts = directory.path().join("tutorio-authoring-receipts.jsonl");
     let staged = if images.is_empty() {
@@ -312,6 +313,7 @@ async fn run_claude(
             std::fs::File::create(&receipts).map_err(io_err)?;
             let receipts_str = receipts.to_string_lossy().into_owned();
             mcp_args.push("--authoring-tools".into());
+            mcp_args.push(tool.unwrap_or_default().into());
             mcp_args.push(receipts_str.clone());
             mcp_env.insert("TUTORIO_AUTHORING_RECEIPTS".into(), json!(receipts_str));
             extra_env.push(("TUTORIO_AUTHORING_RECEIPTS", receipts.as_os_str().to_owned()));
@@ -370,9 +372,10 @@ async fn run_claude(
 async fn run_codex(
     executable: &Path,
     prompt: &str,
-    authoring: bool,
+    tool: Option<&str>,
     images: &[ResolvedImage],
 ) -> Result<(String, Vec<Value>), String> {
+    let authoring = tool.is_some();
     let directory = tempfile::tempdir().map_err(io_err)?;
     let receipts = directory.path().join("tutorio-authoring-receipts.jsonl");
     let last_message = directory.path().join("tutorio-codex-last.txt");
@@ -429,6 +432,7 @@ async fn run_codex(
         if authoring {
             std::fs::File::create(&receipts).map_err(io_err)?;
             mcp_args.push("--authoring-tools".into());
+            mcp_args.push(tool.unwrap_or_default().into());
             mcp_args.push(receipts.to_string_lossy().into_owned());
             extra_env.push(("TUTORIO_AUTHORING_RECEIPTS", receipts.as_os_str().to_owned()));
             if let Some((_, _, ref manifest)) = staged {
@@ -482,9 +486,10 @@ async fn run_codex(
 async fn run_agy(
     executable: &Path,
     prompt: &str,
-    authoring: bool,
+    tool: Option<&str>,
     images: &[ResolvedImage],
 ) -> Result<(String, Vec<Value>), String> {
+    let authoring = tool.is_some();
     let directory = tempfile::tempdir().map_err(io_err)?;
     let workdir = std::fs::canonicalize(directory.path()).unwrap_or_else(|_| directory.path().to_path_buf());
     let receipts = workdir.join("tutorio-authoring-receipts.jsonl");
@@ -503,7 +508,7 @@ async fn run_agy(
         std::fs::create_dir_all(&agents_dir).map_err(io_err)?;
         let current_str = current.to_string_lossy();
         let receipts_str = receipts.to_string_lossy();
-        let mut mcp_args = vec!["--authoring-tools".to_owned(), receipts_str.clone().into_owned()];
+        let mut mcp_args = vec!["--authoring-tools".to_owned(), tool.unwrap_or_default().into(), receipts_str.clone().into_owned()];
         if let Some((_, _, ref manifest)) = staged {
             mcp_args.push(manifest.to_string_lossy().into_owned());
             extra_env.push(("TUTORIO_VISION_IMAGES", manifest.as_os_str().to_owned()));
@@ -599,9 +604,10 @@ async fn run_agy(
 async fn run_opencode(
     executable: &Path,
     prompt: &str,
-    authoring: bool,
+    tool: Option<&str>,
     images: &[ResolvedImage],
 ) -> Result<(String, Vec<Value>), String> {
+    let authoring = tool.is_some();
     let directory = tempfile::tempdir().map_err(io_err)?;
     let receipts = directory.path().join("tutorio-authoring-receipts.jsonl");
     let config_file = directory.path().join("opencode.json");
@@ -618,7 +624,7 @@ async fn run_opencode(
         let current = std::env::current_exe().map_err(io_err)?;
         let current_str = current.to_string_lossy().into_owned();
         let receipts_str = receipts.to_string_lossy().into_owned();
-        let mut cmd = vec![current_str, "--authoring-tools".into(), receipts_str];
+        let mut cmd = vec![current_str, "--authoring-tools".into(), tool.unwrap_or_default().into(), receipts_str];
         if let Some((_, _, ref manifest)) = staged {
             cmd.push(manifest.to_string_lossy().into_owned());
             extra_env.push(("TUTORIO_VISION_IMAGES", manifest.as_os_str().to_owned()));

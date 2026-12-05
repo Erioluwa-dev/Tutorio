@@ -70,6 +70,9 @@ async fn study_action(
         study::Action::Generate { subtopic } => {
             council::generate(&workspace, course_id, subtopic).await
         }
+        study::Action::GenerateAssessment { concept_id, assessment } => {
+            council::generate_assessment(&workspace, course_id, concept_id, assessment).await
+        }
         study::Action::ReviewWritten { attempt_id } => {
             council::review_written(&workspace, course_id, attempt_id).await
         }

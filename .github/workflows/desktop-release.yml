@@ -77,16 +77,9 @@ jobs:
           xattr -dr com.apple.quarantine "/Applications/Tutorio Dev Mode.app"
           ```
 
-          ### New in 0.5.5
-          - Fix macOS 12 Monterey WebKit compatibility in `study.js` (replace lookbehind regex with ES2015 lookaheads and add submitter/`[inert]` fallbacks) so course creation and workspace navigation work smoothly on Monterey.
-          - Course subtopic roadmaps: Tutorio maps out a full ordered sequence of subtopic chapters (foundations, derivations, nuances, edge cases, and traps) before generating chapters, and lets you generate any chapter from the Course Roadmap.
-          - Textbook-depth chapters: expanded chapter limits (up to 48 KB body, 18 KB worked examples, 16 formulas, and 10 pen-drawn diagrams) with first-principles derivations, boundary/failure modes, dedicated misconceptions sections, and 2–4 progressive worked examples.
-          - Unrestricted mastery assessments: the 80 blind-checked questions per chapter now test both chapter material and broader domain extensions, synthesis, and exam curveballs beyond the notes, paired with thorough step-by-step teaching feedback.
-          - Upgraded in-app study reader: inline and display Typst SVG math, Markdown comparison tables, callout blocks, ordered/bulleted lists, and chapter section jump chips.
-
           ### Study updates
-          - Choose your topic familiarity and university level in Course Setup.
-          - Newly generated notes explain key ideas, formulas and worked steps in more depth.
-          - Open or save a concept guide PDF or the full course notes PDF.
+          - Roadmaps use one to three topics, with related concepts grouped into each study guide.
+          - Guides put formal definitions or laws and theorems before plain-language explanations, real-life uses, progressive worked examples, and independent practice directions. The guide PDF targets 10–12 pages.
+          - Guides save independently. Practice quizzes and timed mocks use tutor allowances only after you confirm the question count.
           EOF
           gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "Tutorio Dev Mode ${VER}" --notes-file notes.md

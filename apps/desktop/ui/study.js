@@ -699,7 +699,7 @@ function renderNoteBody(text, { handwritten = false, math = [], inlineMath = [],
   }
   if (!handwritten && sectionHeadings.length >= 3) {
     const toc = node('nav', undefined, 'note-toc');
-    toc.setAttribute('aria-label', 'Chapter sections');
+    toc.setAttribute('aria-label', 'Guide sections');
     toc.append(node('span', 'In this chapter', 'note-toc-label'));
     const tocList = node('div', undefined, 'note-toc-links');
     for (const sec of sectionHeadings) {
@@ -770,6 +770,39 @@ async function openConceptVideoSearch(topic) {
   }
 }
 
+const assessmentGenerationDialog = elements['assessment-generation-dialog'];
+let assessmentRequest = null;
+
+function confirmAssessmentGeneration(concept, option) {
+  if (study.action || assessmentGenerationDialog.open) return;
+  assessmentRequest = { courseId: study.courseId, concept, option };
+  const label = option.kind === 'mock' ? 'timed mock' : 'practice quiz';
+  elements['assessment-generation-title'].textContent = `Generate a ${option.count}-question ${label}?`;
+  elements['assessment-generation-detail'].textContent =
+    `Your lead tutor will write questions for “${concept.title}” and an independent checker will verify the answers. This uses both tutors’ usage allowances.`;
+  elements['assessment-generation-confirm'].textContent = `Generate ${option.count} questions`;
+  assessmentGenerationDialog.showModal();
+  elements['assessment-generation-cancel'].focus();
+}
+
+elements['assessment-generation-cancel'].addEventListener('click', () => assessmentGenerationDialog.close());
+assessmentGenerationDialog.addEventListener('close', () => { assessmentRequest = null; });
+elements['assessment-generation-confirm'].addEventListener('click', () => {
+  const request = assessmentRequest;
+  assessmentRequest = null;
+  assessmentGenerationDialog.close();
+  if (!request || request.courseId !== study.courseId) return;
+  void changeStudy([{
+    type: 'generate_assessment',
+    conceptId: request.concept.id,
+    assessment: request.option.kind,
+  }], {
+    pending: `Drafting and checking ${request.option.count} questions…`,
+    success: 'The assessment is ready.',
+    applied() { showCoursePane('assessments'); },
+  });
+});
+
 function renderRoadmap() {
   const view = study.view;
   const roadmap = view.roadmap ?? [];
@@ -779,14 +812,14 @@ function renderRoadmap() {
   section.hidden = roadmap.length === 0;
   if (!roadmap.length) return;
   const generatedCount = roadmap.filter((item) => item.generated).length;
-  elements['study-roadmap-count'].textContent = `${generatedCount} of ${roadmap.length} chapters generated`;
+  elements['study-roadmap-count'].textContent = `${generatedCount} of ${roadmap.length} guides ready`;
   const nextPending = roadmap.find((item) => !item.generated);
   elements['roadmap-generate-next'].hidden = !nextPending;
   elements['roadmap-generate-next'].onclick = () => {
     if (!nextPending) return;
     void changeStudy([{ type: 'generate', subtopic: nextPending.title }], {
-      pending: `Authoring comprehensive chapter “${nextPending.title}” and blind-checking 80 questions…`,
-      success: `Chapter “${nextPending.title}” is ready.`,
+      pending: `Writing study guide “${nextPending.title}”…`,
+      success: `Study guide “${nextPending.title}” is ready.`,
     });
   };
   for (const [index, item] of roadmap.entries()) {
@@ -794,18 +827,18 @@ function renderRoadmap() {
     card.dataset.subtopic = item.title;
     const header = node('div', undefined, 'learning-row');
     const copy = node('div', undefined, 'roadmap-heading');
-    const kicker = node('p', `Chapter ${index + 1} · ${item.generated ? 'Generated' : 'Planned'}`, 'learning-kicker');
+    const kicker = node('p', `Topic ${index + 1} · ${item.generated ? 'Generated' : 'Planned'}`, 'learning-kicker');
     copy.append(kicker, node('h3', item.title));
     const action = item.generated && item.conceptId
-      ? surfaceButton('Read chapter', () => {
+      ? surfaceButton('Read guide', () => {
         const note = [...elements['study-concepts'].children].find((el) => el.dataset.conceptId === item.conceptId);
         note?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         note?.querySelector('h3')?.focus({ preventScroll: true });
       }, 'secondary')
-      : surfaceButton('Generate chapter', () => {
+      : surfaceButton('Generate guide', () => {
         void changeStudy([{ type: 'generate', subtopic: item.title }], {
-          pending: `Authoring comprehensive chapter “${item.title}” and blind-checking 80 questions…`,
-          success: `Chapter “${item.title}” is ready.`,
+          pending: `Writing study guide “${item.title}”…`,
+          success: `Study guide “${item.title}” is ready.`,
         });
       }, item === nextPending ? 'primary' : 'secondary');
     header.append(copy, action);
@@ -834,12 +867,12 @@ function renderNotes() {
     elements['study-next-title'].textContent = next.title;
     elements['study-next-description'].textContent = next.description;
     nextAction.hidden = false;
-    nextAction.textContent = next.roadmapSubtopic ? 'Generate chapter' : studyActionLabel(view);
+    nextAction.textContent = next.roadmapSubtopic ? 'Generate guide' : studyActionLabel(view);
     nextAction.onclick = () => {
       if (next.roadmapSubtopic) {
         void changeStudy([{ type: 'generate', subtopic: next.roadmapSubtopic }], {
-          pending: `Authoring comprehensive chapter “${next.roadmapSubtopic}” and blind-checking 80 questions…`,
-          success: `Chapter “${next.roadmapSubtopic}” is ready.`,
+          pending: `Writing study guide “${next.roadmapSubtopic}”…`,
+          success: `Study guide “${next.roadmapSubtopic}” is ready.`,
         });
       } else {
         openStudyRecommendation(view);
@@ -847,14 +880,14 @@ function renderNotes() {
     };
   }
   elements['study-notes'].hidden = false;
-  elements['study-concept-count'].textContent = `${view.concepts.length} ${view.concepts.length === 1 ? 'chapter' : 'chapters'}`;
+  elements['study-concept-count'].textContent = `${view.concepts.length} ${view.concepts.length === 1 ? 'guide' : 'guides'}`;
   elements['study-notes-pdf-actions'].hidden = view.concepts.length === 0;
   concepts.replaceChildren();
   if (!view.concepts.length) {
     const emptyMsg = view.roadmap?.length
-      ? 'Your subtopic roadmap is ready above. Generate Chapter 1 (or any subtopic) to create its concept note, diagrams, worked examples, and 80 checked questions.'
-      : 'Plan a subtopic roadmap or generate Chapter 1 from course setup.';
-    concepts.append(emptyCard('No chapters generated yet', emptyMsg));
+      ? 'Choose a roadmap topic to create its study guide. You can request an assessment after the guide is ready.'
+      : 'Plan a roadmap or generate the first guide from course setup.';
+    concepts.append(emptyCard('No guides ready yet', emptyMsg));
     return;
   }
   for (const concept of view.concepts) {
@@ -911,6 +944,14 @@ function renderNotes() {
       );
       card.append(more);
     }
+    if (concept.example && concept.practiceDirection) {
+      const practice = node('section', undefined, 'note-worked-example');
+      practice.append(
+        node('h4', 'Class exercise', 'note-worked-title'),
+        node('p', concept.practiceDirection, 'learning-copy'),
+      );
+      card.append(practice);
+    }
     if (concept.source) card.append(node('p', `Source · ${concept.source}`, 'learning-meta'));
     const review = dateLabel(concept.reviewAt);
     const practice = `${concept.attemptCount} ${concept.attemptCount === 1 ? 'attempt' : 'attempts'}`;
@@ -928,6 +969,10 @@ function renderNotes() {
         });
       }),
     );
+    for (const option of concept.assessmentOptions ?? []) {
+      const label = option.kind === 'mock' ? 'Generate timed mock' : 'Generate practice quiz';
+      buttons.append(surfaceButton(label, () => confirmAssessmentGeneration(concept, option)));
+    }
     footer.append(node('p', detail, 'learning-meta'), buttons);
     card.append(footer);
     concepts.append(card);
@@ -983,7 +1028,7 @@ function renderAssessmentList() {
   list.replaceChildren();
   list.hidden = Boolean(selectedAttempt());
   if (!study.view.activities.length) {
-    const empty = emptyCard('No assessments yet', 'Load sample material or generate study material from the Study tab.');
+    const empty = emptyCard('No assessments yet', 'Open a study guide in the Study tab to request a quiz or timed mock.');
     empty.append(surfaceButton('Go to Study', () => showCoursePane('study')));
     list.append(empty);
     return;
@@ -1426,7 +1471,7 @@ function renderReadiness() {
   const coverage = node('div');
   actual.append(node('strong', `${readiness.percent}%`), node('span', 'Current readiness'));
   target.append(node('strong', `${readiness.targetPercent}%`), node('span', 'Target score'));
-  coverage.append(node('strong', `${readiness.covered} / ${readiness.total}`), node('span', 'Chapters mastered'));
+  coverage.append(node('strong', `${readiness.covered} / ${readiness.total}`), node('span', 'Guides mastered'));
   metrics.append(actual, target, coverage);
   if (readiness.roadmapTotal) {
     const planned = node('div');
@@ -1480,8 +1525,8 @@ function syncFamiliarityLabel() {
 elements['study-familiarity'].addEventListener('input', syncFamiliarityLabel);
 elements['roadmap-replan'].addEventListener('click', () => {
   void changeStudy([{ type: 'plan_roadmap' }], {
-    pending: 'Planning exhaustive subtopic roadmap…',
-    success: 'Course subtopic roadmap is ready.',
+    pending: 'Planning up to three study topics…',
+    success: 'Course roadmap is ready.',
   });
 });
 let lastConfigureSubmitter = null;
@@ -1507,14 +1552,14 @@ elements['study-configure'].addEventListener('submit', (event) => {
   if (planRoadmap) actions.push({ type: 'plan_roadmap' });
   else if (generate) actions.push({ type: 'generate' });
   const pending = planRoadmap
-    ? 'Planning exhaustive subtopic roadmap…'
+    ? 'Planning up to three study topics…'
     : generate
-      ? 'Planning roadmap and authoring comprehensive chapter…'
+      ? 'Preparing the study guide…'
       : 'Saving course setup…';
   const success = planRoadmap
-    ? 'Course subtopic roadmap is ready.'
+    ? 'Course roadmap is ready.'
     : generate
-      ? 'Study material is ready.'
+      ? 'Study guide is ready.'
       : 'Course setup saved.';
   void changeStudy(actions, {
     pending,
