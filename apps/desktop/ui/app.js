@@ -1,0 +1,512 @@
+'use strict';
+
+const elements = Object.fromEntries(
+  [...document.querySelectorAll('[id]')].map((element) => [element.id, element]),
+);
+const iconPaths = {
+  arrow: '<path d="M4 12h15m-6-6 6 6-6 6"/>',
+  book: '<path d="M12 5.5C9.5 3.8 6 3.5 3 4.5V19c3-1 6.5-.7 9 1 2.5-1.7 6-2 9-1V4.5c-3-1-6.5-.7-9 1zm0 0V20"/>',
+  chevron: '<path d="m9 5 7 7-7 7"/>',
+  close: '<path d="m6 6 12 12M18 6 6 18"/>',
+  council: '<circle cx="12" cy="7" r="3"/><path d="M7 20v-2a5 5 0 0 1 10 0v2M4 18v-2a4 4 0 0 1 2-3.5M20 18v-2a4 4 0 0 0-2-3.5"/>',
+  device: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8m-4-4v4"/>',
+  leaf: '<path d="M19.5 4.5c-9-.5-14 3-14 8.5 0 3 2 5 5 5 5.5 0 9-5 9-13.5ZM4 20l9-9"/>',
+  pen: '<path d="m13.5 6.5 4 4M4 20l4.5-1 11-11a2.8 2.8 0 0 0-4-4l-11 11L4 20Z"/>',
+  plus: '<path d="M12 5v14M5 12h14"/>',
+  save: '<path d="M5 3h12l4 4v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M7 3v6h10V3M7 21v-7h10v7"/>',
+  today: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-14 5h4"/>',
+};
+
+const state = {
+  courses: [],
+  currentCourse: null,
+  location: 'today',
+  coursesLoaded: false,
+  listRequest: 0,
+  todayRequest: 0,
+  todayRecommendation: null,
+  draftRequest: 0,
+  draftLoaded: false,
+  savedContent: '',
+  updatedAt: null,
+  savePromise: null,
+  createPromise: null,
+  transitioning: false,
+  closePending: false,
+};
+const draftInput = elements['draft-content'];
+const createDialog = elements['create-dialog'];
+const dirtyDialog = elements['dirty-dialog'];
+
+function setIcon(element, name) {
+  element.dataset.icon = name;
+  element.setAttribute('aria-hidden', 'true');
+  element.innerHTML = `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" focusable="false">${iconPaths[name]}</svg>`;
+  return element;
+}
+
+function icon(name, className) {
+  const element = document.createElement('span');
+  if (className) element.className = className;
+  return setIcon(element, name);
+}
+
+function invoke(command, args) {
+  return window.__TAURI__.core.invoke(command, args);
+}
+
+function isDirty() {
+  return state.draftLoaded && !draftInput.readOnly && draftInput.value !== state.savedContent;
+}
+
+function updateLocation() {
+  const title = state.currentCourse?.title ?? (state.location === 'council' ? 'Council' : 'Today');
+  elements['breadcrumb-current'].textContent = title;
+  for (const page of ['today', 'council']) {
+    const button = elements[`nav-${page}`];
+    if (page === state.location) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  }
+
+  for (const button of elements['course-navigation'].querySelectorAll('button')) {
+    if (button.dataset.courseId === state.currentCourse?.id) {
+      button.setAttribute('aria-current', 'page');
+    } else {
+      button.removeAttribute('aria-current');
+    }
+  }
+}
+
+function renderCourses() {
+  const navigation = elements['course-navigation'];
+  const grid = elements['course-grid'];
+  const focusedCourse = document.activeElement?.dataset.courseId;
+  const focusedContainer = grid.contains(document.activeElement) ? grid : navigation;
+  navigation.replaceChildren();
+  grid.replaceChildren();
+
+  if (state.coursesLoaded && state.courses.length === 0) {
+    const note = document.createElement('p');
+    note.className = 'nav-note';
+    note.textContent = 'No courses yet';
+    navigation.append(note);
+  }
+
+  for (const course of state.courses) {
+    const navButton = document.createElement('button');
+    navButton.type = 'button';
+    navButton.className = 'nav-item';
+    navButton.dataset.courseId = course.id;
+    navButton.title = course.title;
+    const navTitle = document.createElement('span');
+    navTitle.className = 'course-nav-title';
+    navTitle.textContent = course.title;
+    navButton.append(icon('book'), navTitle);
+    navButton.addEventListener('click', () => openCourse(course.id));
+    navigation.append(navButton);
+
+    const tile = document.createElement('button');
+    tile.type = 'button';
+    tile.className = 'course-tile';
+    tile.dataset.courseId = course.id;
+    const copy = document.createElement('span');
+    copy.className = 'tile-copy';
+    const title = document.createElement('span');
+    title.className = 'tile-title';
+    title.textContent = course.title;
+    const meta = document.createElement('span');
+    meta.className = 'tile-meta';
+    meta.textContent = course.hasDraft ? 'Draft saved' : 'Ready to start';
+    copy.append(title, meta);
+    tile.append(icon('book', 'course-mark'), copy, icon('chevron', 'tile-arrow'));
+    tile.addEventListener('click', () => openCourse(course.id));
+    grid.append(tile);
+  }
+
+  if (focusedCourse) {
+    [...focusedContainer.children]
+      .find((button) => button.dataset.courseId === focusedCourse)?.focus({ preventScroll: true });
+  }
+
+  elements['course-section'].hidden = state.courses.length === 0;
+  elements['course-count'].textContent = `${state.courses.length} ${state.courses.length === 1 ? 'course' : 'courses'}`;
+  renderTodayHero();
+  updateLocation();
+}
+
+function renderTodayHero() {
+  const recommendation = state.todayRecommendation;
+  const current = recommendation?.course ?? state.courses[0];
+  elements['today-hero'].hidden = !state.coursesLoaded && !current;
+  elements['hero-label'].textContent = current ? 'Continue learning' : 'Your workspace';
+  elements['hero-title'].textContent = current?.title ?? 'Make a little space to learn.';
+  elements['hero-next-title'].textContent = recommendation?.title ?? '';
+  elements['hero-next-title'].hidden = !recommendation;
+  elements['hero-description'].textContent = recommendation?.description ?? (current
+    ? (current.hasDraft ? 'Your saved draft is ready to pick up.' : 'Open the workspace to start your first draft.')
+    : 'Create a course to start keeping notes and ideas in one place.');
+  elements['hero-urgency'].textContent = recommendation?.urgency ?? '';
+  elements['hero-urgency'].hidden = !recommendation?.urgency;
+  elements['hero-action-label'].textContent = recommendation?.actionLabel ?? (current ? 'Open course' : 'Create a course');
+}
+
+function showCourseListStatus(message, canRetry = false) {
+  elements['today-message'].textContent = message;
+  elements['today-status'].hidden = !message;
+  elements['retry-courses'].hidden = !canRetry;
+}
+
+async function loadCourses() {
+  const request = ++state.listRequest;
+  if (!state.coursesLoaded && state.courses.length === 0) showCourseListStatus('Loading your courses…');
+  try {
+    const courses = await invoke('list_courses');
+    if (request !== state.listRequest) return;
+    state.courses = courses;
+    state.coursesLoaded = true;
+    showCourseListStatus('');
+    renderCourses();
+    if (state.location === 'today') void refreshTodayRecommendation();
+  } catch {
+    if (request !== state.listRequest) return;
+    showCourseListStatus('Couldn’t load your courses.', true);
+  }
+}
+
+function rememberCourse(course) {
+  state.courses = [course, ...state.courses.filter(({ id }) => id !== course.id)];
+  renderCourses();
+  if (!state.coursesLoaded) void loadCourses();
+}
+
+function setDraftStatus(message, tone = '') {
+  const status = elements['draft-status'];
+  if (status.textContent !== message) status.textContent = message;
+  status.dataset.tone = tone;
+}
+
+function showTimestamp(label) {
+  const date = new Date(state.updatedAt);
+  const time = Number.isNaN(date.getTime()) ? '' : new Intl.DateTimeFormat(undefined, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+  }).format(date);
+  setDraftStatus(time ? `${label} · ${time}` : label, 'saved');
+}
+
+function updateEditorControls() {
+  const words = draftInput.value.trim().match(/\S+/g)?.length ?? 0;
+  elements['word-count'].textContent = `${words} ${words === 1 ? 'word' : 'words'}`;
+  elements['save-draft'].setAttribute('aria-disabled', String(!isDirty() || Boolean(state.savePromise)));
+}
+
+async function loadDraft(courseId) {
+  const request = ++state.draftRequest;
+  state.draftLoaded = false;
+  state.savedContent = '';
+  state.updatedAt = null;
+  draftInput.value = '';
+  draftInput.readOnly = true;
+  elements['editor-body'].hidden = true;
+  elements['draft-load-error'].hidden = true;
+  setDraftStatus('Loading draft…');
+  updateEditorControls();
+
+  try {
+    const [draft, canEdit] = await Promise.all([
+      invoke('load_draft', { courseId }),
+      closeConfirmationReady,
+    ]);
+    if (request !== state.draftRequest) return;
+    draftInput.value = draft.content;
+    state.savedContent = draftInput.value;
+    state.updatedAt = draft.updatedAt;
+    state.draftLoaded = true;
+    draftInput.readOnly = !canEdit;
+    elements['editor-body'].hidden = false;
+    if (!canEdit) {
+      setDraftStatus('Draft is read-only. Restart Tutorio to resume editing.', 'error');
+    } else if (draft.updatedAt) {
+      showTimestamp('Restored saved draft');
+    } else {
+      setDraftStatus('No draft saved yet');
+    }
+    updateEditorControls();
+  } catch {
+    if (request !== state.draftRequest) return;
+    setDraftStatus('Couldn’t load this draft.', 'error');
+    elements['draft-load-error'].hidden = false;
+  }
+}
+
+function showCourse(course, openNext = false) {
+  state.currentCourse = course;
+  state.location = 'course';
+  elements['today-view'].hidden = true;
+  elements['council-view'].hidden = true;
+  elements['course-view'].hidden = false;
+  elements['course-title'].textContent = course.title;
+  resetStudy(course.id);
+  updateLocation();
+  void loadDraft(course.id);
+  elements['course-title'].focus();
+  window.scrollTo(0, 0);
+  if (openNext) {
+    showCoursePane('study');
+    void study.loading?.then((view) => {
+      if (view && study.view === view && study.pane === 'study') openStudyRecommendation(view);
+    });
+  }
+}
+
+function showToday() {
+  resetStudy(null);
+  state.location = 'today';
+  state.currentCourse = null;
+  state.draftLoaded = false;
+  ++state.draftRequest;
+  elements['course-view'].hidden = true;
+  elements['council-view'].hidden = true;
+  elements['today-view'].hidden = false;
+  updateLocation();
+  elements['today-title'].focus();
+  window.scrollTo(0, 0);
+  void refreshTodayRecommendation();
+}
+
+function saveDraft() {
+  if (state.savePromise) return state.savePromise;
+  if (!isDirty()) return Promise.resolve(true);
+
+  const content = draftInput.value;
+  const course = state.currentCourse;
+  setDraftStatus('Saving draft…');
+  state.savePromise = Promise.resolve()
+    .then(() => invoke('save_draft', { courseId: course.id, content }))
+    .then((draft) => {
+      state.savedContent = content;
+      state.updatedAt = draft.updatedAt;
+      state.currentCourse = { ...course, updatedAt: draft.updatedAt, hasDraft: true };
+      rememberCourse(state.currentCourse);
+      if (isDirty()) {
+        setDraftStatus('Unsaved changes', 'dirty');
+      } else {
+        showTimestamp('Draft saved');
+      }
+      return true;
+    })
+    .catch(() => {
+      setDraftStatus('Couldn’t save your draft. Try saving again.', 'error');
+      return false;
+    })
+    .finally(() => {
+      state.savePromise = null;
+      updateEditorControls();
+    });
+  updateEditorControls();
+  return state.savePromise;
+}
+
+async function allowDeparture() {
+  if (state.savePromise) await state.savePromise;
+  if (!isDirty()) return true;
+
+  const activeElement = document.activeElement;
+  const decision = await new Promise((resolve) => {
+    const listeners = new AbortController();
+    const finish = (answer) => {
+      listeners.abort();
+      dirtyDialog.close();
+      resolve(answer);
+    };
+    dirtyDialog.addEventListener('click', (event) => {
+      const answer = event.target.closest('[data-decision]')?.dataset.decision;
+      if (answer) finish(answer);
+    }, { signal: listeners.signal });
+    dirtyDialog.addEventListener('cancel', (event) => {
+      event.preventDefault();
+      finish('keep');
+    }, { signal: listeners.signal });
+    dirtyDialog.showModal();
+  });
+  if (decision === 'discard') return true;
+  if (decision === 'save') {
+    const saved = await saveDraft();
+    if (saved && !isDirty()) return true;
+    if (createDialog.open) {
+      setCreateError('Your draft could not be saved. Try again or cancel to return to the draft.');
+      elements['submit-create'].focus();
+    } else {
+      if (study.pane !== 'draft') showCoursePane('draft', false);
+      draftInput.focus();
+    }
+  } else {
+    activeElement?.focus();
+  }
+  return false;
+}
+
+async function transition(action) {
+  if (state.transitioning) return;
+  state.transitioning = true;
+  try {
+    if (await prepareStudyDeparture() && await allowDeparture()) await action();
+  } finally {
+    state.transitioning = false;
+    if (state.closePending) {
+      state.closePending = false;
+      void requestClose();
+    }
+  }
+}
+
+function openCourse(courseId, openNext = false) {
+  if (courseId === state.currentCourse?.id) return;
+  void transition(() => {
+    const course = state.courses.find(({ id }) => id === courseId);
+    if (course) showCourse(course, openNext);
+  });
+}
+
+function openCreate() {
+  if (createDialog.open || state.transitioning) return;
+  elements['create-form'].reset();
+  setCreateError('');
+  createDialog.showModal();
+}
+
+function setCreateError(message) {
+  const error = elements['create-error'];
+  error.textContent = message;
+  error.hidden = !message;
+}
+
+function setCreating(creating) {
+  elements['course-name'].readOnly = creating;
+  for (const id of ['submit-create', 'cancel-create', 'close-create']) {
+    elements[id].disabled = creating;
+  }
+  elements['submit-create'].textContent = creating ? 'Creating…' : 'Create course';
+}
+
+async function createCourse(event) {
+  event.preventDefault();
+  if (state.createPromise || state.transitioning) return;
+  const title = elements['course-name'].value.trim();
+  if (!title) {
+    setCreateError('Enter a course name.');
+    elements['course-name'].focus();
+    return;
+  }
+
+  await transition(async () => {
+    setCreateError('');
+    setCreating(true);
+    state.createPromise = Promise.resolve().then(() => invoke('create_course', { title }));
+    try {
+      const course = await state.createPromise;
+      createDialog.close();
+      rememberCourse(course);
+      showCourse(course);
+    } catch {
+      setCreateError('Couldn’t create the course. Try again.');
+      elements['course-name'].focus();
+    } finally {
+      state.createPromise = null;
+      setCreating(false);
+    }
+  });
+}
+
+async function requestClose() {
+  if (elements['approval-dialog'].open) {
+    if (pendingApprovals.resolving) return;
+    elements['approval-dialog'].close();
+  }
+  if (state.transitioning) {
+    if (!dirtyDialog.open) state.closePending = true;
+    return;
+  }
+  await transition(async () => {
+    try {
+      await invoke('close_window');
+    } catch {
+      const message = 'Couldn’t close Tutorio. Try closing it again.';
+      if (createDialog.open) setCreateError(message);
+      else if (state.location === 'council') surfaceStatus('council', message, { error: true });
+      else if (state.currentCourse && study.pane !== 'draft') surfaceStatus('study', message, { error: true });
+      else if (state.currentCourse) setDraftStatus(message, 'error');
+      else showCourseListStatus(message);
+    }
+  });
+}
+
+async function registerCloseConfirmation() {
+  if (!window.__TAURI__?.event) return false;
+  try {
+    await window.__TAURI__.event.listen('tutorio:close-requested', () => void requestClose());
+    await invoke('enable_close_confirmation');
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+for (const element of document.querySelectorAll('[data-icon]')) setIcon(element, element.dataset.icon);
+
+elements['today-date'].textContent = new Intl.DateTimeFormat(undefined, {
+  weekday: 'long',
+  month: 'long',
+  day: 'numeric',
+}).format(new Date());
+
+elements['nav-today'].addEventListener('click', () => {
+  if (state.location !== 'today') void transition(showToday);
+});
+for (const id of ['nav-create', 'top-create']) elements[id].addEventListener('click', openCreate);
+elements['hero-action'].addEventListener('click', () => {
+  const recommendation = state.todayRecommendation;
+  const course = recommendation?.course ?? state.courses[0];
+  if (course) openCourse(course.id, Boolean(recommendation));
+  else openCreate();
+});
+elements['retry-courses'].addEventListener('click', () => {
+  elements['today-title'].focus();
+  void loadCourses();
+});
+elements['retry-draft'].addEventListener('click', () => {
+  if (state.currentCourse) {
+    elements['course-title'].focus();
+    void loadDraft(state.currentCourse.id);
+  }
+});
+elements['save-draft'].addEventListener('click', () => void saveDraft());
+draftInput.addEventListener('input', () => {
+  if (!state.savePromise) {
+    if (isDirty()) setDraftStatus('Unsaved changes', 'dirty');
+    else if (state.updatedAt) showTimestamp('Draft saved');
+    else setDraftStatus('No draft saved yet');
+  }
+  updateEditorControls();
+});
+
+document.addEventListener('keydown', (event) => {
+  if (event.ctrlKey && !event.altKey && !event.shiftKey && event.key.toLowerCase() === 's') {
+    event.preventDefault();
+    if (!createDialog.open && !dirtyDialog.open) {
+      if (elements['pane-draft'].hidden) void saveCurrentAttempt();
+      else void saveDraft();
+    }
+  }
+});
+
+elements['create-form'].addEventListener('submit', (event) => void createCourse(event));
+elements['course-name'].addEventListener('input', () => setCreateError(''));
+for (const id of ['close-create', 'cancel-create']) {
+  elements[id].addEventListener('click', () => createDialog.close());
+}
+createDialog.addEventListener('cancel', (event) => {
+  if (state.createPromise || state.transitioning) event.preventDefault();
+});
+const closeConfirmationReady = registerCloseConfirmation();
+document.addEventListener('DOMContentLoaded', () => void loadCourses(), { once: true });

@@ -1,0 +1,220 @@
+#![cfg_attr(windows, windows_subsystem = "windows")]
+
+mod acp_server;
+mod attachments;
+mod authoring;
+mod council;
+mod diagram;
+mod notes_pdf;
+mod study;
+mod workspace;
+
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use attachments::ImageInput;
+use contracts::{ConceptId, CourseId};
+use tauri::{Emitter, Manager, State, WebviewWindow, WindowEvent};
+use workspace::{CourseSummary, Draft, Workspace};
+
+#[derive(Default)]
+struct CloseConfirmation(AtomicBool);
+
+#[tauri::command]
+async fn list_courses(workspace: State<'_, Workspace>) -> Result<Vec<CourseSummary>, String> {
+    workspace.list_courses()
+}
+
+#[tauri::command]
+async fn create_course(
+    workspace: State<'_, Workspace>,
+    title: String,
+) -> Result<CourseSummary, String> {
+    workspace.create_course(&title)
+}
+
+#[tauri::command]
+async fn load_draft(workspace: State<'_, Workspace>, course_id: CourseId) -> Result<Draft, String> {
+    workspace.load_draft(course_id)
+}
+
+#[tauri::command]
+async fn save_draft(
+    workspace: State<'_, Workspace>,
+    course_id: CourseId,
+    content: String,
+) -> Result<Draft, String> {
+    workspace.save_draft(course_id, content)
+}
+
+#[tauri::command]
+async fn study_view(
+    workspace: State<'_, Workspace>,
+    course_id: CourseId,
+) -> Result<serde_json::Value, String> {
+    study::change(&workspace, course_id, None)
+}
+
+#[tauri::command]
+async fn study_today(workspace: State<'_, Workspace>) -> Result<Vec<serde_json::Value>, String> {
+    study::today_views(&workspace)
+}
+
+#[tauri::command]
+async fn study_action(
+    workspace: State<'_, Workspace>,
+    course_id: CourseId,
+    action: study::Action,
+) -> Result<serde_json::Value, String> {
+    match action {
+        study::Action::PlanRoadmap => council::plan_roadmap(&workspace, course_id).await,
+        study::Action::Generate { subtopic } => {
+            council::generate(&workspace, course_id, subtopic).await
+        }
+        study::Action::GenerateAssessment { concept_id, assessment } => {
+            council::generate_assessment(&workspace, course_id, concept_id, assessment).await
+        }
+        study::Action::ReviewWritten { attempt_id } => {
+            council::review_written(&workspace, course_id, attempt_id).await
+        }
+        action => study::change(&workspace, course_id, Some(action)),
+    }
+}
+
+#[tauri::command]
+async fn upload_study_images(
+    workspace: State<'_, Workspace>,
+    images: Vec<ImageInput>,
+) -> Result<Vec<serde_json::Value>, String> {
+    let stored = attachments::store_inputs(&workspace, &images, &[])?;
+    Ok(attachments::view_items(&workspace, &stored))
+}
+
+#[tauri::command]
+async fn open_notes_pdf(
+    workspace: State<'_, Workspace>,
+    course_id: CourseId,
+    concept_id: Option<ConceptId>,
+) -> Result<serde_json::Value, String> {
+    study::open_notes_pdf(&workspace, course_id, concept_id)
+}
+
+#[tauri::command]
+async fn save_notes_pdf(
+    workspace: State<'_, Workspace>,
+    course_id: CourseId,
+    concept_id: Option<ConceptId>,
+) -> Result<serde_json::Value, String> {
+    study::save_notes_pdf(&workspace, course_id, concept_id)
+}
+
+#[tauri::command]
+async fn open_concept_video_search(topic: String) -> Result<(), String> {
+    if topic.trim().is_empty() || topic.chars().count() > 150 {
+        return Err("Choose a valid concept to search for.".into());
+    }
+    let url = notes_pdf::video_search_url(&topic);
+    notes_pdf::open_with_default_app(std::ffi::OsStr::new(&url))
+        .map_err(|_| "Could not open YouTube in your browser.".into())
+}
+
+#[tauri::command]
+async fn council_view(workspace: State<'_, Workspace>) -> Result<serde_json::Value, String> {
+    council::view(&workspace)
+}
+
+#[tauri::command]
+async fn council_pending(
+    workspace: State<'_, Workspace>,
+) -> Result<Vec<serde_json::Value>, String> {
+    council::pending(&workspace)
+}
+
+#[tauri::command]
+async fn council_action(
+    workspace: State<'_, Workspace>,
+    action: council::Action,
+) -> Result<serde_json::Value, String> {
+    council::action(&workspace, action).await
+}
+
+#[tauri::command]
+fn enable_close_confirmation(confirmation: State<'_, CloseConfirmation>) {
+    confirmation.0.store(true, Ordering::Relaxed);
+}
+
+#[tauri::command]
+fn close_window(window: WebviewWindow) -> Result<(), String> {
+    window.destroy().map_err(|error| error.to_string())
+}
+
+fn main() {
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|argument| argument == "--authoring-tools")
+    {
+        if authoring::run().is_err() {
+            std::process::exit(1);
+        }
+        return;
+    }
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|argument| argument == "--vision-tools")
+    {
+        if authoring::run_vision_only().is_err() {
+            std::process::exit(1);
+        }
+        return;
+    }
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|argument| argument == "--acp")
+    {
+        if acp_server::run().is_err() {
+            std::process::exit(1);
+        }
+        return;
+    }
+    tauri::Builder::default()
+        .manage(CloseConfirmation::default())
+        .setup(|app| {
+            let database = app.path().app_local_data_dir()?.join("tutorio.db");
+            let workspace = Workspace::open(&database).map_err(std::io::Error::other)?;
+            let connection = workspace.connection().map_err(std::io::Error::other)?;
+            study::init(&connection).map_err(std::io::Error::other)?;
+            council::init(&connection).map_err(std::io::Error::other)?;
+            app.manage(workspace);
+            Ok(())
+        })
+        .on_window_event(|window, event| {
+            if let WindowEvent::CloseRequested { api, .. } = event
+                && window
+                    .state::<CloseConfirmation>()
+                    .0
+                    .load(Ordering::Relaxed)
+                && window.emit("tutorio:close-requested", ()).is_ok()
+            {
+                api.prevent_close();
+            }
+        })
+        .invoke_handler(tauri::generate_handler![
+            list_courses,
+            create_course,
+            load_draft,
+            save_draft,
+            study_view,
+            study_today,
+            study_action,
+            upload_study_images,
+            open_notes_pdf,
+            save_notes_pdf,
+            open_concept_video_search,
+            council_view,
+            council_pending,
+            council_action,
+            enable_close_confirmation,
+            close_window
+        ])
+        .run(tauri::generate_context!())
+        .expect("could not start Tutorio Dev Mode");
+}

@@ -2,7 +2,77 @@
 //! "installed" means. On Windows that includes PATHEXT: npm installs CLIs as `.cmd` shims, and
 //! `Command::new("codex")` alone only ever tries `codex.exe`.
 
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
+
+/// Search directories for CLI tools, augmenting `PATH` on Unix/macOS so GUI apps launched from
+/// Finder or Dock (where `PATH` is only `/usr/bin:/bin:/usr/sbin:/sbin`) still discover user-installed
+/// agent CLIs and runtimes in `~/.local/bin`, Homebrew, MacPorts, etc.
+pub fn search_paths() -> Vec<PathBuf> {
+    let mut dirs: Vec<PathBuf> = std::env::var_os("PATH")
+        .map(|raw| std::env::split_paths(&raw).collect())
+        .unwrap_or_default();
+
+    #[cfg(unix)]
+    {
+        let mut push_unique = |candidate: PathBuf| {
+            if !candidate.as_os_str().is_empty() && !dirs.iter().any(|existing| existing == &candidate) {
+                dirs.push(candidate);
+            }
+        };
+        if let Some(home) = std::env::var_os("HOME").map(PathBuf::from) {
+            for rel in [
+                ".local/bin",
+                ".opencode/bin",
+                ".gemini/antigravity-cli/bin",
+                ".cargo/bin",
+                ".volta/bin",
+                ".bun/bin",
+            ] {
+                push_unique(home.join(rel));
+            }
+            if let Ok(entries) = std::fs::read_dir(home.join(".local/share")) {
+                let mut node_bins: Vec<PathBuf> = entries
+                    .flatten()
+                    .filter(|entry| {
+                        entry
+                            .file_name()
+                            .to_string_lossy()
+                            .starts_with("node-")
+                    })
+                    .map(|entry| entry.path().join("bin"))
+                    .filter(|bin| bin.is_dir())
+                    .collect();
+                node_bins.sort();
+                node_bins.reverse();
+                for bin in node_bins {
+                    push_unique(bin);
+                }
+            }
+        }
+        for sys in [
+            "/opt/homebrew/bin",
+            "/usr/local/bin",
+            "/opt/local/bin",
+            "/usr/bin",
+            "/bin",
+            "/usr/sbin",
+            "/sbin",
+        ] {
+            push_unique(PathBuf::from(sys));
+        }
+    }
+
+    dirs
+}
+
+/// Joined `PATH` value suitable for passing to child CLI processes so shebangs like
+/// `#!/usr/bin/env node` resolve consistently when launched from a desktop bundle.
+pub fn effective_path() -> OsString {
+    std::env::join_paths(search_paths())
+        .or_else(|_| std::env::var_os("PATH").ok_or(()))
+        .unwrap_or_default()
+}
 
 /// The full path `name` resolves to, or `None` when it is not an executable file. A name that
 /// already contains a path separator is checked as given instead of searched for.
@@ -15,8 +85,11 @@ pub fn find_program(name: &str) -> Option<PathBuf> {
             .into_iter()
             .find(|p| is_executable(p));
     }
-    let path = std::env::var_os("PATH")?;
-    std::env::split_paths(&path)
+    let dirs = search_paths();
+    if dirs.is_empty() {
+        return None;
+    }
+    dirs.into_iter()
         .flat_map(|dir| candidates(&dir.join(name)))
         .find(|p| is_executable(p))
 }
@@ -98,6 +171,17 @@ mod tests {
             program_path("definitely-not-a-real-program-tutorio"),
             PathBuf::from("definitely-not-a-real-program-tutorio")
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unix_search_paths_include_local_bin_and_system_dirs() {
+        let paths = search_paths();
+        assert!(paths.iter().any(|p| p == Path::new("/usr/bin")));
+        if let Some(home) = std::env::var_os("HOME") {
+            assert!(paths.iter().any(|p| p == &PathBuf::from(&home).join(".local/bin")));
+        }
+        assert!(!effective_path().is_empty());
     }
 
     #[cfg(windows)]

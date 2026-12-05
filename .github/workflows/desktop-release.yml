@@ -1,0 +1,85 @@
+name: Desktop release
+
+on:
+  push:
+    tags: ["desktop-v*", "dev-v*"]
+  workflow_dispatch:
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: windows-latest
+            rust-targets: x86_64-pc-windows-msvc
+            build-args: --bundles nsis
+            bundle-glob: apps/desktop/src-tauri/target/release/bundle/nsis/*.exe
+          # Intel x86_64 build targeting macOS 12.0 Monterey or newer.
+          - os: macos-latest
+            rust-targets: x86_64-apple-darwin
+            build-args: --target x86_64-apple-darwin --bundles app,dmg
+            bundle-glob: apps/desktop/src-tauri/target/x86_64-apple-darwin/release/bundle/dmg/*.dmg
+    runs-on: ${{ matrix.os }}
+    env:
+      # Keeps compiled C code (bundled SQLite) loadable on macOS Monterey.
+      MACOSX_DEPLOYMENT_TARGET: "12.0"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rust-targets }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: apps/desktop/src-tauri
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Test
+        working-directory: apps/desktop/src-tauri
+        run: cargo test
+      - name: Bundle
+        working-directory: apps/desktop
+        run: npx --yes @tauri-apps/cli@2 build ${{ matrix.build-args }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: bundle-${{ matrix.os }}
+          path: ${{ matrix.bundle-glob }}
+          if-no-files-found: error
+
+  release:
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/desktop-v') || startsWith(github.ref, 'refs/tags/dev-v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          VER="${TAG#dev-v}"
+          VER="${VER#desktop-v}"
+          cat > notes.md <<'EOF'
+          ### Tutorio Dev Mode — CLI Agent Edition
+          *(The everyday API-key edition of Tutorio uses a separate app identifier so both editions can coexist on the same computer.)*
+
+          ### Installers
+          - **Windows (x64):** run the `Tutorio.Dev.Mode_*-setup.exe` installer.
+          - **macOS 12 Monterey or newer (Intel x86_64):** open the `_x64.dmg` and drag **Tutorio Dev Mode** to `Applications`. Because the app is not notarized, remove the download quarantine once before first launch:
+
+          ```sh
+          xattr -dr com.apple.quarantine "/Applications/Tutorio Dev Mode.app"
+          ```
+
+          ### Study updates
+          - Roadmaps use one to three topics, with related concepts grouped into each study guide.
+          - Guides put formal definitions or laws and theorems before plain-language explanations, real-life uses, progressive worked examples, and independent practice directions. The guide PDF targets 10–12 pages.
+          - Guides save independently. Practice quizzes and timed mocks use tutor allowances only after you confirm the question count.
+          EOF
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "Tutorio Dev Mode ${VER}" --notes-file notes.md
