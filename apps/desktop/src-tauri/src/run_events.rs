@@ -35,6 +35,8 @@ pub enum RunEventState {
     Running,
     Succeeded,
     Failed,
+    /// Waiting, not failed (A-009); the contract has it, so a replayed web-shaped event still parses.
+    Paused,
 }
 
 #[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq, Eq)]
@@ -590,6 +592,19 @@ mod tests {
         let closed = tracker.fail_open();
         assert_eq!((closed.len(), closed[0].state), (1, RunEventState::Failed));
         assert!(tracker.fail_open().is_empty());
+    }
+
+    #[test]
+    fn call_log_writes_pending_then_outcome_lines() {
+        let mut out = Vec::new();
+        let mut log = CallLog::new(&mut out, Some("agent-1".into()));
+        let open = log.begin("create_note", &serde_json::json!({"title": "Limits"}));
+        log.end(open, false);
+        let lines: Vec<RunEvent> =
+            String::from_utf8(out).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+        assert_eq!((lines[0].state, lines[1].state), (RunEventState::Pending, RunEventState::Failed));
+        assert_eq!(lines[1].tool_name.as_deref(), Some("create_note"));
+        assert_eq!(lines[1].parent_id.as_deref(), Some("agent-1"));
     }
 
     #[test]
