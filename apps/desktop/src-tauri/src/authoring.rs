@@ -5,6 +5,7 @@ use serde_json::{Map, Value, json};
 
 use crate::acp_server::{read_frame, write_frame};
 use crate::attachments::ResolvedImage;
+use crate::run_events::CallLog;
 use crate::study::{
     ASSESSMENT_SIZE, CONCEPT_MOCK_SIZE, GO_DEEPER_HEADING, MOCK_MIN_MINUTES, NOTE_BODY_MAX, NOTE_DIAGRAM_LIMIT,
     NOTE_EXAMPLE_MAX, NOTE_FORMULA_LIMIT, NOTE_SUMMARY_MAX, NOTE_WORD_LIMIT, QUESTION_FEEDBACK_MAX,
@@ -78,12 +79,25 @@ pub fn run() -> io::Result<()> {
             .nth(4)
             .or_else(|| std::env::var_os("TUTORIO_VISION_IMAGES")),
     );
-    serve(
+    // The run-event file is held to the same rule as the receipts file: inside the temp dir, fixed name.
+    let mut events_file = std::env::var_os("TUTORIO_RUN_EVENTS").and_then(|path| {
+        let path = std::fs::canonicalize(path).ok()?;
+        let temp = std::fs::canonicalize(std::env::temp_dir()).ok()?;
+        if !path.starts_with(temp) || path.file_name()? != "tutorio-run-events.jsonl" {
+            return None;
+        }
+        std::fs::OpenOptions::new().append(true).open(path).ok()
+    });
+    let mut call_log = events_file
+        .as_mut()
+        .map(|file| CallLog::new(file, std::env::var("TUTORIO_RUN_PARENT").ok()));
+    serve_with_events(
         io::stdin().lock(),
         io::stdout().lock(),
         sink.as_mut().map(|file| file as &mut dyn Write),
         &images,
         tool.as_deref(),
+        call_log.as_mut(),
     )
 }
 
@@ -137,11 +151,23 @@ pub fn receipts(path: &Path) -> Result<Vec<Value>, String> {
 }
 
 fn serve(
+    reader: impl BufRead,
+    writer: impl Write,
+    sink: Option<&mut dyn Write>,
+    images: &[ResolvedImage],
+    tool: Option<&str>,
+) -> io::Result<()> {
+    serve_with_events(reader, writer, sink, images, tool, None)
+}
+
+/// `serve`, plus a run-event line (D-39) for every `tools/call`: `pending` on arrival, then `succeeded` or `failed`.
+fn serve_with_events(
     mut reader: impl BufRead,
     mut writer: impl Write,
     mut sink: Option<&mut dyn Write>,
     images: &[ResolvedImage],
     tool: Option<&str>,
+    mut events: Option<&mut CallLog<'_>>,
 ) -> io::Result<()> {
     while let Some(line) = read_frame(&mut reader)? {
         let Ok(request) = serde_json::from_slice::<Value>(&line) else {
@@ -182,6 +208,10 @@ fn serve(
                 Some(json!({ "tools": tools }))
             }
             "tools/call" => {
+                let open = events.as_deref_mut().map(|log| {
+                    let name = params["name"].as_str().unwrap_or("unknown");
+                    log.begin(name, &params["arguments"])
+                });
                 let mut result = if params["name"] == "view_attached_images" && !images.is_empty() {
                     view_images_response(images)
                 } else if tool.is_some_and(|name| params["name"] == name) {
@@ -194,6 +224,9 @@ fn serve(
                     && write_frame(log, artifact).is_err()
                 {
                     result = rejected("Tutorio could not retain this artifact.");
+                }
+                if let (Some(log), Some(open)) = (events.as_deref_mut(), open) {
+                    log.end(open, result["isError"] != true);
                 }
                 Some(result)
             }
@@ -493,6 +526,39 @@ fn view_images_response(images: &[ResolvedImage]) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_tool_call_logs_pending_then_its_outcome_with_name_and_args() {
+        let mut requests = Vec::new();
+        let (mut replies, mut events) = (Vec::new(), Vec::new());
+        let bad = json!({"title": "Rates"});
+        write_frame(&mut requests, &json!({"id": 1, "method": "tools/call", "params": {"name": "create_note", "arguments": bad}})).unwrap();
+        write_frame(&mut requests, &json!({"id": 2, "method": "tools/call", "params": {"name": "nope", "arguments": {}}})).unwrap();
+        let mut log = CallLog::new(&mut events, Some("agent-1".into()));
+        serve_with_events(requests.as_slice(), &mut replies, None, &[], Some("create_note"), Some(&mut log)).unwrap();
+        let lines: Vec<Value> = String::from_utf8(events).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+        let summary: Vec<_> = lines.iter().map(|e| (e["toolName"].as_str().unwrap(), e["state"].as_str().unwrap())).collect();
+        assert_eq!(summary, [("create_note", "pending"), ("create_note", "failed"), ("nope", "pending"), ("nope", "failed")]);
+        assert_eq!(lines[0]["args"], bad);
+        assert_eq!(lines[0]["runId"], lines[1]["runId"]);
+        assert_ne!(lines[0]["runId"], lines[2]["runId"]);
+        assert_eq!(lines[0]["parentId"], "agent-1");
+        assert_eq!(lines[0]["startedAt"], lines[1]["startedAt"]);
+        assert!(lines[0]["finishedAt"].is_null() && lines[1]["finishedAt"].is_string());
+    }
+
+    #[test]
+    fn an_accepted_tool_call_logs_succeeded() {
+        let mut requests = Vec::new();
+        let (mut replies, mut events) = (Vec::new(), Vec::new());
+        let draft = json!({"items": [{"title": "Limits", "summary": "Why limits matter.", "subtopics": ["Idea"]}]});
+        write_frame(&mut requests, &json!({"id": 1, "method": "tools/call", "params": {"name": "set_roadmap", "arguments": draft}})).unwrap();
+        let mut log = CallLog::new(&mut events, None);
+        serve_with_events(requests.as_slice(), &mut replies, None, &[], Some("set_roadmap"), Some(&mut log)).unwrap();
+        let states: Vec<String> = String::from_utf8(events).unwrap().lines()
+            .map(|l| serde_json::from_str::<Value>(l).unwrap()["state"].as_str().unwrap().to_owned()).collect();
+        assert_eq!(states, ["pending", "succeeded"], "if this fails on the draft's shape, the roadmap schema changed");
+    }
 
     #[test]
     fn notes_session_cannot_author_an_assessment() {
