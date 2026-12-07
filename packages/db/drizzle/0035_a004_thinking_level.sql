@@ -1,0 +1,2 @@
+ALTER TABLE "user_profile" ADD COLUMN "thinking_level" text DEFAULT 'auto' NOT NULL;--> statement-breakpoint
+ALTER TABLE "user_profile" ADD CONSTRAINT "user_profile_thinking_level_ck" CHECK ("user_profile"."thinking_level" in ('low', 'auto', 'high'));
