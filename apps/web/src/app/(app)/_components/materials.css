@@ -45,3 +45,9 @@
 .material-meta .material-status { color: var(--ink); }
 .material-item[data-status="failed"] .material-status { color: var(--danger); }
 .material-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); margin-top: var(--s-3) !important; }
+
+/* Paste area: focusable so keyboard users can reach it and press Ctrl+V. */
+.paste-area { padding: var(--s-2) var(--s-3); border: 1px dashed var(--line-strong); border-radius: var(--r-l); background: var(--surface); }
+.paste-area:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+.paste-area p { margin: 0; }
+.outline-paste textarea { width: 100%; max-width: 100%; }

@@ -4,7 +4,9 @@ import { useActionState, useEffect, useRef, useState } from "react";
 import { DOMAIN_HINT_LABELS, DOMAIN_HINTS, normalizeTopic } from "@tutorio/core";
 import { startCourseAction } from "@/app/actions";
 import { GOAL_LABELS, initialFormState, LEVEL_LABELS, type CourseFailure } from "@/lib/learning-actions";
+import type { Outline } from "@/lib/outline-parse";
 import { GeneratingScreen } from "./generating-screen";
+import { OutlinePaste } from "./outline-paste";
 
 const CONFIDENCE = [
   { value: "low", label: "Low", hint: "I'm new to this" },
@@ -71,6 +73,7 @@ export function StartCourseForm({ compact = false }: { compact?: boolean }) {
   const [confidence, setConfidence] = useState("");
   const [targetDate, setTargetDate] = useState("");
   const [domainHint, setDomainHint] = useState("");
+  const [outline, setOutline] = useState<Outline | null>(null);
   const today = new Date().toISOString().slice(0, 10);
   const failure = state.failure ?? (state.error === null ? null : { kind: "generic" as const, message: state.error });
   const authored = isAuthored(topic);
@@ -133,6 +136,31 @@ export function StartCourseForm({ compact = false }: { compact?: boolean }) {
               : "Programming, maths, physics and chemistry for now. A topic we have not built before takes about a minute to prepare."}
           </p>
         </div>
+
+        <OutlinePaste onConfirm={setOutline} />
+        {outline !== null && (
+          <div className="field" role="group" aria-labelledby="outline-start-label">
+            <p id="outline-start-label">
+              <strong>Which module do you want to start with?</strong>
+            </p>
+            <ul className="chips">
+              {outline.modules.map((m, i) => (
+                <li key={`${String(i)}-${m.title}`}>
+                  <button
+                    type="button"
+                    className="secondary small"
+                    onClick={() => {
+                      setTopic(m.title);
+                      document.getElementById("topic")?.focus();
+                    }}
+                  >
+                    {m.title}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         <div className="field">
           <label htmlFor="domainHint">What kind of subject is it? (optional)</label>

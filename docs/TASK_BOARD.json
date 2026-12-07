@@ -1390,7 +1390,7 @@
       "depends_on": [
         "A-002"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Paste outlines and pictures on the web"
     },
     {
