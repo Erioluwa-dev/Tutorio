@@ -167,7 +167,7 @@ describe("open-topic courses", () => {
       if (view.kind === "practice_question") practised = true;
       const response = answerFor.get(view.question.prompt);
       if (response === undefined) break;
-      expectOk(await h.svc.submitAnswer("alice", sessionId, { questionId: view.question.id, response }));
+      expectOk(await h.svc.submitAnswer("alice", sessionId, { questionId: view.question.id, response, selfReportedConfidence: "high" }));
       answered += 1;
     }
     expect(answered).toBeGreaterThan(1);
