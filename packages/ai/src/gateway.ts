@@ -1,5 +1,18 @@
 import { z } from "zod";
-import { ATTACHMENT_TOKENS, CHARS_PER_TOKEN, MIN_REPLY_TOKENS, roleLimits, type Capability, type GatewayConfig, type Target, type Tier } from "./config";
+import {
+  ATTACHMENT_TOKENS,
+  CHARS_PER_TOKEN,
+  MIN_REPLY_TOKENS,
+  effectiveLevel,
+  roleLimits,
+  targetsFor,
+  validateConfig,
+  type Capability,
+  type GatewayConfig,
+  type Target,
+  type ThinkingLevel,
+  type Tier,
+} from "./config";
 import type { Attachment, FetchLike, Provider, ProviderErrorKind, ProviderRequest } from "./provider";
 
 export type RunStatus = "succeeded" | "failed" | "invalid_output" | "timed_out";
@@ -48,6 +61,11 @@ export interface CallInput<T extends z.ZodType> {
    * what is left after the input, so the last call of a job cannot overshoot. Omit when no job budget applies.
    */
   budgetTokens?: number;
+  /**
+   * The student's thinking level (D-39): picks the model order inside the tier. Omitted means Auto. The verifier tier and
+   * grading roles ignore it. Callers must read it from the database, never from a request.
+   */
+  thinkingLevel?: ThinkingLevel;
 }
 
 export type GatewayErrorCode = "no_targets" | "all_failed" | "no_capable_target" | "stream_failed" | "over_budget";
@@ -106,6 +124,7 @@ interface Health {
 
 export function createGateway(opts: GatewayOptions) {
   const { config } = opts;
+  validateConfig(config); // a bad config stops the process here, before any student call
   const now = opts.now ?? (() => Date.now());
   const threshold = config.failureThreshold ?? 3;
   const cooldownMs = config.cooldownMs ?? 60_000;
@@ -185,17 +204,19 @@ export function createGateway(opts: GatewayOptions) {
 
   function select(
     tier: Tier,
+    level: ThinkingLevel,
     caps: Capability[],
     streaming: boolean,
     avoid?: CallInput<z.ZodType>["avoid"],
   ): { ok: true; candidates: Candidate[] } | { ok: false; error: GatewayError } {
     const tierCfg = config.tiers[tier];
-    const capable = tierCfg.targets.filter(
+    const ordered = targetsFor(tierCfg, level);
+    const capable = ordered.filter(
       (t) =>
         caps.every((c) => t.capabilities?.[c] === true) && (!streaming || providers.get(t.provider)?.stream !== undefined),
     );
-    if (tierCfg.targets.length > 0 && capable.length === 0) {
-      const missing = caps.filter((c) => !tierCfg.targets.some((t) => t.capabilities?.[c] === true));
+    if (ordered.length > 0 && capable.length === 0) {
+      const missing = caps.filter((c) => !ordered.some((t) => t.capabilities?.[c] === true));
       const lacking = missing.length > 0 ? missing : caps;
       return {
         ok: false,
@@ -335,7 +356,7 @@ export function createGateway(opts: GatewayOptions) {
         : "failed";
 
   async function call<T extends z.ZodType>(input: CallInput<T>): Promise<CallResult<z.output<T>>> {
-    const sel = select(input.tier, needed(input, false), false, input.avoid);
+    const sel = select(input.tier, effectiveLevel(input.tier, input.role, input.thinkingLevel), needed(input, false), false, input.avoid);
     const runs: RunRecord[] = [];
     if (!sel.ok) return { ok: false, error: sel.error, runs };
     const prep = prepare(input);
@@ -427,7 +448,7 @@ export function createGateway(opts: GatewayOptions) {
         settle(r);
       };
       try {
-        const sel = select(input.tier, needed(input, true), true, input.avoid);
+        const sel = select(input.tier, effectiveLevel(input.tier, input.role, input.thinkingLevel), needed(input, true), true, input.avoid);
         if (!sel.ok) {
           finish({ ok: false, error: sel.error, runs });
           return;
