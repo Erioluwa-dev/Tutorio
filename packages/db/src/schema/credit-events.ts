@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { bigint, check, type AnyPgColumn, index, integer, pgEnum, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { bigint, check, type AnyPgColumn, index, integer, pgEnum, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 import { user } from "../schema";
 import { job } from "./jobs";
 
@@ -27,6 +27,8 @@ export const creditEvent = pgTable(
     index("credit_event_user_created_idx").on(t.userId, t.createdAt),
     index("credit_event_job_idx").on(t.jobId),
     index("credit_event_hold_idx").on(t.holdId),
+    // A hold is released at most once, whichever runner instance gets there first.
+    uniqueIndex("credit_event_release_once_idx").on(t.holdId).where(sql`${t.kind} = 'release'`),
     check("credit_event_hold_ck", sql`(${t.kind} = 'hold') = (${t.holdId} IS NULL)`),
     check("credit_event_credits_ck", sql`${t.credits} >= 0`),
   ],

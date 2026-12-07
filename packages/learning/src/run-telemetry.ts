@@ -1,6 +1,7 @@
 import type { CallResult, RunRecord } from "@tutorio/ai";
 import { insertAgentRun, type Db } from "@tutorio/db";
 import type { RunBuffer } from "./env";
+import { currentJobCredits } from "./jobs/credit-meter";
 
 /** Who a batch of provider attempts belongs to. `inputReference` is an opaque id, never prompt or answer text. */
 export interface RunOwner {
@@ -68,4 +69,7 @@ export async function recordRuns(
       }
     }
   }
+  // Charged here because every real model call is recorded here, whichever path made it. A failed charge propagates:
+  // swallowing it would let a job spend for free.
+  await currentJobCredits()?.charge(records);
 }

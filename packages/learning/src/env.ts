@@ -4,6 +4,7 @@ import { countSessionAgentCalls, loadCurriculum, type Db } from "@tutorio/db";
 import type { z } from "zod";
 import type { GenerationStats } from "./generation";
 import { createStringFieldExtractor } from "./json-stream";
+import { currentJobCredits } from "./jobs/credit-meter";
 import { attemptsOf, recordRuns, type TelemetryErrorHandler } from "./run-telemetry";
 import type { RunTrace } from "./run-trace";
 import type { CodeRunner } from "./sandbox";
@@ -138,6 +139,25 @@ async function reserve(env: Env, scope: AgentScope): Promise<boolean> {
 }
 
 /**
+ * Like `reserve`, and also asks the job's credits (A-008) which tier the call may use: `reasoning` steps down to
+ * `standard` when the hold runs low, `verifier` never moves, and a call the job cannot afford is refused like a spent
+ * budget (the finished work stays). Returns the call to make, or null. Outside a metered job it is exactly `reserve`.
+ */
+async function admit<S extends z.ZodType<{ confidence: number }>>(env: Env, scope: AgentScope, call: AgentCall<S>): Promise<AgentCall<S> | null> {
+  let tier = call.tier;
+  const meter = currentJobCredits();
+  if (meter !== undefined) {
+    const planned = meter.plan(call.tier);
+    if (planned === null) {
+      scope.budgetExceeded = true;
+      return null;
+    }
+    tier = planned;
+  }
+  return (await reserve(env, scope)) ? { ...call, tier } : null;
+}
+
+/**
  * True when the session could make `keep` more calls after this one. Optional extras (the worked example) use it, so
  * they never push a session over its budget and leave grading or hints on fallbacks later.
  */
@@ -172,6 +192,14 @@ async function settle<S extends z.ZodType<{ confidence: number }>>(
   return output;
 }
 
+/** The tokens left to the job: the smaller of its token budget and what its credits still buy on this tier (A-008). */
+function budgetFor(tier: AgentCall<z.ZodType<{ confidence: number }>>["tier"], scope: AgentScope): { budgetTokens?: number } {
+  const left = scope.spend === undefined ? undefined : Math.max(0, scope.spend.maxTokens - scope.spend.tokens);
+  const credit = currentJobCredits()?.tokenCap(tier);
+  if (left === undefined) return credit === undefined ? {} : { budgetTokens: credit };
+  return { budgetTokens: credit === undefined ? left : Math.min(left, credit) };
+}
+
 /**
  * `budgetTokens` is what the work may still spend (A-006): the gateway sizes the reply to fit it, so the check in
  * `reserve` is never overshot by the last call. The per-role ceiling and input limit are applied inside the gateway.
@@ -184,7 +212,7 @@ const gatewayInput = <S extends z.ZodType<{ confidence: number }>>(call: AgentCa
   schema: call.schema,
   traceId,
   ...(scope.thinkingLevel !== undefined && { thinkingLevel: scope.thinkingLevel }),
-  ...(scope.spend !== undefined && { budgetTokens: Math.max(0, scope.spend.maxTokens - scope.spend.tokens) }),
+  ...budgetFor(call.tier, scope),
   ...(call.avoid !== undefined && call.avoid.length > 0 && { avoid: call.avoid }),
 });
 
@@ -197,9 +225,10 @@ export async function runAgent<S extends z.ZodType<{ confidence: number }>>(
   scope: AgentScope,
   call: AgentCall<S>,
 ): Promise<z.output<S> | null> {
-  if (!(await reserve(env, scope))) return null;
+  const admitted = await admit(env, scope, call);
+  if (admitted === null) return null;
   const traceId = env.newId();
-  const res = await env.gateway.call(gatewayInput(call, traceId, scope));
+  const res = await env.gateway.call(gatewayInput(admitted, traceId, scope));
   return settle(env, scope, call, traceId, res);
 }
 
@@ -220,9 +249,10 @@ export async function runAgentWithRun<S extends z.ZodType<{ confidence: number }
   scope: Scope,
   call: AgentCall<S>,
 ): Promise<{ output: z.output<S>; run: AnsweringRun } | null> {
-  if (!(await reserve(env, scope))) return null;
+  const admitted = await admit(env, scope, call);
+  if (admitted === null) return null;
   const traceId = env.newId();
-  const res = await env.gateway.call(gatewayInput(call, traceId, scope));
+  const res = await env.gateway.call(gatewayInput(admitted, traceId, scope));
   const output = await settle(env, scope, call, traceId, res);
   if (output === null || !res.ok) return null;
   return { output, run: { provider: res.run.provider, model: res.run.model, traceId } };
@@ -254,10 +284,11 @@ export async function runAgentStreaming<S extends z.ZodType<{ confidence: number
 ): Promise<z.output<S> | null> {
   const gateway = env.gateway;
   if (gateway.stream === undefined) return runAgent(env, scope, call);
-  if (!(await reserve(env, scope))) return null;
+  const admitted = await admit(env, scope, call);
+  if (admitted === null) return null;
   const traceId = env.newId();
   const extractor = createStringFieldExtractor(PROSE_PATH);
-  const s = gateway.stream(gatewayInput(call, traceId, scope));
+  const s = gateway.stream(gatewayInput(admitted, traceId, scope));
   let shown = false;
   try {
     for await (const delta of s.deltas) {
@@ -282,8 +313,9 @@ export async function runAgentStreaming<S extends z.ZodType<{ confidence: number
   // Nothing reached the screen: a target that cannot stream (or a failed stream) must not cost the student the
   // reply, so try the ordinary path, which fails over across every target of the tier.
   // The fallback is a second model call, so it is budgeted like one.
-  if (!(await reserve(env, scope))) return null;
+  const again = await admit(env, scope, call);
+  if (again === null) return null;
   const fallbackTrace = env.newId();
-  const plain = await env.gateway.call(gatewayInput(call, fallbackTrace, scope));
+  const plain = await env.gateway.call(gatewayInput(again, fallbackTrace, scope));
   return settle(env, scope, call, fallbackTrace, plain);
 }

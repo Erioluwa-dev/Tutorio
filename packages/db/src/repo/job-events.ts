@@ -42,8 +42,8 @@ export async function listJobEvents(db: Db, userId: string, jobId: string, after
   }));
 }
 
-/** Who owns a job and whether it has ended, for the route's 403 versus 404; null when no such job. */
-export async function getJobOwner(db: Db, jobId: string): Promise<{ userId: string | null; status: string } | null> {
-  const [row] = await db.select({ userId: job.userId, status: job.status }).from(job).where(eq(job.id, jobId));
+/** Who owns a job and whether it has ended and why it failed (an error code), for the route's 403 versus 404; null when no such job. */
+export async function getJobOwner(db: Db, jobId: string): Promise<{ userId: string | null; status: string; lastError: string | null } | null> {
+  const [row] = await db.select({ userId: job.userId, status: job.status, lastError: job.lastError }).from(job).where(eq(job.id, jobId));
   return row ?? null;
 }
