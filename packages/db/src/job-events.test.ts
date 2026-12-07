@@ -50,6 +50,12 @@ describe("job events", () => {
     expect(await listJobEvents(db, "bob", jobId)).toEqual([]);
   });
 
+  test("a paused provider event is stored: counts only", async () => {
+    const { db, jobId } = await setup();
+    expect(await appendJobEvent(db, "alice", jobId, event({ stage: "provider", state: "paused", counts: { done: 1, total: 5 }, finishedAt: T0 }))).toBe(true);
+    expect((await listJobEvents(db, "alice", jobId)).map((e) => [e.stage, e.state])).toEqual([["provider", "paused"]]);
+  });
+
   test("another user cannot append to the job", async () => {
     const { db, jobId } = await setup();
     expect(await appendJobEvent(db, "bob", jobId, event())).toBe(false);

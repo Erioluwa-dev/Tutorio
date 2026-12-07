@@ -3,7 +3,8 @@
  * counts, never content, as D-19 requires of `job.result`; only Dev Mode events may carry a tool name and arguments.
  */
 export type RunEventKind = "stage" | "step" | "tool";
-export type RunEventState = "pending" | "running" | "succeeded" | "failed";
+/** `paused`: the step is waiting, not failed (A-009: every provider is out of quota or money; the job resumes by itself). */
+export type RunEventState = "pending" | "running" | "succeeded" | "failed" | "paused";
 
 export interface RunCounts {
   done: number;
@@ -32,7 +33,7 @@ export interface RunEvent {
 export type JobEventRow = Omit<RunEvent, "toolName" | "args">;
 
 export const RUN_EVENT_KINDS: readonly RunEventKind[] = ["stage", "step", "tool"];
-export const RUN_EVENT_STATES: readonly RunEventState[] = ["pending", "running", "succeeded", "failed"];
+export const RUN_EVENT_STATES: readonly RunEventState[] = ["pending", "running", "succeeded", "failed", "paused"];
 
 /** Drops the Dev Mode fields by building the row from named fields, so a new optional field cannot leak by spread. */
 export function toJobEventRow(event: RunEvent): JobEventRow {

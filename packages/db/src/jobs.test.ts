@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { eq } from "drizzle-orm";
-import { cancelJob, checkpointAndContinueJobTx, claimJobs, claimSweep, completeJob, enqueueJob, failJob, getLatestJob, getLiveJob, getUserJob, job, user, type Db } from "./index";
+import { cancelJob, checkpointAndContinueJobTx, claimJobs, claimSweep, completeJob, enqueueJob, failJob, getLatestJob, getLiveJob, getUserJob, job, pauseJob, user, type Db } from "./index";
 import { createTestDb } from "./testing";
 
 const T0 = new Date("2026-01-01T00:00:00Z");
@@ -91,6 +91,30 @@ describe("job queue", () => {
     const next = await enqueueJob(db, { kind: "k", dedupeKey: "z" }, T0);
     await cancelJob(db, next.id, T0);
     expect((await enqueueJob(db, { kind: "k", dedupeKey: "z" }, T0)).created).toBe(true);
+  });
+
+  test("pauseJob re-queues a running job after a delay without spending an attempt", async () => {
+    const db = await setup();
+    const { id } = await enqueueJob(db, { kind: "k", userId: "alice", maxAttempts: 2 }, T0);
+    const [claim] = await claimJobs(db, { kinds: ["k"], limit: 1, now: T0, leaseMs: 1000 });
+    expect(claim?.attempts).toBe(1);
+    await pauseJob(db, id, "provider_exhausted.1", T0, 300_000, 1);
+    const paused = await getUserJob(db, "alice", id);
+    expect([paused?.status, paused?.lastError, paused?.runAfter.toISOString()]).toEqual(["queued", "provider_exhausted.1", at(300_000).toISOString()]);
+    expect(await claimJobs(db, { kinds: ["k"], limit: 1, now: at(299_000), leaseMs: 1000 })).toHaveLength(0);
+    // Pausing again and again never uses up the two attempts: the job still has both left when it finally runs.
+    for (let i = 0; i < 3; i++) {
+      const [again] = await claimJobs(db, { kinds: ["k"], limit: 1, now: at(300_000 * (i + 1)), leaseMs: 1000 });
+      await pauseJob(db, id, "provider_exhausted", at(300_000 * (i + 1)), 1000, again?.attempts);
+    }
+    const last = await claimJobs(db, { kinds: ["k"], limit: 1, now: at(2_000_000), leaseMs: 1000 });
+    expect(last).toHaveLength(1);
+    await failJob(db, id, "boom", at(2_000_000), 0, last[0]?.attempts);
+    const retried = await claimJobs(db, { kinds: ["k"], limit: 1, now: at(2_000_000), leaseMs: 1000 });
+    expect(retried).toHaveLength(1); // a real failure still has an attempt left
+    // A job that is not running is left alone.
+    await pauseJob(db, id, "x", at(2_000_000), 1, 99);
+    expect((await getUserJob(db, "alice", id))?.status).toBe("running");
   });
 
   test("successful cursor pages preserve the retry budget and checkpoint before a later failure", async () => {
