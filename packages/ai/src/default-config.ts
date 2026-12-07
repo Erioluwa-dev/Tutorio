@@ -27,14 +27,14 @@ export const defaultConfig: GatewayConfig = {
       orders: { low: [LITE], auto: [LITE, "openrouter/TODO-choose-after-benchmark-fast-b"], high: [LITE] },
       targets: [
         { provider: "gemini", family: "gemini", model: "gemini-3.5-flash-lite", timeoutMs: 15_000, maxOutputTokens: 4_000, capabilities: GEMINI_FLASH },
-        { provider: "openrouter", model: "TODO-choose-after-benchmark-fast-b", timeoutMs: 15_000, maxOutputTokens: 4_000 },
+        { provider: "openrouter", family: "TODO-set-after-benchmark", model: "TODO-choose-after-benchmark-fast-b", timeoutMs: 15_000, maxOutputTokens: 4_000 },
       ],
     },
     standard: {
       orders: { low: [LITE, FLASH], auto: [LITE, "openrouter/TODO-choose-after-benchmark-standard-a", FLASH], high: [FLASH, LITE] },
       targets: [
         { provider: "gemini", family: "gemini", model: "gemini-3.5-flash-lite", timeoutMs: 60_000, maxOutputTokens: 8_000, capabilities: GEMINI_FLASH },
-        { provider: "openrouter", model: "TODO-choose-after-benchmark-standard-a", timeoutMs: 120_000, maxOutputTokens: 8_000 },
+        { provider: "openrouter", family: "TODO-set-after-benchmark", model: "TODO-choose-after-benchmark-standard-a", timeoutMs: 120_000, maxOutputTokens: 8_000 },
         { provider: "gemini", family: "gemini", model: "gemini-3.8-flash", timeoutMs: 120_000, maxOutputTokens: 8_000, capabilities: GEMINI_FLASH },
       ],
     },
@@ -49,7 +49,7 @@ export const defaultConfig: GatewayConfig = {
     reasoning: {
       orders: { low: [LITE, FLASH], auto: ["openrouter/TODO-choose-after-benchmark-reasoning-a", FLASH, LITE], high: [FLASH, LITE] },
       targets: [
-        { provider: "openrouter", model: "TODO-choose-after-benchmark-reasoning-a", timeoutMs: 150_000, maxOutputTokens: 12_000 },
+        { provider: "openrouter", family: "TODO-set-after-benchmark", model: "TODO-choose-after-benchmark-reasoning-a", timeoutMs: 150_000, maxOutputTokens: 12_000 },
         { provider: "gemini", family: "gemini", model: "gemini-3.8-flash", timeoutMs: 150_000, maxOutputTokens: 12_000, capabilities: GEMINI_FLASH },
         // Last resort: 3.8-flash returned 503/429 during the benchmark and, as the only target, took the tier down.
         { provider: "gemini", family: "gemini", model: "gemini-3.5-flash-lite", timeoutMs: 60_000, maxOutputTokens: 12_000, capabilities: GEMINI_FLASH },

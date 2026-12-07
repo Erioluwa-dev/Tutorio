@@ -56,6 +56,7 @@ import {
   recordErrorDiagnosis,
   recordHintEvent,
   resolveConceptMisconceptions,
+  getThinkingLevel,
   saveSessionState,
   upsertStudentMisconception,
   type AttemptDetail,
@@ -77,6 +78,7 @@ import {
   type Diagnosis,
   type FreeTextGrade,
 } from "./content";
+import type { ThinkingLevel } from "@tutorio/ai";
 import { curriculumLoader, fail, ok, type Env, type ProseSink, type Scope } from "./env";
 import { activeExternalPrerequisite, cleared, emptyExt, readExt, withExt, withoutClaim, type Ext } from "./ext";
 import {
@@ -138,6 +140,8 @@ interface Ctx {
   /** Retired template ids, fetched once per session load; their questions are never served. */
   retiredTemplateIds: ReadonlySet<string>;
   selectionLanguage: "python" | "c" | undefined;
+  /** The student's thinking level (A-004), read from the database when the session loads, never from a request. */
+  thinkingLevel: ThinkingLevel;
 }
 
 /** The state/ext to persist, plus the concepts whose "taught" flag must be applied in the same transaction. */
@@ -247,7 +251,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     const languages = mod === null ? [] : (await listModuleLanguages(db, mod.id)).filter((language): language is "python" | "c" => language === "python" || language === "c");
     const choice = mod === null ? null : await getModuleLanguageChoice(db, userId, mod.id);
     const selectionLanguage = languages.length > 1 && (choice === "python" || choice === "c") && languages.includes(choice) ? choice : undefined;
-    return ok({ userId, stored, ext: readExt(stored.state), curriculum, retiredTemplateIds: new Set(await listExcludedIds(db)), selectionLanguage });
+    return ok({ userId, stored, ext: readExt(stored.state), curriculum, retiredTemplateIds: new Set(await listExcludedIds(db)), selectionLanguage, thinkingLevel: await getThinkingLevel(db, userId) });
   }
 
   async function withVisiblePastQuestions(userId: string, shared: Curriculum): Promise<Curriculum> {
@@ -283,7 +287,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     }
   }
 
-  const scopeFor = (ctx: Ctx): Scope => ({ userId: ctx.userId, sessionId: ctx.stored.id, budgetExceeded: false });
+  const scopeFor = (ctx: Ctx): Scope => ({ userId: ctx.userId, sessionId: ctx.stored.id, budgetExceeded: false, thinkingLevel: ctx.thinkingLevel });
 
   async function viewOf(userId: string, sessionId: string): Promise<Result<SessionView>> {
     const ctx = await loadCtx(userId, sessionId);

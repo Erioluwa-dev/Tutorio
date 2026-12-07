@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { z } from "zod";
-import { GRADING_ROLES, parseThinkingLevel, validateConfig, type GatewayConfig, type TierConfig } from "./config";
+import { LEVEL_ROLES, effectiveLevel, parseThinkingLevel, validateConfig, type GatewayConfig, type TierConfig } from "./config";
 import { defaultConfig } from "./default-config";
 import { createGateway } from "./gateway";
 import type { FetchLike } from "./provider";
@@ -82,9 +82,16 @@ describe("checking ignores the level", () => {
 
   test("grading roles on the standard tier use the auto order on every level", async () => {
     const { gw, models } = setup(config());
-    expect(GRADING_ROLES.has("evaluator")).toBe(true);
-    for (const role of ["evaluator", "entailment_judge", "teaching.rubric_judge"]) await gw.call(call("standard", role, "high"));
-    expect(models).toEqual(["cheap", "cheap", "cheap"]);
+    expect(LEVEL_ROLES.has("evaluator")).toBe(false);
+    for (const role of ["evaluator", "entailment_judge", "teaching.rubric_judge", "markscheme.extract", "working.transcribe", "some.new_role"]) await gw.call(call("standard", role, "high"));
+    expect(models).toEqual(["cheap", "cheap", "cheap", "cheap", "cheap", "cheap"]);
+  });
+
+  test("only listed roles honour the level, and never on the verifier tier", () => {
+    expect(effectiveLevel("standard", "examiner", "high")).toBe("high");
+    expect(effectiveLevel("standard", "tutor.socratic", "low")).toBe("low");
+    expect(effectiveLevel("standard", "unlisted", "high")).toBe("auto");
+    expect(effectiveLevel("verifier", "examiner", "high")).toBe("auto");
   });
 
   test("a verifier tier that lists orders is rejected, since they would never apply", () => {
@@ -121,6 +128,18 @@ describe("config validation at load", () => {
       },
     });
     expect(() => { validateConfig(cfg); }).toThrow(/high/);
+  });
+
+  test("throws when a target has no family, instead of guessing one from the provider", () => {
+    const { family: _drop, ...noFamily } = target("cheap", "gemini", "gemini");
+    const bad = config({ standard: { targets: [noFamily as never, target("strong", "gemini", "gemini")] } });
+    expect(() => { validateConfig(bad); }).toThrow(/no `family`/);
+    const blank = config({ verifier: { targets: [{ ...target("checker", "cleanapis", "deepseek"), family: " " }] } });
+    expect(() => { validateConfig(blank); }).toThrow(/no `family`/);
+  });
+
+  test("every target of the default config declares a family", () => {
+    for (const tier of Object.values(defaultConfig.tiers)) for (const t of tier.targets) expect(t.family.length).toBeGreaterThan(0);
   });
 
   test("accepts a verifier of a different family on every level", () => {

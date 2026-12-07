@@ -89,9 +89,12 @@ interface RetryCtl {
 
 /** A gateway that can only reach one model, whatever tier is asked for. */
 export function singleModelGateway(c: Candidate, providers: Provider[], timeoutMs = 120_000) {
-  const target: Target = { provider: c.provider, model: c.model, timeoutMs, maxOutputTokens: 8_000 };
+  const target: Target = { provider: c.provider, family: c.provider, model: c.model, timeoutMs, maxOutputTokens: 8_000 };
   const tier = { targets: [target] };
-  const tiers: Record<Tier, { targets: Target[] }> = { fast: tier, standard: tier, reasoning: tier, verifier: tier };
+  // The same model answers every tier, so the load check that keeps the verifier off the writer's family is given a
+  // label that differs, for this benchmark-only gateway. It says nothing about the real verifier tier.
+  const checker: Target = { ...target, family: `${c.provider}-eval-checker` };
+  const tiers: Record<Tier, { targets: Target[] }> = { fast: tier, standard: tier, reasoning: tier, verifier: { targets: [checker] } };
   const config: GatewayConfig = { tiers, retriesPerTarget: 1, failureThreshold: 1_000 };
   return createGateway({ config, providers });
 }
