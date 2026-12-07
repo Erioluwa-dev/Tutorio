@@ -1424,7 +1424,7 @@
       "owner": "builder",
       "phase": 8,
       "depends_on": [],
-      "status": "todo",
+      "status": "done",
       "title": "Credit ledger with rolling 5-hour, 24-hour and 7-day windows"
     },
     {
