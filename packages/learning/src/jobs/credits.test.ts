@@ -103,7 +103,8 @@ describe("starting a job", () => {
         if (prop === "transaction" && ++transactions === 2) {
           return () => Promise.reject(new Error("connection lost"));
         }
-        return Reflect.get(target, prop, receiver);
+        const value: unknown = Reflect.get(target, prop, receiver);
+        return value;
       },
     });
     const ran: string[] = [];
