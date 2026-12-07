@@ -36,7 +36,7 @@ import {
   upsertTemplate,
 } from "@tutorio/db";
 import { tierForRole } from "./tier-routing";
-import type { PlannedTask } from "./complexity";
+import { capHardLabels, type PlannedTask } from "./complexity";
 import { ExaminerSchema, PlannerSchema, ROLES, SolverSchema, TemplateAuthorSchema, type ExaminerOutput, type PlannerOutput } from "./agents";
 import { leaksAnswer } from "./checks";
 import { fail, ok, runAgent, type Env, type Scope } from "./env";
@@ -275,7 +275,7 @@ function cleanConcepts(plan: PlannerOutput["result"]): PlannedTask[] {
       }),
     });
   }
-  return out.map((c) => ({ ...c, prerequisite_keys: c.prerequisite_keys.map((k) => renamed.get(k) ?? kebab(k)) }));
+  return capHardLabels(out).map((c) => ({ ...c, prerequisite_keys: c.prerequisite_keys.map((k) => renamed.get(k) ?? kebab(k)) }));
 }
 
 export interface CourseContext {
