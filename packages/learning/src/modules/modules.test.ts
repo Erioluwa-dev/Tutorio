@@ -23,6 +23,7 @@ import {
   moduleOfCourse,
   question,
   seedModules,
+  setThinkingLevel,
   seedCurriculum,
   seedModuleLanguages,
   seedModulePrerequisites,
@@ -111,6 +112,29 @@ async function build(h: H, userId: string, moduleId: string): Promise<void> {
   expectOk(await h.svc.requestModuleMap(userId, moduleId));
   await h.tick();
 }
+
+describe("thinking level reaches the job's model calls (A-004)", () => {
+  test("the planner runs at the level stored for the student, read on the server; Auto when none is stored", async () => {
+    const h = await harness();
+    const high = await enrol(h, "alice", "STA111");
+    await setThinkingLevel(h.db, "alice", "high");
+    await build(h, "alice", high);
+    expect(h.fake.callsFor("module.planner").map((c) => c.thinkingLevel)).toEqual(["high"]);
+
+    const other = await enrol(h, "bob", "LAG-CYB105");
+    await build(h, "bob", other);
+    expect(h.fake.callsFor("module.planner").map((c) => c.thinkingLevel)).toEqual(["high", "auto"]);
+  });
+
+  test("the level is stored in the job payload when work is queued, and a bad payload value is Auto", async () => {
+    const h = await harness();
+    const id = await enrol(h, "alice", "STA111");
+    await setThinkingLevel(h.db, "alice", "low");
+    expectOk(await h.svc.requestModuleMap("alice", id));
+    const queued = await getLatestJob(h.db, JOB_BUILD_MAP, id);
+    expect(queued?.payload["thinkingLevel"]).toBe("low");
+  });
+});
 
 describe("module concept map", () => {
   test("links a seeded prerequisite pair when both maps are ready", async () => {
