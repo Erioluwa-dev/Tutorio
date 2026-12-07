@@ -92,7 +92,7 @@ describe("job events", () => {
 
   test("getJobOwner tells owner and status, null for no such job", async () => {
     const { db, jobId } = await setup();
-    expect(await getJobOwner(db, jobId)).toEqual({ userId: "alice", status: "queued" });
+    expect(await getJobOwner(db, jobId)).toEqual({ userId: "alice", status: "queued", lastError: null });
     expect(await getJobOwner(db, "nope")).toBeNull();
   });
 });

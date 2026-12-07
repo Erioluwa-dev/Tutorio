@@ -260,6 +260,13 @@
       "when": 1796636046482,
       "tag": "0036_a007_credit_events",
       "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1796650570110,
+      "tag": "0037_a008_release_once",
+      "breakpoints": true
     }
   ]
 }

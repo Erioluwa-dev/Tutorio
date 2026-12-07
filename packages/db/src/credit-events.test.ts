@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { canSpendCredits, creditEvent, enqueueJob, getCreditWindows, job, listCreditEvents, recordCreditEvent, user, type Db, type NewCreditEvent } from "./index";
+import { canSpendCredits, creditEvent, enqueueJob, getCreditWindows, job, listCreditEvents, recordCreditEvent, user, withUserCreditLock, type Db, type NewCreditEvent } from "./index";
 import { createTestDb } from "./testing";
 import { eq } from "drizzle-orm";
 
@@ -140,5 +140,28 @@ describe("credit ledger", () => {
     expect((await listCreditEvents(db, "alice", NOW)).map((e) => e.jobId)).toEqual([jobId, jobId]);
     await db.delete(user).where(eq(user.id, "alice"));
     expect(await db.select().from(creditEvent)).toEqual([]);
+  });
+});
+
+describe("credit ledger: release once, per-user lock (A-008)", () => {
+  test("a second release of one hold writes nothing and returns null; the database enforces it too", async () => {
+    const { db, jobId } = await setup();
+    const hold = await put(db, "alice", { kind: "hold", credits: 40, jobId }, ago(2 * HOUR));
+    expect(await recordCreditEvent(db, "alice", { kind: "release", credits: 40, holdId: hold }, ago(HOUR))).not.toBeNull();
+    expect(await recordCreditEvent(db, "alice", { kind: "release", credits: 40, holdId: hold }, ago(HOUR / 2))).toBeNull();
+    expect((await listCreditEvents(db, "alice", NOW)).filter((e) => e.kind === "release")).toHaveLength(1);
+    // A raw insert that skips the repo meets the unique index.
+    await refused(() => db.insert(creditEvent).values({ userId: "alice", jobId, holdId: hold, kind: "release", credits: 1, createdAt: ago(1) }));
+  });
+
+  test("withUserCreditLock runs its callback in one transaction: a throw rolls everything back", async () => {
+    const { db, jobId } = await setup();
+    await refused(() =>
+      withUserCreditLock(db, "alice", async (tx) => {
+        await recordCreditEvent(tx, "alice", { kind: "hold", credits: 10, jobId }, ago(HOUR));
+        throw new Error("boom");
+      }),
+    );
+    expect(await listCreditEvents(db, "alice", NOW)).toEqual([]);
   });
 });

@@ -38,9 +38,25 @@ export async function recordCreditEvent(db: Db, userId: string, entry: NewCredit
     holdId = held.id;
     jobId = held.jobId;
   }
-  const [row] = await db.insert(creditEvent).values({ userId, jobId, holdId, kind: entry.kind, credits: entry.credits, createdAt: now }).returning({ id: creditEvent.id });
-  if (row === undefined) throw new Error("recordCreditEvent: insert returned no row");
+  const insert = db.insert(creditEvent).values({ userId, jobId, holdId, kind: entry.kind, credits: entry.credits, createdAt: now });
+  // A hold is released once (a partial unique index); a second release, even from another runner, writes nothing.
+  const [row] = await (entry.kind === "release" ? insert.onConflictDoNothing() : insert).returning({ id: creditEvent.id });
+  if (row === undefined) {
+    if (entry.kind === "release") return null;
+    throw new Error("recordCreditEvent: insert returned no row");
+  }
   return row.id;
+}
+
+/**
+ * Runs `fn` in one transaction that holds a lock for this user's credits until it ends, so two jobs of one user cannot
+ * both check the windows before either holds. The lock is `pg_advisory_xact_lock` on a hash of the user id.
+ */
+export async function withUserCreditLock<T>(db: Db, userId: string, fn: (tx: Db) => Promise<T>): Promise<T> {
+  return db.transaction(async (tx) => {
+    await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${`credits:${userId}`}, 0))`);
+    return fn(tx);
+  });
 }
 
 /** The user's entries from the last 7 days up to `now`, oldest first. Only this user's rows, whatever the caller passes. */
