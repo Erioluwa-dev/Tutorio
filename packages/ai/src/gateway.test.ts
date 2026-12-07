@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { z } from "zod";
-import type { GatewayConfig } from "./config";
+import { roleLimits, type GatewayConfig } from "./config";
 import { createGateway, GatewayStreamError, type RunRecord } from "./gateway";
 import { createDefaultProviders, GEMINI_URL, OPENROUTER_URL, type FetchLike } from "./provider";
 
@@ -49,8 +49,8 @@ const cfg = (over: Partial<GatewayConfig> = {}, strategy?: "rotate"): GatewayCon
     fast: {
       ...(strategy ? { strategy } : {}),
       targets: [
-        { provider: "openrouter", model: "m-or", timeoutMs: 20, inputCostPerMTok: 1, outputCostPerMTok: 2 },
-        { provider: "gemini", model: "m-gem", timeoutMs: 20 },
+        { provider: "openrouter", model: "m-or", timeoutMs: 20, maxOutputTokens: 1000, inputCostPerMTok: 1, outputCostPerMTok: 2 },
+        { provider: "gemini", model: "m-gem", timeoutMs: 20, maxOutputTokens: 1000 },
       ],
     },
     standard: { targets: [] },
@@ -157,7 +157,7 @@ describe("gateway", () => {
       ...base,
       tiers: {
         ...base.tiers,
-        fast: { targets: [{ provider: "gemini", model: "g-a", timeoutMs: 20 }, { provider: "gemini", model: "g-b", timeoutMs: 20 }] },
+        fast: { targets: [{ provider: "gemini", model: "g-a", timeoutMs: 20, maxOutputTokens: 1000 }, { provider: "gemini", model: "g-b", timeoutMs: 20, maxOutputTokens: 1000 }] },
       },
     };
     const { gw, calls } = setup({ [GEMINI_URL]: GOOD }, two);
@@ -295,8 +295,8 @@ const capCfg = (orCaps?: object, gemCaps?: object): GatewayConfig => {
       ...base.tiers,
       fast: {
         targets: [
-          { provider: "openrouter", model: "m-or", timeoutMs: 50, ...(orCaps && { capabilities: orCaps }) },
-          { provider: "gemini", model: "m-gem", timeoutMs: 50, ...(gemCaps && { capabilities: gemCaps }) },
+          { provider: "openrouter", model: "m-or", timeoutMs: 50, maxOutputTokens: 1000, ...(orCaps && { capabilities: orCaps }) },
+          { provider: "gemini", model: "m-gem", timeoutMs: 50, maxOutputTokens: 1000, ...(gemCaps && { capabilities: gemCaps }) },
         ],
       },
     },
@@ -502,5 +502,90 @@ describe("streaming", () => {
     expect(runs).toHaveLength(1);
     expect(runs[0]).toMatchObject({ status: "failed", error: "aborted", provider: "openrouter" });
     expect(!r.ok && r.runs).toHaveLength(1);
+  });
+});
+
+describe("hard per-reply caps (A-006)", () => {
+  const sentMax = (calls: { body: unknown }[]) => (calls[0]?.body as { max_tokens?: number }).max_tokens;
+  const withTarget = (maxOutputTokens: number): GatewayConfig => ({
+    ...cfg(),
+    tiers: {
+      ...cfg().tiers,
+      fast: { targets: [{ provider: "openrouter", model: "m-or", timeoutMs: 50, maxOutputTokens }] },
+    },
+  });
+  const known = "tutor.socratic";
+
+  test("asks for the smaller of the role ceiling and the target limit", async () => {
+    const ceiling = roleLimits(known).maxOutputTokens;
+    const a = setup({ [OPENROUTER_URL]: GOOD }, withTarget(ceiling + 5000));
+    await a.gw.call({ ...input, role: known });
+    expect(sentMax(a.calls)).toBe(ceiling);
+    const b = setup({ [OPENROUTER_URL]: GOOD }, withTarget(ceiling - 1));
+    await b.gw.call({ ...input, role: known });
+    expect(sentMax(b.calls)).toBe(ceiling - 1);
+  });
+
+  test("an unknown role gets the default ceiling, never an open one", async () => {
+    const { gw, calls } = setup({ [OPENROUTER_URL]: GOOD }, withTarget(1_000_000));
+    await gw.call({ ...input, role: "no.such.role" });
+    expect(sentMax(calls)).toBe(roleLimits("no.such.role").maxOutputTokens);
+  });
+
+  test("the last call is capped by what is left of the job budget, so input plus output stays inside it", async () => {
+    const { gw, calls } = setup({ [OPENROUTER_URL]: GOOD }, withTarget(100_000));
+    const budgetTokens = 1_000;
+    await gw.call({ ...input, role: known, budgetTokens });
+    const max = sentMax(calls) ?? Number.POSITIVE_INFINITY;
+    // the estimate of the input (system + user = 2 chars) is tiny here, but the reply may never exceed the room left
+    expect(max).toBeLessThanOrEqual(budgetTokens);
+    expect(max).toBeGreaterThan(0);
+  });
+
+  test("a budget with no room for a useful reply refuses before any provider is called", async () => {
+    const { gw, calls } = setup({ [OPENROUTER_URL]: GOOD }, withTarget(100_000));
+    const r = await gw.call({ ...input, role: known, budgetTokens: 10 });
+    expect(!r.ok && r.error.code).toBe("over_budget");
+    expect(calls).toHaveLength(0);
+  });
+
+  test("an over-long input is trimmed: instructions kept whole, materials cut, marker added", async () => {
+    const limit = roleLimits(known).maxInputTokens;
+    const system = "INSTRUCTIONS-KEEP-ME";
+    const user = "HEAD" + "x".repeat(limit * 10) + "TAIL";
+    const { gw, calls } = setup({ [OPENROUTER_URL]: GOOD }, withTarget(1000));
+    await gw.call({ ...input, role: known, system, user });
+    const body = calls[0]?.body as unknown as { messages: { role: string; content: string }[] };
+    const sys = body.messages.find((m) => m.role === "system")?.content ?? "";
+    const usr = body.messages.find((m) => m.role === "user")?.content ?? "";
+    expect(sys).toContain(system);
+    expect(usr.length).toBeLessThan(user.length);
+    expect(usr.length + sys.length).toBeLessThanOrEqual(limit * 3);
+    expect(usr).toStartWith("HEAD");
+    expect(usr).toEndWith("TAIL");
+    expect(usr).toContain("trimmed");
+  });
+
+  test("an input inside the limit is sent unchanged", async () => {
+    const { gw, calls } = setup({ [OPENROUTER_URL]: GOOD }, withTarget(1000));
+    await gw.call({ ...input, role: known, user: "short question" });
+    const body = calls[0]?.body as unknown as { messages: { role: string; content: string }[] };
+    expect(body.messages.find((m) => m.role === "user")?.content).toBe("short question");
+  });
+
+  test("the streaming path is capped and trimmed the same way", async () => {
+    const limit = roleLimits(known).maxInputTokens;
+    const { f, calls } = fakeFetch({ [OPENROUTER_URL]: () => new Response("data: [DONE]\n\n") });
+    const gw = createGateway({
+      config: { ...withTarget(100_000), tiers: { ...withTarget(100_000).tiers, fast: { targets: [{ provider: "openrouter", model: "m-or", timeoutMs: 50, maxOutputTokens: 100_000, capabilities: { streaming: true } }] } } },
+      providers: createDefaultProviders(env),
+      fetch: f,
+    });
+    const s = gw.stream({ ...input, role: known, user: "y".repeat(limit * 10), budgetTokens: 20_000 });
+    for await (const _d of s.deltas) break;
+    await s.result;
+    const body = calls[0]?.body as unknown as { max_tokens?: number; messages: { content: string }[] };
+    expect(body.max_tokens).toBeLessThanOrEqual(20_000 - limit);
+    expect((body.messages[1]?.content ?? "").length).toBeLessThan(limit * 10);
   });
 });
