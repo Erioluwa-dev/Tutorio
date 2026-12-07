@@ -1,4 +1,5 @@
-import { and, asc, eq, gt, lte } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import { and, asc, eq, gt, inArray, lte, notExists, sql } from "drizzle-orm";
 import { CREDIT_WINDOWS, canSpend, creditWindows, type CreditEvent, type CreditWindow } from "@tutorio/core";
 import type { Db } from "../client";
 import { creditEvent } from "../schema/credit-events";
@@ -60,4 +61,53 @@ export async function getCreditWindows(db: Db, userId: string, now: Date = new D
 /** True only when all three of the user's windows have room for `amount` credits. */
 export async function canSpendCredits(db: Db, userId: string, amount: number, now: Date = new Date()): Promise<boolean> {
   return canSpend(await listCreditEvents(db, userId, now), now, amount);
+}
+
+export interface JobHold {
+  holdId: number;
+  credits: number;
+  /** Credits charged against this hold so far, over every attempt. */
+  charged: number;
+  released: boolean;
+}
+
+/** The hold a job took (one per job, kept across its retries) and what has been charged and released against it. Null when it took none. */
+export async function getJobHold(db: Db, userId: string, jobId: string): Promise<JobHold | null> {
+  const [hold] = await db
+    .select({ id: creditEvent.id, credits: creditEvent.credits })
+    .from(creditEvent)
+    .where(and(eq(creditEvent.userId, userId), eq(creditEvent.jobId, jobId), eq(creditEvent.kind, "hold")))
+    .orderBy(asc(creditEvent.id))
+    .limit(1);
+  if (hold === undefined) return null;
+  const settled = await db.select({ kind: creditEvent.kind, credits: creditEvent.credits }).from(creditEvent).where(eq(creditEvent.holdId, hold.id));
+  let charged = 0;
+  let released = false;
+  for (const e of settled) {
+    if (e.kind === "charge") charged += e.credits;
+    else released = true;
+  }
+  return { holdId: hold.id, credits: hold.credits, charged, released };
+}
+
+/**
+ * Holds nobody released whose job has ended (succeeded, failed or cancelled; a timed-out job is failed by the claim that
+ * finds its lease expired). The runner settles these each tick, so a cancel or a crash cannot keep credits held.
+ */
+export async function listUnreleasedEndedHolds(db: Db, limit: number): Promise<{ userId: string; jobId: string }[]> {
+  const releases = alias(creditEvent, "releases");
+  const rows = await db
+    .select({ userId: creditEvent.userId, jobId: creditEvent.jobId })
+    .from(creditEvent)
+    .innerJoin(job, eq(job.id, creditEvent.jobId))
+    .where(
+      and(
+        eq(creditEvent.kind, "hold"),
+        inArray(job.status, ["succeeded", "failed", "cancelled"]),
+        notExists(db.select({ one: sql`1` }).from(releases).where(and(eq(releases.holdId, creditEvent.id), eq(releases.kind, "release")))),
+      ),
+    )
+    .orderBy(asc(creditEvent.id))
+    .limit(limit);
+  return rows.flatMap((r) => (r.jobId === null ? [] : [{ userId: r.userId, jobId: r.jobId }]));
 }

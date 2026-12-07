@@ -1,3 +1,4 @@
+import { finishJobCredits, releaseEndedHolds, startJobCredits, withJobCredits } from "./credits";
 import { claimJobs, claimSweep, completeJob, enqueueJob, failJob, type Db, type JobRow, type NewJob } from "@tutorio/db";
 
 export type JobOutcome =
@@ -47,10 +48,18 @@ export function createJobRunner(opts: {
   async function runOne(row: JobRow, ctx: JobContext): Promise<boolean> {
     const handler = opts.handlers[row.kind];
     let outcome: JobOutcome;
+    // A student's job holds credits before any model call; one that does not fit never starts (A-008).
+    const credits = handler === undefined ? ({ ok: true, start: null } as const) : await startJobCredits(db, row, now());
+    if (!credits.ok) {
+      // The "Limited" screen reads the shortfall and time from the ledger (`limitedFor`); the job row keeps only the code.
+      await failJob(db, row.id, "credits_limited", now(), null, row.attempts);
+      return false;
+    }
     if (handler === undefined) outcome = { ok: false, code: "no_handler", retry: false };
     else {
       try {
-        outcome = await handler(row, ctx);
+        const start = credits.start;
+        outcome = await (start === null ? handler(row, ctx) : withJobCredits({ ...start, now }, () => handler(row, ctx)));
       } catch {
         outcome = { ok: false, code: "handler_threw", retry: true };
       }
@@ -58,13 +67,17 @@ export function createJobRunner(opts: {
     if (outcome.ok && "continueAfterMs" in outcome) {
       return true;
     }
+    let ended = true;
     if (outcome.ok) {
       await completeJob(db, row.id, outcome.result ?? null, now(), row.attempts);
-      return true;
+    } else if (outcome.retry && row.attempts < row.maxAttempts) {
+      await failJob(db, row.id, outcome.code, now(), outcome.retryInMs ?? backoffFor(row.attempts), row.attempts);
+      ended = false; // it runs again under the same hold
+    } else {
+      await failJob(db, row.id, outcome.code, now(), null, row.attempts);
     }
-    const canRetry = outcome.retry && row.attempts < row.maxAttempts;
-    await failJob(db, row.id, outcome.code, now(), canRetry ? (outcome.retryInMs ?? backoffFor(row.attempts)) : null, row.attempts);
-    return false;
+    if (ended && row.userId !== null) await finishJobCredits(db, row.userId, row.id, now());
+    return outcome.ok;
   }
 
   return {
@@ -83,6 +96,8 @@ export function createJobRunner(opts: {
           // A sweep that throws is tried again at its next interval.
         }
       }
+      // Jobs cancelled or timed out never reach `runOne`'s end, so their holds are released here.
+      await releaseEndedHolds(db, now());
       while (ran < limit && now().getTime() - started < budgetMs) {
         const claimed = await claimJobs(db, { kinds, limit: Math.min(limit - ran, 5), now: now(), leaseMs });
         if (claimed.length === 0) break;
