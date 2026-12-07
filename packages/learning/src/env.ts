@@ -154,6 +154,8 @@ async function settle<S extends z.ZodType<{ confidence: number }>>(
   const spend = scope.spend;
   const records = attemptsOf(env.runs, traceId, res);
   const output: z.output<S> | null = res.ok ? res.output : null;
+  // The gateway refused because what is left of the budget cannot hold a reply: same outcome as `reserve` refusing.
+  if (!res.ok && res.error.code === "over_budget") scope.budgetExceeded = true;
   if (spend !== undefined) for (const r of records) spend.tokens += r.tokensIn + r.tokensOut;
   await recordRuns(
     env.db,
@@ -165,13 +167,18 @@ async function settle<S extends z.ZodType<{ confidence: number }>>(
   return output;
 }
 
-const gatewayInput = <S extends z.ZodType<{ confidence: number }>>(call: AgentCall<S>, traceId: string) => ({
+/**
+ * `budgetTokens` is what the work may still spend (A-006): the gateway sizes the reply to fit it, so the check in
+ * `reserve` is never overshot by the last call. The per-role ceiling and input limit are applied inside the gateway.
+ */
+const gatewayInput = <S extends z.ZodType<{ confidence: number }>>(call: AgentCall<S>, traceId: string, scope: AgentScope) => ({
   tier: call.tier,
   role: call.role,
   system: call.system,
   user: call.user,
   schema: call.schema,
   traceId,
+  ...(scope.spend !== undefined && { budgetTokens: Math.max(0, scope.spend.maxTokens - scope.spend.tokens) }),
   ...(call.avoid !== undefined && call.avoid.length > 0 && { avoid: call.avoid }),
 });
 
@@ -186,7 +193,7 @@ export async function runAgent<S extends z.ZodType<{ confidence: number }>>(
 ): Promise<z.output<S> | null> {
   if (!(await reserve(env, scope))) return null;
   const traceId = env.newId();
-  const res = await env.gateway.call(gatewayInput(call, traceId));
+  const res = await env.gateway.call(gatewayInput(call, traceId, scope));
   return settle(env, scope, call, traceId, res);
 }
 
@@ -209,7 +216,7 @@ export async function runAgentWithRun<S extends z.ZodType<{ confidence: number }
 ): Promise<{ output: z.output<S>; run: AnsweringRun } | null> {
   if (!(await reserve(env, scope))) return null;
   const traceId = env.newId();
-  const res = await env.gateway.call(gatewayInput(call, traceId));
+  const res = await env.gateway.call(gatewayInput(call, traceId, scope));
   const output = await settle(env, scope, call, traceId, res);
   if (output === null || !res.ok) return null;
   return { output, run: { provider: res.run.provider, model: res.run.model, traceId } };
@@ -244,7 +251,7 @@ export async function runAgentStreaming<S extends z.ZodType<{ confidence: number
   if (!(await reserve(env, scope))) return null;
   const traceId = env.newId();
   const extractor = createStringFieldExtractor(PROSE_PATH);
-  const s = gateway.stream(gatewayInput(call, traceId));
+  const s = gateway.stream(gatewayInput(call, traceId, scope));
   let shown = false;
   try {
     for await (const delta of s.deltas) {
@@ -271,6 +278,6 @@ export async function runAgentStreaming<S extends z.ZodType<{ confidence: number
   // The fallback is a second model call, so it is budgeted like one.
   if (!(await reserve(env, scope))) return null;
   const fallbackTrace = env.newId();
-  const plain = await env.gateway.call(gatewayInput(call, fallbackTrace));
+  const plain = await env.gateway.call(gatewayInput(call, fallbackTrace, scope));
   return settle(env, scope, call, fallbackTrace, plain);
 }
