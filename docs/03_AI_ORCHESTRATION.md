@@ -202,6 +202,7 @@ A study note is written by three kinds of call inside one job, all through the s
 
 Rules:
 - A writer that fails (no reply, budget spent, or an error) leaves fewer sections, never a silent gap: the editor's prompt lists the headings with no draft and must not invent them. A writer that throws is captured per writer and reported to the run trace; if every writer failed the error is raised, or, when they only returned no reply, the single `teacher.notes` call writes the note as it did before.
+- Extra spend: when the planner succeeds and then every writer returns no reply, the job pays for the planner, the writers and the single `teacher.notes` call, at most one planner call, three writer calls and one single call, all inside the job's one credit hold. The run events show this as a nested `notes_fallback` step (counts only).
 - If the planner returns no usable outline, the single `teacher.notes` call writes the note. If the editor fails, the note falls back as before.
 - The three roles are in `ROLE_LIMITS` (planner 1,500 / writer 2,000 / editor 6,000 output tokens) and in `LEVEL_ROLES`, so they follow the student's thinking level. The `notes.writer` calls run at once and each reads the job's remaining credits before it starts, so the three together can pass the hold by up to three replies; the charge for each is still recorded.
 - Run events: the whole note is a `notes` step; each writer is a `notes_section` step nested under it (`parentId` = the notes step), `running` then `succeeded` or `failed`, with counts only.

@@ -15,6 +15,8 @@ export const NOTES_WRITER_ROLE = "notes.writer";
 /** Run-event stage codes (counts only; the screen turns them into plain language). */
 const STAGE_NOTES = "notes";
 const STAGE_SECTION = "notes_section";
+const STAGE_PLAN = "notes_plan";
+const STAGE_FALLBACK = "notes_fallback";
 
 type Section = NotesOutline["sections"][number];
 type NotesOutput = z.output<typeof NotesSchema>;
@@ -54,27 +56,40 @@ export async function writeNote(
     STAGE_NOTES,
     1,
     async (stepId) => {
-      const planned = await runAgent(env, scope, {
-        tier: tierForRole(NOTES_PLANNER_ROLE, undefined) ?? "reasoning",
-        role: NOTES_PLANNER_ROLE,
-        ...notesPlannerPrompt(bundle, hits),
-        schema: NotesOutlineSchema,
-        inputReference,
-      });
+      const planned = await emitStage(
+        scope.trace,
+        STAGE_PLAN,
+        1,
+        () =>
+          runAgent(env, scope, {
+            tier: tierForRole(NOTES_PLANNER_ROLE, undefined) ?? "reasoning",
+            role: NOTES_PLANNER_ROLE,
+            ...notesPlannerPrompt(bundle, hits),
+            schema: NotesOutlineSchema,
+            inputReference,
+          }),
+        (out) => ({ passed: out === null ? 0 : 1, ok: out !== null }),
+        stepId,
+      );
       const sections = planned?.result.sections.filter((s) => s.heading.trim() !== "" && s.covers.trim() !== "") ?? [];
-      if (planned === null || sections.length === 0) return single();
+      // The single call is the fallback: say so in the run events, with counts only (sections written of sections planned, both 0 when there was no outline).
+      const fallback = (written: number): Promise<NotesOutput | null> =>
+        emitStage(scope.trace, STAGE_FALLBACK, sections.length, single, (note) => ({ passed: written, total: sections.length, ok: note !== null }), stepId);
+      if (planned === null || sections.length === 0) return fallback(0);
       const outline: NotesOutline = { sections };
 
       const written = await Promise.all(sections.map((slice) => writeSection(env, scope, bundle, hits, slice, stepId, inputReference)));
       const drafts = written.flatMap((w) => (w.ok ? [w.value] : []));
       const missing = written.flatMap((w) => (w.ok ? [] : [w]));
-      for (const m of missing) if (m.error !== undefined) scope.trace?.onError(m.error);
-      if (drafts.length === 0) {
-        // Every writer failed. A thrown error is a bug or an outage, so it is raised; a plain model failure falls back.
-        const thrown = missing.find((m) => m.error !== undefined);
-        if (thrown !== undefined) throw thrown.error;
-        return single();
+      const thrown = missing.find((m) => m.error !== undefined);
+      if (drafts.length === 0 && thrown !== undefined) {
+        // Every writer failed and one threw: a bug or an outage, so it is raised. Like a failed stage in `emitStage`, it
+        // goes up the stack once and is not also sent to `onError` (other writers' errors are still reported).
+        for (const m of missing) if (m.error !== undefined && m !== thrown) scope.trace?.onError(m.error);
+        throw thrown.error;
       }
+      for (const m of missing) if (m.error !== undefined) scope.trace?.onError(m.error);
+      if (drafts.length === 0) return fallback(0);
 
       return runAgent(finalEnv, scope, {
         tier: tierForRole(NOTES_EDITOR_ROLE, undefined) ?? "reasoning",

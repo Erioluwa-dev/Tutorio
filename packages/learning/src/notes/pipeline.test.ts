@@ -246,3 +246,68 @@ describe("notes sub-agents in the run events (A-001)", () => {
     expect(events.find((e) => e.stage === "notes" && e.state !== "running")?.state).toBe("succeeded");
   });
 });
+
+describe("the single-call fallback in the run events (A-010)", () => {
+  function tracer() {
+    const events: RunEvent[] = [];
+    const errors: unknown[] = [];
+    let i = 0;
+    const trace: RunTrace = { emit: (e) => { events.push(e); return Promise.resolve(); }, now: () => new Date("2026-01-10T00:00:00Z"), newId: () => `step-${String(++i)}`, onError: (e) => errors.push(e) };
+    return { events, errors, trace };
+  }
+  const stageEvents = (events: RunEvent[], stage: string) => events.filter((e) => e.stage === stage);
+
+  test("the planner is its own step under the notes step", async () => {
+    const t = tracer();
+    const h = await harness({
+      [NOTES_PLANNER_ROLE]: [outline(["Base case"])], [NOTES_WRITER_ROLE]: [section("A")], [NOTES_EDITOR_ROLE]: [noteResult()],
+    }, undefined, { trace: t.trace });
+    await writeNote(h.env, h.scope, bundle, [], "t");
+    const parent = t.events.find((e) => e.stage === "notes" && e.state === "running");
+    const plan = stageEvents(t.events, "notes_plan");
+    expect(plan.map((e) => e.state)).toEqual(["running", "succeeded"]);
+    for (const e of plan) expect(e.parentId).toBe(parent?.runId ?? null);
+    expect(stageEvents(t.events, "notes_fallback")).toHaveLength(0);
+  });
+
+  test("planner failed: a nested notes_fallback step with 0 of 0, and no text in any event", async () => {
+    const t = tracer();
+    const h = await harness({ [NOTES_ROLE]: [noteResult({ tldr: "SECRET SINGLE TEXT" })] }, undefined, { trace: t.trace });
+    expect((await writeNote(h.env, h.scope, bundle, [], "t"))?.result.tldr).toBe("SECRET SINGLE TEXT");
+    const parent = t.events.find((e) => e.stage === "notes" && e.state === "running");
+    expect(stageEvents(t.events, "notes_plan").map((e) => e.state)).toEqual(["running", "failed"]);
+    const fb = stageEvents(t.events, "notes_fallback");
+    expect(fb.map((e) => e.state)).toEqual(["running", "succeeded"]);
+    for (const e of fb) expect(e.parentId).toBe(parent?.runId ?? null);
+    expect(fb[1]?.counts).toMatchObject({ done: 0, total: 0, passed: 0 });
+    expect(JSON.stringify(t.events)).not.toContain("SECRET SINGLE TEXT");
+    expect(t.errors).toHaveLength(0);
+  });
+
+  test("every writer failed: a nested notes_fallback step with 0 of the planned sections, and no text in any event", async () => {
+    const t = tracer();
+    const h = await harness({
+      [NOTES_PLANNER_ROLE]: [outline(["Base case", "Recursive step"])], [NOTES_WRITER_ROLE]: ["fail", "fail"], [NOTES_ROLE]: [noteResult({ tldr: "SECRET SINGLE TEXT" })],
+    }, undefined, { trace: t.trace });
+    expect((await writeNote(h.env, h.scope, bundle, [], "t"))?.result.tldr).toBe("SECRET SINGLE TEXT");
+    const parent = t.events.find((e) => e.stage === "notes" && e.state === "running");
+    const fb = stageEvents(t.events, "notes_fallback");
+    expect(fb.map((e) => e.state)).toEqual(["running", "succeeded"]);
+    for (const e of fb) expect(e.parentId).toBe(parent?.runId ?? null);
+    expect(fb[1]?.counts).toMatchObject({ done: 2, total: 2, passed: 0, failed: 2 });
+    const text = JSON.stringify(t.events);
+    for (const secret of ["SECRET SINGLE TEXT", "Base case", "Recursive step"]) expect(text).not.toContain(secret);
+  });
+
+  test("when every writer throws, each error is reported once: the first is raised, the rest go to onError", async () => {
+    const t = tracer();
+    const h = await harness({
+      [NOTES_PLANNER_ROLE]: [outline(["Base case", "Recursive step"])], [NOTES_WRITER_ROLE]: ["throw", "throw"],
+    }, undefined, { trace: t.trace });
+    const raised = await writeNote(h.env, h.scope, bundle, [], "t").then(() => null, (error: unknown) => error);
+    expect(raised).toMatchObject({ message: "writer exploded" });
+    expect(t.errors).toHaveLength(1);
+    expect(t.errors).not.toContain(raised);
+    expect(t.events.find((e) => e.stage === "notes" && e.state !== "running")?.state).toBe("failed");
+  });
+});
