@@ -16,6 +16,7 @@ import {
   getConceptGeneration,
   getModule,
   getModuleCurriculum,
+  appendJobEvent,
   listEnrolledUploaders,
   listFactCardsBySyllabus,
   listModuleLanguages,
@@ -174,6 +175,18 @@ export function createModuleJobHandlers(opts: ModuleServiceOptions & { materials
       sessionId: null,
       budgetExceeded: false,
       spend: { tokens: 0, calls: 0, maxTokens: CONCEPT_BUDGET.maxTokens, maxCalls: CONCEPT_BUDGET.maxCalls },
+      // Counts only, written for the job's owner so the page can show each step (A-001).
+      trace: {
+        emit: async (event) => {
+          await appendJobEvent(db, userId, job.id, event);
+        },
+        now: opts.now,
+        newId: env.newId,
+        // A lost progress row never fails generation, but it is reported (ids and the error's name only).
+        onError: (error) => {
+          env.onTelemetryError?.({ role: "job_event", traceId: job.id, error: error instanceof Error ? error.name : "unknown" });
+        },
+      },
     };
     const planned = curriculum.concepts.map((c) => plannedFromCurriculum(curriculum, c));
     // Factual domains are written from the module's fact cards when it has any (D-25); others use examiner plus solve.

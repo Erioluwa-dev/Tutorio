@@ -5,6 +5,7 @@ import type { z } from "zod";
 import type { GenerationStats } from "./generation";
 import { createStringFieldExtractor } from "./json-stream";
 import { attemptsOf, recordRuns, type TelemetryErrorHandler } from "./run-telemetry";
+import type { RunTrace } from "./run-trace";
 import type { CodeRunner } from "./sandbox";
 import type { LlmGateway, Result, LearningError, LearningErrorCode, LearningErrorDetails } from "./types";
 
@@ -69,6 +70,8 @@ export interface Scope {
   budgetExceeded: boolean;
   /** Token and call limits for one piece of work (a generated course); runAgent stops calling models once spent. */
   spend?: Spend;
+  /** Where this work reports its stages (D-39); absent for work nobody follows live. */
+  trace?: RunTrace;
 }
 
 /** Shared background work has neither a student nor a session owner. */

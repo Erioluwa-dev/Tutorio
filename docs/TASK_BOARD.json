@@ -1372,7 +1372,7 @@
       "owner": "builder",
       "phase": 8,
       "depends_on": [],
-      "status": "todo",
+      "status": "done",
       "title": "Run event contract, job_event table and SSE route"
     },
     {

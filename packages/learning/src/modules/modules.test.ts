@@ -29,9 +29,10 @@ import {
   unenrolFromModule,
   user,
   type Db,
+  listJobEvents,
 } from "@tutorio/db";
 import { createTestDb } from "@tutorio/db/testing";
-import { eq } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { emptyExt, withExt } from "../ext";
 import type { CodeRunner } from "../sandbox";
 import { createJobRunner } from "../jobs";
@@ -52,6 +53,7 @@ const HOUR = 3_600_000;
 async function harness(
   generation: Parameters<typeof createModuleService>[0]["generation"] = {},
   codeRunner?: CodeRunner,
+  onTelemetryError?: (failure: { role: string; traceId: string; error: string }) => void,
 ) {
   const db: Db = await createTestDb();
   await seedModules(db, unilagCs100FirstSemester);
@@ -62,7 +64,7 @@ async function harness(
   const learning = createLearningService({ db, gateway: fake.gateway, now });
   const materials = createMaterialsService({ db, gateway: fake.gateway, store: createMemoryObjectStore(), now });
   const jobs = { enqueue: (input: Parameters<typeof enqueueJob>[1]) => enqueueJob(db, input, now()) };
-  const base = { db, gateway: fake.gateway, learning, jobs, now, generation, ...(codeRunner === undefined ? {} : { codeRunner }) };
+  const base = { db, gateway: fake.gateway, learning, jobs, now, generation, ...(codeRunner === undefined ? {} : { codeRunner }), ...(onTelemetryError === undefined ? {} : { onTelemetryError }) };
   const svc = createModuleService(base);
   const handlers = createModuleJobHandlers({ ...base, materials });
   const runner = createJobRunner({ db, now, handlers, sweeps: [moduleLinkSweep] });
@@ -642,6 +644,13 @@ int main(void) { printf("%d", ${value}); return 0; }`
     const stored = await h.db.select().from(question).where(eq(question.curriculumId, (await getModuleCurriculum(h.db, id))?.curriculumId ?? ""));
     expect(stored).toHaveLength(5);
     expect(stored.every((q) => q.conceptIds[0] === first && q.source === "generated")).toBe(true);
+    // The job reports its stages to its owner as counts only (A-001).
+    if (!("preparingJobId" in preparing)) throw new Error("expected a preparing job");
+    const events = await listJobEvents(h.db, "alice", preparing.preparingJobId);
+    expect(events.map((e) => e.stage)).toContain("write_questions");
+    expect(events.map((e) => e.stage)).toContain("independent_solve");
+    expect(events.every((e) => e.kind === "stage" && !JSON.stringify(e).includes("Topic 1"))).toBe(true);
+    expect(await listJobEvents(h.db, "bob", preparing.preparingJobId)).toEqual([]);
 
     const started = expectOk(await h.svc.startModuleSession("alice", id));
     if (!("sessionId" in started)) throw new Error("expected a session");
@@ -653,6 +662,25 @@ int main(void) { printf("%d", ${value}); return 0; }`
     const courseId = expectOk(await h.svc.getModuleMap("alice", id)).courseId ?? "";
     expect((await moduleOfCourse(h.db, "alice", courseId))?.id).toBe(id);
     expect(await moduleOfCourse(h.db, "bob", courseId)).toBeNull();
+  });
+
+  test("a progress row that cannot be written is reported and generation still completes", async () => {
+    const failures: { role: string; traceId: string; error: string }[] = [];
+    const h = await harness({}, undefined, (f) => {
+      failures.push(f);
+    });
+    const id = await enrol(h, "alice", "MTH101");
+    await build(h, "alice", id);
+    const map = expectOk(await h.svc.getModuleMap("alice", id));
+    const first = map.recommendedConceptId ?? "";
+    expectOk(await h.svc.startModuleSession("alice", id));
+    await h.db.execute(sql`drop table job_event`);
+    h.fake.script("examiner", examine());
+    h.fake.script("solver", solve(["3", "5", "3.5", "4", "15"]));
+    await h.tick();
+    expect((await listModuleConcepts(h.db, id)).find((c) => c.conceptId === first)?.generation).toBe("ready");
+    expect(failures.length).toBeGreaterThan(0);
+    expect(failures.every((f) => f.role === "job_event" && f.traceId !== "")).toBe(true);
   });
 
   test("a concept that cannot reach 3 practice and 1 transfer question is failed, skipped, and retried after an hour at most 3 times", async () => {
