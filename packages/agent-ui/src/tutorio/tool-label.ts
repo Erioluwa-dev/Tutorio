@@ -55,3 +55,8 @@ export function pickToolRenderer<T>(renderers: Readonly<Record<string, T>> | und
   const key = [`${server}__${tool}`, tool].find((k) => Object.hasOwn(renderers, k))
   return key === undefined ? undefined : renderers[key]
 }
+
+/** Title for a nested sub-agent step: a configured name wins over the registry's own title. */
+export function nestedToolTitle(part: { type: string }, names: ToolNames, registryTitle: () => string): string {
+  return Object.hasOwn(names, part.type) ? toolLabel(part, names) : registryTitle()
+}

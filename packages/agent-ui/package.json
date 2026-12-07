@@ -10,7 +10,7 @@
     "./styles.css": "./styles/agent-ui.css"
   },
   "scripts": {
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit -p tsconfig.json && bun scripts/typecheck-tutorio.mjs",
     "lint": "eslint -c eslint.config.mjs src",
     "test": "bun test"
   },

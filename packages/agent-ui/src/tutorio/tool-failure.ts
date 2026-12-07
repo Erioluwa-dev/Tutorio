@@ -32,3 +32,8 @@ export function getToolFailure(part: unknown): ToolFailure {
   if (isRecord(output) && output["success"] === false) return { failed: true, reason: "" }
   return OK
 }
+
+/** Row text for a failed Bash command, e.g. "Command failed (exit 2)". */
+export function commandFailedLabel(failure: ToolFailure | undefined): string {
+  return failure?.reason ? `Command failed (${failure.reason})` : "Command failed"
+}

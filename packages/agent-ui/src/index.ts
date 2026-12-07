@@ -51,7 +51,6 @@ export { useStreamingText } from "./hooks/use-streaming-text"
 
 // Utils
 export { mapToolInvocationToStep, mapToolStateToStepState } from "./utils/tool-adapters"
-export { loadGoogleFont } from "./utils/load-google-font"
 
 // Icons
 export {

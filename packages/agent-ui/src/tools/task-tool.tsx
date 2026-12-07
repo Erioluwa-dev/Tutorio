@@ -8,7 +8,7 @@ import { cn } from "../utils/cn"
 import { useThemeConfig } from "../theme-config"
 import { TOOL_ROW_STYLES } from "../types/tool-styles"
 import { ErrorBadge } from "../tutorio/error-badge"
-import { toolLabel, useToolNames, type ToolNames } from "../tutorio/tool-label"
+import { nestedToolTitle, toolLabel, useToolNames, type ToolNames } from "../tutorio/tool-label"
 
 interface TaskToolProps {
   part: any
@@ -171,7 +171,7 @@ export const TaskTool = memo(function TaskTool({ part, nestedTools = [], chatSta
                 )
               }
               const { isPending: nestedIsPending, isError: nestedIsError } = getToolStatus(nestedPart, chatStatus)
-              return <GenericTool key={idx} icon={nestedMeta.icon} title={Object.hasOwn(names, nestedPart.type) ? toolLabel(nestedPart, names) : nestedMeta.title(nestedPart)} subtitle={nestedMeta.subtitle?.(nestedPart)} isPending={nestedIsPending} isError={nestedIsError} size={toolSize} />
+              return <GenericTool key={idx} icon={nestedMeta.icon} title={nestedToolTitle(nestedPart, names, () => nestedMeta.title(nestedPart))} subtitle={nestedMeta.subtitle?.(nestedPart)} isPending={nestedIsPending} isError={nestedIsError} size={toolSize} />
             })}
           </div>
         </div>

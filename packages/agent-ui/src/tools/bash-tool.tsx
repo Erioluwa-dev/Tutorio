@@ -7,7 +7,7 @@ import { useToolComplete } from "../hooks/use-tool-complete"
 import { TerminalIcon } from "../icons/tool-icons"
 import { ToolRowBase } from "./tool-row-base"
 import { useThemeConfig } from "../theme-config"
-import { getToolFailure } from "../tutorio/tool-failure"
+import { commandFailedLabel, getToolFailure } from "../tutorio/tool-failure"
 import { ErrorBadge } from "../tutorio/error-badge"
 import { mapToolInvocationToStep, mapToolStateToStepState } from "../utils/tool-adapters"
 
@@ -50,7 +50,7 @@ export function BashToolTerminalCard({
           ) : (
             <span className="text-xs text-muted-foreground truncate">Ran command: {summary}</span>
           )}
-          {!isPending && failure?.failed && <ErrorBadge label={failure.reason ? `Command failed (${failure.reason})` : "Command failed"} />}
+          {!isPending && failure?.failed && <ErrorBadge label={commandFailedLabel(failure)} />}
         </div>
         {isPending && (
           <svg className="w-3 h-3 text-muted-foreground animate-spin flex-shrink-0" viewBox="0 0 16 16" fill="none">
@@ -98,7 +98,7 @@ export function BashToolMinimal({
       completeLabel="Bash"
       isAnimating={state === "animating"}
       isError={failure?.failed ?? false}
-      errorLabel={failure?.reason ? `Command failed (${failure.reason})` : "Command failed"}
+      errorLabel={commandFailedLabel(failure)}
       detail={step.toolDetail}
     />
   )
