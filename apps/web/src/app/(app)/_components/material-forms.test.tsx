@@ -79,3 +79,19 @@ describe("upload form", () => {
     expect(checked[0]).toContain('value="notes"');
   });
 });
+
+describe("paste area", () => {
+  const html = renderToStaticMarkup(<UploadForm action={action} notice="n" accept="image/png" />);
+
+  test("is focusable, labelled, shows a visible Paste hint and announces status politely", () => {
+    expect(html).toMatch(/<div class="paste-area" tabindex="0" role="group" aria-label="[^"]+" aria-describedby="paste-hint"/);
+    expect(html).toContain("<strong>Paste:</strong>");
+    expect(html).toContain("Ctrl+V");
+    expect(html).toMatch(/<p role="status" aria-live="polite"/);
+  });
+
+  test("a hidden field tells the server whether the file came from a paste", () => {
+    expect(html).toContain('<input type="hidden" name="pasted" value="0"/>');
+  });
+});
+

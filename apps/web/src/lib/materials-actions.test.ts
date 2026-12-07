@@ -97,3 +97,29 @@ describe("module upload flow", () => {
     expect(failed).toMatchObject({ ok: false, message: expect.stringContaining("readable text") as unknown as string });
   });
 });
+
+describe("pasted pictures", () => {
+  const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
+
+  test("a real pasted image goes through the same upload path as a picked file", async () => {
+    const { svc, calls } = fake({});
+    const r = await uploadModuleMaterialFlow(svc, "alice", { moduleId: "m1", file: new File([png], "pasted-image-1.png", { type: "image/png" }), kind: "notes", pasted: "1" });
+    expect(r.ok).toBe(true);
+    expect(calls).toEqual(["module alice m1 notes"]);
+  });
+
+  test("a pasted file that is not a PNG, JPEG or WebP never reaches the service, whatever its name or type says", async () => {
+    const { svc, calls } = fake({});
+    const fake1 = new File(["%PDF-1.7 hello world"], "pasted-image-1.png", { type: "image/png" });
+    const r = await uploadMaterialFlow(svc, "alice", { courseId: "c1", file: fake1, pasted: "1" });
+    expect(r).toMatchObject({ ok: false });
+    expect(calls).toEqual([]);
+  });
+
+  test("a pasted file over the size cap is refused like any upload", async () => {
+    const { svc, calls } = fake({});
+    const big = new File([new Uint8Array(10 * 1024 * 1024 + 1)], "pasted-image-1.png", { type: "image/png" });
+    expect(await uploadMaterialFlow(svc, "alice", { courseId: "c1", file: big, pasted: "1" })).toMatchObject({ ok: false });
+    expect(calls).toEqual([]);
+  });
+});
