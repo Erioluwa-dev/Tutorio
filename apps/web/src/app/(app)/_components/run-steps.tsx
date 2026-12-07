@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect, useRef } from "react";
 import { StudentStep, type StudentStepStatus } from "@tutorio/agent-ui/tutorio";
 import { useJobRun } from "@/lib/job-events-client";
 import { describeStage, formatWhen, type RunView, type StepView, type WireState } from "@/lib/run-steps";
@@ -78,8 +79,16 @@ export function RunSteps({ run, failure }: { run: RunView; failure: string | nul
   );
 }
 
-/** Follows one job over the events stream. Key it by job id so a new job starts a fresh view. */
-export function JobRunSteps({ jobId }: { jobId: string }) {
+/** Follows one job over the events stream. Key it by job id so a new job starts a fresh view. `onEnd` is told the job's final status once, when the stream's end frame arrives. */
+export function JobRunSteps({ jobId, onEnd }: { jobId: string; onEnd?: (status: string) => void }) {
   const { run, failure } = useJobRun(jobId);
+  const latest = useRef(onEnd);
+  useEffect(() => {
+    latest.current = onEnd;
+  });
+  const ended = run.ended;
+  useEffect(() => {
+    if (ended !== null) latest.current?.(ended);
+  }, [ended]);
   return <RunSteps run={run} failure={failure} />;
 }

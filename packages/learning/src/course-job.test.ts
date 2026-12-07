@@ -82,9 +82,9 @@ describe("course.build handler", () => {
 
     const lossy = createCourseJobHandlers({
       learning: {
-        startTopicCourse: async (_u, input) => {
+        startTopicCourse: (_u, input) => {
           input.trace?.onError(new TypeError("db down"));
-          return { ok: true, value: { courseId: "c", targetConceptId: "k" } };
+          return Promise.resolve({ ok: true, value: { courseId: "c", targetConceptId: "k" } });
         },
       },
       appendEvent: () => Promise.reject(new TypeError("db down")),

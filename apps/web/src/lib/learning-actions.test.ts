@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { LearningError, LearningService } from "@tutorio/learning";
+import type { NewJob } from "@tutorio/db";
+import { JOB_BUILD_COURSE, type LearningService } from "@tutorio/learning";
 import {
   askTutorFlow,
   formToObject,
@@ -9,11 +10,49 @@ import {
   reportQuestionFlow,
   requestNotesFlow,
   sessionStepFlow,
+  finishCourseFlow,
   startCourseFlow,
   startReviewFlow,
   submitAnswerFlow,
   withUser,
+  type CourseJobRow,
+  type CourseJobs,
 } from "./learning-actions";
+
+interface FakeJobs extends CourseJobs {
+  enqueued: NewJob[];
+  /** Jobs by id, each with its owner. */
+  rows: Map<string, CourseJobRow & { userId: string }>;
+  /** How many jobs were really created (a deduped request creates none). */
+  created: number;
+}
+
+/** A job queue that dedupes live jobs per (kind, dedupeKey) and shows a job only to its owner, like the real one. */
+function fakeJobs(): FakeJobs {
+  const live = new Map<string, string>();
+  const jobs: FakeJobs = {
+    enqueued: [],
+    rows: new Map(),
+    created: 0,
+    enqueue(input) {
+      jobs.enqueued.push(input);
+      const key = `${input.kind}|${input.dedupeKey ?? ""}`;
+      const existing = live.get(key);
+      if (existing !== undefined) return Promise.resolve({ id: existing, created: false });
+      jobs.created++;
+      const id = `job-${String(jobs.created)}`;
+      live.set(key, id);
+      return Promise.resolve({ id, created: true });
+    },
+    get(userId, jobId) {
+      const row = jobs.rows.get(jobId);
+      if (row === undefined || row.userId !== userId) return Promise.resolve(null);
+      const { userId: _owner, ...visible } = row;
+      return Promise.resolve(visible);
+    },
+  };
+  return jobs;
+}
 
 interface Call {
   method: string;
@@ -146,9 +185,11 @@ describe("flows", () => {
 
   test("a topic with a hand-written course uses it, whatever the casing, and parses the date", async () => {
     const calls: Call[] = [];
-    const out = await startCourseFlow(fakeService(calls), "u1", formToObject(startForm("  Recursion ")));
-    expect(out).toEqual({ ok: true, value: "session-1" });
+    const jobs = fakeJobs();
+    const out = await startCourseFlow(fakeService(calls), jobs, "u1", formToObject(startForm("  Recursion ")));
+    expect(out).toEqual({ ok: true, value: { sessionId: "session-1" } });
     expect(calls.map((c) => c.method)).toEqual(["startCourse", "startSession"]);
+    expect(jobs.enqueued).toHaveLength(0);
     expect(calls[0]?.args[0]).toEqual({
       curriculumSlug: "recursion",
       selfReportedConfidence: "low",
@@ -157,13 +198,42 @@ describe("flows", () => {
     });
   });
 
-  test("any other topic gets a generated course and starts on its target concept", async () => {
+  // The form's target date is fixed in 2026, so these tests pin the clock instead of depending on today's date.
+  const earlier = (): Date => new Date("2026-06-15T12:00:00Z");
+
+  test("any other topic is queued as a job for the signed-in user and returns its id at once", async () => {
     const calls: Call[] = [];
-    const out = await startCourseFlow(fakeService(calls), "u1", formToObject(startForm("Python for loops")));
-    expect(out).toEqual({ ok: true, value: "session-1" });
-    expect(calls.map((c) => c.method)).toEqual(["startTopicCourse", "startSession"]);
-    expect(calls[0]?.args[0]).toMatchObject({ topic: "Python for loops", goal: "exam", level: "beginner" });
-    expect(calls[1]?.args[0]).toEqual({ courseId: "course-2", targetConceptId: "gen-x--target" });
+    const jobs = fakeJobs();
+    const out = await startCourseFlow(fakeService(calls), jobs, "u1", { ...formToObject(startForm("Python for loops")), userId: "evil", domainHint: "programming" }, earlier);
+    expect(out).toEqual({ ok: true, value: { jobId: "job-1" } });
+    // The build itself runs in the job, not here.
+    expect(calls).toHaveLength(0);
+    expect(jobs.enqueued).toHaveLength(1);
+    expect(jobs.enqueued[0]).toEqual({
+      kind: JOB_BUILD_COURSE,
+      dedupeKey: "u1:python for loops",
+      userId: "u1",
+      maxAttempts: 1,
+      payload: { topic: "Python for loops", goal: "exam", level: "beginner", selfReportedConfidence: "low", domainHint: "programming", targetDate: "2026-12-01T00:00:00.000Z" },
+    });
+  });
+
+  test("a double click returns the job already running instead of starting a second", async () => {
+    const jobs = fakeJobs();
+    const first = await startCourseFlow(fakeService([]), jobs, "u1", formToObject(startForm("Python for loops")), earlier);
+    const again = await startCourseFlow(fakeService([]), jobs, "u1", formToObject(startForm("  python FOR loops ")), earlier);
+    expect(again).toEqual(first);
+    expect(jobs.created).toBe(1);
+    // Another student asking for the same topic gets their own job.
+    const other = await startCourseFlow(fakeService([]), jobs, "u2", formToObject(startForm("Python for loops")), earlier);
+    expect(other).toEqual({ ok: true, value: { jobId: "job-2" } });
+  });
+
+  test("the queue being down is a plain, retryable message", async () => {
+    const jobs = fakeJobs();
+    jobs.enqueue = () => Promise.reject(new Error("connection refused: postgres://secret"));
+    const out = await startCourseFlow(fakeService([]), jobs, "u1", formToObject(startForm("Python for loops")), earlier);
+    expect(out).toEqual({ ok: false, message: "Something went wrong. Please try again." });
   });
 
   test("generation errors get friendly messages", () => {
@@ -174,8 +244,10 @@ describe("flows", () => {
 
   test("invalid input is rejected before the service is called", async () => {
     const calls: Call[] = [];
-    const out = await startCourseFlow(fakeService(calls), "u1", { topic: "chess", goal: "fun", level: "beginner", selfReportedConfidence: "low" });
+    const jobs = fakeJobs();
+    const out = await startCourseFlow(fakeService(calls), jobs, "u1", { topic: "chess", goal: "fun", level: "beginner", selfReportedConfidence: "low" });
     expect(out.ok).toBe(false);
+    expect(jobs.enqueued).toHaveLength(0);
     const missing = await submitAnswerFlow(fakeService(calls), "u1", "s1", { questionId: "q", response: "x" });
     expect(missing.ok).toBe(false);
     expect(calls).toHaveLength(0);
@@ -219,7 +291,7 @@ describe("flows", () => {
   });
 });
 
-describe("start-course failure states (U-001)", () => {
+describe("start-course validation", () => {
   const form = (extra: Record<string, string> = {}) => ({
     topic: "medieval castles",
     goal: "class",
@@ -227,57 +299,100 @@ describe("start-course failure states (U-001)", () => {
     selfReportedConfidence: "low",
     ...extra,
   });
-  const failing = (error: LearningError): LearningService => ({
-    ...fakeService([]),
-    startTopicCourse: () => Promise.resolve({ ok: false, error }),
-  });
-
-  test("a refused topic gets our own wording and the closest supported topics, never the planner's text", async () => {
-    const out = await startCourseFlow(
-      failing({ code: "topic_not_supported", message: "RAW PLANNER REFUSAL: castles are out of scope", details: { domain: "other" } }),
-      "u1",
-      form({ domainHint: "physics" }),
-    );
-    expect(out.ok).toBe(false);
-    if (out.ok) throw new Error("unreachable");
-    expect(out.failure?.kind).toBe("refused");
-    expect(out.failure?.suggestions).toHaveLength(3);
-    expect(out.failure?.suggestions?.[0]).toBe("Newton's second law");
-    expect(JSON.stringify(out)).not.toContain("RAW PLANNER");
-  });
-
-  test("the daily limit carries the time another attempt becomes possible", async () => {
-    const out = await startCourseFlow(failing({ code: "generation_limit", message: "internal", details: { resetsAt: "2026-02-03T10:00:00.000Z" } }), "u1", form());
-    expect(out).toMatchObject({ ok: false, failure: { kind: "limited", resetsAt: "2026-02-03T10:00:00.000Z" } });
-  });
-
-  test("a failed build and any other error map to retryable states with friendly text", async () => {
-    const failed = await startCourseFlow(failing({ code: "generation_failed", message: "stack trace at gen.ts" }), "u1", form());
-    expect(failed).toMatchObject({ ok: false, failure: { kind: "failed" } });
-    const other = await startCourseFlow(failing({ code: "not_found", message: "stack trace at gen.ts" }), "u1", form());
-    expect(other).toMatchObject({ ok: false, failure: { kind: "generic" } });
-    expect(JSON.stringify([failed, other])).not.toContain("stack trace");
-  });
 
   test("the domain hint must be one we know, and is never sent to the service", async () => {
     const calls: Call[] = [];
-    expect((await startCourseFlow(fakeService(calls), "u1", form({ domainHint: "history" }))).ok).toBe(false);
+    const jobs = fakeJobs();
+    expect((await startCourseFlow(fakeService(calls), jobs, "u1", form({ domainHint: "history" }))).ok).toBe(false);
+    expect(jobs.enqueued).toHaveLength(0);
+    expect((await startCourseFlow(fakeService(calls), jobs, "u1", form({ domainHint: "math" }))).ok).toBe(true);
+    expect(jobs.enqueued).toHaveLength(1);
     expect(calls).toHaveLength(0);
-    expect((await startCourseFlow(fakeService(calls), "u1", form({ domainHint: "math" }))).ok).toBe(true);
-    expect(JSON.stringify(calls[0]?.args)).not.toContain("domainHint");
   });
 
   test("a target date must be today or later, and within five years", async () => {
     const now = () => new Date("2026-06-15T12:00:00Z");
+    const jobs = fakeJobs();
+    const svc = fakeService([]);
+    expect((await startCourseFlow(svc, jobs, "u1", form({ targetDate: "2026-06-14" }), now)).ok).toBe(false);
+    expect((await startCourseFlow(svc, jobs, "u1", form({ targetDate: "2031-06-16" }), now)).ok).toBe(false);
+    expect(jobs.enqueued).toHaveLength(0);
+    expect((await startCourseFlow(svc, jobs, "u1", form({ targetDate: "2026-06-15" }), now)).ok).toBe(true);
+    // A different topic, so the second request is not deduped against the first.
+    expect((await startCourseFlow(svc, jobs, "u1", form({ targetDate: "2031-06-15", topic: "other castles" }), now)).ok).toBe(true);
+    expect(jobs.enqueued.map((j) => j.payload?.["targetDate"])).toEqual(["2026-06-15T00:00:00.000Z", "2031-06-15T00:00:00.000Z"]);
+  });
+});
+
+describe("finishing a started course (U-001)", () => {
+  const done = (userId: string, result: Record<string, unknown> | null, over: Partial<CourseJobRow> = {}): FakeJobs => {
+    const jobs = fakeJobs();
+    jobs.rows.set("job-9", { userId, kind: JOB_BUILD_COURSE, status: "succeeded", lastError: null, result, ...over });
+    return jobs;
+  };
+  const refusal = { ok: false, code: "topic_not_supported", suggestions: ["Newton's second law", "projectile motion", "forces"] };
+
+  test("the owner's finished job starts the session on the new course's target concept", async () => {
     const calls: Call[] = [];
-    const svc = fakeService(calls);
-    expect((await startCourseFlow(svc, "u1", form({ targetDate: "2026-06-14" }), now)).ok).toBe(false);
-    expect((await startCourseFlow(svc, "u1", form({ targetDate: "2031-06-16" }), now)).ok).toBe(false);
+    const out = await finishCourseFlow(fakeService(calls), done("u1", { ok: true, courseId: "course-7", targetConceptId: "gen-7--target" }), "u1", { jobId: "job-9" });
+    expect(out).toEqual({ ok: true, value: "session-1" });
+    expect(calls.map((c) => c.method)).toEqual(["startSession"]);
+    expect(calls[0]).toMatchObject({ userId: "u1", args: [{ courseId: "course-7", targetConceptId: "gen-7--target" }] });
+  });
+
+  test("another student's job, an unknown job or a bad id is refused without starting anything", async () => {
+    const calls: Call[] = [];
+    const jobs = done("u1", { ok: true, courseId: "course-7", targetConceptId: "gen-7--target" });
+    const other = await finishCourseFlow(fakeService(calls), jobs, "u2", { jobId: "job-9" });
+    const missing = await finishCourseFlow(fakeService(calls), jobs, "u1", { jobId: "job-404" });
+    const bad = await finishCourseFlow(fakeService(calls), jobs, "u1", { jobId: "" });
+    for (const out of [other, missing, bad]) expect(out.ok).toBe(false);
+    expect(other).toEqual(missing);
     expect(calls).toHaveLength(0);
-    expect((await startCourseFlow(svc, "u1", form({ targetDate: "2026-06-15" }), now)).ok).toBe(true);
-    expect((await startCourseFlow(svc, "u1", form({ targetDate: "2031-06-15" }), now)).ok).toBe(true);
-    expect(calls.filter((c) => c.method === "startTopicCourse")).toHaveLength(2);
-    expect(calls[0]?.args[0]).toMatchObject({ targetDate: new Date("2026-06-15T00:00:00.000Z") });
+  });
+
+  test("a job of another kind is not a course job, even the owner's", async () => {
+    const calls: Call[] = [];
+    const out = await finishCourseFlow(fakeService(calls), done("u1", { ok: true, courseId: "c", targetConceptId: "k" }, { kind: "module.build_map" }), "u1", { jobId: "job-9" });
+    expect(out.ok).toBe(false);
+    expect(calls).toHaveLength(0);
+  });
+
+  test("a job that has not ended yet asks the page to wait, and does not start a session", async () => {
+    const calls: Call[] = [];
+    const out = await finishCourseFlow(fakeService(calls), done("u1", null, { status: "running" }), "u1", { jobId: "job-9" });
+    expect(out).toMatchObject({ ok: false });
+    expect(calls).toHaveLength(0);
+  });
+
+  test("a refused topic gets our own wording and the stored closest topics, never the planner's text", async () => {
+    const out = await finishCourseFlow(fakeService([]), done("u1", { ...refusal, message: "RAW PLANNER REFUSAL: castles are out of scope" }), "u1", { jobId: "job-9" });
+    expect(out.ok).toBe(false);
+    if (out.ok) throw new Error("unreachable");
+    expect(out.failure).toEqual({ kind: "refused", message: friendlyMessage("topic_not_supported"), suggestions: ["Newton's second law", "projectile motion", "forces"] });
+    expect(JSON.stringify(out)).not.toContain("RAW PLANNER");
+  });
+
+  test("the daily limit carries the time another attempt becomes possible", async () => {
+    const out = await finishCourseFlow(fakeService([]), done("u1", { ok: false, code: "generation_limit", resetsAt: "2026-02-03T10:00:00.000Z" }), "u1", { jobId: "job-9" });
+    expect(out).toMatchObject({ ok: false, failure: { kind: "limited", resetsAt: "2026-02-03T10:00:00.000Z" } });
+  });
+
+  test("a failed build, a job that crashed and any other code map to retryable states with friendly text", async () => {
+    const failed = await finishCourseFlow(fakeService([]), done("u1", { ok: false, code: "generation_failed" }), "u1", { jobId: "job-9" });
+    expect(failed).toMatchObject({ ok: false, failure: { kind: "failed" } });
+    const crashed = await finishCourseFlow(fakeService([]), done("u1", null, { status: "failed", lastError: "handler_threw" }), "u1", { jobId: "job-9" });
+    expect(crashed).toMatchObject({ ok: false, failure: { kind: "failed" } });
+    const other = await finishCourseFlow(fakeService([]), done("u1", { ok: false, code: "not_found" }), "u1", { jobId: "job-9" });
+    expect(other).toMatchObject({ ok: false, failure: { kind: "generic" } });
+    const noCredits = await finishCourseFlow(fakeService([]), done("u1", null, { status: "failed", lastError: "credits_limited" }), "u1", { jobId: "job-9" });
+    expect(noCredits).toMatchObject({ ok: false, failure: { kind: "limited" } });
+    expect(JSON.stringify([failed, crashed, other, noCredits])).not.toContain("handler_threw");
+  });
+
+  test("a stored result that is not one of ours is a generic failure, not a crash", async () => {
+    const out = await finishCourseFlow(fakeService([]), done("u1", { surprise: true }), "u1", { jobId: "job-9" });
+    expect(out).toMatchObject({ ok: false, failure: { kind: "generic" } });
   });
 });
 

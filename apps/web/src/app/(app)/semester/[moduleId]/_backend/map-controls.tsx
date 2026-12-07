@@ -112,7 +112,9 @@ export function StudyButton({ moduleId, conceptId, title, label, secondary = fal
   const [preparing, setPreparing] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
-  function stop(reason: string): void {
+  /** Ends the wait with a message. The job's steps stay only where they explain it (`keepSteps`: the credit limit); any other message would sit beside an older job's steps and read as theirs. */
+  function stop(reason: string, keepSteps = false): void {
+    if (!keepSteps) setPreparing(null);
     setMessage(reason);
     setBusy(false);
   }
@@ -137,7 +139,7 @@ export function StudyButton({ moduleId, conceptId, title, label, secondary = fal
     }
     // Succeeded: the session can start now. Failed: asking again says why, or tries once more when it is allowed.
     if (round >= 3) {
-      stop("We couldn't prepare this concept right now. Please try again later.");
+      stop("We couldn't prepare this concept right now. Please try again later.", true);
       return;
     }
     await start(round + 1);

@@ -13,9 +13,9 @@ const STEPS = [
 /**
  * The wait while a new course is built (about a minute). The steps are an honest outline of the work, advanced by
  * elapsed time; the server does not report progress, so nothing here claims a percentage. With a `jobId` (a job whose
- * events the server records, A-001) it shows the job's real steps instead, live.
+ * events the server records, A-001) it shows the job's real steps instead, live, and tells `onEnd` once the job has ended.
  */
-export function GeneratingScreen({ topic, authored, jobId }: { topic: string; authored: boolean; jobId?: string }) {
+export function GeneratingScreen({ topic, authored, jobId, onEnd }: { topic: string; authored: boolean; jobId?: string; onEnd?: (status: string) => void }) {
   const [seconds, setSeconds] = useState(0);
   useEffect(() => {
     const timer = setInterval(() => {
@@ -43,7 +43,7 @@ export function GeneratingScreen({ topic, authored, jobId }: { topic: string; au
         <p>
           <strong>{topic.trim()}</strong>
         </p>
-        <JobRunSteps key={jobId} jobId={jobId} />
+        <JobRunSteps key={jobId} jobId={jobId} {...(onEnd !== undefined && { onEnd })} />
         <p className="muted">Please keep this page open; you will go straight to your first check when it is ready.</p>
       </section>
     );
