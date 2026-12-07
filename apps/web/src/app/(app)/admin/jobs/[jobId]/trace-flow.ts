@@ -3,7 +3,7 @@ import { adminAccess } from "../../queue";
 
 export type TraceResult = { kind: "sign-in" } | { kind: "not-found" } | { kind: "ok"; rows: TraceRow[] };
 
-/** Job ids are UUIDs; anything else is refused before it reaches the database. */
+/** A job id is a 36-character UUID-shaped string or a short id of letters, digits, `_` and `-` (up to 64); anything else is refused before it reaches the database. */
 const JOB_ID = /^[0-9a-f-]{36}$|^[A-Za-z0-9_-]{1,64}$/;
 
 /**

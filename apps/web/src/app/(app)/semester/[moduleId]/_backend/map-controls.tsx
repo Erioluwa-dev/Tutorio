@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { waitForModuleJob } from "@/lib/module-job-poll";
 import { GeneratingScreen } from "../../../_components/generating-screen";
+import { JobRunSteps } from "../../../_components/run-steps";
 import { jobStatusAction, requestMapAction, startStudyAction } from "./actions";
 
 const pollDelay = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 2500));
@@ -85,6 +86,24 @@ export function BuildMapButton({ moduleId, resumeJobId, label }: { moduleId: str
   );
 }
 
+/**
+ * What shows while a concept is prepared, and after polling stops. The steps stay mounted once the wait ends so the stream's
+ * end frame (for example the credits-limited wording) is still seen; only a new attempt clears them.
+ */
+export function PreparingView({ busy, preparing, title, message }: { busy: boolean; preparing: string | null; title: string; message: string | null }) {
+  return (
+    <>
+      {preparing !== null && busy && <GeneratingScreen topic={title} authored={false} jobId={preparing} />}
+      {preparing !== null && !busy && message !== null && <JobRunSteps key={preparing} jobId={preparing} />}
+      {message !== null && (
+        <p role="alert" className="error">
+          {message}
+        </p>
+      )}
+    </>
+  );
+}
+
 /** "Study": starts a session; when the concept needs its questions written first, shows the generating screen until they are ready. */
 export function StudyButton({ moduleId, conceptId, title, label, secondary = false, accent = false, sourceSessionId }: { moduleId: string; conceptId: string | null; title: string; label: string; secondary?: boolean; accent?: boolean; sourceSessionId?: string }) {
   const router = useRouter();
@@ -96,7 +115,6 @@ export function StudyButton({ moduleId, conceptId, title, label, secondary = fal
   function stop(reason: string): void {
     setMessage(reason);
     setBusy(false);
-    setPreparing(null);
   }
 
   async function start(round = 1): Promise<void> {
@@ -127,6 +145,7 @@ export function StudyButton({ moduleId, conceptId, title, label, secondary = fal
 
   async function onClick(): Promise<void> {
     setMessage(null);
+    setPreparing(null);
     setBusy(true);
     try {
       await start();
@@ -137,15 +156,10 @@ export function StudyButton({ moduleId, conceptId, title, label, secondary = fal
 
   return (
     <>
-      {preparing !== null && <GeneratingScreen topic={title} authored={false} jobId={preparing} />}
       <button type="button" className={accent ? "btn btn-accent" : secondary ? "btn btn-secondary btn-sm" : "btn btn-primary"} onClick={() => void onClick()} disabled={busy}>
         {busy ? "Starting..." : label}
       </button>
-      {message !== null && (
-        <p role="alert" className="error">
-          {message}
-        </p>
-      )}
+      <PreparingView busy={busy} preparing={preparing} title={title} message={message} />
     </>
   );
 }
