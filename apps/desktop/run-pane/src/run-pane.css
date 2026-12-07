@@ -1,0 +1,16 @@
+/* Layout around the agent chat. Colours come from the --an-* tokens set by the theme, with fallbacks for the page. */
+.run-pane { display: grid; gap: 12px; min-width: 0; }
+.run-pane-trace { min-height: 220px; max-height: 60vh; overflow: auto; border: 1px solid var(--an-border-color, #e4ddcc); border-radius: 14px; background: var(--an-background, #faf8f2); }
+.run-pane-trace .an-root { height: auto; }
+.run-pane-empty { margin: 0; padding: 16px; color: var(--an-foreground-muted, #57534a); font-size: 14px; }
+.run-pane-notice { margin: 0; font-size: 13px; color: var(--an-foreground-muted, #57534a); }
+.run-pane-approvals { display: grid; gap: 10px; }
+.run-pane-reopen, .run-pane-steer { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.run-pane-reopen label { font-size: 13px; font-weight: 600; }
+.run-pane input[type="text"] { flex: 1 1 200px; min-height: 40px; padding: 0 12px; border: 1px solid var(--an-border-color, #e4ddcc); border-radius: 10px; font: inherit; background: #fff; color: inherit; }
+.run-pane input[type="text"]:disabled { background: var(--an-background-secondary, #f2eee2); cursor: not-allowed; }
+.run-pane-reopen button, .run-pane-steer button { min-height: 40px; padding: 0 14px; border: 1px solid var(--an-border-color, #e4ddcc); border-radius: 10px; font: inherit; font-weight: 600; background: #fff; color: inherit; cursor: pointer; }
+.run-pane-steer button:disabled { opacity: .5; cursor: not-allowed; }
+.run-pane-steer p { flex-basis: 100%; margin: 0; font-size: 13px; color: var(--an-foreground-muted, #57534a); }
+.run-pane input:focus-visible, .run-pane button:focus-visible { outline: 2px solid var(--an-primary-color, #12291c); outline-offset: 2px; }
+.run-pane-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

@@ -6,6 +6,8 @@
     <meta name="color-scheme" content="light">
     <title>Tutorio Dev Mode</title>
     <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="run-pane/run-pane.css">
+    <script src="run-pane/run-pane.js" defer></script>
     <script src="app.js" defer></script>
     <script src="study.js" defer></script>
     <script src="council.js" defer></script>
@@ -277,6 +279,10 @@
               <button type="button" id="retry-council" class="button button-secondary" hidden>Try again</button>
             </div>
             <div id="council-content" class="learning-stack"></div>
+            <section class="learning-card" aria-labelledby="run-pane-title">
+              <h3 id="run-pane-title">Run</h3>
+              <div id="run-pane-root"></div>
+            </section>
           </section>
         </main>
       </div>

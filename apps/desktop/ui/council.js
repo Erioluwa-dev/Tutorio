@@ -24,6 +24,8 @@ function showCouncil() {
   updateLocation();
   elements['council-title'].focus();
   window.scrollTo(0, 0);
+  // The Run pane is a React island (run-pane/run-pane.js, built from apps/desktop/run-pane); mount is idempotent.
+  window.TutorioRunPane?.mount(document.getElementById('run-pane-root'));
   void loadCouncil();
 }
 
