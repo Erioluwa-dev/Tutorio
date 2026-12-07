@@ -11,6 +11,7 @@ export type * from "./types";
 export * from "./materials";
 export * from "./modules";
 export * from "./jobs";
+export { JOB_BUILD_COURSE, createCourseJobHandlers, parseBuildCourseResult, type BuildCourseResult, type CourseJobDeps } from "./course-job";
 export * from "./working-photo";
 export { refreshQuestionFlags, FLAG_WINDOW_DAYS, type FlagRefresh } from "./flags";
 export { REPORTS_PER_DAY, MAX_REPORT_NOTE_CHARS, MAX_REPORT_EXCERPT_CHARS, REPORT_REASONS, CONTENT_REPORT_REASONS, fileVisibleQuestionReport } from "./reports";
