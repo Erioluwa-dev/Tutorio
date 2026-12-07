@@ -68,9 +68,10 @@ export interface CallInput<T extends z.ZodType> {
   thinkingLevel?: ThinkingLevel;
 }
 
-export type GatewayErrorCode = "no_targets" | "all_failed" | "no_capable_target" | "stream_failed" | "over_budget";
+export type GatewayErrorCode = "no_targets" | "all_failed" | "no_capable_target" | "stream_failed" | "over_budget" | "exhausted";
 
 export interface GatewayError {
+  /** `exhausted` (A-009): every target that could serve the call is out of quota or money. Not a fault: the caller should wait and retry. */
   code: GatewayErrorCode;
   message: string;
   /** For `no_capable_target`: the capabilities no target in the tier has. */
@@ -120,6 +121,8 @@ interface Health {
   failures: number;
   openUntil: number;
   trial: boolean;
+  /** Until when the target is out of quota or money (A-009). Separate from the circuit: it must not look like a fault. */
+  exhaustedUntil: number;
 }
 
 export function createGateway(opts: GatewayOptions) {
@@ -137,9 +140,10 @@ export function createGateway(opts: GatewayOptions) {
   const key = (t: Target) => `${t.provider}/${t.model}`;
   const h = (t: Target): Health => {
     let s = health.get(key(t));
-    if (!s) health.set(key(t), (s = { failures: 0, openUntil: 0, trial: false }));
+    if (!s) health.set(key(t), (s = { failures: 0, openUntil: 0, trial: false, exhaustedUntil: 0 }));
     return s;
   };
+  const coolingOff = (t: Target) => now() < h(t).exhaustedUntil;
   /** Non-claiming check used when ordering targets. */
   const isHealthy = (t: Target) => {
     const s = h(t);
@@ -159,10 +163,18 @@ export function createGateway(opts: GatewayOptions) {
     if (success) {
       s.failures = 0;
       s.openUntil = 0;
+      s.exhaustedUntil = 0;
     } else {
       s.failures += 1;
       if (s.failures >= threshold) s.openUntil = now() + cooldownMs;
     }
+  };
+
+  /** A quota or billing failure: waits out the cooldown without counting towards the circuit breaker. */
+  const recordExhausted = (t: Target) => {
+    const s = h(t);
+    s.trial = false;
+    s.exhaustedUntil = now() + cooldownMs;
   };
 
   function emit(run: RunRecord) {
@@ -231,11 +243,16 @@ export function createGateway(opts: GatewayOptions) {
     if (capable.length > 0 && allowed.length === 0) {
       return { ok: false, error: { code: "no_targets", message: `every target for tier ${tier} is avoided` } };
     }
-    let candidates = allowed.flatMap((target) => {
+    const live = allowed.filter((t) => providers.get(t.provider)?.available === true);
+    let candidates = live.flatMap((target) => {
       const provider = providers.get(target.provider);
-      return provider?.available && isHealthy(target) ? [{ target, provider }] : [];
+      return provider !== undefined && !coolingOff(target) && isHealthy(target) ? [{ target, provider }] : [];
     });
     if (candidates.length === 0) {
+      // Every keyed target is waiting out a quota or billing failure: say so, so the job waits instead of failing.
+      if (live.length > 0 && live.every(coolingOff)) {
+        return { ok: false, error: { code: "exhausted", message: `every target for tier ${tier} is out of quota or credit` } };
+      }
       return { ok: false, error: { code: "no_targets", message: `no available targets for tier ${tier}` } };
     }
     if (tierCfg.strategy === "rotate" && candidates.length > 1) {
@@ -355,6 +372,11 @@ export function createGateway(opts: GatewayOptions) {
         ? "invalid_output"
         : "failed";
 
+  const exhaustedError = (tier: Tier): GatewayError => ({
+    code: "exhausted",
+    message: `every target for tier ${tier} is out of quota or credit`,
+  });
+
   async function call<T extends z.ZodType>(input: CallInput<T>): Promise<CallResult<z.output<T>>> {
     const sel = select(input.tier, effectiveLevel(input.tier, input.role, input.thinkingLevel), needed(input, false), false, input.avoid);
     const runs: RunRecord[] = [];
@@ -363,6 +385,7 @@ export function createGateway(opts: GatewayOptions) {
     let left = input.budgetTokens;
     const schema = jsonSchemaOf(input);
     const meta = attachmentMeta(input.attachments);
+    let exhausted = 0; // targets whose last failure was quota or billing
 
     for (const { target, provider } of sel.candidates) {
       for (let attempt = 0; attempt <= retries; attempt++) {
@@ -415,7 +438,10 @@ export function createGateway(opts: GatewayOptions) {
           return { ok: true, output: output as z.output<T>, run };
         }
 
-        record(target, false);
+        if (failKind === "exhausted") {
+          recordExhausted(target);
+          exhausted += 1;
+        } else record(target, false);
         const wait = res.ok ? undefined : res.retryAfterMs;
         const run: RunRecord = {
           ...base,
@@ -431,6 +457,7 @@ export function createGateway(opts: GatewayOptions) {
         if (failKind !== "timeout" && failKind !== "http_5xx") break; // only these are retried
       }
     }
+    if (exhausted === sel.candidates.length) return { ok: false, error: exhaustedError(input.tier), runs };
     return { ok: false, error: { code: "all_failed", message: `all targets failed for tier ${input.tier}` }, runs };
   }
 
@@ -457,6 +484,7 @@ export function createGateway(opts: GatewayOptions) {
         let left = input.budgetTokens;
         const schema = jsonSchemaOf(input);
         const meta = attachmentMeta(input.attachments);
+        let exhausted = 0;
 
         for (const { target, provider } of sel.candidates) {
           for (let attempt = 0; attempt <= retries; attempt++) {
@@ -549,7 +577,10 @@ export function createGateway(opts: GatewayOptions) {
               failKind = ev.failKind;
               detail = ev.detail;
             }
-            record(target, false);
+            if (failKind === "exhausted") {
+              recordExhausted(target);
+              exhausted += 1;
+            } else record(target, false);
             const run: RunRecord = {
               ...base,
               status: statusOf(failKind as Failure),
@@ -572,7 +603,10 @@ export function createGateway(opts: GatewayOptions) {
         }
         finish({
           ok: false,
-          error: { code: "all_failed", message: `all targets failed for tier ${input.tier}` },
+          error:
+            exhausted === sel.candidates.length
+              ? exhaustedError(input.tier)
+              : { code: "all_failed", message: `all targets failed for tier ${input.tier}` },
           runs,
         });
       } finally {

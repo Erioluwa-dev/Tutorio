@@ -27,7 +27,8 @@ export interface ProviderRequest {
   fetch?: FetchLike | undefined;
 }
 
-export type ProviderErrorKind = "timeout" | "network" | "http_429" | "http_5xx" | "http_4xx" | "bad_response";
+/** `exhausted` is a quota or billing failure (A-009): the provider is out of quota or money, so retrying now cannot help. */
+export type ProviderErrorKind = "timeout" | "network" | "http_429" | "http_5xx" | "http_4xx" | "bad_response" | "exhausted";
 
 export type ProviderResult =
   | { ok: true; content: string; tokensIn: number; tokensOut: number }
@@ -83,6 +84,33 @@ function retryAfterMs(headers: Headers): number | undefined {
   return Number.isNaN(at) ? undefined : Math.max(0, at - Date.now());
 }
 
+/** Words that mean money or a hard cap, whatever else the body says (OpenRouter 402/daily cap, Gemini billing, `insufficient_quota`). */
+const HARD_LIMIT = /billing|insufficient|out of credits?|run out of|payment required|balance|credits? (exhausted|depleted)|per[ _-]?day|daily/i;
+/** "quota" alone also appears in per-minute limits (Gemini), which clear in seconds. */
+const SOFT_LIMIT = /quota/i;
+const SHORT_WINDOW = /per[ _-]?(minute|second)|too many requests/i;
+
+/**
+ * Tells a provider that is out of quota or money from one that is busy (A-009). 402 always counts. A 429 counts when its
+ * body names billing, credits or a daily cap, or names quota without a per-minute window; a plain rate limit stays
+ * `http_429` and is retried by failover as before. The body is only read here: it is never stored or logged.
+ */
+export function classifyHttpFailure(status: number, body: string): ProviderErrorKind {
+  if (status === 402) return "exhausted";
+  if (status === 429) return HARD_LIMIT.test(body) || (SOFT_LIMIT.test(body) && !SHORT_WINDOW.test(body)) ? "exhausted" : "http_429";
+  return status >= 500 ? "http_5xx" : "http_4xx";
+}
+
+/** The start of an error body: enough to classify, and a bound on what a hostile server can make us read. */
+async function errorBody(res: Response): Promise<string> {
+  try {
+    return (await res.text()).slice(0, 2000);
+  } catch {
+    // An unreadable body only loses the quota check; the status alone still classifies the failure.
+    return "";
+  }
+}
+
 function userContent(req: ProviderRequest): string | Record<string, unknown>[] {
   if (!req.attachments || req.attachments.length === 0) return req.user;
   return [
@@ -120,8 +148,9 @@ ${JSON.stringify(req.jsonSchema)}` : req.system },
       ...(streaming && { stream: true, stream_options: { include_usage: true } }),
       ...opts.extraBody,
     });
-  const httpError = (res: Response): { kind: ProviderErrorKind; status: number; retryAfterMs?: number } => {
-    const kind: ProviderErrorKind = res.status === 429 ? "http_429" : res.status >= 500 ? "http_5xx" : "http_4xx";
+  const httpError = async (res: Response): Promise<{ kind: ProviderErrorKind; status: number; retryAfterMs?: number }> => {
+    // 4xx bodies only: a 5xx is transient whatever it says.
+    const kind = classifyHttpFailure(res.status, res.status >= 500 ? "" : await errorBody(res));
     const wait = retryAfterMs(res.headers);
     return { kind, status: res.status, ...(wait === undefined ? {} : { retryAfterMs: wait }) };
   };
@@ -141,7 +170,7 @@ ${JSON.stringify(req.jsonSchema)}` : req.system },
           headers: headers(),
           body: body(req, false),
         });
-        if (!res.ok) return { ok: false, ...httpError(res) };
+        if (!res.ok) return { ok: false, ...(await httpError(res)) };
         const data: unknown = await res.json();
         const d = data as {
           choices?: { message?: { content?: unknown } }[];
@@ -181,7 +210,7 @@ ${JSON.stringify(req.jsonSchema)}` : req.system },
           body: body(req, true),
         });
         if (!res.ok) {
-          yield { type: "error", ...httpError(res) };
+          yield { type: "error", ...(await httpError(res)) };
           return;
         }
         if (!res.body) {
