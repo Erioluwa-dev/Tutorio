@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test";
 import type { CallInput, CallResult, RunRecord, Tier } from "@tutorio/ai";
 import { creditsFor } from "@tutorio/ai";
 import { CREDIT_WINDOWS, nextAvailableAt } from "@tutorio/core";
-import { cancelJob, creditEvent, enqueueJob, getUserJob, job, listCreditEvents, recordCreditEvent, user, type Db } from "@tutorio/db";
+import { cancelJob, creditEvent, enqueueJob, getUserJob, job, listCreditEvents, listJobEvents, recordCreditEvent, user, type Db } from "@tutorio/db";
 import { createTestDb } from "@tutorio/db/testing";
 import { eq } from "drizzle-orm";
 import { z } from "zod";
@@ -79,6 +79,62 @@ describe("starting a job", () => {
     // The 5h window frees up in an hour, but the 7d window stays short for a day: the answer is the later time.
     expect(limited.nextAvailableAt?.getTime()).toBe(t.getTime() + 24 * HOUR);
     expect(limited.shortfall).toBe(estimate); // the 7d window has nothing left at all
+  });
+
+  test("a refused job writes one credits event with the shortfall as counts only, and stays failed", async () => {
+    const { db, now } = await setup();
+    const t = now();
+    await recordCreditEvent(db, "alice", { kind: "hold", credits: 600 }, new Date(t.getTime() - HOUR));
+    const runner = createJobRunner({ db, now, handlers: { [KIND]: () => Promise.resolve({ ok: true }) } });
+    const { id } = await enqueueJob(db, { kind: KIND, userId: "alice" }, t);
+    await runner.tick({ limit: 5, budgetMs: 1_000 });
+    expect(await getUserJob(db, "alice", id)).toMatchObject({ status: "failed", lastError: "credits_limited" });
+    const events = await listJobEvents(db, "alice", id);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({ stage: "credits", state: "failed", kind: "stage", counts: { done: 0, total: estimate } });
+  });
+
+  test("a database error while taking the hold fails that job with a retryable code and the batch carries on", async () => {
+    const { db, now } = await setup();
+    // The claim is the first transaction; the first credit check is the second, and it fails once.
+    let transactions = 0;
+    const flaky: Db = new Proxy(db, {
+      get(target, prop, receiver) {
+        if (prop === "transaction" && ++transactions === 2) {
+          return () => Promise.reject(new Error("connection lost"));
+        }
+        return Reflect.get(target, prop, receiver);
+      },
+    });
+    const ran: string[] = [];
+    const handler: JobHandler = (row) => {
+      ran.push(row.id);
+      return Promise.resolve({ ok: true });
+    };
+    const runner = createJobRunner({ db: flaky, now, handlers: { [KIND]: handler } });
+    const first = await enqueueJob(db, { kind: KIND, userId: "alice", dedupeKey: "a" }, now());
+    const second = await enqueueJob(db, { kind: KIND, userId: "alice", dedupeKey: "b" }, now());
+    const out = await runner.tick({ limit: 5, budgetMs: 1_000 });
+    expect(out.ran).toBe(2);
+    expect(ran).toHaveLength(1);
+    const rows = [await getUserJob(db, "alice", first.id), await getUserJob(db, "alice", second.id)];
+    const hit = rows.find((r) => r?.lastError === "credits_unavailable");
+    expect(hit).toMatchObject({ status: "queued" });
+    expect(rows.filter((r) => r?.status === "succeeded")).toHaveLength(1);
+  });
+
+  test("two starts for one student that fit only once: one hold, one refusal", async () => {
+    const { db, now } = await setup();
+    // Leave room for exactly one hold in the 5-hour window (600).
+    await recordCreditEvent(db, "alice", { kind: "hold", credits: 600 - estimate - 10 }, new Date(now().getTime() - HOUR));
+    const a = await enqueueJob(db, { kind: KIND, userId: "alice", dedupeKey: "a" }, now());
+    const b = await enqueueJob(db, { kind: KIND, userId: "alice", dedupeKey: "b" }, now());
+    const rows = [await getUserJob(db, "alice", a.id), await getUserJob(db, "alice", b.id)];
+    if (rows[0] === null || rows[1] === null || rows[0] === undefined || rows[1] === undefined) throw new Error("no job");
+    const [x, y] = await Promise.all([startJobCredits(db, rows[0], now()), startJobCredits(db, rows[1], now())]);
+    expect([x.ok, y.ok].sort()).toEqual([false, true]);
+    const holds = (await listCreditEvents(db, "alice", now())).filter((e) => e.kind === "hold" && e.jobId !== null);
+    expect(holds).toHaveLength(1);
   });
 
   test("a job that fits holds its estimate against the job id", async () => {

@@ -1,5 +1,5 @@
 import { creditWindows, nextAvailableAt, type CreditEvent } from "@tutorio/core";
-import { getJobHold, listCreditEvents, listUnreleasedEndedHolds, recordCreditEvent, type Db, type JobRow } from "@tutorio/db";
+import { getJobHold, listCreditEvents, listUnreleasedEndedHolds, recordCreditEvent, withUserCreditLock, type Db, type JobRow } from "@tutorio/db";
 import type { JobCreditStart } from "./credit-meter";
 
 /**
@@ -53,14 +53,18 @@ export async function startJobCredits(
 ): Promise<{ ok: true; start: JobCreditStart | null } | Limited> {
   const estimate = creditEstimateFor(row.kind);
   if (row.userId === null || estimate === null) return { ok: true, start: null };
-  const existing = await getJobHold(db, row.userId, row.id);
-  // A released hold means the job already ended; whatever still runs under it is not metered.
-  if (existing !== null) return { ok: true, start: existing.released ? null : { db, userId: row.userId, holdId: existing.holdId, hold: existing.credits, charged: existing.charged } };
-  const limited = limitedBy(await listCreditEvents(db, row.userId, now), now, estimate);
-  if (limited !== null) return limited;
-  const holdId = await recordCreditEvent(db, row.userId, { kind: "hold", credits: estimate, jobId: row.id }, now);
-  if (holdId === null) throw new Error("startJobCredits: the hold was refused for a job this user owns");
-  return { ok: true, start: { db, userId: row.userId, holdId, hold: estimate, charged: 0 } };
+  const userId = row.userId;
+  // One transaction under the user's credit lock: a second job of this user waits here, then sees the first one's hold.
+  return withUserCreditLock(db, userId, async (tx): Promise<{ ok: true; start: JobCreditStart | null } | Limited> => {
+    const existing = await getJobHold(tx, userId, row.id);
+    // A released hold means the job already ended; whatever still runs under it is not metered.
+    if (existing !== null) return { ok: true, start: existing.released ? null : { db, userId, holdId: existing.holdId, hold: existing.credits, charged: existing.charged } };
+    const limited = limitedBy(await listCreditEvents(tx, userId, now), now, estimate);
+    if (limited !== null) return limited;
+    const holdId = await recordCreditEvent(tx, userId, { kind: "hold", credits: estimate, jobId: row.id }, now);
+    if (holdId === null) throw new Error("startJobCredits: the hold was refused for a job this user owns");
+    return { ok: true, start: { db, userId, holdId, hold: estimate, charged: 0 } };
+  });
 }
 
 /** Releases what the job did not use. Safe to call twice: a released hold is left alone. */
