@@ -217,7 +217,8 @@ describe("nextAvailableAt", () => {
     // 1500 spent 6 to 20 hours ago: 5h is empty, 24h is full until the 20h-old entry leaves 4h from now.
     const events = [ev("charge", 750, 6 * HOUR), ev("charge", 750, 20 * HOUR)];
     expect(nextAvailableAt(events, NOW, 1)).toEqual(new Date(NOW.getTime() + 4 * HOUR));
-    expect(nextAvailableAt(events, NOW, 600)).toEqual(new Date(NOW.getTime() + 18 * HOUR));
+    expect(nextAvailableAt(events, NOW, 600)).toEqual(new Date(NOW.getTime() + 4 * HOUR));
+    expect(nextAvailableAt([ev("charge", 1_000, 6 * HOUR), ev("charge", 500, 20 * HOUR)], NOW, 600)).toEqual(new Date(NOW.getTime() + 18 * HOUR));
   });
 
   test("the 5h and 24h windows free up but the 7d window is still full", () => {
