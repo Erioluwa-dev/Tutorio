@@ -31,6 +31,7 @@ import {
   reserveCourseGeneration,
   createCurriculumIfAbsent,
   findCurriculumSlugByAlias,
+  getThinkingLevel,
   isUsableTemplateStatus,
   upsertTemplate,
 } from "@tutorio/db";
@@ -186,7 +187,7 @@ async function buildCourse(env: Env, userId: string, request: TopicRequest, limi
   }
 
   const spend = { tokens: 0, calls: 0, maxTokens: limits.budget.maxTokensPerCourse, maxCalls: limits.budget.maxCallsPerCourse };
-  const scope: Scope = { userId, sessionId: null, budgetExceeded: false, spend };
+  const scope: Scope = { userId, sessionId: null, budgetExceeded: false, spend, thinkingLevel: await getThinkingLevel(env.db, userId) };
   const planned = await runAgent(env, scope, {
     tier: "reasoning",
     role: ROLES.planner,

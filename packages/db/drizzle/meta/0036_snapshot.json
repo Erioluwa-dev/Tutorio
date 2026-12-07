@@ -1,6 +1,6 @@
 {
   "id": "182cf785-e4c4-4f54-9047-6605d0ad0818",
-  "prevId": "fa815f44-de19-4f66-a91d-9471084cb30b",
+  "prevId": "39abe6da-7fd5-4f1d-9095-40ce9064cb15",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -4273,6 +4273,13 @@
           "notNull": true,
           "default": "'{}'::jsonb"
         },
+        "thinking_level": {
+          "name": "thinking_level",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'auto'"
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -4300,7 +4307,12 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
-      "checkConstraints": {},
+      "checkConstraints": {
+        "user_profile_thinking_level_ck": {
+          "name": "user_profile_thinking_level_ck",
+          "value": "\"user_profile\".\"thinking_level\" in ('low', 'auto', 'high')"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.verification": {

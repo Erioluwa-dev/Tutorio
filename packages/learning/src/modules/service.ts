@@ -11,6 +11,7 @@ import {
   listModuleLanguages,
   setModuleLanguageChoice,
   getModuleCurriculum,
+  getThinkingLevel,
   isEnrolledInModule,
   listModuleConcepts,
   oldestCourseGenerationSince,
@@ -176,7 +177,7 @@ export function createModuleService(opts: ModuleServiceOptions): ModuleService {
         oldest === null ? undefined : { resetsAt: new Date(oldest.getTime() + DAY_MS).toISOString() },
       );
     }
-    const queued = await opts.jobs.enqueue({ kind: JOB_BUILD_MAP, dedupeKey: moduleId, payload: { moduleId }, userId, maxAttempts: 1 });
+    const queued = await opts.jobs.enqueue({ kind: JOB_BUILD_MAP, dedupeKey: moduleId, payload: { moduleId, thinkingLevel: await getThinkingLevel(db, userId) }, userId, maxAttempts: 1 });
     return ok({ jobId: queued.id });
   }
 
@@ -206,7 +207,7 @@ export function createModuleService(opts: ModuleServiceOptions): ModuleService {
       if (live !== null) return ok({ preparingJobId: live.id });
       // Failed (and due for another try) or left "generating" by a run that died: start again from pending.
       if (status !== "pending") await finishConceptGeneration(db, target, "pending", now());
-      const queued = await opts.jobs.enqueue({ kind: JOB_GENERATE_CONCEPT, dedupeKey: target, payload: { moduleId, conceptId: target }, userId, maxAttempts: 1 });
+      const queued = await opts.jobs.enqueue({ kind: JOB_GENERATE_CONCEPT, dedupeKey: target, payload: { moduleId, conceptId: target, thinkingLevel: await getThinkingLevel(db, userId) }, userId, maxAttempts: 1 });
       return ok({ preparingJobId: queued.id });
     }
 

@@ -1398,7 +1398,7 @@
       "owner": "builder",
       "phase": 8,
       "depends_on": [],
-      "status": "todo",
+      "status": "done",
       "title": "Thinking level (Low, Auto, High) with verifier exempt"
     },
     {

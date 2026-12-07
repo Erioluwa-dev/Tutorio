@@ -1,4 +1,4 @@
-import { GatewayStreamError, type CallResult, type RunRecord } from "@tutorio/ai";
+import { GatewayStreamError, type CallResult, type RunRecord, type ThinkingLevel } from "@tutorio/ai";
 import type { Curriculum, MathChecker } from "@tutorio/core";
 import { countSessionAgentCalls, loadCurriculum, type Db } from "@tutorio/db";
 import type { z } from "zod";
@@ -70,6 +70,8 @@ export interface Scope {
   budgetExceeded: boolean;
   /** Token and call limits for one piece of work (a generated course); runAgent stops calling models once spent. */
   spend?: Spend;
+  /** The student's thinking level (A-004), read from the database by the caller, never from a request. Absent means Auto. */
+  thinkingLevel?: ThinkingLevel;
   /** Where this work reports its stages (D-39); absent for work nobody follows live. */
   trace?: RunTrace;
 }
@@ -181,6 +183,7 @@ const gatewayInput = <S extends z.ZodType<{ confidence: number }>>(call: AgentCa
   user: call.user,
   schema: call.schema,
   traceId,
+  ...(scope.thinkingLevel !== undefined && { thinkingLevel: scope.thinkingLevel }),
   ...(scope.spend !== undefined && { budgetTokens: Math.max(0, scope.spend.maxTokens - scope.spend.tokens) }),
   ...(call.avoid !== undefined && call.avoid.length > 0 && { avoid: call.avoid }),
 });

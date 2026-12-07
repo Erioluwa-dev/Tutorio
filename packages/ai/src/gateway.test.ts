@@ -49,8 +49,8 @@ const cfg = (over: Partial<GatewayConfig> = {}, strategy?: "rotate"): GatewayCon
     fast: {
       ...(strategy ? { strategy } : {}),
       targets: [
-        { provider: "openrouter", model: "m-or", timeoutMs: 20, maxOutputTokens: 1000, inputCostPerMTok: 1, outputCostPerMTok: 2 },
-        { provider: "gemini", model: "m-gem", timeoutMs: 20, maxOutputTokens: 1000 },
+        { provider: "openrouter", family: "openrouter", model: "m-or", timeoutMs: 20, maxOutputTokens: 1000, inputCostPerMTok: 1, outputCostPerMTok: 2 },
+        { provider: "gemini", family: "gemini", model: "m-gem", timeoutMs: 20, maxOutputTokens: 1000 },
       ],
     },
     standard: { targets: [] },
@@ -157,7 +157,7 @@ describe("gateway", () => {
       ...base,
       tiers: {
         ...base.tiers,
-        fast: { targets: [{ provider: "gemini", model: "g-a", timeoutMs: 20, maxOutputTokens: 1000 }, { provider: "gemini", model: "g-b", timeoutMs: 20, maxOutputTokens: 1000 }] },
+        fast: { targets: [{ provider: "gemini", family: "gemini", model: "g-a", timeoutMs: 20, maxOutputTokens: 1000 }, { provider: "gemini", family: "gemini", model: "g-b", timeoutMs: 20, maxOutputTokens: 1000 }] },
       },
     };
     const { gw, calls } = setup({ [GEMINI_URL]: GOOD }, two);
@@ -295,8 +295,8 @@ const capCfg = (orCaps?: object, gemCaps?: object): GatewayConfig => {
       ...base.tiers,
       fast: {
         targets: [
-          { provider: "openrouter", model: "m-or", timeoutMs: 50, maxOutputTokens: 1000, ...(orCaps && { capabilities: orCaps }) },
-          { provider: "gemini", model: "m-gem", timeoutMs: 50, maxOutputTokens: 1000, ...(gemCaps && { capabilities: gemCaps }) },
+          { provider: "openrouter", family: "openrouter", model: "m-or", timeoutMs: 50, maxOutputTokens: 1000, ...(orCaps && { capabilities: orCaps }) },
+          { provider: "gemini", family: "gemini", model: "m-gem", timeoutMs: 50, maxOutputTokens: 1000, ...(gemCaps && { capabilities: gemCaps }) },
         ],
       },
     },
@@ -511,7 +511,7 @@ describe("hard per-reply caps (A-006)", () => {
     ...cfg(),
     tiers: {
       ...cfg().tiers,
-      fast: { targets: [{ provider: "openrouter", model: "m-or", timeoutMs: 50, maxOutputTokens }] },
+      fast: { targets: [{ provider: "openrouter", family: "openrouter", model: "m-or", timeoutMs: 50, maxOutputTokens }] },
     },
   });
   const known = "tutor.socratic";
@@ -612,8 +612,8 @@ describe("hard per-reply caps (A-006)", () => {
         ...cfg().tiers,
         fast: {
           targets: [
-            { provider: "openrouter", model: "m-or", timeoutMs: 50, maxOutputTokens: 1000 },
-            { provider: "gemini", model: "m-gem", timeoutMs: 50, maxOutputTokens: 1000 },
+            { provider: "openrouter", family: "openrouter", model: "m-or", timeoutMs: 50, maxOutputTokens: 1000 },
+            { provider: "gemini", family: "gemini", model: "m-gem", timeoutMs: 50, maxOutputTokens: 1000 },
           ],
         },
       },
@@ -631,7 +631,7 @@ describe("hard per-reply caps (A-006)", () => {
     const limit = roleLimits(known).maxInputTokens;
     const { f, calls } = fakeFetch({ [OPENROUTER_URL]: () => new Response("data: [DONE]\n\n") });
     const gw = createGateway({
-      config: { ...withTarget(100_000), tiers: { ...withTarget(100_000).tiers, fast: { targets: [{ provider: "openrouter", model: "m-or", timeoutMs: 50, maxOutputTokens: 100_000, capabilities: { streaming: true } }] } } },
+      config: { ...withTarget(100_000), tiers: { ...withTarget(100_000).tiers, fast: { targets: [{ provider: "openrouter", family: "openrouter", model: "m-or", timeoutMs: 50, maxOutputTokens: 100_000, capabilities: { streaming: true } }] } } },
       providers: createDefaultProviders(env),
       fetch: f,
     });
