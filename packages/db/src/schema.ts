@@ -98,11 +98,17 @@ export const verification = pgTable("verification", {
 });
 
 // Our own profile data lives apart from `user` so Better Auth owns that table's shape.
-export const userProfile = pgTable("user_profile", {
-  userId: text("user_id").primaryKey().references(() => user.id, { onDelete: "cascade" }),
-  preferences: jsonb("preferences").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
-  createdAt: createdAt(),
-});
+export const userProfile = pgTable(
+  "user_profile",
+  {
+    userId: text("user_id").primaryKey().references(() => user.id, { onDelete: "cascade" }),
+    preferences: jsonb("preferences").$type<Record<string, unknown>>().notNull().default(sql`'{}'::jsonb`),
+    /** How hard the agents think (A-004, D-39); values mirror `THINKING_LEVELS` in @tutorio/ai. Read only on the server. */
+    thinkingLevel: text("thinking_level").notNull().default("auto"),
+    createdAt: createdAt(),
+  },
+  (t) => [check("user_profile_thinking_level_ck", sql`${t.thinkingLevel} in ('low', 'auto', 'high')`)],
+);
 
 // ---------- curriculum (shared, seeded) ----------
 export const curriculum = pgTable(

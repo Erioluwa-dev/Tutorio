@@ -1,3 +1,4 @@
+import { parseThinkingLevel } from "@tutorio/ai";
 import {
   assembleCurriculum,
   isFactual,
@@ -107,6 +108,7 @@ export function createModuleJobHandlers(opts: ModuleServiceOptions & { materials
       userId,
       sessionId: null,
       budgetExceeded: false,
+      thinkingLevel: parseThinkingLevel(job.payload["thinkingLevel"]),
       spend: { tokens: 0, calls: 0, maxTokens: PLANNER_BUDGET.maxTokens, maxCalls: PLANNER_BUDGET.maxCalls },
     };
     let plan: ModulePlan = { ok: false, code: "too_few_concepts" };
@@ -174,6 +176,7 @@ export function createModuleJobHandlers(opts: ModuleServiceOptions & { materials
       userId,
       sessionId: null,
       budgetExceeded: false,
+      thinkingLevel: parseThinkingLevel(job.payload["thinkingLevel"]),
       spend: { tokens: 0, calls: 0, maxTokens: CONCEPT_BUDGET.maxTokens, maxCalls: CONCEPT_BUDGET.maxCalls },
       // Counts only, written for the job's owner so the page can show each step (A-001).
       trace: {

@@ -152,6 +152,18 @@ export async function failJob(db: Db, id: string, code: string, now: Date, retry
     .where(runningAttempt(id, attempt));
 }
 
+/**
+ * Puts a running job back in the queue for `delayMs` without spending an attempt (A-009: the providers are out of quota
+ * or money, which is not the job's fault). Like a continuation it raises `maxAttempts` by one instead of lowering
+ * `attempts`, so a stale worker's attempt number can never match a later claim. `code` is a code, never content.
+ */
+export async function pauseJob(db: Db, id: string, code: string, now: Date, delayMs: number, attempt?: number): Promise<void> {
+  await db
+    .update(job)
+    .set({ status: "queued", lastError: code, lockedUntil: null, runAfter: new Date(now.getTime() + delayMs), maxAttempts: sql`${job.maxAttempts} + 1`, updatedAt: now })
+    .where(runningAttempt(id, attempt));
+}
+
 /** Cancels a job that has not finished. */
 export async function cancelJob(db: Db, id: string, now: Date): Promise<void> {
   await db

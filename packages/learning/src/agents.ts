@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { TeacherVisualSchema } from "@tutorio/core";
+import { ComplexitySchema } from "./complexity";
 
 /** Every agent returns the 03 contract; student-facing text lives inside `result`. */
 function contract<R extends z.ZodType>(result: R) {
@@ -84,6 +85,8 @@ export const PlannerSchema = contract(
         description: z.string(),
         prerequisite_keys: z.array(z.string()),
         difficulty: z.number().int(),
+        /** light, normal or hard; anything else reads as normal. Code maps it to a tier (`tierForComplexity`). */
+        complexity: ComplexitySchema,
         misconceptions: z.array(z.object({ key: z.string(), description: z.string() })),
       }),
     ),
@@ -191,6 +194,37 @@ export const NotesSchema = contract(
   }),
 );
 export type NotesOutput = z.infer<typeof NotesSchema>;
+
+/** Most section writers one note uses (A-010). The outline may not ask for more, so a plan never outgrows the writers. */
+export const MAX_NOTE_WRITERS = 3;
+
+/**
+ * The note planner's outline (A-010): what each section covers and the terms and notation every writer must keep to.
+ * Flat, like the other schemas: empty arrays mean "none".
+ */
+export const NotesOutlineSchema = contract(
+  z.object({
+    sections: z.array(
+      z.object({
+        heading: z.string().min(1),
+        /** The one idea this section explains, so two writers never cover the same ground. */
+        covers: z.string().min(1),
+        terms: z.array(z.string()),
+        notation: z.array(z.string()),
+      }),
+    ).min(1).max(MAX_NOTE_WRITERS),
+  }),
+);
+export type NotesOutline = z.infer<typeof NotesOutlineSchema>["result"];
+
+/** One section writer's draft: prose and key ideas for its slice. The editor turns the drafts into the note. */
+export const NoteSectionSchema = contract(
+  z.object({
+    explanation: z.string().min(1),
+    key_ideas: z.array(z.string()),
+  }),
+);
+export type NoteSection = z.infer<typeof NoteSectionSchema>["result"];
 
 export const ROLES = {
   teach: "teacher.explain",

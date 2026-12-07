@@ -16,6 +16,7 @@ import {
   isEnrolledInModule,
   listModuleConcepts,
   listUserAttempts,
+  setThinkingLevel,
   materialUpload,
   module,
   moduleEnrolment,
@@ -140,6 +141,7 @@ async function fixture() {
   return {
     db,
     env,
+    gateway,
     service,
     now,
     advance: (milliseconds: number) => {
@@ -173,6 +175,24 @@ describe("mock exams", () => {
     expect(attempts).toHaveLength(1);
     expect(attempts[0]?.mode).toBe("mock");
     expect((await service.results("mock-user", started.mockId)).ok).toBe(true);
+  });
+
+  test("exam marking by the model carries the student's thinking level", async () => {
+    const { db, service, gateway } = await fixture();
+    expect(await setThinkingLevel(db, "mock-user", "high")).toBe(true);
+    const started = await startMock(service);
+    const saved = await service.saveAnswer("mock-user", started.mockId, 1, "my own words");
+    expect(saved.ok).toBe(true);
+    // Make every item free text with a rubric, so the first answered item goes to the Evaluator.
+    await db.update(question).set({
+      answerType: "free_text",
+      rubric: { profile: "explain_concept", must_include: [{ id: "c1", description: "says it" }], common_mistakes: [], no_credit: [], partial_min: 1 },
+    }).where(eq(question.curriculumId, CURRICULUM.id));
+    gateway.script("evaluator", "fail", "fail");
+    expect((await service.submit("mock-user", started.mockId)).ok).toBe(true);
+    const calls = gateway.callsFor("evaluator");
+    expect(calls.length).toBeGreaterThan(0);
+    expect(calls.map((c) => c.thinkingLevel)).toEqual(calls.map(() => "high"));
   });
 
   test("a deadline rejects a late answer and the sweep submits saved responses", async () => {

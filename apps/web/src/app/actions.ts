@@ -23,6 +23,7 @@ import {
   type SessionStep,
 } from "@/lib/learning-actions";
 import { enrolAllCompulsoryFlow, enrolFlow, unenrolFlow } from "@/lib/semester-actions";
+import { setThinkingLevelFlow } from "@/lib/thinking-level-actions";
 import { getAuth, getDb, getLearning } from "@/lib/server";
 
 async function authed<T>(run: (userId: string) => Promise<Outcome<T>>): Promise<Outcome<T>> {
@@ -166,3 +167,9 @@ export async function enrolAllCompulsoryAction(): Promise<FormState> {
   return toState(outcome);
 }
 
+
+/** The thinking-level setting (A-004). The Me screen that calls it comes with A-011. */
+export async function setThinkingLevelAction(_prev: FormState, form: FormData): Promise<FormState> {
+  const outcome = await authed((userId) => setThinkingLevelFlow(getDb(), userId, formToObject(form)));
+  return toState(outcome);
+}

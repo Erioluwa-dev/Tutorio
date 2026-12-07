@@ -1398,7 +1398,7 @@
       "owner": "builder",
       "phase": 8,
       "depends_on": [],
-      "status": "todo",
+      "status": "done",
       "title": "Thinking level (Low, Auto, High) with verifier exempt"
     },
     {
@@ -1408,7 +1408,7 @@
       "depends_on": [
         "A-004"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Complexity routing from planner labels to tiers"
     },
     {
@@ -1424,7 +1424,7 @@
       "owner": "builder",
       "phase": 8,
       "depends_on": [],
-      "status": "todo",
+      "status": "done",
       "title": "Credit ledger with rolling 5-hour, 24-hour and 7-day windows"
     },
     {
@@ -1435,7 +1435,7 @@
         "A-006",
         "A-007"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Credit hold, charge and release per job"
     },
     {
@@ -1445,7 +1445,7 @@
       "depends_on": [
         "A-001"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Pause jobs when providers run out"
     },
     {
@@ -1457,7 +1457,7 @@
         "A-005",
         "A-008"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Notes sub-agents: planner, parallel writers, editor"
     },
     {

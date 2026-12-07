@@ -19,6 +19,7 @@ import {
   getMasteryRecord,
   getMock,
   getMockAttempt,
+  getThinkingLevel,
   getPracticeItem,
   isEnrolledInModule,
   listExams,
@@ -159,6 +160,7 @@ export function createMockService(options: PastPaperOptions): MockService {
     }
 
     const retiredIds = new Set(await listRetiredQuestionIds(db));
+    const thinkingLevel = await getThinkingLevel(db, userId);
     for (const saved of snapshot.items) {
       const response = saved.response;
       if (response === null || response.trim() === "") continue;
@@ -184,6 +186,7 @@ export function createMockService(options: PastPaperOptions): MockService {
             userId,
             sessionId: null,
             budgetExceeded: false,
+            thinkingLevel,
             spend: { tokens: 0, calls: 0, ...MARK_BUDGET },
           }, question, response, "exam", { recordOutput: false });
           outcome = marked.outcome;

@@ -20,15 +20,14 @@ import {
   upsertStudyNote,
   type StudyNoteRow,
 } from "@tutorio/db";
-import { NotesSchema } from "../agents";
-import { runAgent, type Env, type Scope } from "../env";
+import type { Env, Scope } from "../env";
 import { masteryMap, seenQuestions } from "../progress";
 import { notesBundle } from "./bundle";
 import { applyNoteCitations, stripNoteMarkers } from "./citations";
 import { conceptGrounding, liveCitations, type Grounding } from "./grounding";
 import { leakTargets, scrubNote } from "./leak";
-import { groundedNotesPrompt } from "./prompts";
-import { NOTES_ROLE, reserveNotesCall } from "./quota";
+import { writeNote } from "./pipeline";
+import { reserveNotesCall } from "./quota";
 import { traceVisual } from "./trace";
 import { workedExample } from "./worked-example";
 
@@ -216,13 +215,7 @@ export async function buildNote(
     if (!saved.content.fallback && saved.buildOrder <= buildOrder) return { ok: false, code: "generation_failed" };
     return completed(saved);
   };
-  const out = await runAgent({ ...env, newId: () => traceId }, scope, {
-    tier: "standard",
-    role: NOTES_ROLE,
-    ...groundedNotesPrompt(bundle, grounding.hits),
-    schema: NotesSchema,
-    inputReference: `concept:${concept.id}`,
-  });
+  const out = await writeNote(env, scope, bundle, grounding.hits, traceId);
   if (out === null) {
     return saveFallback();
   }
