@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::attachments::{self, ResolvedImage};
+use crate::run_events::{self, SessionObserver};
 
 pub const AGENTS: [(&str, &str); 6] = [
     ("claude", "Claude Code"),
@@ -299,6 +300,15 @@ async fn run_claude(
     {
         arguments.drain(idx..=(idx + 1).min(arguments.len() - 1));
     }
+    // Stream-json instead of one final object, so tool calls reach the Dev Mode trace as they happen.
+    if let Some(index) = arguments.iter().position(|argument| argument == "--output-format") {
+        if let Some(format) = arguments.get_mut(index + 1) {
+            *format = "stream-json".into();
+        }
+        arguments.push("--verbose".into());
+    }
+    let session = run_events::current();
+    let events_file = directory.path().join("tutorio-run-events.jsonl");
     let mut extra_env: Vec<(&str, std::ffi::OsString)> = Vec::new();
     if authoring || staged.is_some() {
         let current = std::env::current_exe().map_err(io_err)?;
@@ -317,6 +327,12 @@ async fn run_claude(
             mcp_args.push(receipts_str.clone());
             mcp_env.insert("TUTORIO_AUTHORING_RECEIPTS".into(), json!(receipts_str));
             extra_env.push(("TUTORIO_AUTHORING_RECEIPTS", receipts.as_os_str().to_owned()));
+            if let Some(scope) = &session {
+                // The authoring server reports each tools/call here; the desktop follows the file.
+                std::fs::File::create(&events_file).map_err(io_err)?;
+                mcp_env.insert("TUTORIO_RUN_EVENTS".into(), json!(events_file.to_string_lossy()));
+                mcp_env.insert("TUTORIO_RUN_PARENT".into(), json!(scope.parent));
+            }
             if let Some((_, _, manifest)) = &staged {
                 let manifest_str = manifest.to_string_lossy().into_owned();
                 mcp_args.push(manifest_str.clone());
@@ -348,6 +364,9 @@ async fn run_claude(
         "Bash,Read,Write,Edit,MultiEdit,Glob,Grep,WebFetch,WebSearch,Task,Agent".into(),
     ]);
 
+    let mut observer = session.as_ref().map(|scope| {
+        SessionObserver::new(scope, &scope.parent, (authoring).then(|| events_file.clone()))
+    });
     let raw = spawn_and_collect(
         executable,
         &arguments,
@@ -356,10 +375,11 @@ async fn run_claude(
         &extra_env,
         authoring,
         "Claude Code",
+        observer.as_mut(),
     )
     .await?;
 
-    let reply = claude::parse_solver_output(&raw)
+    let reply = claude::parse_solver_output(run_events::claude_result_line(&raw).unwrap_or(&raw))
         .map_err(|_| "Claude Code did not return a usable answer.".to_owned())?;
     let artifacts = if authoring {
         crate::authoring::receipts(&receipts)?
@@ -724,6 +744,7 @@ async fn spawn_and_collect(
     extra_env: &[(&str, std::ffi::OsString)],
     authoring: bool,
     display_name: &str,
+    mut observer: Option<&mut SessionObserver>,
 ) -> Result<String, String> {
     let mut command = tokio::process::Command::new(executable);
     command
@@ -796,15 +817,34 @@ async fn spawn_and_collect(
             drop(input);
         }
         let mut raw = Vec::new();
-        stream.take(max_bytes + 1).read_to_end(&mut raw).await?;
+        let mut limited = stream.take(max_bytes + 1);
+        let mut chunk = [0u8; 8192];
+        loop {
+            let read = limited.read(&mut chunk).await?;
+            if read == 0 {
+                break;
+            }
+            raw.extend_from_slice(&chunk[..read]);
+            if let Some(watcher) = observer.as_deref_mut() {
+                watcher.feed(&chunk[..read]);
+            }
+            if raw.len() as u64 > max_bytes {
+                break;
+            }
+        }
         if raw.len() as u64 > max_bytes {
             return Err(std::io::Error::other("response too long"));
         }
         Ok::<_, std::io::Error>((child.wait().await?, raw))
     })
-    .await
-    .map_err(|_| format!("{display_name} did not answer before the time limit."))?
-    .map_err(|_| format!("{display_name} could not complete the request."))?;
+    .await;
+    // Close calls the session left open, whether it ended, failed or timed out.
+    if let Some(watcher) = observer {
+        watcher.finish();
+    }
+    let result = result
+        .map_err(|_| format!("{display_name} did not answer before the time limit."))?
+        .map_err(|_| format!("{display_name} could not complete the request."))?;
 
     if !result.0.success() {
         return Err(format!(
