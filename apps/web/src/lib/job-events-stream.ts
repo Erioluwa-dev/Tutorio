@@ -3,12 +3,17 @@ import type { SessionLike } from "./learning-actions";
 
 const SSE = { "content-type": "text/event-stream; charset=utf-8", "cache-control": "no-store, no-transform", "x-content-type-options": "nosniff" };
 
+/** The error code of a job the runner refused for lack of credits (A-008). */
+const CREDITS_LIMITED = "credits_limited";
+
 /** Job states after which no new events can arrive. */
 const TERMINAL = new Set(["succeeded", "failed", "cancelled"]);
 
 export interface JobEventsDeps {
   getSession: () => Promise<SessionLike | null>;
-  getOwner: (jobId: string) => Promise<{ userId: string | null; status: string } | null>;
+  getOwner: (jobId: string) => Promise<{ userId: string | null; status: string; lastError?: string | null } | null>;
+  /** For a job refused for credits: how short the owner is and when enough free up; null when it would fit now. */
+  limited: (userId: string, jobId: string) => Promise<{ shortfall: number; nextAvailableAt: string | null } | null>;
   list: (userId: string, jobId: string, afterSeq: number) => Promise<StoredJobEvent[]>;
   sleep: (ms: number) => Promise<void>;
   /** Milliseconds since the stream began; injected so tests control time. */
@@ -71,7 +76,9 @@ export async function jobEventsFlow(deps: JobEventsDeps, jobId: string, lastEven
           }
           const terminal = now === null || TERMINAL.has(now.status);
           if (terminal && rows.length === 0) {
-            send(frame("end", { status: now?.status ?? "gone" }));
+            // A job refused for credits says why: the shortfall and when it frees up, worked out now for its owner.
+            const limited = now?.lastError === CREDITS_LIMITED ? await deps.limited(userId, jobId) : null;
+            send(frame("end", { status: now?.status ?? "gone", ...(limited === null ? {} : { limited }) }));
             break;
           }
           // A finished job may hold more rows than one read returns: read again at once, no waiting.

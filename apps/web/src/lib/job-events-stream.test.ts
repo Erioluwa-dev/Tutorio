@@ -19,18 +19,24 @@ interface Fake {
   deps: JobEventsDeps;
   listed: { userId: string; afterSeq: number }[];
   sleeps: number[];
+  limitedFor: string[];
 }
 
 /** `script` is what the job looks like at each poll: its status and the rows it then holds. */
-function fake(opts: { session?: string | null; owner?: string | null; exists?: boolean; script: { status: string; rows: StoredJobEvent[] }[]; maxMs?: number }): Fake {
+function fake(opts: { session?: string | null; owner?: string | null; exists?: boolean; script: { status: string; rows: StoredJobEvent[]; lastError?: string }[]; maxMs?: number; limited?: { shortfall: number; nextAvailableAt: string | null } | null }): Fake {
   const listed: Fake["listed"] = [];
   const sleeps: number[] = [];
+  const limitedFor: string[] = [];
   let poll = 0;
   let now = 0;
   const step = () => opts.script[Math.min(poll, opts.script.length - 1)] ?? { status: "succeeded", rows: [] };
   const deps: JobEventsDeps = {
     getSession: () => Promise.resolve(opts.session === null ? null : { user: { id: opts.session ?? "alice" } }),
-    getOwner: () => Promise.resolve(opts.exists === false ? null : { userId: opts.owner === undefined ? "alice" : opts.owner, status: step().status }),
+    getOwner: () => Promise.resolve(opts.exists === false ? null : { userId: opts.owner === undefined ? "alice" : opts.owner, status: step().status, lastError: step().lastError ?? null }),
+    limited: (userId) => {
+      limitedFor.push(userId);
+      return Promise.resolve(opts.limited ?? null);
+    },
     list: (userId, _jobId, afterSeq) => {
       listed.push({ userId, afterSeq });
       const rows = step().rows.filter((r) => r.seq > afterSeq);
@@ -46,7 +52,7 @@ function fake(opts: { session?: string | null; owner?: string | null; exists?: b
     pollMs: 1000,
     maxMs: opts.maxMs ?? 60_000,
   };
-  return { deps, listed, sleeps };
+  return { deps, listed, sleeps, limitedFor };
 }
 
 const text = (r: Response): Promise<string> => r.text();
@@ -171,5 +177,20 @@ describe("job events SSE", () => {
     const data = body.split("\n").find((l) => l.startsWith("data: {\"seq\""));
     expect(JSON.parse(String(data).slice(6))).toMatchObject({ seq: 1, stage: "write_questions", counts: { done: 1, total: 3 } });
     expect(body).not.toContain("toolName");
+  });
+
+  test("a job that ended with credits_limited ends with the shortfall and when credits free up, computed for its owner", async () => {
+    const limited = { shortfall: 40, nextAvailableAt: "2026-01-01T05:00:00.000Z" };
+    const f = fake({ limited, script: [{ status: "failed", lastError: "credits_limited", rows: [ev(1, "failed")] }] });
+    const body = await text(await jobEventsFlow(f.deps, "j1", null, abort));
+    expect(body).toContain(`event: end\ndata: ${JSON.stringify({ status: "failed", limited })}`);
+    expect(f.limitedFor).toEqual(["alice"]);
+  });
+
+  test("any other ending has no limited field and does not look it up", async () => {
+    const f = fake({ limited: { shortfall: 1, nextAvailableAt: null }, script: [{ status: "failed", lastError: "handler_threw", rows: [] }] });
+    const body = await text(await jobEventsFlow(f.deps, "j1", null, abort));
+    expect(body).toContain('event: end\ndata: {"status":"failed"}');
+    expect(f.limitedFor).toEqual([]);
   });
 });

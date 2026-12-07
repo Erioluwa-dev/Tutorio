@@ -1,4 +1,5 @@
-import { getJobOwner, listJobEvents } from "@tutorio/db";
+import { getJobOwner, getUserJob, listJobEvents } from "@tutorio/db";
+import { limitedFor } from "@tutorio/learning";
 import { headers } from "next/headers";
 import { jobEventsFlow } from "@/lib/job-events-stream";
 import { getAuth, getDb } from "@/lib/server";
@@ -19,6 +20,12 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     {
       getSession: async () => getAuth().api.getSession({ headers: await headers() }),
       getOwner: (jobId) => getJobOwner(db, jobId),
+      limited: async (userId, jobId) => {
+        const row = await getUserJob(db, userId, jobId);
+        if (row === null) return null;
+        const result = await limitedFor(db, userId, row.kind, new Date());
+        return result.ok ? null : { shortfall: result.shortfall, nextAvailableAt: result.nextAvailableAt?.toISOString() ?? null };
+      },
       list: (userId, jobId, afterSeq) => listJobEvents(db, userId, jobId, afterSeq),
       // Wakes on abort, so a closed connection does not wait out the interval or poll once more.
       sleep: (ms) =>
