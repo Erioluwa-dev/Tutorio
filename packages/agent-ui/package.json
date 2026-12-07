@@ -7,6 +7,11 @@
   "types": "src/index.ts",
   "exports": {
     ".": "./src/index.ts",
+    "./tutorio": "./src/tutorio/index.ts",
+    "./trace": {
+      "types": "./src/trace.d.ts",
+      "default": "./src/tutorio/trace.tsx"
+    },
     "./styles.css": "./styles/agent-ui.css"
   },
   "scripts": {

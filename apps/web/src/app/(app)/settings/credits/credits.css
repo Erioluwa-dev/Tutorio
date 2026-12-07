@@ -1,0 +1,12 @@
+/* Credits (A-011): one card per rolling window, phone first. Tokens from globals.css. */
+.credits { display: grid; gap: var(--s-4); min-width: 0; }
+.credits > * { margin: 0; }
+.credits-list { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--s-3); }
+.credits-list > li { max-width: none; }
+.credits-window { display: grid; gap: var(--s-2); }
+.credits-window > * { margin: 0; }
+.credits-window h2 { font-size: 1rem; }
+.credits-left { overflow-wrap: anywhere; }
+.credits-meter { height: 0.6rem; border-radius: var(--r-pill); background: var(--surface-3); overflow: hidden; }
+.credits-meter > span { display: block; height: 100%; border-radius: var(--r-pill); background: var(--forest); }
+@media (min-width: 48rem) { .credits-list { grid-template-columns: repeat(3, minmax(0, 1fr)); } }

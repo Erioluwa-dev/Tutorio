@@ -1,0 +1,29 @@
+/* Course building as plain-language steps (A-011). StudentStep comes from @tutorio/agent-ui; its --an-* colours are
+   mapped here onto the web tokens (the package stylesheet is imported by run-steps.tsx) so it follows light and dark with the rest of the page. */
+
+.run-steps {
+  --an-tool-background: var(--surface);
+  --an-tool-border-color: var(--line);
+  --an-tool-color: var(--ink);
+  --an-foreground-muted: var(--ink-2);
+  --an-success-background: var(--ok-wash);
+  --an-success-color: var(--ok);
+  --an-warning-background: var(--accent-wash);
+  --an-warning-color: var(--ink);
+  --an-error-background: var(--danger-wash, var(--surface-2));
+  --an-error-color: var(--danger, var(--ink));
+  display: grid; gap: var(--s-3); text-align: left; min-width: 0;
+}
+.run-list, .run-substeps { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-2); }
+.run-steps .an-student-step { margin: 0; padding: var(--s-3); gap: var(--s-3); min-width: 0; grid-template-columns: 2rem minmax(0, 1fr) auto; }
+.run-steps .an-student-step-text { min-width: 0; overflow-wrap: anywhere; }
+.run-substeps { margin: var(--s-2) 0 0 var(--s-4); padding-left: var(--s-3); border-left: 2px solid var(--line); }
+.run-note { margin: 0; }
+.run-note p { margin: 0; }
+.run-note p + p { margin-top: var(--s-1); }
+
+/* 320px: the state word drops under the text so a long title cannot push the row wider than the screen. */
+@media (max-width: 22.5rem) {
+  .run-steps .an-student-step { grid-template-columns: 2rem minmax(0, 1fr); }
+  .run-steps .an-student-step-state { grid-column: 2; }
+}

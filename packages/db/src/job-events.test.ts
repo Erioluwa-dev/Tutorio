@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { JobEventRow, RunEvent } from "@tutorio/core";
-import { appendJobEvent, enqueueJob, getJobOwner, jobEvent, listJobEvents, user, type Db } from "./index";
+import { appendJobEvent, enqueueJob, getJobOwner, jobEvent, listJobEvents, listJobEventsForReview, user, type Db } from "./index";
 import { createTestDb } from "./testing";
 
 const T0 = new Date("2026-01-01T00:00:00Z");
@@ -48,6 +48,14 @@ describe("job events", () => {
     const first = all[0];
     expect((await listJobEvents(db, "alice", jobId, first?.seq ?? 0)).map((e) => e.state)).toEqual(["succeeded"]);
     expect(await listJobEvents(db, "bob", jobId)).toEqual([]);
+  });
+
+  test("the review read returns a job's events whoever owns it, in order", async () => {
+    const { db, jobId } = await setup();
+    await appendJobEvent(db, "alice", jobId, event());
+    await appendJobEvent(db, "alice", jobId, event({ runId: "r2", state: "succeeded", finishedAt: T0 }));
+    expect((await listJobEventsForReview(db, jobId)).map((e) => e.runId)).toEqual(["r1", "r2"]);
+    expect(await listJobEventsForReview(db, "00000000-0000-0000-0000-000000000000")).toEqual([]);
   });
 
   test("a paused provider event is stored: counts only", async () => {

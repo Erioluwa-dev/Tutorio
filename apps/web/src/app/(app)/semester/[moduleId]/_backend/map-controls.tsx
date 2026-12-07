@@ -90,13 +90,13 @@ export function StudyButton({ moduleId, conceptId, title, label, secondary = fal
   const router = useRouter();
   const cancelled = useLeaveFlag();
   const [busy, setBusy] = useState(false);
-  const [preparing, setPreparing] = useState(false);
+  const [preparing, setPreparing] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
   function stop(reason: string): void {
     setMessage(reason);
     setBusy(false);
-    setPreparing(false);
+    setPreparing(null);
   }
 
   async function start(round = 1): Promise<void> {
@@ -109,8 +109,8 @@ export function StudyButton({ moduleId, conceptId, title, label, secondary = fal
       router.push(`/learn/${r.value.sessionId}`);
       return;
     }
-    setPreparing(true);
     const jobId = r.value.preparingJobId;
+    setPreparing(jobId);
     const outcome = await waitForModuleJob(() => jobStatusAction(jobId), cancelled, pollDelay);
     if (outcome === "left") return;
     if (outcome === "unavailable" || outcome === "cancelled") {
@@ -137,7 +137,7 @@ export function StudyButton({ moduleId, conceptId, title, label, secondary = fal
 
   return (
     <>
-      {preparing && <GeneratingScreen topic={title} authored={false} />}
+      {preparing !== null && <GeneratingScreen topic={title} authored={false} jobId={preparing} />}
       <button type="button" className={accent ? "btn btn-accent" : secondary ? "btn btn-secondary btn-sm" : "btn btn-primary"} onClick={() => void onClick()} disabled={busy}>
         {busy ? "Starting..." : label}
       </button>
