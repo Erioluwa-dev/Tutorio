@@ -739,6 +739,7 @@ async fn run_opencode(
     Ok((reply, artifacts))
 }
 
+#[allow(clippy::too_many_arguments, reason = "one spawn path shared by every agent; the observer is the only optional part")]
 async fn spawn_and_collect(
     executable: &Path,
     arguments: &[String],

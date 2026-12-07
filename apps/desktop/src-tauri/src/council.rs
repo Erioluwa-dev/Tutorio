@@ -593,7 +593,7 @@ async fn solve_with_images(
         return peers::solve(workspace, agent, prompt).await;
     }
     // Everything routed through `solve` is the checker or reviewer, so its steps get their own nested session.
-    crate::run_events::within(&format!("checker:{agent}"), run_agent(agent, prompt, None, images))
+    crate::run_events::within_checker(&format!("checker:{agent}"), run_agent(agent, prompt, None, images))
         .await
         .map(|(text, _)| text)
 }
@@ -606,7 +606,7 @@ async fn run_agent(
 ) -> CouncilResult<(String, Vec<Value>)> {
     // The lead authors through a tool; a call with none is a checker's, which `solve_with_images` already scoped.
     if tool.is_some() {
-        crate::run_events::within(&format!("lead:{agent}"), agents::run(agent, prompt, tool, images)).await
+        crate::run_events::within_lead(&format!("lead:{agent}"), agents::run(agent, prompt, tool, images)).await
     } else {
         agents::run(agent, prompt, tool, images).await
     }

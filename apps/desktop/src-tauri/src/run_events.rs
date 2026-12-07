@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
-use std::sync::OnceLock;
+use std::sync::{Arc, Mutex, OnceLock};
 
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
@@ -167,6 +167,25 @@ pub fn publish(root_id: &str, event: &RunEvent) {
 pub struct Scope {
     pub root: String,
     pub parent: String,
+    /// The lead session that last finished under this run, shared by every scope of the run. A checker reviews
+    /// what that lead wrote, so it nests under it instead of beside it.
+    lead: Arc<Mutex<Option<String>>>,
+}
+
+impl Scope {
+    fn last_lead(&self) -> Option<String> {
+        self.lead.lock().ok().and_then(|lead| lead.clone())
+    }
+}
+
+/// How a step relates to the lead session it may review.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Role {
+    Plain,
+    /// An authoring session: later checkers nest under it.
+    Lead,
+    /// A reviewing session: nests under the latest lead of the run when there is one.
+    Checker,
 }
 
 tokio::task_local! {
@@ -199,15 +218,46 @@ fn step(run_id: &str, parent: Option<&str>, stage: &str, state: RunEventState, s
 /// Runs `work` as one step. Inside an existing scope the step nests under it; otherwise it starts a new run.
 /// Returns the work's result unchanged.
 pub async fn within<T, E>(stage: &str, work: impl std::future::Future<Output = Result<T, E>>) -> Result<T, E> {
-    let (root, parent) = match current() {
-        Some(scope) => (scope.root, Some(scope.parent)),
-        None => (new_id("run"), None),
-    };
+    run_step(stage, Role::Plain, work).await
+}
+
+/// Like `within`, for the session that authors the work. Checkers that run after it nest under it.
+pub async fn within_lead<T, E>(stage: &str, work: impl std::future::Future<Output = Result<T, E>>) -> Result<T, E> {
+    run_step(stage, Role::Lead, work).await
+}
+
+/// Like `within`, for a session that checks the latest lead's work: it nests under that lead's session. With no
+/// lead yet in the run (a reviewer of the learner's own work) it stays beside its siblings.
+pub async fn within_checker<T, E>(stage: &str, work: impl std::future::Future<Output = Result<T, E>>) -> Result<T, E> {
+    run_step(stage, Role::Checker, work).await
+}
+
+/// The run id a new step nests under: the enclosing step, or for a checker the latest lead's session.
+fn parent_for(outer: Option<&Scope>, role: Role) -> Option<String> {
+    let scope = outer?;
+    let lead = if role == Role::Checker { scope.last_lead() } else { None };
+    Some(lead.unwrap_or_else(|| scope.parent.clone()))
+}
+
+async fn run_step<T, E>(
+    stage: &str,
+    role: Role,
+    work: impl std::future::Future<Output = Result<T, E>>,
+) -> Result<T, E> {
+    let outer = current();
+    let lead = outer.as_ref().map(|scope| scope.lead.clone()).unwrap_or_default();
+    let parent = parent_for(outer.as_ref(), role);
+    let root = outer.as_ref().map_or_else(|| new_id("run"), |scope| scope.root.clone());
     let id = if parent.is_none() { root.clone() } else { new_id("step") };
     let started = now();
     publish(&root, &step(&id, parent.as_deref(), stage, RunEventState::Running, &started));
-    let scope = Scope { root: root.clone(), parent: id.clone() };
+    let scope = Scope { root: root.clone(), parent: id.clone(), lead: lead.clone() };
     let result = SCOPE.scope(scope, work).await;
+    if role == Role::Lead
+        && let Ok(mut latest) = lead.lock()
+    {
+        *latest = Some(id.clone());
+    }
     let state = if result.is_ok() { RunEventState::Succeeded } else { RunEventState::Failed };
     publish(&root, &step(&id, parent.as_deref(), stage, state, &started));
     result
@@ -219,6 +269,7 @@ pub async fn within<T, E>(stage: &str, work: impl std::future::Future<Output = R
 #[derive(Debug, Clone, PartialEq)]
 pub enum Signal {
     Start { id: String, name: String, args: Value },
+    #[allow(dead_code, reason = "only the ACP parser emits it, and nothing feeds that yet")]
     Running { id: String },
     End { id: String, ok: bool },
 }
@@ -247,6 +298,7 @@ pub fn parse_claude_line(line: &str) -> Vec<Signal> {
 
 /// ACP `session/update` payload (the `update` object): `tool_call`, then `tool_call_update` until `completed` or
 /// `failed`. A later update may omit the title, so the first one's is remembered in `titles`.
+#[allow(dead_code, reason = "no ACP client feeds it yet; kept with its tests for when one does")]
 pub fn parse_acp_update(update: &Value, titles: &mut HashMap<String, String>) -> Vec<Signal> {
     let kind = update["sessionUpdate"].as_str().unwrap_or("");
     if kind != "tool_call" && kind != "tool_call_update" {
@@ -635,6 +687,32 @@ mod tests {
             .await
             .unwrap();
             assert_eq!(outer.root, outer.parent, "the top-level step is the run itself");
+        });
+    }
+
+    #[test]
+    fn checker_nests_under_the_lead_it_checks_and_beside_the_run_without_one() {
+        let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        runtime.block_on(async {
+            within::<_, String>("generate_assessment", async {
+                let run = current().unwrap();
+                // No lead has run yet: a checker is a child of the run, like any sibling step.
+                assert_eq!(parent_for(Some(&run), Role::Checker), Some(run.parent.clone()));
+                let lead_session = within_lead::<_, String>("lead:b", async { Ok(current().unwrap().parent) }).await?;
+                let after = current().unwrap();
+                assert_eq!(parent_for(Some(&after), Role::Checker), Some(lead_session.clone()));
+                // Everything that is not a checker still nests under the enclosing step.
+                assert_eq!(parent_for(Some(&after), Role::Plain), Some(after.parent.clone()));
+                // A checker run from inside another step still finds the run's lead.
+                within::<_, String>("other", async {
+                    assert_eq!(parent_for(current().as_ref(), Role::Checker), Some(lead_session.clone()));
+                    Ok(())
+                })
+                .await
+            })
+            .await
+            .unwrap();
+            assert_eq!(parent_for(None, Role::Checker), None);
         });
     }
 
