@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { canSpendCredits, creditEvent, enqueueJob, getCreditWindows, job, listCreditEvents, recordCreditEvent, user, type Db } from "./index";
+import { canSpendCredits, creditEvent, enqueueJob, getCreditWindows, job, listCreditEvents, recordCreditEvent, user, type Db, type NewCreditEvent } from "./index";
 import { createTestDb } from "./testing";
 import { eq } from "drizzle-orm";
 
@@ -28,76 +28,116 @@ async function refused(run: () => PromiseLike<unknown>): Promise<void> {
   expect(error).toBeInstanceOf(Error);
 }
 
+/** Records an entry that must be accepted and returns its id. */
+async function put(db: Db, userId: string, entry: NewCreditEvent, at: Date): Promise<number> {
+  const id = await recordCreditEvent(db, userId, entry, at);
+  if (id === null) throw new Error("entry refused");
+  return id;
+}
+
 describe("credit ledger", () => {
   test("entries come back oldest first and feed the windows", async () => {
     const { db, jobId } = await setup();
-    expect(await recordCreditEvent(db, "alice", { kind: "hold", credits: 200, jobId }, ago(2 * HOUR))).toBe(true);
-    expect(await recordCreditEvent(db, "alice", { kind: "charge", credits: 120, jobId }, ago(HOUR))).toBe(true);
-    expect(await recordCreditEvent(db, "alice", { kind: "release", credits: 80, jobId }, ago(HOUR))).toBe(true);
-    expect((await listCreditEvents(db, "alice", NOW)).map((e) => [e.kind, e.credits])).toEqual([["hold", 200], ["charge", 120], ["release", 80]]);
+    const hold = await put(db, "alice", { kind: "hold", credits: 200, jobId }, ago(2 * HOUR));
+    await put(db, "alice", { kind: "charge", credits: 120, holdId: hold }, ago(HOUR));
+    await put(db, "alice", { kind: "release", credits: 80, holdId: hold }, ago(HOUR));
+    expect((await listCreditEvents(db, "alice", NOW)).map((e) => [e.kind, e.credits, e.holdId])).toEqual([["hold", 200, null], ["charge", 120, hold], ["release", 80, hold]]);
     const [w5, w24, w7] = await getCreditWindows(db, "alice", NOW);
     expect([w5?.used, w24?.used, w7?.used]).toEqual([120, 120, 120]);
     expect(w5?.remaining).toBe(480);
-    expect(w5?.nextFreeAt).toEqual(new Date(ago(HOUR).getTime() + 5 * HOUR));
+    expect(w5?.oldestExpiresAt).toEqual(new Date(ago(HOUR).getTime() + 5 * HOUR));
   });
 
   test("a user's ledger is their own: another user's entries never count or show", async () => {
     const { db, jobId, bobJobId } = await setup();
-    await recordCreditEvent(db, "alice", { kind: "charge", credits: 500, jobId }, ago(HOUR));
-    await recordCreditEvent(db, "bob", { kind: "charge", credits: 10, jobId: bobJobId }, ago(HOUR));
+    await put(db, "alice", { kind: "hold", credits: 500, jobId }, ago(HOUR));
+    await put(db, "bob", { kind: "hold", credits: 10, jobId: bobJobId }, ago(HOUR));
     expect((await getCreditWindows(db, "bob", NOW))[0]?.used).toBe(10);
     expect(await listCreditEvents(db, "carol", NOW)).toEqual([]);
     expect(await canSpendCredits(db, "carol", 600, NOW)).toBe(true);
   });
 
-  test("an entry cannot point at another user's job, and nothing is written", async () => {
+  test("a hold cannot point at another user's job, and nothing is written", async () => {
     const { db, bobJobId } = await setup();
-    expect(await recordCreditEvent(db, "alice", { kind: "hold", credits: 50, jobId: bobJobId }, NOW)).toBe(false);
+    expect(await recordCreditEvent(db, "alice", { kind: "hold", credits: 50, jobId: bobJobId }, NOW)).toBeNull();
     expect(await db.select().from(creditEvent)).toEqual([]);
   });
 
-  test("an entry with no job is allowed", async () => {
+  test("a charge or release must name a hold of the same user; nothing is written otherwise", async () => {
+    const { db, jobId, bobJobId } = await setup();
+    const alice = await put(db, "alice", { kind: "hold", credits: 50, jobId }, ago(HOUR));
+    const bob = await put(db, "bob", { kind: "hold", credits: 50, jobId: bobJobId }, ago(HOUR));
+    const charge = await put(db, "alice", { kind: "charge", credits: 1, holdId: alice }, ago(HOUR));
+    expect(await recordCreditEvent(db, "alice", { kind: "charge", credits: 1, holdId: bob }, NOW)).toBeNull();
+    expect(await recordCreditEvent(db, "alice", { kind: "release", credits: 1, holdId: 9_999 }, NOW)).toBeNull();
+    // A charge is not a hold.
+    expect(await recordCreditEvent(db, "alice", { kind: "release", credits: 1, holdId: charge }, NOW)).toBeNull();
+    expect(await db.select().from(creditEvent)).toHaveLength(3);
+  });
+
+  test("the table refuses a charge with no hold and a hold with a hold_id", async () => {
     const { db } = await setup();
-    expect(await recordCreditEvent(db, "alice", { kind: "charge", credits: 5 }, ago(HOUR))).toBe(true);
+    await refused(() => db.insert(creditEvent).values({ userId: "alice", kind: "charge", credits: 5 }));
+    const [h] = await db.insert(creditEvent).values({ userId: "alice", kind: "hold", credits: 5 }).returning({ id: creditEvent.id });
+    await refused(() => db.insert(creditEvent).values({ userId: "alice", kind: "hold", credits: 5, holdId: h?.id }));
+  });
+
+  test("a hold with no job is allowed", async () => {
+    const { db } = await setup();
+    await put(db, "alice", { kind: "hold", credits: 5 }, ago(HOUR));
     expect((await getCreditWindows(db, "alice", NOW))[0]?.used).toBe(5);
   });
 
   test("entries older than 7 days are not read; those inside still are", async () => {
     const { db } = await setup();
-    await recordCreditEvent(db, "alice", { kind: "charge", credits: 9, jobId: null }, ago(168 * HOUR));
-    await recordCreditEvent(db, "alice", { kind: "charge", credits: 7, jobId: null }, ago(168 * HOUR - 1));
+    await put(db, "alice", { kind: "hold", credits: 9 }, ago(168 * HOUR));
+    await put(db, "alice", { kind: "hold", credits: 7 }, ago(168 * HOUR - 1));
     expect((await listCreditEvents(db, "alice", NOW)).map((e) => e.credits)).toEqual([7]);
   });
 
   test("canSpendCredits is true only when all three windows have room", async () => {
     const { db } = await setup();
-    await recordCreditEvent(db, "alice", { kind: "charge", credits: 725 }, ago(6 * HOUR));
-    await recordCreditEvent(db, "alice", { kind: "charge", credits: 725 }, ago(20 * HOUR));
+    await put(db, "alice", { kind: "hold", credits: 725 }, ago(6 * HOUR));
+    await put(db, "alice", { kind: "hold", credits: 725 }, ago(20 * HOUR));
     expect(await canSpendCredits(db, "alice", 50, NOW)).toBe(true);
     expect(await canSpendCredits(db, "alice", 51, NOW)).toBe(false);
   });
 
   test("a hold blocks spending until it is released", async () => {
     const { db, jobId } = await setup();
-    await recordCreditEvent(db, "alice", { kind: "hold", credits: 600, jobId }, ago(HOUR));
+    const hold = await put(db, "alice", { kind: "hold", credits: 600, jobId }, ago(HOUR));
     expect(await canSpendCredits(db, "alice", 1, NOW)).toBe(false);
-    await recordCreditEvent(db, "alice", { kind: "release", credits: 600, jobId }, ago(60_000));
+    await put(db, "alice", { kind: "release", credits: 600, holdId: hold }, ago(60_000));
     expect(await canSpendCredits(db, "alice", 600, NOW)).toBe(true);
   });
 
   test("credits must be whole and not negative, in the repo and in the table", async () => {
     const { db } = await setup();
-    await refused(() => recordCreditEvent(db, "alice", { kind: "charge", credits: -1 }, NOW));
-    await refused(() => recordCreditEvent(db, "alice", { kind: "charge", credits: 1.5 }, NOW));
-    await refused(() => db.insert(creditEvent).values({ userId: "alice", kind: "charge", credits: -5 }));
+    await refused(() => recordCreditEvent(db, "alice", { kind: "hold", credits: -1 }, NOW));
+    await refused(() => recordCreditEvent(db, "alice", { kind: "hold", credits: 1.5 }, NOW));
+    await refused(() => db.insert(creditEvent).values({ userId: "alice", kind: "hold", credits: -5 }));
     expect(await db.select().from(creditEvent)).toEqual([]);
   });
 
-  test("deleting a job keeps its charges; deleting the user removes the ledger", async () => {
+  test("a purged job changes nothing: a released hold still does not count, a charged hold counts once", async () => {
     const { db, jobId } = await setup();
-    await recordCreditEvent(db, "alice", { kind: "charge", credits: 40, jobId }, ago(HOUR));
-    await db.delete(job).where(eq(job.id, jobId));
+    const released = await put(db, "alice", { kind: "hold", credits: 300, jobId }, ago(2 * HOUR));
+    await put(db, "alice", { kind: "release", credits: 300, holdId: released }, ago(HOUR));
+    const charged = await put(db, "alice", { kind: "hold", credits: 100, jobId }, ago(2 * HOUR));
+    await put(db, "alice", { kind: "charge", credits: 40, holdId: charged }, ago(HOUR));
+    await put(db, "alice", { kind: "release", credits: 60, holdId: charged }, ago(HOUR));
     expect((await getCreditWindows(db, "alice", NOW))[0]?.used).toBe(40);
+    await db.delete(job).where(eq(job.id, jobId));
+    expect((await listCreditEvents(db, "alice", NOW)).every((e) => e.jobId === null)).toBe(true);
+    expect((await getCreditWindows(db, "alice", NOW)).map((w) => w.used)).toEqual([40, 40, 40]);
+    expect(await canSpendCredits(db, "alice", 560, NOW)).toBe(true);
+  });
+
+  test("a charge takes its job from its hold; deleting the user removes the whole ledger", async () => {
+    const { db, jobId } = await setup();
+    const hold = await put(db, "alice", { kind: "hold", credits: 40, jobId }, ago(2 * HOUR));
+    await put(db, "alice", { kind: "charge", credits: 40, holdId: hold }, ago(HOUR));
+    expect((await listCreditEvents(db, "alice", NOW)).map((e) => e.jobId)).toEqual([jobId, jobId]);
     await db.delete(user).where(eq(user.id, "alice"));
     expect(await db.select().from(creditEvent)).toEqual([]);
   });

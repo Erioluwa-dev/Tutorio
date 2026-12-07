@@ -4834,6 +4834,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "hold_id": {
+          "name": "hold_id",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
         "kind": {
           "name": "kind",
           "type": "credit_event_kind",
@@ -4891,6 +4897,21 @@
           "concurrently": false,
           "method": "btree",
           "with": {}
+        },
+        "credit_event_hold_idx": {
+          "name": "credit_event_hold_idx",
+          "columns": [
+            {
+              "expression": "hold_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
         }
       },
       "foreignKeys": {
@@ -4919,12 +4940,29 @@
           ],
           "onDelete": "set null",
           "onUpdate": "no action"
+        },
+        "credit_event_hold_id_credit_event_id_fk": {
+          "name": "credit_event_hold_id_credit_event_id_fk",
+          "tableFrom": "credit_event",
+          "tableTo": "credit_event",
+          "columnsFrom": [
+            "hold_id"
+          ],
+          "columnsTo": [
+            "id"
+          ],
+          "onDelete": "no action",
+          "onUpdate": "no action"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {
+        "credit_event_hold_ck": {
+          "name": "credit_event_hold_ck",
+          "value": "(\"credit_event\".\"kind\" = 'hold') = (\"credit_event\".\"hold_id\" IS NULL)"
+        },
         "credit_event_credits_ck": {
           "name": "credit_event_credits_ck",
           "value": "\"credit_event\".\"credits\" >= 0"
