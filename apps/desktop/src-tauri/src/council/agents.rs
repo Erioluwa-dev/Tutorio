@@ -484,6 +484,7 @@ async fn run_codex(
         &extra_env,
         authoring,
         "Codex",
+        None,
     )
     .await?;
 
@@ -609,6 +610,7 @@ async fn run_agy(
         &extra_env,
         authoring,
         "Antigravity",
+        None,
     )
     .await?;
 
@@ -724,6 +726,7 @@ async fn run_opencode(
         &extra_env,
         authoring,
         "OpenCode",
+        None,
     )
     .await?;
 
