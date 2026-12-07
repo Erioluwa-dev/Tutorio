@@ -55,7 +55,9 @@ export interface CourseJobDeps {
  * The handler for `course.build`. It runs `startTopicCourse` inside the runner's credit hold, so every model call is metered,
  * and gives it a trace that writes the steps for the student to follow. A refusal, the daily limit or a failed build is an
  * answer, not a crash: it is stored in `result` and the job succeeds, so it is never retried (a retry would use another of
- * the student's daily attempts). Only a missing owner or a bad payload fails the job.
+ * the student's daily attempts). A failed build (`generation_failed`) is returned as a retryable failure instead: with one
+ * attempt it ends as failed, but when every provider is out the runner pauses it rather than failing it. A missing owner or
+ * a bad payload fails the job.
  */
 export function createCourseJobHandlers(deps: CourseJobDeps): Record<string, JobHandler> {
   const build: JobHandler = async (job) => {
@@ -86,6 +88,9 @@ export function createCourseJobHandlers(deps: CourseJobDeps): Record<string, Job
     });
     if (out.ok) return { ok: true, result: { ok: true, courseId: out.value.courseId, targetConceptId: out.value.targetConceptId } satisfies BuildCourseResult };
     const { code, details } = out.error;
+    // Retryable so the runner can pause the job when every provider is out (A-009, D-39). The job has one attempt, so any other
+    // generation failure still ends as failed, which the web side shows as the generation-failed panel.
+    if (code === "generation_failed") return { ok: false, code, retry: true };
     const stored: BuildCourseResult = {
       ok: false,
       code,

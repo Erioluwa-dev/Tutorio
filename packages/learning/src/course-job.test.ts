@@ -1,7 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import type { RunEvent } from "@tutorio/core";
-import type { JobRow } from "@tutorio/db";
-import type { JobContext } from "./jobs/runner";
+import { enqueueJob, getUserJob, user, type JobRow } from "@tutorio/db";
+import { createTestDb } from "@tutorio/db/testing";
+import { noteProviderExhausted } from "./jobs/provider-pause";
+import { createJobRunner, type JobContext } from "./jobs/runner";
 import { JOB_BUILD_COURSE, createCourseJobHandlers, parseBuildCourseResult } from "./course-job";
 import type { LearningError, LearningService, Result, StartTopicCourseInput } from "./types";
 
@@ -112,9 +114,9 @@ describe("course.build handler", () => {
     expect(await t.run()).toEqual({ ok: true, result: { ok: false, code: "generation_limit", resetsAt: "2026-01-02T10:00:00.000Z" } });
   });
 
-  test("a failed build stores only its code, and is not retried (a retry would use another daily attempt)", async () => {
+  test("a failed build is a retryable failure carrying only its code, so the runner can pause it when providers are out", async () => {
     const t = setup(fails({ code: "generation_failed", message: "provider said: the secret prompt" }));
-    expect(await t.run()).toEqual({ ok: true, result: { ok: false, code: "generation_failed" } });
+    expect(await t.run()).toEqual({ ok: false, code: "generation_failed", retry: true });
   });
 
   test("a job without an owner or with a bad payload fails for good", async () => {
@@ -132,5 +134,34 @@ describe("parseBuildCourseResult", () => {
     expect(parseBuildCourseResult(null)).toBeNull();
     expect(parseBuildCourseResult({ ok: true })).toBeNull();
     expect(parseBuildCourseResult({ nope: 1 })).toBeNull();
+  });
+});
+
+describe("course.build through the runner", () => {
+  async function runWith(start: Start) {
+    const db = await createTestDb();
+    await db.insert(user).values({ id: "u1", name: "U", email: "u1@example.com" });
+    const handlers = createCourseJobHandlers({ learning: { startTopicCourse: start }, appendEvent: () => Promise.resolve(), now: () => at, newId: () => "run-1" });
+    const runner = createJobRunner({ db, now: () => at, handlers });
+    const { id } = await enqueueJob(db, { kind: JOB_BUILD_COURSE, userId: "u1", payload, maxAttempts: 1 }, at);
+    const tick = await runner.tick({ limit: 1, budgetMs: 1000 });
+    return { tick, row: await getUserJob(db, "u1", id) };
+  }
+
+  test("every provider out: the job is paused, not failed, and keeps its single attempt", async () => {
+    const { tick, row } = await runWith(() => {
+      noteProviderExhausted(); // what the gateway's `exhausted` answer does inside a watched job
+      return Promise.resolve({ ok: false, error: { code: "generation_failed", message: "x" } });
+    });
+    expect(tick.failed).toBe(0);
+    expect(row?.status).toBe("queued");
+    expect(row?.lastError).toBe("provider_exhausted.1");
+    // The pause raises the limit by one, so the claimed attempt is not spent.
+    expect(row?.maxAttempts).toBe(2);
+  });
+
+  test("a failure that is not an outage ends as failed with its code", async () => {
+    const { row } = await runWith(fails({ code: "generation_failed", message: "x" }));
+    expect([row?.status, row?.lastError]).toEqual(["failed", "generation_failed"]);
   });
 });
