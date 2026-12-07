@@ -43,7 +43,7 @@ import { fail, ok, runAgent, type Env, type Scope } from "./env";
 import { groundedQuestions } from "./grounded";
 import type { CodeRunner, RunResult } from "./sandbox";
 import { examinerPrompt, plannerPrompt, solverPrompt, templateAuthorPrompt } from "./prompts";
-import { emitStage } from "./run-trace";
+import { emitStage, type RunTrace } from "./run-trace";
 import { templatedDrafts } from "./templates";
 import type { Result } from "./types";
 
@@ -161,9 +161,10 @@ export async function courseForTopic(
   request: TopicRequest,
   limits: GenerationLimits,
   onStats?: (stats: GenerationStats) => void,
+  trace?: RunTrace,
 ): Promise<Result<string>> {
   const stats = emptyStats();
-  const result = await buildCourse(env, userId, request, limits, stats);
+  const result = await buildCourse(env, userId, request, limits, stats, trace);
   if (result.ok) {
     if (stats.outcome === "failed") stats.outcome = "reused";
   } else if (result.error.code === "topic_not_supported") stats.outcome = "refused";
@@ -172,7 +173,7 @@ export async function courseForTopic(
   return result;
 }
 
-async function buildCourse(env: Env, userId: string, request: TopicRequest, limits: GenerationLimits, stats: GenerationStats): Promise<Result<string>> {
+async function buildCourse(env: Env, userId: string, request: TopicRequest, limits: GenerationLimits, stats: GenerationStats, trace?: RunTrace): Promise<Result<string>> {
   const requestKey = topicKey(request.topic, request.goal, request.level);
   const known = await findCurriculumSlugByAlias(env.db, requestKey);
   if (known !== null) return ok(known);
@@ -189,7 +190,7 @@ async function buildCourse(env: Env, userId: string, request: TopicRequest, limi
   }
 
   const spend = { tokens: 0, calls: 0, maxTokens: limits.budget.maxTokensPerCourse, maxCalls: limits.budget.maxCallsPerCourse };
-  const scope: Scope = { userId, sessionId: null, budgetExceeded: false, spend, thinkingLevel: await getThinkingLevel(env.db, userId) };
+  const scope: Scope = { userId, sessionId: null, budgetExceeded: false, spend, thinkingLevel: await getThinkingLevel(env.db, userId), ...(trace !== undefined && { trace }) };
   const planned = await runAgent(env, scope, {
     tier: "reasoning",
     role: ROLES.planner,

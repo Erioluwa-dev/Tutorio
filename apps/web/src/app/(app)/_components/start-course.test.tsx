@@ -31,6 +31,25 @@ describe("start-course form", () => {
   });
 });
 
+describe("start-course form with a started job", () => {
+  test("shows the job's live steps in place of the form, and no timed outline", () => {
+    const html = renderToStaticMarkup(<StartCourseForm initialState={{ error: null, jobId: "job-1" }} />);
+    expect(html).toContain("Building your course");
+    expect(html).toContain("Course building steps");
+    expect(html).not.toContain('aria-current="step"');
+    // The form stays mounted (hidden) so what was typed survives a failure.
+    expect(html).toMatch(/<form[^>]*hidden/);
+  });
+
+  test("a failure stored by the job shows its panel with the form back", () => {
+    const failure = { kind: "refused" as const, message: "We can't build a course on that one yet.", suggestions: ["projectile motion"] };
+    const html = renderToStaticMarkup(<StartCourseForm initialState={{ error: "x", failure, jobId: "job-1", finished: true }} />);
+    expect(html).toContain("projectile motion");
+    expect(html).not.toContain("Course building steps");
+    expect(html).not.toMatch(/<form[^>]*hidden/);
+  });
+});
+
 describe("generating screen", () => {
   test("a new topic gets progress steps and an honest time estimate, not a percentage", () => {
     const html = renderToStaticMarkup(<GeneratingScreen topic="  Python for loops " authored={false} />);

@@ -20,6 +20,7 @@ import type { Db } from "@tutorio/db";
 import type { WorkingStep } from "@tutorio/core";
 import type { ProseSink, RunBuffer } from "./env";
 import type { GenerationLimits, GenerationStats } from "./generation";
+import type { RunTrace } from "./run-trace";
 import type { CodeRunner } from "./sandbox";
 
 export type Confidence = "low" | "medium" | "high";
@@ -453,6 +454,8 @@ export interface StartTopicCourseInput {
   level: Level;
   selfReportedConfidence: Confidence;
   targetDate?: Date;
+  /** Where the build reports its steps (D-39); set by the background job so the student can follow them. */
+  trace?: RunTrace;
 }
 
 export interface SubmitAnswerInput {

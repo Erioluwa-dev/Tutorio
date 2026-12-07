@@ -1,6 +1,6 @@
-import { DOMAIN_HINTS, LEARNING_GOALS, LEVELS, normalizeTopic, suggestSupportedTopics } from "@tutorio/core";
-import type { DomainHint } from "@tutorio/core";
-import type { LearningError, LearningErrorCode, LearningService, Result } from "@tutorio/learning";
+import { DOMAIN_HINTS, LEARNING_GOALS, LEVELS, normalizeTopic } from "@tutorio/core";
+import type { NewJob } from "@tutorio/db";
+import { JOB_BUILD_COURSE, parseBuildCourseResult, type LearningError, type LearningErrorCode, type LearningService, type Result } from "@tutorio/learning";
 import { z } from "zod";
 
 /** What the UI sees from a mutation; never carries raw service messages. */
@@ -23,6 +23,10 @@ export interface FormState {
   error: string | null;
   /** Set only by the start-course form. */
   failure?: CourseFailure | null;
+  /** Start-course: the job building a new topic's course, whose steps the page follows. */
+  jobId?: string | null;
+  /** Start-course: the job ended and the page asked how it went (so its steps are no longer shown as running). */
+  finished?: boolean;
 }
 
 export const initialFormState: FormState = { error: null };
@@ -85,22 +89,29 @@ function failure(error: LearningError): Outcome<never> {
   return { ok: false, message: friendlyMessage(error.code), refresh: shouldRefresh(error.code) };
 }
 
+/** The details a finished course job keeps about why it built nothing: a code, and only the data that code needs. */
+export interface StoredFailure {
+  code: string;
+  resetsAt?: string | undefined;
+  suggestions?: string[] | undefined;
+}
+
 /** The start-course failure states: refused, daily limit, generation failed. Anything else stays a plain message. */
-export function courseFailure(error: LearningError, topic: string, hint: DomainHint | null): CourseFailure {
-  const message = friendlyMessage(error.code);
-  switch (error.code) {
-    case "topic_not_supported": {
-      const suggestions = suggestSupportedTopics(topic, hint);
-      return { kind: "refused", message, suggestions };
-    }
+export function courseFailure({ code, resetsAt, suggestions }: StoredFailure): CourseFailure {
+  const message = friendlyMessage(code as LearningErrorCode);
+  switch (code) {
+    case "topic_not_supported":
+      return { kind: "refused", message, suggestions: suggestions ?? [] };
     case "generation_limit":
-      return { kind: "limited", message, ...(error.details?.resetsAt !== undefined && { resetsAt: error.details.resetsAt }) };
+      return { kind: "limited", message, ...(resetsAt !== undefined && { resetsAt }) };
     case "generation_failed":
       return { kind: "failed", message };
     default:
       return { kind: "generic", message };
   }
 }
+
+const CREDITS_LIMITED = "You don't have enough credits to build a new course right now. Courses you already built keep working.";
 
 function fromResult<T, U>(result: Result<T>, map: (value: T) => U): Outcome<U> {
   return result.ok ? { ok: true, value: map(result.value) } : failure(result.error);
@@ -204,12 +215,30 @@ export function formToObject(form: FormData): Record<string, unknown> {
 
 // --- Testable operations: userId + untrusted input ---------------------------
 
+/** What the start-course flows need of the job queue; the web wiring backs it with the database. */
+export interface CourseJobRow {
+  kind: string;
+  status: string;
+  lastError: string | null;
+  result: Record<string, unknown> | null;
+}
+
+export interface CourseJobs {
+  enqueue(input: NewJob): Promise<{ id: string; created: boolean }>;
+  /** Only the owner's own job; null for anyone else's, so a job id guessed by another student reads as missing. */
+  get(userId: string, jobId: string): Promise<CourseJobRow | null>;
+}
+
+/** A hand-written course opens a session at once; any other topic is built by a job the page then follows. */
+export type StartCourseResult = { sessionId: string } | { jobId: string };
+
 export async function startCourseFlow(
   learning: LearningService,
+  jobs: Pick<CourseJobs, "enqueue">,
   userId: string,
   raw: unknown,
   now: () => Date = () => new Date(),
-): Promise<Outcome<string>> {
+): Promise<Outcome<StartCourseResult>> {
   const parsed = startCourseSchema.safeParse(raw);
   if (!parsed.success) return invalid();
   const { topic, goal, level, selfReportedConfidence, targetDate, domainHint } = parsed.data;
@@ -228,13 +257,49 @@ export async function startCourseFlow(
   if (authored !== undefined) {
     const course = await learning.startCourse(userId, { curriculumSlug: authored, selfReportedConfidence, level, ...dated });
     if (!course.ok) return failure(course.error);
-    return fromResult(await learning.startSession(userId, { courseId: course.value }), (v) => v);
+    return fromResult(await learning.startSession(userId, { courseId: course.value }), (sessionId) => ({ sessionId }));
   }
-  const course = await learning.startTopicCourse(userId, { topic, goal, level, selfReportedConfidence, ...dated });
-  if (!course.ok) {
-    return { ...failure(course.error), failure: courseFailure(course.error, topic, domainHint ?? null) };
+  try {
+    // One live build per student and topic: a double click gets the job already running. The owner is the signed-in
+    // user, never a form field. One attempt only: a retry would use another of the student's daily course attempts.
+    const queued = await jobs.enqueue({
+      kind: JOB_BUILD_COURSE,
+      dedupeKey: `${userId}:${normalizeTopic(topic)}`,
+      userId,
+      maxAttempts: 1,
+      payload: { topic, goal, level, selfReportedConfidence, ...(domainHint !== undefined && { domainHint }), ...(date !== undefined && { targetDate: date.toISOString() }) },
+    });
+    return { ok: true, value: { jobId: queued.id } };
+  } catch (error) {
+    // The queue could not be written; the student can try again. Only the error's name is logged: its message may carry connection details.
+    console.error(JSON.stringify({ event: "course.enqueue_failed", error: error instanceof Error ? error.name : "unknown" }));
+    return { ok: false, message: GENERIC };
   }
-  return fromResult(await learning.startSession(userId, course.value), (v) => v);
+}
+
+const jobIdSchema = z.object({ jobId: id });
+
+const failed = (details: CourseFailure): Outcome<never> => ({ ok: false, message: details.message, failure: details });
+
+/**
+ * Called when the page's stream says the build job ended: starts the session on the course it made, or returns why it
+ * made none. Reads only the signed-in student's own job, and only what the job stored (codes, ids and topic names).
+ */
+export async function finishCourseFlow(learning: LearningService, jobs: Pick<CourseJobs, "get">, userId: string, raw: unknown): Promise<Outcome<string>> {
+  const parsed = jobIdSchema.safeParse(raw);
+  if (!parsed.success) return invalid();
+  const row = await jobs.get(userId, parsed.data.jobId);
+  // The same answer for another student's job and a missing one, so job ids cannot be probed.
+  if (row === null || row.kind !== JOB_BUILD_COURSE) return { ok: false, message: friendlyMessage("not_found") };
+  if (row.status === "queued" || row.status === "running") return { ok: false, message: "Your course is still being prepared. Please wait a moment." };
+  if (row.status !== "succeeded") {
+    if (row.lastError === "credits_limited") return failed({ kind: "limited", message: CREDITS_LIMITED });
+    return failed(courseFailure({ code: row.status === "failed" ? "generation_failed" : "cancelled" }));
+  }
+  const stored = parseBuildCourseResult(row.result);
+  if (stored === null) return failed(courseFailure({ code: "unknown" }));
+  if (!stored.ok) return failed(courseFailure(stored));
+  return fromResult(await learning.startSession(userId, { courseId: stored.courseId, targetConceptId: stored.targetConceptId }), (sessionId) => sessionId);
 }
 
 export async function startSessionFlow(

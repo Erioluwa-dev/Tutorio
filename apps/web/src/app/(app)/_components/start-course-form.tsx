@@ -1,9 +1,9 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState } from "react";
+import { useActionState, useEffect, useRef, useState, useTransition } from "react";
 import { DOMAIN_HINT_LABELS, DOMAIN_HINTS, normalizeTopic } from "@tutorio/core";
-import { startCourseAction } from "@/app/actions";
-import { GOAL_LABELS, initialFormState, LEVEL_LABELS, type CourseFailure } from "@/lib/learning-actions";
+import { finishCourseAction, startCourseAction } from "@/app/actions";
+import { GOAL_LABELS, initialFormState, LEVEL_LABELS, type CourseFailure, type FormState } from "@/lib/learning-actions";
 import type { Outline } from "@/lib/outline-parse";
 import { GeneratingScreen } from "./generating-screen";
 import { OutlinePaste } from "./outline-paste";
@@ -65,8 +65,13 @@ export function FailurePanel({ failure, onPick, onRecursion }: { failure: Course
   );
 }
 
-export function StartCourseForm({ compact = false }: { compact?: boolean }) {
-  const [state, action, pending] = useActionState(startCourseAction, initialFormState);
+/** `initialState` is only for tests: it lets a render start from a form that already has a job. */
+export function StartCourseForm({ compact = false, initialState = initialFormState }: { compact?: boolean; initialState?: FormState }) {
+  const [state, action, pending] = useActionState(startCourseAction, initialState);
+  // How the build job went, once asked (only for the job on screen; a new job starts from the new `state`).
+  const [finished, setFinished] = useState<FormState | null>(null);
+  const [, startTransition] = useTransition();
+  const finishing = useRef<string | null>(null);
   const [topic, setTopic] = useState("");
   const [goal, setGoal] = useState("class");
   const [level, setLevel] = useState("beginner");
@@ -75,13 +80,31 @@ export function StartCourseForm({ compact = false }: { compact?: boolean }) {
   const [domainHint, setDomainHint] = useState("");
   const [outline, setOutline] = useState<Outline | null>(null);
   const today = new Date().toISOString().slice(0, 10);
-  const failure = state.failure ?? (state.error === null ? null : { kind: "generic" as const, message: state.error });
+  const jobId = state.jobId ?? null;
+  const shown = finished !== null && finished.jobId === jobId ? finished : state;
+  // A new topic's course is built by a job; the page follows its steps until it ends, then asks how it went.
+  const building = jobId !== null && shown.finished !== true;
+  const failure = shown.failure ?? (shown.error === null ? null : { kind: "generic" as const, message: shown.error });
   const authored = isAuthored(topic);
+
+  /** The stream ended: open the session (the action redirects) or learn why there is no course. Once per job. */
+  function onEnd(): void {
+    if (jobId === null || finishing.current === jobId) return;
+    finishing.current = jobId;
+    startTransition(async () => {
+      try {
+        setFinished(await finishCourseAction(jobId));
+      } catch {
+        // Not a redirect (Next handles those itself): the request itself failed, so say so and let the student retry.
+        setFinished({ error: "We couldn't open your course. Please check your connection and try again.", jobId, finished: true });
+      }
+    });
+  }
 
   return (
     <>
-      {pending && <GeneratingScreen topic={topic} authored={authored} />}
-      <form action={action} hidden={pending} aria-describedby={failure ? "failure-heading" : undefined} >
+      {(pending || building) && <GeneratingScreen topic={topic} authored={authored} {...(building && { jobId, onEnd })} />}
+      <form action={action} hidden={pending || building} aria-describedby={failure ? "failure-heading" : undefined} >
         {failure !== null && (
           <FailurePanel
             failure={failure}

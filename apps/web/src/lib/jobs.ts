@@ -1,11 +1,12 @@
-import { AWAITING_MAP_SWEEP_MS, JOB_BUILD_MAP, JOB_EXTRACT_PAPER, JOB_GENERATE_CONCEPT, JOB_KEYS_MARK_SCHEME, JOB_KEYS_REGRADE, JOB_KEYS_RESOLVE, JOB_LINK_MODULES, JOB_MAP_CHUNKS, REGRADE_SWEEP, createKeySweep, moduleLinkSweep, type JobHandler, type JobSweep } from "@tutorio/learning";
-import { getKeyJobs, getModuleJobs, getPastPaperJobs, getPastPaperSweep, getRegradeJobs, getRegradeSweep, getMocks } from "./server";
+import { AWAITING_MAP_SWEEP_MS, JOB_BUILD_COURSE, JOB_BUILD_MAP, JOB_EXTRACT_PAPER, JOB_GENERATE_CONCEPT, JOB_KEYS_MARK_SCHEME, JOB_KEYS_REGRADE, JOB_KEYS_RESOLVE, JOB_LINK_MODULES, JOB_MAP_CHUNKS, REGRADE_SWEEP, createKeySweep, moduleLinkSweep, type JobHandler, type JobSweep } from "@tutorio/learning";
+import { getCourseJobHandlers, getKeyJobs, getModuleJobs, getPastPaperJobs, getPastPaperSweep, getRegradeJobs, getRegradeSweep, getMocks } from "./server";
 
 /**
  * Registry of background job handlers and sweeps (contract C-2 in docs/14_PHASE_3G_BUILD_PLAN.md).
  * Each task registers with one line. A handler looks its service up when it runs, so this file loads without a database.
  */
 export const jobHandlers: Record<string, JobHandler> = {
+  [JOB_BUILD_COURSE]: (job, ctx) => lazy(getCourseJobHandlers, JOB_BUILD_COURSE)(job, ctx),
   [JOB_BUILD_MAP]: (job, ctx) => lazy(getModuleJobs, JOB_BUILD_MAP)(job, ctx),
   [JOB_GENERATE_CONCEPT]: (job, ctx) => lazy(getModuleJobs, JOB_GENERATE_CONCEPT)(job, ctx),
   [JOB_MAP_CHUNKS]: (job, ctx) => lazy(getModuleJobs, JOB_MAP_CHUNKS)(job, ctx),
