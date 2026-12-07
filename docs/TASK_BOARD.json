@@ -1482,7 +1482,7 @@
       "depends_on": [
         "A-001"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Dev Mode run events and SQLite run log"
     },
     {
