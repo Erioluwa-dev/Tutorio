@@ -1,4 +1,4 @@
-import { pauseCode, pausedFor, pausesIn, watchProviders } from "./provider-pause";
+import { MAX_PAUSES, pauseCode, pausedFor, pausesIn, watchProviders } from "./provider-pause";
 import { finishJobCredits, releaseEndedHolds, startJobCredits, withJobCredits } from "./credits";
 import { appendJobEvent, claimJobs, claimSweep, completeJob, enqueueJob, failJob, pauseJob, type Db, type JobRow, type NewJob } from "@tutorio/db";
 
@@ -90,6 +90,19 @@ export function createJobRunner(opts: {
     }
   }
 
+  /** The provider stayed out for MAX_PAUSES pauses in a row (about a day): fail the job, release its hold, tell the student with counts only. */
+  async function stopExhausted(row: JobRow): Promise<void> {
+    const at = now();
+    await failJob(db, row.id, "provider_exhausted", at, null, row.attempts);
+    if (row.userId === null) return;
+    await finishJobCredits(db, row.userId, row.id, at);
+    try {
+      await appendJobEvent(db, row.userId, row.id, { runId: crypto.randomUUID(), parentId: null, kind: "stage", stage: "provider", state: "failed", counts: { done: pausesIn(row.lastError), total: MAX_PAUSES }, startedAt: at, finishedAt: at });
+    } catch (error) {
+      console.error(JSON.stringify({ event: "jobs.stop_event_failed", jobId: row.id, error: error instanceof Error ? error.name : "unknown" }));
+    }
+  }
+
   /** Runs one claimed job. A handler that throws is a retryable failure; its message is never stored. */
   async function runOne(row: JobRow, ctx: JobContext): Promise<boolean> {
     const handler = opts.handlers[row.kind];
@@ -121,9 +134,14 @@ export function createJobRunner(opts: {
       });
       outcome = watched.value;
       // A handler that carried on past the outage (a fallback it chose) is finished; one that failed because of it waits.
-      if (watched.exhausted && !outcome.ok) {
-        await pause(row);
-        return true;
+      // Only a retryable failure waits; a `retry: false` failure keeps failing normally. After MAX_PAUSES in a row the job stops.
+      if (watched.exhausted && !outcome.ok && outcome.retry) {
+        if (pausesIn(row.lastError) < MAX_PAUSES) {
+          await pause(row);
+          return true;
+        }
+        await stopExhausted(row);
+        return false;
       }
     }
     if (outcome.ok && "continueAfterMs" in outcome) {

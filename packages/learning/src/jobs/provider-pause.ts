@@ -9,6 +9,9 @@ import { AsyncLocalStorage } from "node:async_hooks";
 export const PAUSE_BASE_MS = 5 * 60_000;
 export const PAUSE_MAX_MS = 60 * 60_000;
 
+/** After this many pauses in a row (about a day at the 1-hour cap) the job fails with `provider_exhausted` instead of waiting again. */
+export const MAX_PAUSES = 24;
+
 /** How long the `n`-th pause in a row (1-based) waits: 5 minutes, doubling, never more than an hour. */
 export function pausedFor(n: number): number {
   const doublings = Math.min(Math.max(n, 1) - 1, 10); // 2^10 is already far past the cap; this keeps the shift small

@@ -7,7 +7,7 @@ import { z } from "zod";
 import { runAgent, type Env, type Scope } from "../env";
 import { JOB_BUILD_MAP } from "../modules/env";
 import type { LlmGateway } from "../types";
-import { pausedFor, PAUSE_BASE_MS, PAUSE_MAX_MS } from "./provider-pause";
+import { pausedFor, MAX_PAUSES, PAUSE_BASE_MS, PAUSE_MAX_MS } from "./provider-pause";
 import { createJobRunner, type JobHandler } from "./runner";
 
 const MIN = 60_000;
@@ -145,5 +145,51 @@ describe("a job whose providers are out of quota or money (A-009)", () => {
     const { id } = await enqueueJob(db, { kind: KIND, userId: "alice" }, now());
     await runner.tick({ limit: 1, budgetMs: 1000 });
     expect((await getUserJob(db, "alice", id))?.status).toBe("succeeded");
+  });
+
+  test("after 24 pauses in a row the job fails with provider_exhausted, tells the student with counts only and releases its hold", async () => {
+    const { db, clock, now } = await setup();
+    const calls = { n: 0 };
+    const runner = createJobRunner({ db, now, handlers: { [KIND]: modelHandler(db, now, exhausted, calls) } });
+    const { id } = await enqueueJob(db, { kind: KIND, userId: "alice", maxAttempts: 2 }, now());
+    for (let i = 0; i < MAX_PAUSES; i++) {
+      expect(await runner.tick({ limit: 1, budgetMs: 1000 })).toEqual({ ran: 1, failed: 0, swept: 0 });
+      const row = await getUserJob(db, "alice", id);
+      expect(row?.status).toBe("queued");
+      clock.t = row?.runAfter.getTime() ?? clock.t;
+    }
+    expect(await runner.tick({ limit: 1, budgetMs: 1000 })).toEqual({ ran: 1, failed: 1, swept: 0 });
+    const row = await getUserJob(db, "alice", id);
+    expect([row?.status, row?.lastError]).toEqual(["failed", "provider_exhausted"]);
+    expect(calls.n).toBe(MAX_PAUSES + 1);
+
+    const ledger = await db.select().from(creditEvent).where(eq(creditEvent.jobId, id));
+    const kinds = (k: string) => ledger.filter((e) => e.kind === k).length;
+    expect(kinds("hold")).toBe(MAX_PAUSES + 1);
+    expect(kinds("release")).toBe(MAX_PAUSES + 1); // every hold, including the last, is released
+    expect(kinds("charge")).toBe(0);
+
+    const events = (await listJobEvents(db, "alice", id)).filter((e) => e.stage === "provider");
+    expect(events).toHaveLength(MAX_PAUSES + 1);
+    expect(events[MAX_PAUSES]).toMatchObject({ kind: "stage", stage: "provider", state: "failed", counts: { done: MAX_PAUSES, total: MAX_PAUSES } });
+
+    // It is not queued again.
+    clock.t += 24 * 60 * MIN;
+    expect(await runner.tick({ limit: 1, budgetMs: 1000 })).toEqual({ ran: 0, failed: 0, swept: 0 });
+  });
+
+  test("a failure marked retry:false is not paused even when the provider was out of quota", async () => {
+    const { db, now } = await setup();
+    const calls = { n: 0 };
+    const inner = modelHandler(db, now, exhausted, calls);
+    const final: JobHandler = async (job, ctx) => {
+      await inner(job, ctx);
+      return { ok: false, code: "gave_up", retry: false };
+    };
+    const runner = createJobRunner({ db, now, handlers: { [KIND]: final } });
+    const { id } = await enqueueJob(db, { kind: KIND, userId: "alice" }, now());
+    expect(await runner.tick({ limit: 1, budgetMs: 1000 })).toEqual({ ran: 1, failed: 1, swept: 0 });
+    const row = await getUserJob(db, "alice", id);
+    expect([row?.status, row?.lastError]).toEqual(["failed", "gave_up"]);
   });
 });

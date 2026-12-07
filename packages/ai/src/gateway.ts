@@ -220,7 +220,7 @@ export function createGateway(opts: GatewayOptions) {
     caps: Capability[],
     streaming: boolean,
     avoid?: CallInput<z.ZodType>["avoid"],
-  ): { ok: true; candidates: Candidate[] } | { ok: false; error: GatewayError } {
+  ): { ok: true; candidates: Candidate[]; blocked: boolean } | { ok: false; error: GatewayError } {
     const tierCfg = config.tiers[tier];
     const ordered = targetsFor(tierCfg, level);
     const capable = ordered.filter(
@@ -261,7 +261,9 @@ export function createGateway(opts: GatewayOptions) {
       const start = n % candidates.length;
       candidates = [...candidates.slice(start), ...candidates.slice(0, start)];
     }
-    return { ok: true, candidates };
+    // A keyed target left out for a reason other than quota (an open circuit) means the tier is not simply out of quota.
+    const blocked = live.some((t) => !coolingOff(t) && !isHealthy(t));
+    return { ok: true, candidates, blocked };
   }
 
   function jsonSchemaOf(input: CallInput<z.ZodType>) {
@@ -457,7 +459,7 @@ export function createGateway(opts: GatewayOptions) {
         if (failKind !== "timeout" && failKind !== "http_5xx") break; // only these are retried
       }
     }
-    if (exhausted === sel.candidates.length) return { ok: false, error: exhaustedError(input.tier), runs };
+    if (!sel.blocked && exhausted === sel.candidates.length) return { ok: false, error: exhaustedError(input.tier), runs };
     return { ok: false, error: { code: "all_failed", message: `all targets failed for tier ${input.tier}` }, runs };
   }
 
@@ -604,7 +606,7 @@ export function createGateway(opts: GatewayOptions) {
         finish({
           ok: false,
           error:
-            exhausted === sel.candidates.length
+            !sel.blocked && exhausted === sel.candidates.length
               ? exhaustedError(input.tier)
               : { code: "all_failed", message: `all targets failed for tier ${input.tier}` },
           runs,

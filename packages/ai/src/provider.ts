@@ -84,20 +84,31 @@ function retryAfterMs(headers: Headers): number | undefined {
   return Number.isNaN(at) ? undefined : Math.max(0, at - Date.now());
 }
 
-/** Words that mean money or a hard cap, whatever else the body says (OpenRouter 402/daily cap, Gemini billing, `insufficient_quota`). */
-const HARD_LIMIT = /billing|insufficient|out of credits?|run out of|payment required|balance|credits? (exhausted|depleted)|per[ _-]?day|daily/i;
-/** "quota" alone also appears in per-minute limits (Gemini), which clear in seconds. */
-const SOFT_LIMIT = /quota/i;
+/** A short-window limit clears in seconds, whatever else the body says (Gemini's per-minute 429 also says "check your plan and billing details"). */
 const SHORT_WINDOW = /per[ _-]?(minute|second)|too many requests/i;
+/** A bare "rate limit" is transient unless the body names a daily or monthly cap (OpenRouter words its daily cap as "Rate limit exceeded: free-models-per-day"). */
+const RATE_LIMIT = /rate[ _-]?limit/i;
+const LONG_WINDOW = /per[ _-]?(day|month)|daily|monthly/i;
+/** Words that mean money or a hard cap. */
+const HARD_LIMIT = /insufficient_quota|credit balance|billing|out of credits?|run out of|payment required|credits? (exhausted|depleted)|per[ _-]?day|daily|monthly/i;
+/** "quota" alone, without a short window. */
+const SOFT_LIMIT = /quota/i;
+/** Billing text that is a plain `insufficient_quota`, a disabled billing account or Gemini's FAILED_PRECONDITION about billing. */
+const BILLING_ERROR = /insufficient_quota|billing[ _-]?(is[ _-]?)?(disabled|not (enabled|active))|FAILED_PRECONDITION[\s\S]*billing|billing[\s\S]*FAILED_PRECONDITION/i;
 
 /**
- * Tells a provider that is out of quota or money from one that is busy (A-009). 402 always counts. A 429 counts when its
- * body names billing, credits or a daily cap, or names quota without a per-minute window; a plain rate limit stays
- * `http_429` and is retried by failover as before. The body is only read here: it is never stored or logged.
+ * Tells a provider that is out of quota or money from one that is busy (A-009). 402 always counts. A 429 with a short-window
+ * signal (per minute or second, rate limit, too many requests) is transient whatever else it says; otherwise it counts when
+ * its body names billing, credits, quota or a daily or monthly cap. A 400, 401 or 403 counts only for an explicit billing
+ * error. The body is only read here: it is never stored or logged.
  */
 export function classifyHttpFailure(status: number, body: string): ProviderErrorKind {
   if (status === 402) return "exhausted";
-  if (status === 429) return HARD_LIMIT.test(body) || (SOFT_LIMIT.test(body) && !SHORT_WINDOW.test(body)) ? "exhausted" : "http_429";
+  if (status === 429) {
+    if (SHORT_WINDOW.test(body) || (RATE_LIMIT.test(body) && !LONG_WINDOW.test(body))) return "http_429";
+    return HARD_LIMIT.test(body) || SOFT_LIMIT.test(body) ? "exhausted" : "http_429";
+  }
+  if ((status === 400 || status === 401 || status === 403) && BILLING_ERROR.test(body)) return "exhausted";
   return status >= 500 ? "http_5xx" : "http_4xx";
 }
 

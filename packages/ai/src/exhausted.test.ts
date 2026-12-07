@@ -18,7 +18,21 @@ const FIXTURES = {
   },
   geminiPerMinute429: {
     status: 429,
-    body: { error: { code: 429, status: "RESOURCE_EXHAUSTED", message: "Quota exceeded for metric: generate_content_requests_per_minute, limit: 15" } },
+    body: {
+      error: {
+        code: 429,
+        status: "RESOURCE_EXHAUSTED",
+        message: "You exceeded your current quota, please check your plan and billing details.",
+        details: [{ violations: [{ quotaId: "GenerateRequestsPerMinutePerProjectPerModel-FreeTier" }] }],
+      },
+    },
+  },
+  openrouterCapacity429: { status: 429, body: { error: { code: 429, message: "Provider returned error: insufficient capacity, try again" } } },
+  openai400: { status: 400, body: { error: { code: "insufficient_quota", message: "You exceeded your current quota" } } },
+  billing403: { status: 403, body: { error: { code: 403, status: "PERMISSION_DENIED", message: "Billing is disabled for this project" } } },
+  geminiPrecondition400: {
+    status: 400,
+    body: { error: { code: 400, status: "FAILED_PRECONDITION", message: "User location is not supported, or billing must be enabled for this project" } },
   },
   cleanapis402: { status: 402, body: { error: { message: "Payment required: balance is empty" } } },
   cleanapisQuota429: { status: 429, body: { error: { code: "insufficient_quota", message: "You have run out of credits" } } },
@@ -40,7 +54,7 @@ function config(): GatewayConfig {
   };
 }
 
-function setup(handlers: Record<string, () => Response>) {
+function setup(handlers: Record<string, () => Response>, failureThreshold?: number) {
   const calls: string[] = [];
   const f: FetchLike = (url) => {
     calls.push(url);
@@ -51,7 +65,7 @@ function setup(handlers: Record<string, () => Response>) {
   const runs: RunRecord[] = [];
   const clock = { t: 0 };
   const gw = createGateway({
-    config: config(),
+    config: failureThreshold === undefined ? config() : { ...config(), failureThreshold },
     providers: createDefaultProviders({ OPENROUTER_API_KEY: "k", GEMINI_API_KEY: "k", CLEANAPIS_API_KEY: "k" }),
     fetch: f,
     now: () => clock.t,
@@ -77,6 +91,15 @@ describe("classifyHttpFailure", () => {
     expect(kind(FIXTURES.cleanapis402)).toBe("exhausted");
     expect(kind(FIXTURES.cleanapisQuota429)).toBe("exhausted");
     expect(kind(FIXTURES.cleanapisPlain429)).toBe("http_429");
+  });
+  test("a 429 saying insufficient capacity stays transient", () => {
+    expect(kind(FIXTURES.openrouterCapacity429)).toBe("http_429");
+  });
+  test("a 400, 401 or 403 with an explicit billing error is exhausted", () => {
+    expect(kind(FIXTURES.openai400)).toBe("exhausted");
+    expect(kind(FIXTURES.billing403)).toBe("exhausted");
+    expect(kind({ status: 401, body: { error: { code: "insufficient_quota" } } })).toBe("exhausted");
+    expect(kind(FIXTURES.geminiPrecondition400)).toBe("exhausted");
   });
   test("other statuses keep their kind, and an unreadable body never makes a 429 exhausted", () => {
     expect(classifyHttpFailure(500, "quota")).toBe("http_5xx");
@@ -110,6 +133,21 @@ describe("gateway exhausted", () => {
       [CLEANAPIS_URL]: reply(FIXTURES.cleanapis402),
     });
     const r = await gw.call(input);
+    expect(r.ok ? "ok" : r.error.code).toBe("all_failed");
+  });
+
+  test("an exhausted target next to an open circuit on another is all_failed, not exhausted", async () => {
+    const { gw, clock } = setup(
+      {
+        [OPENROUTER_URL]: () => new Response("boom", { status: 500 }),
+        [GEMINI_URL]: reply(FIXTURES.geminiQuota429),
+        [CLEANAPIS_URL]: good,
+      },
+      1,
+    );
+    expect((await gw.call({ ...input, avoid: [{ provider: "gemini" }] })).ok).toBe(true); // openrouter fails and its circuit opens; cleanapis answers
+    clock.t = 30_000;
+    const r = await gw.call({ ...input, avoid: [{ provider: "cleanapis" }] }); // only gemini is left to try, and it is out of quota
     expect(r.ok ? "ok" : r.error.code).toBe("all_failed");
   });
 
