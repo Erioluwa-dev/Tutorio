@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Capability, GatewayConfig, Target, Tier } from "./config";
+import { ATTACHMENT_TOKENS, CHARS_PER_TOKEN, MIN_REPLY_TOKENS, roleLimits, type Capability, type GatewayConfig, type Target, type Tier } from "./config";
 import type { Attachment, FetchLike, Provider, ProviderErrorKind, ProviderRequest } from "./provider";
 
 export type RunStatus = "succeeded" | "failed" | "invalid_output" | "timed_out";
@@ -43,9 +43,14 @@ export interface CallInput<T extends z.ZodType> {
    * `no_targets` and no provider is called. Avoided targets are skipped before any health check, so their state is untouched.
    */
   avoid?: readonly { provider: string; model?: string }[];
+  /**
+   * Tokens the job may still spend, input and output together (A-006). Each request asks for no more reply than fits in
+   * what is left after the input, so the last call of a job cannot overshoot. Omit when no job budget applies.
+   */
+  budgetTokens?: number;
 }
 
-export type GatewayErrorCode = "no_targets" | "all_failed" | "no_capable_target" | "stream_failed";
+export type GatewayErrorCode = "no_targets" | "all_failed" | "no_capable_target" | "stream_failed" | "over_budget";
 
 export interface GatewayError {
   code: GatewayErrorCode;
@@ -227,20 +232,76 @@ export function createGateway(opts: GatewayOptions) {
     return { jsonSchema, schemaName };
   }
 
+  const isHigh = (c: number) => c >= 0xd800 && c <= 0xdbff;
+  const isLow = (c: number) => c >= 0xdc00 && c <= 0xdfff;
+
+  /** Keeps the head and the tail of `text` (a closing instruction often sits at the end) and marks the cut. */
+  function trimMaterials(text: string, room: number): string {
+    if (text.length <= room) return text;
+    const marker = "\n[... trimmed to fit the input limit ...]\n";
+    const keep = Math.max(0, room - marker.length);
+    const head = Math.floor(keep / 2);
+    const tail = keep - head;
+    // Move each cut off a surrogate pair so no half of an emoji is left behind.
+    let headEnd = head;
+    if (headEnd > 0 && isHigh(text.charCodeAt(headEnd - 1)) && isLow(text.charCodeAt(headEnd))) headEnd -= 1;
+    let tailStart = text.length - tail;
+    if (tail > 0 && isLow(text.charCodeAt(tailStart)) && isHigh(text.charCodeAt(tailStart - 1))) tailStart += 1;
+    return text.slice(0, headEnd) + marker + (tail > 0 ? text.slice(tailStart) : "");
+  }
+
+  interface Prepared {
+    system: string;
+    user: string;
+    /** Estimated input tokens of what will actually be sent. */
+    inputTokens: number;
+    roleCeiling: number;
+  }
+
+  /**
+   * Applies the role's input limit before anything is sent: the system text (the instructions) is kept whole and the
+   * user text (the materials) is trimmed to what is left. Attachments cannot be cut, so they only count against the limit.
+   */
+  function prepare(input: CallInput<z.ZodType>): Prepared {
+    const limits = roleLimits(input.role);
+    const attachmentTokens = (input.attachments?.length ?? 0) * ATTACHMENT_TOKENS;
+    const room = Math.max(0, (limits.maxInputTokens - attachmentTokens) * CHARS_PER_TOKEN - input.system.length);
+    const user = trimMaterials(input.user, room);
+    const inputTokens = Math.ceil((input.system.length + user.length) / CHARS_PER_TOKEN) + attachmentTokens;
+    return { system: input.system, user, inputTokens, roleCeiling: limits.maxOutputTokens };
+  }
+
+  /** Room left for a reply under the job budget, or undefined when no budget applies. */
+  const budgetRoom = (prep: Prepared, left: number | undefined): number | undefined =>
+    left === undefined ? undefined : left - prep.inputTokens;
+
+  /** The smallest of the role ceiling, the target limit and the job's remaining room. */
+  const replyCap = (prep: Prepared, target: Target, left: number | undefined): number =>
+    Math.min(prep.roleCeiling, target.maxOutputTokens, budgetRoom(prep, left) ?? Number.POSITIVE_INFINITY);
+
+  const overBudget = (prep: Prepared, left: number | undefined): GatewayError | undefined => {
+    const room = budgetRoom(prep, left);
+    return room !== undefined && room < MIN_REPLY_TOKENS
+      ? { code: "over_budget", message: "the job's remaining token budget cannot hold a reply" }
+      : undefined;
+  };
+
   function providerRequest(
     input: CallInput<z.ZodType>,
     target: Target,
     schema: ReturnType<typeof jsonSchemaOf>,
+    prep: Prepared,
+    left: number | undefined,
   ): ProviderRequest {
     return {
       model: target.model,
-      system: input.system,
-      user: input.user,
+      system: prep.system,
+      user: prep.user,
       ...(input.attachments && input.attachments.length > 0 && { attachments: input.attachments }),
       schemaName: schema.schemaName,
       jsonSchema: schema.jsonSchema,
       timeoutMs: target.timeoutMs ?? defaultTimeout,
-      maxOutputTokens: target.maxOutputTokens,
+      maxOutputTokens: replyCap(prep, target, left),
       fetch: opts.fetch,
     };
   }
@@ -277,14 +338,18 @@ export function createGateway(opts: GatewayOptions) {
     const sel = select(input.tier, needed(input, false), false, input.avoid);
     const runs: RunRecord[] = [];
     if (!sel.ok) return { ok: false, error: sel.error, runs };
+    const prep = prepare(input);
+    let left = input.budgetTokens;
     const schema = jsonSchemaOf(input);
     const meta = attachmentMeta(input.attachments);
 
     for (const { target, provider } of sel.candidates) {
       for (let attempt = 0; attempt <= retries; attempt++) {
+        const refused = overBudget(prep, left);
+        if (refused) return { ok: false, error: refused, runs };
         if (!tryAcquire(target)) break;
         const started = now();
-        const res = await provider.complete(providerRequest(input, target, schema));
+        const res = await provider.complete(providerRequest(input, target, schema, prep, left));
         const latencyMs = Math.max(0, now() - started);
         const base = {
           traceId: input.traceId,
@@ -304,12 +369,16 @@ export function createGateway(opts: GatewayOptions) {
         if (res.ok) {
           tokensIn = res.tokensIn;
           tokensOut = res.tokensOut;
+          if (left !== undefined) left -= tokensIn + tokensOut; // a retry must fit in what this attempt left
           const ev = evaluate(input.schema, res.content);
           if ("output" in ev) output = ev.output;
           else ({ failKind, detail } = ev);
         } else {
           failKind = res.kind;
           detail = res.status ? `:${String(res.status)}` : "";
+          // Providers report no usage on failure: charge the estimated input so retries and failover stay bounded
+          // (the total is bounded by estimates, not by billed tokens).
+          if (left !== undefined) left -= prep.inputTokens;
         }
 
         if (!failKind) {
@@ -363,11 +432,18 @@ export function createGateway(opts: GatewayOptions) {
           finish({ ok: false, error: sel.error, runs });
           return;
         }
+        const prep = prepare(input);
+        let left = input.budgetTokens;
         const schema = jsonSchemaOf(input);
         const meta = attachmentMeta(input.attachments);
 
         for (const { target, provider } of sel.candidates) {
           for (let attempt = 0; attempt <= retries; attempt++) {
+            const refused = overBudget(prep, left);
+            if (refused) {
+              finish({ ok: false, error: refused, runs });
+              return;
+            }
             if (!tryAcquire(target)) break;
             const started = now();
             let emitted = false;
@@ -379,7 +455,7 @@ export function createGateway(opts: GatewayOptions) {
             let wait: number | undefined;
             let completed = false;
             let drained = false;
-            const gen = (provider.stream as NonNullable<Provider["stream"]>)(providerRequest(input, target, schema));
+            const gen = (provider.stream as NonNullable<Provider["stream"]>)(providerRequest(input, target, schema, prep, left));
             try {
               for await (const ev of gen) {
                 if (ev.type === "delta") {
@@ -389,6 +465,7 @@ export function createGateway(opts: GatewayOptions) {
                 } else if (ev.type === "done") {
                   tokensIn = ev.tokensIn;
                   tokensOut = ev.tokensOut;
+                  if (left !== undefined) left -= tokensIn + tokensOut;
                   completed = true;
                 } else {
                   failKind = ev.kind;
@@ -422,6 +499,8 @@ export function createGateway(opts: GatewayOptions) {
               await gen.return();
             }
             if (!completed && failKind === undefined) failKind = "network";
+            // No usage on a failed stream: charge the estimated input (the total is bounded by estimates).
+            if (!completed && left !== undefined) left -= prep.inputTokens;
             const base = {
               traceId: input.traceId,
               role: input.role,

@@ -20,7 +20,11 @@ export async function callPaperModel<S extends z.ZodType>(
   }
   if (spend !== undefined) spend.calls += 1;
   const traceId = env.newId();
-  const res = await env.gateway.call({ tier: call.tier, role: call.role, system: call.system, user: call.user, schema: call.schema, traceId });
+  const res = await env.gateway.call({ tier: call.tier, role: call.role, system: call.system, user: call.user, schema: call.schema, traceId,
+    ...(spend !== undefined && { budgetTokens: Math.max(0, spend.maxTokens - spend.tokens) }),
+  });
+  // The gateway refused because what is left of the budget cannot hold a reply: same outcome as the check above.
+  if (!res.ok && res.error.code === "over_budget") scope.budgetExceeded = true;
   const records = attemptsOf(env.runs, traceId, res);
   if (spend !== undefined) for (const r of records) spend.tokens += r.tokensIn + r.tokensOut;
   await recordRuns(env.db, { sessionId: null, userId: scope.userId, traceId, inputReference: call.inputReference }, records, null, env.onTelemetryError);

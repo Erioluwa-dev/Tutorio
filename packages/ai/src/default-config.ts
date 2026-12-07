@@ -8,6 +8,8 @@ import type { GatewayConfig } from "./config";
 // for every call to that model. gemini-3.8-flash was also erratic (a 13-token reply took 123 s), so the high-volume
 // standard roles (examiner, solver, teacher, evaluator) start on flash-lite (7 s for the same Examiner call) and
 // only fall back to 3.8-flash; the planner and escalations stay on the reasoning tier. OpenRouter entries stay as placeholders (no key configured).
+// Every target carries maxOutputTokens (A-006): fast 4k, standard 8k, reasoning 12k, verifier 4k, each at or above the largest
+// role ceiling that tier serves; the role ceilings in config.ts decide the real cap per call.
 // Gemini flash models accept images and PDFs through the OpenAI-compatible endpoint and can stream.
 const GEMINI_FLASH = { imageInput: true, documentInput: true, streaming: true } as const;
 
@@ -16,15 +18,15 @@ export const defaultConfig: GatewayConfig = {
     fast: {
       strategy: "rotate",
       targets: [
-        { provider: "gemini", model: "gemini-3.5-flash-lite", timeoutMs: 15_000, capabilities: GEMINI_FLASH },
-        { provider: "openrouter", model: "TODO-choose-after-benchmark-fast-b", timeoutMs: 15_000 },
+        { provider: "gemini", model: "gemini-3.5-flash-lite", timeoutMs: 15_000, maxOutputTokens: 4_000, capabilities: GEMINI_FLASH },
+        { provider: "openrouter", model: "TODO-choose-after-benchmark-fast-b", timeoutMs: 15_000, maxOutputTokens: 4_000 },
       ],
     },
     standard: {
       targets: [
         { provider: "gemini", model: "gemini-3.5-flash-lite", timeoutMs: 60_000, maxOutputTokens: 8_000, capabilities: GEMINI_FLASH },
-        { provider: "openrouter", model: "TODO-choose-after-benchmark-standard-a", timeoutMs: 120_000 },
-        { provider: "gemini", model: "gemini-3.8-flash", timeoutMs: 120_000, capabilities: GEMINI_FLASH },
+        { provider: "openrouter", model: "TODO-choose-after-benchmark-standard-a", timeoutMs: 120_000, maxOutputTokens: 8_000 },
+        { provider: "gemini", model: "gemini-3.8-flash", timeoutMs: 120_000, maxOutputTokens: 8_000, capabilities: GEMINI_FLASH },
       ],
     },
     // The Solver re-derives each key without seeing it. A different model family from the Examiner keeps the
@@ -37,10 +39,10 @@ export const defaultConfig: GatewayConfig = {
     },
     reasoning: {
       targets: [
-        { provider: "openrouter", model: "TODO-choose-after-benchmark-reasoning-a", timeoutMs: 150_000 },
-        { provider: "gemini", model: "gemini-3.8-flash", timeoutMs: 150_000, capabilities: GEMINI_FLASH },
+        { provider: "openrouter", model: "TODO-choose-after-benchmark-reasoning-a", timeoutMs: 150_000, maxOutputTokens: 12_000 },
+        { provider: "gemini", model: "gemini-3.8-flash", timeoutMs: 150_000, maxOutputTokens: 12_000, capabilities: GEMINI_FLASH },
         // Last resort: 3.8-flash returned 503/429 during the benchmark and, as the only target, took the tier down.
-        { provider: "gemini", model: "gemini-3.5-flash-lite", timeoutMs: 60_000, capabilities: GEMINI_FLASH },
+        { provider: "gemini", model: "gemini-3.5-flash-lite", timeoutMs: 60_000, maxOutputTokens: 12_000, capabilities: GEMINI_FLASH },
       ],
     },
   },
