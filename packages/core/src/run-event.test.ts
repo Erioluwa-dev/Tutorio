@@ -32,13 +32,27 @@ describe("run event", () => {
   });
 
   test("runtime guard: free text in a stage, run id or counts is refused", () => {
-    expect(() => assertCountsOnly(toJobEventRow(base))).not.toThrow();
-    expect(() => assertCountsOnly({ ...toJobEventRow(base), stage: "What is the derivative of x^2?" })).toThrow();
-    expect(() => assertCountsOnly({ ...toJobEventRow(base), runId: "x".repeat(300) })).toThrow();
+    expect(() => {
+      assertCountsOnly(toJobEventRow(base));
+    }).not.toThrow();
+    expect(() => {
+      assertCountsOnly({ ...toJobEventRow(base), stage: "What is the derivative of x^2?" });
+    }).toThrow();
+    expect(() => {
+      assertCountsOnly({ ...toJobEventRow(base), runId: "x".repeat(300) });
+    }).toThrow();
     const smuggled = { ...toJobEventRow(base), counts: { done: 1, total: 2, answerKey: "4" } };
-    expect(() => assertCountsOnly(smuggled)).toThrow();
-    expect(() => assertCountsOnly({ ...toJobEventRow(base), counts: { done: -1, total: 2 } })).toThrow();
-    expect(() => assertCountsOnly({ ...toJobEventRow(base), counts: { done: 1.5, total: 2 } })).toThrow();
-    expect(() => assertCountsOnly({ ...toJobEventRow(base), extra: "4" } as unknown as JobEventRow)).toThrow();
+    expect(() => {
+      assertCountsOnly(smuggled);
+    }).toThrow();
+    expect(() => {
+      assertCountsOnly({ ...toJobEventRow(base), counts: { done: -1, total: 2 } });
+    }).toThrow();
+    expect(() => {
+      assertCountsOnly({ ...toJobEventRow(base), counts: { done: 1.5, total: 2 } });
+    }).toThrow();
+    expect(() => {
+      assertCountsOnly({ ...toJobEventRow(base), extra: "4" } as unknown as JobEventRow);
+    }).toThrow();
   });
 });
