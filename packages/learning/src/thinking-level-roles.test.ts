@@ -5,7 +5,9 @@ import { ASSIGNMENT_FEEDBACK_ROLE, ASSIGNMENT_HINT_ROLE, ASSIGNMENT_SOLUTION_ROL
 import { KEY_ROLES } from "./keys/agents";
 import { MAP_ROLE, TRANSCRIBE_ROLE } from "./materials/service";
 import { MODULE_PLANNER_ROLE } from "./modules/agents";
+import { NOTES_PLANNER_ROLE, NOTES_WRITER_ROLE } from "./notes/pipeline";
 import { NOTES_ROLE, SHEET_ROLE } from "./notes/quota";
+import { NOTES_EDITOR_ROLE } from "./tier-routing";
 import { PAPER_EXTRACT_ROLE, PAST_EXPLAIN_ROLE } from "./past-papers/agents";
 import { TIMETABLE_EXTRACT_ROLE } from "./semester/handler";
 import { JUDGE_ROLE } from "./tutor-eval/runner";
@@ -17,7 +19,7 @@ const ALL_ROLES: readonly string[] = [
   ...Object.values(ROLES),
   ...Object.values(KEY_ROLES),
   ASSIGNMENT_FEEDBACK_ROLE, ASSIGNMENT_HINT_ROLE, ASSIGNMENT_SOLUTION_ROLE,
-  MAP_ROLE, TRANSCRIBE_ROLE, MODULE_PLANNER_ROLE, NOTES_ROLE, SHEET_ROLE,
+  MAP_ROLE, TRANSCRIBE_ROLE, MODULE_PLANNER_ROLE, NOTES_ROLE, SHEET_ROLE, NOTES_PLANNER_ROLE, NOTES_WRITER_ROLE, NOTES_EDITOR_ROLE,
   PAPER_EXTRACT_ROLE, PAST_EXPLAIN_ROLE, TIMETABLE_EXTRACT_ROLE, JUDGE_ROLE, TEACHING_JUDGE_ROLE, WORKING_PHOTO_ROLE,
   "module.linker", "audit.verifier",
 ];
@@ -50,7 +52,7 @@ describe("thinking level and the roles the learning package uses", () => {
   test("only course, notes, lesson, question-writing and tutor roles follow the level", () => {
     const following = [...new Set(ALL_ROLES)].filter((r) => effectiveLevel("standard", r, "high") === "high").sort();
     expect(following).toEqual(
-      [ROLES.planner, MODULE_PLANNER_ROLE, "module.linker", ROLES.notes, SHEET_ROLE, ROLES.teach, ROLES.teachWorked, ROLES.reteach, ROLES.hint,
+      [ROLES.planner, MODULE_PLANNER_ROLE, "module.linker", ROLES.notes, SHEET_ROLE, NOTES_PLANNER_ROLE, NOTES_WRITER_ROLE, NOTES_EDITOR_ROLE, ROLES.teach, ROLES.teachWorked, ROLES.reteach, ROLES.hint,
         ROLES.examiner, ROLES.templateAuthor, ROLES.factExaminer, ROLES.tutor].sort(),
     );
   });

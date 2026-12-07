@@ -5,6 +5,8 @@ import { createTestDb } from "@tutorio/db/testing";
 import { z } from "zod";
 import { runAgent, type Env, type Scope } from "./env";
 import { ALL_RUNTIME_ROLES } from "./prompt-check/cases";
+import { NOTES_PLANNER_ROLE, NOTES_WRITER_ROLE } from "./notes/pipeline";
+import { NOTES_EDITOR_ROLE } from "./tier-routing";
 import { PAST_EXPLAIN_ROLE, PAPER_EXTRACT_ROLE } from "./past-papers/agents";
 import { TIMETABLE_EXTRACT_ROLE } from "./semester/handler";
 import type { LlmGateway } from "./types";
@@ -77,7 +79,7 @@ describe("job token budget reaches every call (A-006)", () => {
 
 describe("the role table", () => {
   test("has a row for every runtime role, with a positive ceiling and input limit", () => {
-    const extras = ["module.linker", PAST_EXPLAIN_ROLE, PAPER_EXTRACT_ROLE, TIMETABLE_EXTRACT_ROLE, "audit.verifier", "teaching.rubric_judge", "tutor.sycophancy_judge"];
+    const extras = ["module.linker", PAST_EXPLAIN_ROLE, PAPER_EXTRACT_ROLE, TIMETABLE_EXTRACT_ROLE, "audit.verifier", "teaching.rubric_judge", "tutor.sycophancy_judge", NOTES_PLANNER_ROLE, NOTES_WRITER_ROLE, NOTES_EDITOR_ROLE];
     for (const role of [...ALL_RUNTIME_ROLES, ...extras]) {
       const row = ROLE_LIMITS[role];
       expect(row, role).toBeDefined();

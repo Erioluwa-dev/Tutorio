@@ -4,8 +4,8 @@ import { KEY_ROLES } from "./keys/agents";
 import { JUDGE_ROLE } from "./tutor-eval/runner";
 import { TEACHING_JUDGE_ROLE } from "./teaching-eval/runner";
 import { WORKING_PHOTO_ROLE } from "./working-photo/service";
-import { COMPLEXITIES, ComplexitySchema, tierForComplexity } from "./complexity";
-import { NOTES_EDITOR_ROLE, tierForRole } from "./tier-routing";
+import { COMPLEXITIES, ComplexitySchema, HARD_PERCENT, capHardLabels, tierForComplexity, type Complexity } from "./complexity";
+import { NOTES_EDITOR_ROLE, NOTES_PLANNER_ROLE, tierForRole } from "./tier-routing";
 
 describe("tierForComplexity", () => {
   test("maps light, normal and hard to fast, standard and reasoning", () => {
@@ -45,8 +45,8 @@ describe("tierForRole", () => {
     expect(tierForRole(ROLES.examiner, undefined)).toBe("standard");
   });
 
-  test("the planner and the notes editor start on reasoning whatever the label", () => {
-    for (const role of [ROLES.planner, NOTES_EDITOR_ROLE]) {
+  test("the planners and the notes editor start on reasoning whatever the label", () => {
+    for (const role of [ROLES.planner, NOTES_PLANNER_ROLE, NOTES_EDITOR_ROLE]) {
       for (const label of ["light", "normal", "hard", undefined] as const) expect(tierForRole(role, label)).toBe("reasoning");
     }
   });
@@ -59,5 +59,34 @@ describe("tierForRole", () => {
     for (const role of checking) {
       for (const label of ["light", "normal", "hard", undefined] as const) expect(tierForRole(role, label)).toBeNull();
     }
+  });
+});
+
+describe("capHardLabels (hard-label cap)", () => {
+  const tasks = (labels: (Complexity | undefined)[]) => labels.map((complexity, i) => ({ key: `t${String(i)}`, complexity }));
+  const labelsOf = (out: { complexity?: Complexity | undefined }[]) => out.map((t) => t.complexity);
+
+  test("at most 30% of the tasks, rounded up, keep hard; the first ones in plan order stay", () => {
+    expect(HARD_PERCENT).toBe(30);
+    const ten = tasks(Array.from({ length: 10 }, () => "hard" as const));
+    expect(labelsOf(capHardLabels(ten))).toEqual(["hard", "hard", "hard", "normal", "normal", "normal", "normal", "normal", "normal", "normal"]);
+    // ceil(0.3 * 4) = 2, ceil(0.3 * 1) = 1, ceil(0.3 * 7) = 3
+    expect(capHardLabels(tasks(["hard", "hard", "hard", "hard"])).filter((t) => t.complexity === "hard")).toHaveLength(2);
+    expect(capHardLabels(tasks(["hard"])).filter((t) => t.complexity === "hard")).toHaveLength(1);
+    expect(capHardLabels(tasks(Array.from({ length: 7 }, () => "hard" as const))).filter((t) => t.complexity === "hard")).toHaveLength(3);
+  });
+
+  test("the share is of all tasks, not of the hard ones, and other labels are left as they are", () => {
+    const out = capHardLabels(tasks(["light", "hard", "normal", "hard", "hard", "light", undefined, "hard", "normal", "normal"]));
+    expect(labelsOf(out)).toEqual(["light", "hard", "normal", "hard", "hard", "light", undefined, "normal", "normal", "normal"]);
+  });
+
+  test("nothing changes when the plan is within the cap, and the input is not mutated", () => {
+    const within = tasks(["hard", "normal", "normal", "light"]);
+    expect(labelsOf(capHardLabels(within))).toEqual(["hard", "normal", "normal", "light"]);
+    const over = tasks(["hard", "hard"]);
+    capHardLabels(over);
+    expect(labelsOf(over)).toEqual(["hard", "hard"]);
+    expect(capHardLabels([])).toEqual([]);
   });
 });

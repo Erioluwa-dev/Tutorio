@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { recursionCurriculum } from "@tutorio/content";
 import { AI_NOTICE_TEXT, createSession as initialSession, type ModuleSheetContent } from "@tutorio/core";
-import { createSession, enrolInModule, ensureModuleCourse, insertAgentRun, listModules, masteryRecord, recordAttempt, seedModules, storeModuleMap, upsertModuleSheet, user } from "@tutorio/db";
+import { createSession, enrolInModule, ensureModuleCourse, insertAgentRun, listModules, masteryRecord, recordAttempt, seedModules, setThinkingLevel, storeModuleMap, upsertModuleSheet, user } from "@tutorio/db";
 import { createTestDb } from "@tutorio/db/testing";
 import { DONT_KNOW_RESPONSE } from "../content";
 import * as learning from "../index";
@@ -198,4 +198,12 @@ test("an older sheet save returns the newer successful row", async () => {
     content: { ...content, title: "Older summary" }, groundedHash: "old", buildOrder: 1, traceId: null,
   }, now);
   expect(older).toEqual(current);
+});
+
+test("a summary sheet carries the student's thinking level to the model call", async () => {
+  const { mod, db, fake, sheets } = await harness();
+  expect(await setThinkingLevel(db, "alice", "high")).toBe(true);
+  fake.script("notes.sheet", sheetOut());
+  expectOk(await sheets.buildSheet("alice", mod.id, null));
+  expect(fake.callsFor("notes.sheet").map((c) => c.thinkingLevel)).toEqual(["high"]);
 });

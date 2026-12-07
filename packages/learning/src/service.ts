@@ -1241,7 +1241,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     if (!ctx.ok) return ctx;
     const concept = conceptOf(ctx.value.curriculum, conceptId);
     if (concept === null) return fail("not_found", "concept not found");
-    const built = await buildNote(env, { userId, sessionId: null, budgetExceeded: false }, ctx.value.curriculum, concept, courseId, force);
+    const built = await buildNote(env, { userId, sessionId: null, budgetExceeded: false, thinkingLevel: await getThinkingLevel(db, userId) }, ctx.value.curriculum, concept, courseId, force);
     if (!built.ok) {
       if (built.code === "generation_failed") return fail("generation_failed", "study note rebuild failed");
       return built.code === "notes_locked"

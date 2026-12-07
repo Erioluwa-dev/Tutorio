@@ -110,6 +110,17 @@ describe("open-topic courses", () => {
     expect(h.fake.callsFor("examiner")).toHaveLength(0);
   });
 
+  test("a plan that labels every task hard keeps hard on 30% of them (rounded up), in plan order", async () => {
+    const h = await harness();
+    const hard = (key: string) => ({ key, name: key, description: "d " + key, prerequisite_keys: [], difficulty: 1, complexity: "hard", misconceptions: [] });
+    h.fake.script("planner", plan({ concepts: [hard("a"), hard("b")] }));
+    h.fake.script("examiner", examine(), examine());
+    h.fake.script("solver", solve(ALL_RIGHT), solve(ALL_RIGHT));
+    expectOk(await h.svc.startTopicCourse("alice", request));
+    // ceil(0.3 * 2) = 1: the first task keeps its label (reasoning), the second reads as normal (standard).
+    expect(h.fake.callsFor("examiner").map((c) => c.tier)).toEqual(["reasoning", "standard"]);
+  });
+
   test("a new topic is planned, generated, verified, stored and started on its target concept", async () => {
     const h = await harness();
     scriptHappyPath(h.fake);

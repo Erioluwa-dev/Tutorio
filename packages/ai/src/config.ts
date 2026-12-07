@@ -107,6 +107,10 @@ export const ROLE_LIMITS: Readonly<Record<string, RoleLimits>> = {
   "teacher.hint": { maxOutputTokens: 600, maxInputTokens: 8_000 },
   "teacher.notes": { maxOutputTokens: 6_000, maxInputTokens: 24_000 },
   "notes.sheet": { maxOutputTokens: 4_000, maxInputTokens: 24_000 },
+  // Note sub-agents (A-010): a short outline, three section drafts, and an editor that reads them all and writes the note.
+  "notes.planner": { maxOutputTokens: 1_500, maxInputTokens: 12_000 },
+  "notes.writer": { maxOutputTokens: 2_000, maxInputTokens: 12_000 },
+  "notes.editor": { maxOutputTokens: 6_000, maxInputTokens: 24_000 },
   "tutor.socratic": { maxOutputTokens: 1_500, maxInputTokens: 12_000 },
   // Grading and diagnosis: verdicts and a few sentences.
   evaluator: { maxOutputTokens: 1_500, maxInputTokens: 8_000 },
@@ -163,6 +167,9 @@ export const LEVEL_ROLES: ReadonlySet<string> = new Set([
   // Notes.
   "teacher.notes",
   "notes.sheet",
+  "notes.planner",
+  "notes.writer",
+  "notes.editor",
   // Lessons.
   "teacher.explain",
   "teacher.explain_worked",

@@ -29,25 +29,26 @@ async function safeEmit(trace: RunTrace, event: RunEvent): Promise<void> {
 }
 
 /**
- * Runs one stage and reports it: a `running` event first, then `succeeded` (or `failed`) with counts. Counts only: the
+ * Runs one stage and reports it: a `running` event first, then `succeeded` (or `failed`) with counts. The callback is given the step's id so work inside it can nest under it. Counts only: the
  * callback's value is read by `tally` and never copied into an event.
  */
 export async function emitStage<T>(
   trace: RunTrace | undefined,
   stage: string,
   total: number,
-  run: () => Promise<T>,
+  run: (runId: string) => Promise<T>,
   tally: (value: T) => StageTally,
   parentId: string | null = null,
 ): Promise<T> {
-  if (trace === undefined) return run();
+  // Without a trace there is no step to nest under, so the callback gets an empty id it cannot use for an event.
+  if (trace === undefined) return run("");
   const runId = trace.newId();
   const startedAt = trace.now();
   const event = (state: RunEvent["state"], counts: RunCounts, finishedAt: Date | null): RunEvent => ({ runId, parentId, kind: "stage", stage, state, counts, startedAt, finishedAt });
   await safeEmit(trace, event("running", { done: 0, total }, null));
   let value: T;
   try {
-    value = await run();
+    value = await run(runId);
   } catch (error) {
     await safeEmit(trace, event("failed", { done: 0, total }, trace.now()));
     throw error;
