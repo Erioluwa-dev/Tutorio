@@ -1,6 +1,5 @@
 /* Course building as plain-language steps (A-011). StudentStep comes from @tutorio/agent-ui; its --an-* colours are
-   mapped here onto the web tokens so it follows light and dark with the rest of the page. */
-@import "@tutorio/agent-ui/styles.css";
+   mapped here onto the web tokens (the package stylesheet is imported by run-steps.tsx) so it follows light and dark with the rest of the page. */
 
 .run-steps {
   --an-tool-background: var(--surface);

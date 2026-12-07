@@ -3,6 +3,7 @@
 import { StudentStep, type StudentStepStatus } from "@tutorio/agent-ui/tutorio";
 import { useJobRun } from "@/lib/job-events-client";
 import { describeStage, formatWhen, type RunView, type StepView, type WireState } from "@/lib/run-steps";
+import "@tutorio/agent-ui/styles.css";
 import "./run-steps.css";
 
 const STATUS: Record<WireState, StudentStepStatus> = { pending: "pending", running: "streaming", paused: "pending", succeeded: "success", failed: "error" };
