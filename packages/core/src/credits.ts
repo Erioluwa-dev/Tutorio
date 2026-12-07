@@ -7,11 +7,15 @@
 export type CreditEventKind = "hold" | "charge" | "release";
 
 export interface CreditEvent {
+  /** The row id. A charge or release names its hold by this. */
+  id: number;
   kind: CreditEventKind;
   /** Whole credits, never negative; the kind says which way they move. */
   credits: number;
-  /** The job the entry belongs to; null for an entry no job can settle. */
+  /** For information only (it is cleared when a job is purged); window math never reads it. */
   jobId: string | null;
+  /** The hold a charge or release settles; null on a hold. A charge or release with no matching hold stands alone. */
+  holdId: number | null;
   createdAt: Date;
 }
 
@@ -37,8 +41,8 @@ export interface CreditWindow {
   limit: number;
   /** `limit - used`, never below 0. */
   remaining: number;
-  /** When the oldest counted entry leaves the window and credits come back; null when nothing is counted. */
-  nextFreeAt: Date | null;
+  /** When the oldest counted entry leaves the window; null when nothing is counted. Not a retry time: use `nextAvailableAt`. */
+  oldestExpiresAt: Date | null;
 }
 
 interface Spend {
@@ -47,35 +51,28 @@ interface Spend {
 }
 
 /**
- * What is spent right now, as dated amounts. A charge is spent at its own time. A hold stays spent until the job's
- * charges and releases cover it: per job, `pending = holds - charges - releases` (never below 0), dated at the job's
- * latest hold, so a hold that is never settled still ages out like any entry. A charge above its hold counts in full.
- * Entries with no job cannot be settled: a charge or hold counts at its own time and a release does nothing.
- * Entries after `now` are ignored.
+ * What is spent right now, as dated amounts. A charge is spent at its own time. A hold stays spent until the charges and
+ * releases that name it (by `holdId`, never by job) cover it: `pending = credits - charges - releases` (never below 0),
+ * dated at that hold's own time, so an unsettled hold ages out like any entry and one hold never re-dates another.
+ * A charge above its hold counts in full. A charge whose hold is not in `events` counts at its own time; a release
+ * whose hold is not in `events` does nothing. Entries after `now` are ignored.
  */
 function spends(events: readonly CreditEvent[], now: number): Spend[] {
   const out: Spend[] = [];
-  const jobs = new Map<string, { held: number; settled: number; lastHold: number }>();
+  const holds = new Map<number, { credits: number; at: number; settled: number }>();
+  for (const e of events) {
+    if (e.kind === "hold" && e.createdAt.getTime() <= now) holds.set(e.id, { credits: e.credits, at: e.createdAt.getTime(), settled: 0 });
+  }
   for (const e of events) {
     const at = e.createdAt.getTime();
-    if (at > now) continue;
-    if (e.jobId === null) {
-      if (e.kind !== "release") out.push({ credits: e.credits, at });
-      continue;
-    }
-    const job = jobs.get(e.jobId) ?? { held: 0, settled: 0, lastHold: Number.NEGATIVE_INFINITY };
-    jobs.set(e.jobId, job);
-    if (e.kind === "hold") {
-      job.held += e.credits;
-      job.lastHold = Math.max(job.lastHold, at);
-    } else {
-      job.settled += e.credits;
-      if (e.kind === "charge") out.push({ credits: e.credits, at });
-    }
+    if (at > now || e.kind === "hold") continue;
+    const hold = e.holdId === null ? undefined : holds.get(e.holdId);
+    if (hold !== undefined) hold.settled += e.credits;
+    if (e.kind === "charge") out.push({ credits: e.credits, at });
   }
-  for (const job of jobs.values()) {
-    const pending = job.held - job.settled;
-    if (pending > 0) out.push({ credits: pending, at: job.lastHold });
+  for (const hold of holds.values()) {
+    const pending = hold.credits - hold.settled;
+    if (pending > 0) out.push({ credits: pending, at: hold.at });
   }
   return out;
 }
@@ -92,7 +89,7 @@ export function creditWindows(events: readonly CreditEvent[], now: Date): Credit
       used += s.credits;
       oldest = Math.min(oldest, s.at);
     }
-    return { name, used, limit, remaining: Math.max(0, limit - used), nextFreeAt: Number.isFinite(oldest) ? new Date(oldest + ms) : null };
+    return { name, used, limit, remaining: Math.max(0, limit - used), oldestExpiresAt: Number.isFinite(oldest) ? new Date(oldest + ms) : null };
   });
 }
 
@@ -100,4 +97,23 @@ export function creditWindows(events: readonly CreditEvent[], now: Date): Credit
 export function canSpend(events: readonly CreditEvent[], now: Date, amount: number): boolean {
   if (!Number.isInteger(amount) || amount < 0) return false;
   return creditWindows(events, now).every((w) => w.remaining >= amount);
+}
+
+/**
+ * The earliest time at which all three windows have room for `amount`, given that entries expire. `now` when it fits
+ * now; null when `amount` is not a whole number of 0 or more, or is more than a window's limit (it can never fit).
+ * Expiry only ever frees room, so the answer is `now` or one of the moments an entry leaves a window.
+ */
+export function nextAvailableAt(events: readonly CreditEvent[], now: Date, amount: number): Date | null {
+  if (!Number.isInteger(amount) || amount < 0) return null;
+  if (CREDIT_WINDOWS.some((w) => amount > w.limit)) return null;
+  const t = now.getTime();
+  const times = new Set<number>([t]);
+  for (const s of spends(events, t)) {
+    for (const { ms } of CREDIT_WINDOWS) if (s.at + ms > t) times.add(s.at + ms);
+  }
+  for (const at of [...times].sort((a, b) => a - b)) {
+    if (canSpend(events, new Date(at), amount)) return new Date(at);
+  }
+  return null;
 }
