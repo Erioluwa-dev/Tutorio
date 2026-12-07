@@ -5,6 +5,7 @@ import {
   getModule,
   getModuleCurriculum,
   getModuleSheet,
+  getThinkingLevel,
   isEnrolledInModule,
   listModuleConcepts,
   listVisibleExtraQuestions,
@@ -175,7 +176,7 @@ export function createModuleSheetService(opts: ModuleEnvOptions) {
           listVisibleExtraQuestions(db, userId, curriculum.id),
         ]);
     const targets = leakTargets([...(curriculum?.questions ?? []), ...extra].filter((q) => !answered.has(q.id)), { includeRubrics: true });
-    const out = await runAgent({ ...env, newId: () => traceId }, { userId, sessionId: null, budgetExceeded: false }, {
+    const out = await runAgent({ ...env, newId: () => traceId }, { userId, sessionId: null, budgetExceeded: false, thinkingLevel: await getThinkingLevel(db, userId) }, {
       tier: "standard",
       role: SHEET_ROLE,
       ...sheetPrompt(mod.value.title, topic, inputs, grounding.hits),

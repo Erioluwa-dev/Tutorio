@@ -8,6 +8,7 @@ import {
   masteryRecord,
   recordAttempt,
   seedCurriculum,
+  setThinkingLevel,
   upsertStudentMisconception,
   getStudyNote,
   upsertStudyNote,
@@ -265,7 +266,8 @@ describe("study notes service", () => {
     const gateway: LlmGateway = {
       async call(input) {
         const reply = await fake.gateway.call(input);
-        const current = gates[fake.callsFor("teacher.notes").length - 1];
+        // Only the teacher call is gated: the planner call before it (A-010) fails at once and must not take a gate.
+        const current = input.role === "teacher.notes" ? gates[fake.callsFor("teacher.notes").length - 1] : undefined;
         if (current !== undefined) {
           current.signal();
           await current.blocked;
@@ -402,6 +404,34 @@ describe("study notes service", () => {
     );
     const view = expectOk(await svc.requestStudyNote("alice", await courseFor("alice"), CONCEPT));
     expect(view.visual).toBeNull();
+  });
+
+  test("the planner, the writers and the editor write a note, and the existing checks still run on the editor's text", async () => {
+    const { svc, fake, develop, courseFor } = await harness();
+    await develop("alice");
+    const leaked = transferQuestion().prompt;
+    fake.script("notes.planner", { out: agentOutput({ sections: [
+      { heading: "Stopping", covers: "when it stops", terms: ["base case"], notation: [] },
+      { heading: "Repeating", covers: "how it repeats", terms: ["recursive call"], notation: [] },
+    ] }) });
+    fake.script("notes.writer", { out: agentOutput({ explanation: "Draft A", key_ideas: ["a"] }) }, { out: agentOutput({ explanation: "Draft B", key_ideas: ["b"] }) });
+    fake.script("notes.editor", noteOut({ tldr: leaked }));
+    const view = expectOk(await svc.requestStudyNote("alice", await courseFor("alice"), CONCEPT));
+    expect(fake.callsFor("teacher.notes")).toHaveLength(0);
+    expect(fake.callsFor("notes.editor")).toHaveLength(1);
+    expect(view.content.tldr).not.toBe(leaked);
+    expect(view.content.fallback).toBe(false);
+  });
+
+  test("the student's thinking level reaches every call that builds a note", async () => {
+    const { db, svc, fake, develop, courseFor } = await harness();
+    await develop("alice");
+    expect(await setThinkingLevel(db, "alice", "low")).toBe(true);
+    fake.script("teacher.notes", noteOut());
+    expectOk(await svc.requestStudyNote("alice", await courseFor("alice"), CONCEPT));
+    // The planner is unscripted and fails, so the single teacher call writes the note; both carry the level.
+    expect(fake.callsFor("notes.planner").map((c) => c.thinkingLevel)).toEqual(["low"]);
+    expect(fake.callsFor("teacher.notes").map((c) => c.thinkingLevel)).toEqual(["low"]);
   });
 
   test("leaking tldr is replaced with the fallback", async () => {

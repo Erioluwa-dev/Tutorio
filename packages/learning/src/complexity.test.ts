@@ -5,7 +5,7 @@ import { JUDGE_ROLE } from "./tutor-eval/runner";
 import { TEACHING_JUDGE_ROLE } from "./teaching-eval/runner";
 import { WORKING_PHOTO_ROLE } from "./working-photo/service";
 import { COMPLEXITIES, ComplexitySchema, HARD_PERCENT, capHardLabels, tierForComplexity, type Complexity } from "./complexity";
-import { NOTES_EDITOR_ROLE, tierForRole } from "./tier-routing";
+import { NOTES_EDITOR_ROLE, NOTES_PLANNER_ROLE, tierForRole } from "./tier-routing";
 
 describe("tierForComplexity", () => {
   test("maps light, normal and hard to fast, standard and reasoning", () => {
@@ -45,8 +45,8 @@ describe("tierForRole", () => {
     expect(tierForRole(ROLES.examiner, undefined)).toBe("standard");
   });
 
-  test("the planner and the notes editor start on reasoning whatever the label", () => {
-    for (const role of [ROLES.planner, NOTES_EDITOR_ROLE]) {
+  test("the planners and the notes editor start on reasoning whatever the label", () => {
+    for (const role of [ROLES.planner, NOTES_PLANNER_ROLE, NOTES_EDITOR_ROLE]) {
       for (const label of ["light", "normal", "hard", undefined] as const) expect(tierForRole(role, label)).toBe("reasoning");
     }
   });
