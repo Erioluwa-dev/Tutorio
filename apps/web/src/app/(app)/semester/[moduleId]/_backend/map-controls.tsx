@@ -104,6 +104,11 @@ export function PreparingView({ busy, preparing, title, message }: { busy: boole
   );
 }
 
+/** Which job's steps stay on screen once a wait ends with a message: the same job only when its steps explain the message, otherwise none. */
+export function preparingAfterStop(preparing: string | null, keepSteps: boolean): string | null {
+  return keepSteps ? preparing : null;
+}
+
 /** "Study": starts a session; when the concept needs its questions written first, shows the generating screen until they are ready. */
 export function StudyButton({ moduleId, conceptId, title, label, secondary = false, accent = false, sourceSessionId }: { moduleId: string; conceptId: string | null; title: string; label: string; secondary?: boolean; accent?: boolean; sourceSessionId?: string }) {
   const router = useRouter();
@@ -114,7 +119,7 @@ export function StudyButton({ moduleId, conceptId, title, label, secondary = fal
 
   /** Ends the wait with a message. The job's steps stay only where they explain it (`keepSteps`: the credit limit); any other message would sit beside an older job's steps and read as theirs. */
   function stop(reason: string, keepSteps = false): void {
-    if (!keepSteps) setPreparing(null);
+    setPreparing((current) => preparingAfterStop(current, keepSteps));
     setMessage(reason);
     setBusy(false);
   }

@@ -46,8 +46,11 @@ function kickJobs(): void {
     after(async () => {
       await getJobRunner().tick({ limit: 5, budgetMs: 50_000 });
     });
-  } catch {
-    // Outside a request scope there is nothing to defer to; the cron picks the job up.
+  } catch (error) {
+    // Next throws a plain Error (no code) when `after` runs outside a request scope; there is nothing to defer to then and
+    // the cron picks the job up. Anything else is unexpected: log its name only (messages can carry request data).
+    if (error instanceof Error && error.message.includes("outside a request scope")) return;
+    console.error(JSON.stringify({ event: "jobs.kick_failed", error: error instanceof Error ? error.name : "unknown" }));
   }
 }
 
