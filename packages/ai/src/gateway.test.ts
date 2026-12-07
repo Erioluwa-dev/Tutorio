@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { z } from "zod";
-import { roleLimits, type GatewayConfig } from "./config";
+import { DEFAULT_ROLE_LIMITS, roleLimits, type GatewayConfig } from "./config";
 import { createGateway, GatewayStreamError, type RunRecord } from "./gateway";
 import { createDefaultProviders, GEMINI_URL, OPENROUTER_URL, type FetchLike } from "./provider";
 
@@ -526,6 +526,12 @@ describe("hard per-reply caps (A-006)", () => {
     expect(sentMax(b.calls)).toBe(ceiling - 1);
   });
 
+  test("a role named like an inherited property gets the default limits", () => {
+    for (const role of ["constructor", "toString", "__proto__", "hasOwnProperty"]) {
+      expect(roleLimits(role)).toEqual(DEFAULT_ROLE_LIMITS);
+    }
+  });
+
   test("an unknown role gets the default ceiling, never an open one", async () => {
     const { gw, calls } = setup({ [OPENROUTER_URL]: GOOD }, withTarget(1_000_000));
     await gw.call({ ...input, role: "no.such.role" });
@@ -571,6 +577,54 @@ describe("hard per-reply caps (A-006)", () => {
     await gw.call({ ...input, role: known, user: "short question" });
     const body = calls[0]?.body as unknown as { messages: { role: string; content: string }[] };
     expect(body.messages.find((m) => m.role === "user")?.content).toBe("short question");
+  });
+
+  test("trimming never leaves half an emoji at either cut", async () => {
+    const lone = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+    const limit = roleLimits(known).maxInputTokens;
+    const room = limit * 3 - input.system.length;
+    const keep = room - "\n[... trimmed to fit the input limit ...]\n".length;
+    const head = Math.floor(keep / 2);
+    const tail = keep - head;
+    const total = room * 3;
+    const sentUser = async (user: string): Promise<string> => {
+      const { gw, calls } = setup({ [OPENROUTER_URL]: GOOD }, withTarget(1000));
+      await gw.call({ ...input, role: known, user });
+      const body = calls[0]?.body as unknown as { messages: { role: string; content: string }[] };
+      return body.messages.find((m) => m.role === "user")?.content ?? "";
+    };
+    // the pair straddles the head cut (high surrogate is the last kept unit)
+    const atHead = "a".repeat(head - 1) + "\u{1F600}" + "b".repeat(total - head - 1);
+    // the pair straddles the tail cut (low surrogate is the first kept unit)
+    const atTail = "a".repeat(total - tail - 1) + "\u{1F600}" + "b".repeat(tail - 1);
+    for (const text of [atHead, atTail]) {
+      expect(text.length).toBe(total);
+      const sent = await sentUser(text);
+      expect(sent).toContain("trimmed");
+      expect(lone.test(sent)).toBe(false);
+    }
+  });
+
+  test("a failed attempt with no usage still costs its estimated input, so failover gets a smaller reply", async () => {
+    const two: GatewayConfig = {
+      ...cfg(),
+      tiers: {
+        ...cfg().tiers,
+        fast: {
+          targets: [
+            { provider: "openrouter", model: "m-or", timeoutMs: 50, maxOutputTokens: 1000 },
+            { provider: "gemini", model: "m-gem", timeoutMs: 50, maxOutputTokens: 1000 },
+          ],
+        },
+      },
+    };
+    const t = setup({ [OPENROUTER_URL]: status(400), [GEMINI_URL]: GOOD }, two);
+    // 900 chars of instructions is about 300 input tokens; the budget leaves room for 1000, then only 900
+    const r = await t.gw.call({ ...input, role: known, system: "s".repeat(900), budgetTokens: 1500 });
+    expect(r.ok).toBe(true);
+    const sent = t.calls.map((c) => (c.body as unknown as { max_tokens?: number }).max_tokens ?? Number.POSITIVE_INFINITY);
+    expect(sent).toHaveLength(2);
+    expect(sent[1]).toBeLessThan(sent[0] ?? 0);
   });
 
   test("the streaming path is capped and trimmed the same way", async () => {

@@ -109,5 +109,5 @@ export const ROLE_LIMITS: Readonly<Record<string, RoleLimits>> = {
 export const DEFAULT_ROLE_LIMITS: RoleLimits = { maxOutputTokens: 2_000, maxInputTokens: 12_000 };
 
 export function roleLimits(role: string): RoleLimits {
-  return ROLE_LIMITS[role] ?? DEFAULT_ROLE_LIMITS;
+  return Object.hasOwn(ROLE_LIMITS, role) ? (ROLE_LIMITS[role] ?? DEFAULT_ROLE_LIMITS) : DEFAULT_ROLE_LIMITS;
 }

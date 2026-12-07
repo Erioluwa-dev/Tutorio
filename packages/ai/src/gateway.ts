@@ -232,6 +232,9 @@ export function createGateway(opts: GatewayOptions) {
     return { jsonSchema, schemaName };
   }
 
+  const isHigh = (c: number) => c >= 0xd800 && c <= 0xdbff;
+  const isLow = (c: number) => c >= 0xdc00 && c <= 0xdfff;
+
   /** Keeps the head and the tail of `text` (a closing instruction often sits at the end) and marks the cut. */
   function trimMaterials(text: string, room: number): string {
     if (text.length <= room) return text;
@@ -239,7 +242,12 @@ export function createGateway(opts: GatewayOptions) {
     const keep = Math.max(0, room - marker.length);
     const head = Math.floor(keep / 2);
     const tail = keep - head;
-    return text.slice(0, head) + marker + (tail > 0 ? text.slice(-tail) : "");
+    // Move each cut off a surrogate pair so no half of an emoji is left behind.
+    let headEnd = head;
+    if (headEnd > 0 && isHigh(text.charCodeAt(headEnd - 1)) && isLow(text.charCodeAt(headEnd))) headEnd -= 1;
+    let tailStart = text.length - tail;
+    if (tail > 0 && isLow(text.charCodeAt(tailStart)) && isHigh(text.charCodeAt(tailStart - 1))) tailStart += 1;
+    return text.slice(0, headEnd) + marker + (tail > 0 ? text.slice(tailStart) : "");
   }
 
   interface Prepared {
@@ -368,6 +376,9 @@ export function createGateway(opts: GatewayOptions) {
         } else {
           failKind = res.kind;
           detail = res.status ? `:${String(res.status)}` : "";
+          // Providers report no usage on failure: charge the estimated input so retries and failover stay bounded
+          // (the total is bounded by estimates, not by billed tokens).
+          if (left !== undefined) left -= prep.inputTokens;
         }
 
         if (!failKind) {
@@ -488,6 +499,8 @@ export function createGateway(opts: GatewayOptions) {
               await gen.return();
             }
             if (!completed && failKind === undefined) failKind = "network";
+            // No usage on a failed stream: charge the estimated input (the total is bounded by estimates).
+            if (!completed && left !== undefined) left -= prep.inputTokens;
             const base = {
               traceId: input.traceId,
               role: input.role,
