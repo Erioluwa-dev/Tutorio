@@ -49,3 +49,17 @@ Attach the dated `report.md` to the PR that changes the config.
 
 - `bun run check:prompts --fake`: 46 role-by-target runs, all pass (the test `prompt-check.test.ts` asserts this and also asserts the checks fail on leaking hints, schema-invalid replies, a wrong solver and a gullible evaluator).
 - Nothing was run against a real model.
+
+## Spending alerts and running out of quota (A-009)
+
+There is no product-wide spending cap (D-39). Each provider's own dashboard is the cap, so set an alert on every account whose key is in production. **Everything below about dashboards is unverified**: it describes where such a setting usually lives, written without access to the accounts, and no URL is given because none could be checked. Look for the named setting and correct this section when you find the real path.
+
+| Provider | Where to look (unverified) | What to set |
+| --- | --- | --- |
+| OpenRouter | Account settings, the credits or billing area, and the API key's own settings (a per-key credit limit) | A low-balance email, and a credit limit on the production key so a leak cannot spend the account. |
+| Google Gemini | The Google Cloud project that owns the key: Billing, then Budgets and alerts; and the quota or rate-limit page of the Gemini API in the same project | A budget with alert thresholds (for example 50%, 90% and 100%). A budget only emails; it does not stop spending, so also keep a quota limit on the API. |
+| CleanAPIs | The account or billing area of its dashboard (the verifier tier depends on it) | A low-balance or usage alert if one exists. If it has none, put a calendar reminder to check the balance weekly and write that here. |
+
+**What the product does when a provider runs out.** The gateway tells quota and billing failures (HTTP 402, or a 429 whose body names quota, billing, credits or a daily cap) from a plain rate limit. When every target of a tier fails that way it answers `exhausted`. The job runner then puts the job back in the queue for 5 minutes, doubling to 1 hour, without using an attempt, releases the student's credit hold, and shows a paused step; the job resumes by itself. Practice on existing questions calls no model and keeps working. To recover, top up or raise the limit on the named account: the next retry finds the provider working and no one has to restart anything.
+
+**How the check can be wrong.** Fixtures in `packages/ai/src/exhausted.test.ts` are written from each provider's documented error shape, not captured from a live account. A provider that words a quota error differently is read as an ordinary failure (the job then retries and fails as before). The first time a real quota error is seen, copy its status and body wording (without keys) into those fixtures. A Gemini per-minute quota 429 is deliberately treated as a rate limit, not as running out.
