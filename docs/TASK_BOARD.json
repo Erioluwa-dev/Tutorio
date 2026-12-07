@@ -1408,7 +1408,7 @@
       "depends_on": [
         "A-004"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Complexity routing from planner labels to tiers"
     },
     {

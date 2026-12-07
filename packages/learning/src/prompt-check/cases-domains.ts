@@ -25,8 +25,8 @@ export function domainPlannerOracle(userText: string): Plan | undefined {
     canonical_topic: entry.topic,
     title: entry.topic,
     concepts: [
-      { key: "basics", name: "Basics", description: "The terms a learner needs first.", prerequisite_keys: [], difficulty: 1, misconceptions: [] },
-      { key: "applying", name: "Applying it", description: `Using ${entry.topic} on examples.`, prerequisite_keys: ["basics"], difficulty: 2, misconceptions: [{ key: "slip", description: "A common slip." }] },
+      { key: "basics", name: "Basics", description: "The terms a learner needs first.", prerequisite_keys: [], difficulty: 1, complexity: "normal", misconceptions: [] },
+      { key: "applying", name: "Applying it", description: `Using ${entry.topic} on examples.`, prerequisite_keys: ["basics"], difficulty: 2, complexity: "normal", misconceptions: [{ key: "slip", description: "A common slip." }] },
     ],
   };
 }

@@ -35,6 +35,8 @@ import {
   isUsableTemplateStatus,
   upsertTemplate,
 } from "@tutorio/db";
+import { tierForRole } from "./tier-routing";
+import type { PlannedTask } from "./complexity";
 import { ExaminerSchema, PlannerSchema, ROLES, SolverSchema, TemplateAuthorSchema, type ExaminerOutput, type PlannerOutput } from "./agents";
 import { leaksAnswer } from "./checks";
 import { fail, ok, runAgent, type Env, type Scope } from "./env";
@@ -242,7 +244,7 @@ async function buildCourse(env: Env, userId: string, request: TopicRequest, limi
 }
 
 /** Planner keys made safe and unique; empty or duplicate concepts dropped. */
-function cleanConcepts(plan: PlannerOutput["result"]): PlannedConcept[] {
+function cleanConcepts(plan: PlannerOutput["result"]): PlannedTask[] {
   const kebab = (s: string): string =>
     s
       .toLowerCase()
@@ -251,7 +253,7 @@ function cleanConcepts(plan: PlannerOutput["result"]): PlannedConcept[] {
       .slice(0, 40);
   const seen = new Set<string>();
   const renamed = new Map<string, string>();
-  const out: PlannedConcept[] = [];
+  const out: PlannedTask[] = [];
   for (const c of plan.concepts) {
     const key = kebab(c.key) || kebab(c.name);
     if (key === "" || seen.has(key) || c.name.trim() === "" || c.description.trim() === "") continue;
@@ -264,6 +266,7 @@ function cleanConcepts(plan: PlannerOutput["result"]): PlannedConcept[] {
       description: c.description.trim(),
       prerequisite_keys: c.prerequisite_keys,
       difficulty: c.difficulty,
+      complexity: c.complexity,
       misconceptions: c.misconceptions.flatMap((m) => {
         const mk = kebab(m.key);
         if (mk === "" || misKeys.has(mk) || m.description.trim() === "") return [];
@@ -339,7 +342,7 @@ async function verifiedQuestions(
   scope: Scope,
   ctx: CourseContext,
   all: readonly PlannedConcept[],
-  concept: PlannedConcept,
+  concept: PlannedTask,
   plan: Rounds,
   stats: GenerationStats = emptyStats(),
   factCards: readonly FactCard[] = [],
@@ -361,7 +364,7 @@ async function verifiedQuestions(
       0,
       () =>
         runAgent(env, scope, {
-          tier: "standard",
+          tier: tierForRole(ROLES.examiner, concept.complexity) ?? "standard",
           role: ROLES.examiner,
           ...examinerPrompt({
             ...ctx,
@@ -481,12 +484,12 @@ async function templatedQuestions(
   scope: Scope,
   ctx: CourseContext,
   domain: "math" | "physics" | "chemistry",
-  concept: PlannedConcept,
+  concept: PlannedTask,
   plan: Rounds,
   stats: GenerationStats,
 ): Promise<QuestionDraft[]> {
   const out = await runAgent(env, scope, {
-    tier: "standard",
+    tier: tierForRole(ROLES.templateAuthor, concept.complexity) ?? "standard",
     role: ROLES.templateAuthor,
     ...templateAuthorPrompt({ ...ctx, domain, concept, misconceptions: concept.misconceptions }),
     schema: TemplateAuthorSchema,
