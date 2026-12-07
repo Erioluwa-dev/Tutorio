@@ -151,6 +151,30 @@ describe("open-topic courses", () => {
     expect(second.courseId).not.toBe(first.courseId);
   });
 
+  test("practice on a course that already exists makes no model call, even when every provider is out of quota (A-009)", async () => {
+    const h = await harness();
+    scriptHappyPath(h.fake);
+    const course = expectOk(await h.svc.startTopicCourse("alice", request));
+    const callsBefore = h.fake.calls.length;
+    // From here on any model call would fail: the gateway has nothing scripted, as when every provider is exhausted.
+    const answerFor = new Map(DRAFTS.filter((d) => d.kind === "exact_value").map((d) => [d.prompt, d.answer]));
+    const sessionId = expectOk(await h.svc.startSession("alice", { courseId: course.courseId, targetConceptId: course.targetConceptId }));
+    let answered = 0;
+    let practised = false;
+    for (let guard = 0; guard < 20; guard++) {
+      const view = expectOk(await h.svc.getView("alice", sessionId));
+      if (view.kind !== "diagnostic_question" && view.kind !== "practice_question") break;
+      if (view.kind === "practice_question") practised = true;
+      const response = answerFor.get(view.question.prompt);
+      if (response === undefined) break;
+      expectOk(await h.svc.submitAnswer("alice", sessionId, { questionId: view.question.id, response, selfReportedConfidence: "high" }));
+      answered += 1;
+    }
+    expect(answered).toBeGreaterThan(1);
+    expect(practised).toBe(true); // it got past the diagnostic into practice
+    expect(h.fake.calls.length).toBe(callsBefore);
+  });
+
   test("a differently worded request with the same canonical topic reuses the course after only planning", async () => {
     const h = await harness();
     scriptHappyPath(h.fake);

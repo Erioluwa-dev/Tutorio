@@ -1,5 +1,5 @@
 import { alias } from "drizzle-orm/pg-core";
-import { and, asc, eq, gt, inArray, lte, notExists, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, lte, notExists, sql } from "drizzle-orm";
 import { CREDIT_WINDOWS, canSpend, creditWindows, type CreditEvent, type CreditWindow } from "@tutorio/core";
 import type { Db } from "../client";
 import { creditEvent } from "../schema/credit-events";
@@ -93,7 +93,8 @@ export async function getJobHold(db: Db, userId: string, jobId: string): Promise
     .select({ id: creditEvent.id, credits: creditEvent.credits })
     .from(creditEvent)
     .where(and(eq(creditEvent.userId, userId), eq(creditEvent.jobId, jobId), eq(creditEvent.kind, "hold")))
-    .orderBy(asc(creditEvent.id))
+    // The latest hold: a job paused by an exhausted provider releases its hold and takes a new one when it resumes (A-009).
+    .orderBy(desc(creditEvent.id))
     .limit(1);
   if (hold === undefined) return null;
   const settled = await db.select({ kind: creditEvent.kind, credits: creditEvent.credits }).from(creditEvent).where(eq(creditEvent.holdId, hold.id));

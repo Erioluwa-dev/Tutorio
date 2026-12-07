@@ -5,6 +5,7 @@ import type { z } from "zod";
 import type { GenerationStats } from "./generation";
 import { createStringFieldExtractor } from "./json-stream";
 import { currentJobCredits } from "./jobs/credit-meter";
+import { noteProviderExhausted } from "./jobs/provider-pause";
 import { attemptsOf, recordRuns, type TelemetryErrorHandler } from "./run-telemetry";
 import type { RunTrace } from "./run-trace";
 import type { CodeRunner } from "./sandbox";
@@ -181,6 +182,8 @@ async function settle<S extends z.ZodType<{ confidence: number }>>(
   const output: z.output<S> | null = res.ok ? res.output : null;
   // The gateway refused because what is left of the budget cannot hold a reply: same outcome as `reserve` refusing.
   if (!res.ok && res.error.code === "over_budget") scope.budgetExceeded = true;
+  // Every provider is out of quota or money: a job in the runner pauses and resumes instead of failing (A-009).
+  if (!res.ok && res.error.code === "exhausted") noteProviderExhausted();
   if (spend !== undefined) for (const r of records) spend.tokens += r.tokensIn + r.tokensOut;
   await recordRuns(
     env.db,

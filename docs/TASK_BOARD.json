@@ -1445,7 +1445,7 @@
       "depends_on": [
         "A-001"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Pause jobs when providers run out"
     },
     {

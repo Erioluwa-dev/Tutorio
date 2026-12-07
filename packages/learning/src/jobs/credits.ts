@@ -1,6 +1,7 @@
 import { creditWindows, nextAvailableAt, type CreditEvent } from "@tutorio/core";
 import { getJobHold, listCreditEvents, listUnreleasedEndedHolds, recordCreditEvent, withUserCreditLock, type Db, type JobRow } from "@tutorio/db";
 import type { JobCreditStart } from "./credit-meter";
+import { wasPaused } from "./provider-pause";
 
 /**
  * Credits each kind of student job holds when it starts (D-39, A-008). The values come from the generation benchmark's
@@ -48,7 +49,7 @@ export async function limitedFor(db: Db, userId: string, kind: string, now: Date
  */
 export async function startJobCredits(
   db: Db,
-  row: Pick<JobRow, "id" | "kind" | "userId">,
+  row: Pick<JobRow, "id" | "kind" | "userId" | "lastError">,
   now: Date,
 ): Promise<{ ok: true; start: JobCreditStart | null } | Limited> {
   const estimate = creditEstimateFor(row.kind);
@@ -57,8 +58,9 @@ export async function startJobCredits(
   // One transaction under the user's credit lock: a second job of this user waits here, then sees the first one's hold.
   return withUserCreditLock(db, userId, async (tx): Promise<{ ok: true; start: JobCreditStart | null } | Limited> => {
     const existing = await getJobHold(tx, userId, row.id);
-    // A released hold means the job already ended; whatever still runs under it is not metered.
-    if (existing !== null) return { ok: true, start: existing.released ? null : { db, userId, holdId: existing.holdId, hold: existing.credits, charged: existing.charged } };
+    // A released hold means the job already ended, unless it was released when the job paused for a provider (A-009):
+    // that job takes a new hold below. Whatever still runs under an ended job's hold is not metered.
+    if (existing !== null && !(existing.released && wasPaused(row.lastError))) return { ok: true, start: existing.released ? null : { db, userId, holdId: existing.holdId, hold: existing.credits, charged: existing.charged } };
     const limited = limitedBy(await listCreditEvents(tx, userId, now), now, estimate);
     if (limited !== null) return limited;
     const holdId = await recordCreditEvent(tx, userId, { kind: "hold", credits: estimate, jobId: row.id }, now);

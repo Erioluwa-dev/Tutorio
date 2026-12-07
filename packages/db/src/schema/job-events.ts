@@ -7,7 +7,7 @@ import { job } from "./jobs";
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 
 export const jobEventKindEnum = pgEnum("job_event_kind", ["stage", "step", "tool"]);
-export const jobEventStateEnum = pgEnum("job_event_state", ["pending", "running", "succeeded", "failed"]);
+export const jobEventStateEnum = pgEnum("job_event_state", ["pending", "running", "succeeded", "failed", "paused"]);
 
 /**
  * What a job did, step by step (D-39). Append-only: a step that changes state adds a row, so a reader follows `seq`.

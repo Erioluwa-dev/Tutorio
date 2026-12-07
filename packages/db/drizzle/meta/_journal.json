@@ -267,6 +267,13 @@
       "when": 1796650570110,
       "tag": "0037_a008_release_once",
       "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1796652807990,
+      "tag": "0038_a009_provider_paused",
+      "breakpoints": true
     }
   ]
 }
