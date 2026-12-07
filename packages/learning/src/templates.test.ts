@@ -2,7 +2,10 @@ import { describe, expect, test } from "bun:test";
 import { loadCurriculum, user, type Db } from "@tutorio/db";
 import { createTestDb } from "@tutorio/db/testing";
 import type { TemplateAuthorOutput } from "./agents";
+import type { Env } from "./env";
 import { createLearningService } from "./index";
+import type { RunEvent } from "@tutorio/core";
+import { generateConceptQuestions } from "./generation";
 import { INSTANCES_PER_TEMPLATE, templateFromAuthored, templatedDrafts } from "./templates";
 import { agentOutput, createFakeGateway } from "./test-support";
 import type { Result, StartTopicCourseInput } from "./types";
@@ -186,6 +189,27 @@ describe("maths courses built from templates", () => {
     expect(questions).toHaveLength(templates.length * INSTANCES_PER_TEMPLATE);
     expect(questions.every((q) => q.verification_tier === "computed")).toBe(true);
     expect(questions.some((q) => q.grading !== undefined)).toBe(true);
+  });
+
+  test("recompute and independent solve report counts as run events", async () => {
+    const templates = [linear, fractions, percentage];
+    const h = await harness();
+    h.fake.script("template_author", authorOutput(templates), authorOutput(templates));
+    h.fake.script("solver", solve(honestAnswers(templates)), solve(honestAnswers(templates)));
+    const events: RunEvent[] = [];
+    let n = 0;
+    const trace = { emit: (e: RunEvent) => { events.push(e); return Promise.resolve(); }, now: () => new Date(), newId: () => `run-${String((n += 1))}` };
+    const env: Env = {
+      db: h.db, gateway: h.fake.gateway, now: () => new Date("2026-01-01T00:00:00Z"), newId: () => crypto.randomUUID(),
+      maxLlmCalls: 100, runs: undefined, defaultSlug: undefined, curriculum: () => Promise.resolve(null),
+      forgetCurriculum: () => undefined, codeRunner: null, onGenerationStats: undefined,
+    };
+    const concept = { key: "solving", name: "Solving", description: "Undoing operations.", prerequisite_keys: [], difficulty: 2, misconceptions: [] };
+    await generateConceptQuestions(env, { userId: "alice", sessionId: null, budgetExceeded: false, trace }, { topic: "Linear equations", goal: "class", level: "beginner", domain: "math" }, [concept], concept);
+    const done = new Map(events.filter((e) => e.state === "succeeded").map((e) => [e.stage, e.counts]));
+    expect(done.get("recompute")).toMatchObject({ done: 3, total: 3, passed: 3, failed: 0 });
+    expect(done.get("independent_solve")).toMatchObject({ total: templates.length * 2, passed: templates.length * 2 });
+    expect(JSON.stringify(events)).not.toContain("Solve");
   });
 
   test("a template whose sample the independent solver contradicts is dropped as a whole", async () => {

@@ -29,6 +29,7 @@ import {
   unenrolFromModule,
   user,
   type Db,
+  listJobEvents,
 } from "@tutorio/db";
 import { createTestDb } from "@tutorio/db/testing";
 import { eq } from "drizzle-orm";
@@ -642,6 +643,13 @@ int main(void) { printf("%d", ${value}); return 0; }`
     const stored = await h.db.select().from(question).where(eq(question.curriculumId, (await getModuleCurriculum(h.db, id))?.curriculumId ?? ""));
     expect(stored).toHaveLength(5);
     expect(stored.every((q) => q.conceptIds[0] === first && q.source === "generated")).toBe(true);
+    // The job reports its stages to its owner as counts only (A-001).
+    if (!("preparingJobId" in preparing)) throw new Error("expected a preparing job");
+    const events = await listJobEvents(h.db, "alice", preparing.preparingJobId);
+    expect(events.map((e) => e.stage)).toContain("write_questions");
+    expect(events.map((e) => e.stage)).toContain("independent_solve");
+    expect(events.every((e) => e.kind === "stage" && !JSON.stringify(e).includes("Topic 1"))).toBe(true);
+    expect(await listJobEvents(h.db, "bob", preparing.preparingJobId)).toEqual([]);
 
     const started = expectOk(await h.svc.startModuleSession("alice", id));
     if (!("sessionId" in started)) throw new Error("expected a session");

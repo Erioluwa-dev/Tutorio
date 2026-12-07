@@ -40,6 +40,7 @@ import { fail, ok, runAgent, type Env, type Scope } from "./env";
 import { groundedQuestions } from "./grounded";
 import type { CodeRunner, RunResult } from "./sandbox";
 import { examinerPrompt, plannerPrompt, solverPrompt, templateAuthorPrompt } from "./prompts";
+import { emitStage } from "./run-trace";
 import { templatedDrafts } from "./templates";
 import type { Result } from "./types";
 
@@ -353,20 +354,28 @@ async function verifiedQuestions(
   if (isFactual(ctx.domain)) kept.push(...(await groundedPractice(env, scope, ctx, concept, plan, stats, factCards)));
 
   for (let round = 0; round < plan.rounds && !enough(); round++) {
-    const out = await runAgent(env, scope, {
-      tier: "standard",
-      role: ROLES.examiner,
-      ...examinerPrompt({
-        ...ctx,
-        concept,
-        prerequisites: concept.prerequisite_keys.flatMap((k) => all.filter((c) => c.key === k).map((c) => `${c.name}: ${c.description}`)),
-        misconceptions: concept.misconceptions,
-        avoid: [...plan.existing, ...kept.map((q) => q.prompt)],
-        ...(language === undefined ? {} : { language }),
-      }),
-      schema: ExaminerSchema,
-      inputReference: `course-concept:${concept.key}`,
-    });
+    const out = await emitStage(
+      scope.trace,
+      "write_questions",
+      0,
+      () =>
+        runAgent(env, scope, {
+          tier: "standard",
+          role: ROLES.examiner,
+          ...examinerPrompt({
+            ...ctx,
+            concept,
+            prerequisites: concept.prerequisite_keys.flatMap((k) => all.filter((c) => c.key === k).map((c) => `${c.name}: ${c.description}`)),
+            misconceptions: concept.misconceptions,
+            avoid: [...plan.existing, ...kept.map((q) => q.prompt)],
+            ...(language === undefined ? {} : { language }),
+          }),
+          schema: ExaminerSchema,
+          inputReference: `course-concept:${concept.key}`,
+        }),
+      // Written, not yet checked: the later stages count what survives.
+      (r) => ({ total: r?.result.questions.length ?? 0, passed: r?.result.questions.length ?? 0, ok: r !== null }),
+    );
     stats.examinerRounds++;
     if (out === null) continue;
     stats.drafts += out.result.questions.length;
@@ -398,7 +407,13 @@ async function verifiedQuestions(
     // their own programs confirmed): maths answers must also survive an independent solve by another model.
     // A language the runner cannot run (no C toolchain here) is not run at all: its keys fall back to the solve.
     const runnable = keyed.filter((d) => d.run_code.trim() !== "" && canRun(env.codeRunner, runLanguage(d)));
-    const run = await confirmedByRunning(env.codeRunner, runnable);
+    const run = await emitStage(
+      runnable.length === 0 ? undefined : scope.trace,
+      "sandbox_run",
+      runnable.length,
+      () => confirmedByRunning(env.codeRunner, runnable),
+      (r) => ({ passed: r.confirmed.length }),
+    );
     const executed = run.confirmed;
     // The sandbox failing to start says nothing about the program, so those drafts fall back to the solve too.
     const needsSolve = (d: QuestionDraft): boolean => isQuantitative(ctx.domain) || !runnable.includes(d) || run.unavailable.includes(d);
@@ -477,7 +492,14 @@ async function templatedQuestions(
     inputReference: `course-concept:${concept.key}`,
   });
   if (out === null) return [];
-  const batch = templatedDrafts(out.result, new Set(concept.misconceptions.map((m) => m.key)), plan.existing.length, domain);
+  // The code recomputes every key from the template, so this stage counts templates whose recomputed keys held.
+  const batch = await emitStage(
+    scope.trace,
+    "recompute",
+    out.result.templates.length,
+    () => Promise.resolve(templatedDrafts(out.result, new Set(concept.misconceptions.map((m) => m.key)), plan.existing.length, domain)),
+    (b) => ({ passed: b.approved, total: b.authored }),
+  );
   stats.templatesAuthored += batch.authored;
   stats.templatesApproved += batch.approved;
 
@@ -626,21 +648,29 @@ async function confirmedByRunning(runner: CodeRunner | null, drafts: QuestionDra
 /** Keeps only drafts whose key matches an answer worked out by a separate call that never saw the keys. */
 async function independentlySolved(env: Env, scope: Scope, conceptKey: string, drafts: QuestionDraft[]): Promise<QuestionDraft[]> {
   if (drafts.length === 0) return [];
-  const out = await runAgent(env, scope, {
-    tier: "verifier",
-    role: ROLES.solver,
-    ...solverPrompt(drafts.map((d, i) => ({ number: i + 1, prompt: d.prompt, options: d.options }))),
-    schema: SolverSchema,
-    inputReference: `course-concept:${conceptKey}`,
-  });
-  if (out === null) return [];
-  const answers = new Map(out.result.answers.map((a) => [a.number, a.answer]));
-  return drafts.filter((d, i) => {
-    const answer = answers.get(i + 1);
-    if (answer === undefined || answer.trim().toUpperCase() === "UNSURE") return false;
-    const graded = gradeDeterministic(asQuestion(d), answer);
-    return graded.kind === "graded" && graded.outcome === "correct";
-  });
+  return emitStage(
+    scope.trace,
+    "independent_solve",
+    drafts.length,
+    async () => {
+      const out = await runAgent(env, scope, {
+        tier: "verifier",
+        role: ROLES.solver,
+        ...solverPrompt(drafts.map((d, i) => ({ number: i + 1, prompt: d.prompt, options: d.options }))),
+        schema: SolverSchema,
+        inputReference: `course-concept:${conceptKey}`,
+      });
+      if (out === null) return null;
+      const answers = new Map(out.result.answers.map((a) => [a.number, a.answer]));
+      return drafts.filter((d, i) => {
+        const answer = answers.get(i + 1);
+        if (answer === undefined || answer.trim().toUpperCase() === "UNSURE") return false;
+        const graded = gradeDeterministic(asQuestion(d), answer);
+        return graded.kind === "graded" && graded.outcome === "correct";
+      });
+    },
+    (agreed) => ({ passed: agreed?.length ?? 0, ok: agreed !== null }),
+  ).then((agreed) => agreed ?? []);
 }
 
 /** Questions one generated concept may grow to through top-ups, so a concept that keeps running dry has a bounded cost. */
