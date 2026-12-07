@@ -246,6 +246,13 @@
       "when": 1796632537301,
       "tag": "0034_a001_job_events",
       "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1796636046482,
+      "tag": "0036_a007_credit_events",
+      "breakpoints": true
     }
   ]
 }

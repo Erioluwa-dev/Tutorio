@@ -39,6 +39,21 @@ export interface GatewayConfig {
   defaultTimeoutMs?: number;
 }
 
+/**
+ * Student credits per 1,000 tokens, by tier (D-39, A-007). The only place the weights live, until real prices are set.
+ * Unit: 1 credit = 1,000 tokens on `fast`. `verifier` has no weight in the plan; it is set equal to `standard` so
+ * checking is priced, not free ("checking is part of the job's price").
+ */
+// verifier is not in the plan's list of weights; 4 (same as standard) was chosen so that checking isn't free.
+export const TIER_CREDIT_WEIGHT: Readonly<Record<Tier, number>> = { fast: 1, standard: 4, reasoning: 12, verifier: 4 };
+
+/** credits = ceil(tokens / 1000 × weight), counting input and output tokens together. */
+export function creditsFor(tier: Tier, tokens: number): number {
+  if (!Number.isFinite(tokens) || tokens < 0) throw new Error(`creditsFor: tokens must be a finite number of 0 or more, got ${String(tokens)}`);
+  // Multiply before dividing so whole token counts never pick up floating-point error before the ceiling.
+  return Math.ceil((tokens * TIER_CREDIT_WEIGHT[tier]) / 1_000);
+}
+
 export interface RoleLimits {
   /** Most reply tokens this role may ask for; the gateway also respects the target's own limit and the job's remaining budget. */
   maxOutputTokens: number;
