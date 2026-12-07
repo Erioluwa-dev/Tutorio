@@ -1,0 +1,83 @@
+import { describe, expect, test } from "bun:test";
+import type { JobEventRow, RunEvent } from "@tutorio/core";
+import { appendJobEvent, enqueueJob, getJobOwner, jobEvent, listJobEvents, user, type Db } from "./index";
+import { createTestDb } from "./testing";
+
+const T0 = new Date("2026-01-01T00:00:00Z");
+const event = (over: Partial<RunEvent> = {}): RunEvent => ({
+  runId: "r1",
+  parentId: null,
+  kind: "stage",
+  stage: "write_questions",
+  state: "running",
+  counts: { done: 0, total: 3 },
+  startedAt: T0,
+  finishedAt: null,
+  ...over,
+});
+
+async function setup(): Promise<{ db: Db; jobId: string }> {
+  const db = await createTestDb();
+  await db.insert(user).values([
+    { id: "alice", name: "Alice", email: "alice@example.com" },
+    { id: "bob", name: "Bob", email: "bob@example.com" },
+  ]);
+  const { id } = await enqueueJob(db, { kind: "k", userId: "alice" }, T0);
+  return { db, jobId: id };
+}
+
+/** Drizzle queries are thenables, not promises, so `expect().rejects` cannot take them directly. */
+async function refused(run: () => PromiseLike<unknown>): Promise<void> {
+  let error: unknown = null;
+  try {
+    await run();
+  } catch (e) {
+    error = e;
+  }
+  expect(error).toBeInstanceOf(Error);
+}
+
+describe("job events", () => {
+  test("events come back in order, after a given seq, and only for the owner", async () => {
+    const { db, jobId } = await setup();
+    expect(await appendJobEvent(db, "alice", jobId, event())).toBe(true);
+    expect(await appendJobEvent(db, "alice", jobId, event({ state: "succeeded", counts: { done: 3, total: 3, passed: 3 }, finishedAt: T0 }))).toBe(true);
+    const all = await listJobEvents(db, "alice", jobId);
+    expect(all.map((e) => e.state)).toEqual(["running", "succeeded"]);
+    expect(all[1]?.counts).toEqual({ done: 3, total: 3, passed: 3 });
+    const first = all[0];
+    expect((await listJobEvents(db, "alice", jobId, first?.seq ?? 0)).map((e) => e.state)).toEqual(["succeeded"]);
+    expect(await listJobEvents(db, "bob", jobId)).toEqual([]);
+  });
+
+  test("another user cannot append to the job", async () => {
+    const { db, jobId } = await setup();
+    expect(await appendJobEvent(db, "bob", jobId, event())).toBe(false);
+    expect(await listJobEvents(db, "alice", jobId)).toEqual([]);
+  });
+
+  test("Dev Mode fields are never stored", async () => {
+    const { db, jobId } = await setup();
+    await appendJobEvent(db, "alice", jobId, event({ toolName: "bash", args: { cmd: "cat answers.txt" } }));
+    const [row] = await db.select().from(jobEvent);
+    expect(JSON.stringify(row)).not.toContain("answers.txt");
+    expect(Object.keys(row ?? {})).not.toContain("toolName");
+  });
+
+  test("question text and answer keys cannot be written: the guard refuses and the table rejects a stage that is text", async () => {
+    const { db, jobId } = await setup();
+    const prompt = "What is the derivative of x^2?";
+    await refused(() => appendJobEvent(db, "alice", jobId, event({ stage: prompt })));
+    const smuggled = { ...event(), counts: { done: 1, total: 1, answerKey: "2x" } } as unknown as JobEventRow;
+    await refused(() => appendJobEvent(db, "alice", jobId, smuggled));
+    // Bypassing the repo: the column check still stops free text.
+    await refused(() => db.insert(jobEvent).values({ ...event({ stage: prompt }), jobId, userId: "alice" }));
+    expect(await listJobEvents(db, "alice", jobId)).toEqual([]);
+  });
+
+  test("getJobOwner tells owner and status, null for no such job", async () => {
+    const { db, jobId } = await setup();
+    expect(await getJobOwner(db, jobId)).toEqual({ userId: "alice", status: "queued" });
+    expect(await getJobOwner(db, "nope")).toBeNull();
+  });
+});
