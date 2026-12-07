@@ -5265,6 +5265,14 @@
         "job_event_run_ck": {
           "name": "job_event_run_ck",
           "value": "\"job_event\".\"run_id\" ~ '^[A-Za-z0-9_.:-]{1,64}$'"
+        },
+        "job_event_parent_ck": {
+          "name": "job_event_parent_ck",
+          "value": "\"job_event\".\"parent_id\" IS NULL OR \"job_event\".\"parent_id\" ~ '^[A-Za-z0-9_.:-]{1,64}$'"
+        },
+        "job_event_counts_ck": {
+          "name": "job_event_counts_ck",
+          "value": "jsonb_typeof(\"job_event\".\"counts\") = 'object' AND (\"job_event\".\"counts\" - 'done' - 'total' - 'passed' - 'failed') = '{}'::jsonb AND NOT jsonb_path_exists(\"job_event\".\"counts\", '$.* ? (@.type() != \"number\")')"
         }
       },
       "isRLSEnabled": false

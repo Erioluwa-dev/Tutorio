@@ -13,7 +13,9 @@ CREATE TABLE "job_event" (
 	"started_at" timestamp with time zone NOT NULL,
 	"finished_at" timestamp with time zone,
 	CONSTRAINT "job_event_stage_ck" CHECK ("job_event"."stage" ~ '^[A-Za-z0-9_.:-]{1,64}$'),
-	CONSTRAINT "job_event_run_ck" CHECK ("job_event"."run_id" ~ '^[A-Za-z0-9_.:-]{1,64}$')
+	CONSTRAINT "job_event_run_ck" CHECK ("job_event"."run_id" ~ '^[A-Za-z0-9_.:-]{1,64}$'),
+	CONSTRAINT "job_event_parent_ck" CHECK ("job_event"."parent_id" IS NULL OR "job_event"."parent_id" ~ '^[A-Za-z0-9_.:-]{1,64}$'),
+	CONSTRAINT "job_event_counts_ck" CHECK (jsonb_typeof("job_event"."counts") = 'object' AND ("job_event"."counts" - 'done' - 'total' - 'passed' - 'failed') = '{}'::jsonb AND NOT jsonb_path_exists("job_event"."counts", '$.* ? (@.type() != "number")'))
 );
 --> statement-breakpoint
 ALTER TABLE "job_event" ADD CONSTRAINT "job_event_job_id_job_id_fk" FOREIGN KEY ("job_id") REFERENCES "public"."job"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint

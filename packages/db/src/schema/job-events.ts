@@ -33,5 +33,11 @@ export const jobEvent = pgTable(
     index("job_event_job_seq_idx").on(t.jobId, t.seq),
     check("job_event_stage_ck", sql`${t.stage} ~ '^[A-Za-z0-9_.:-]{1,64}$'`),
     check("job_event_run_ck", sql`${t.runId} ~ '^[A-Za-z0-9_.:-]{1,64}$'`),
+    check("job_event_parent_ck", sql`${t.parentId} IS NULL OR ${t.parentId} ~ '^[A-Za-z0-9_.:-]{1,64}$'`),
+    // An object of numbers under the four allowed keys; the repo's `assertCountsOnly` is the same rule one layer up.
+    check(
+      "job_event_counts_ck",
+      sql`jsonb_typeof(${t.counts}) = 'object' AND (${t.counts} - 'done' - 'total' - 'passed' - 'failed') = '{}'::jsonb AND NOT jsonb_path_exists(${t.counts}, '$.* ? (@.type() != "number")')`,
+    ),
   ],
 );

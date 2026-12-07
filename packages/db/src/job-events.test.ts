@@ -75,6 +75,21 @@ describe("job events", () => {
     expect(await listJobEvents(db, "alice", jobId)).toEqual([]);
   });
 
+  test("the table rejects text in parent_id and a counts object with a foreign key or non-numeric value", async () => {
+    const { db, jobId } = await setup();
+    const prompt = "What is the derivative of x^2?";
+    const insert = (over: Record<string, unknown>) => db.insert(jobEvent).values({ ...event(), ...over, jobId, userId: "alice" });
+    await refused(() => insert({ parentId: prompt }));
+    await refused(() => insert({ counts: { done: 1, total: 1, answerKey: 2 } }));
+    await refused(() => insert({ counts: { done: "1", total: 1 } }));
+    await refused(() => insert({ counts: { done: prompt, total: 1 } }));
+    await refused(() => insert({ counts: [1, 2] }));
+    expect(await listJobEvents(db, "alice", jobId)).toEqual([]);
+    await insert({ parentId: "run-1", counts: { done: 1, total: 2, passed: 1, failed: 0 } });
+    await insert({ parentId: null });
+    expect(await listJobEvents(db, "alice", jobId)).toHaveLength(2);
+  });
+
   test("getJobOwner tells owner and status, null for no such job", async () => {
     const { db, jobId } = await setup();
     expect(await getJobOwner(db, jobId)).toEqual({ userId: "alice", status: "queued" });
