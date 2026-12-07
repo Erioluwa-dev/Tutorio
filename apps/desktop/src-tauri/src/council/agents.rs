@@ -375,6 +375,7 @@ async fn run_claude(
         &extra_env,
         authoring,
         "Claude Code",
+        true,
         observer.as_mut(),
     )
     .await?;
@@ -484,6 +485,7 @@ async fn run_codex(
         &extra_env,
         authoring,
         "Codex",
+        false,
         None,
     )
     .await?;
@@ -610,6 +612,7 @@ async fn run_agy(
         &extra_env,
         authoring,
         "Antigravity",
+        false,
         None,
     )
     .await?;
@@ -726,6 +729,7 @@ async fn run_opencode(
         &extra_env,
         authoring,
         "OpenCode",
+        false,
         None,
     )
     .await?;
@@ -739,6 +743,59 @@ async fn run_opencode(
     Ok((reply, artifacts))
 }
 
+/// Reads the agent's stdout. Plain output is capped as a whole. A stream-json session is a long trace around a small
+/// answer, so only each line is capped, and only the result line is kept and returned: the cap guards the answer,
+/// not the length of the trace (the time limit bounds that).
+async fn read_capped<R: tokio::io::AsyncRead + Unpin>(
+    mut stream: R,
+    max_bytes: u64,
+    stream_json: bool,
+    mut observer: Option<&mut SessionObserver>,
+) -> Result<Vec<u8>, std::io::Error> {
+    let too_long = || std::io::Error::other("response too long");
+    let mut raw = Vec::new();
+    let mut line: Vec<u8> = Vec::new();
+    let mut result: Vec<u8> = Vec::new();
+    let mut chunk = [0u8; 8192];
+    // The last complete line that is a `result` message replaces any earlier one.
+    let keep_if_result = |line: &mut Vec<u8>, result: &mut Vec<u8>| {
+        if std::str::from_utf8(line).is_ok_and(|text| run_events::claude_result_line(text).is_some()) {
+            *result = std::mem::take(line);
+        }
+        line.clear();
+    };
+    loop {
+        let read = stream.read(&mut chunk).await?;
+        if read == 0 {
+            break;
+        }
+        if let Some(watcher) = observer.as_deref_mut() {
+            watcher.feed(&chunk[..read]);
+        }
+        if !stream_json {
+            raw.extend_from_slice(&chunk[..read]);
+            if raw.len() as u64 > max_bytes {
+                return Err(too_long());
+            }
+            continue;
+        }
+        for piece in chunk[..read].split_inclusive(|&byte| byte == b'\n') {
+            line.extend_from_slice(piece);
+            if line.len() as u64 > max_bytes + 1 {
+                return Err(too_long());
+            }
+            if piece.ends_with(b"\n") {
+                keep_if_result(&mut line, &mut result);
+            }
+        }
+    }
+    if stream_json {
+        keep_if_result(&mut line, &mut result);
+        return Ok(result);
+    }
+    Ok(raw)
+}
+
 #[allow(clippy::too_many_arguments, reason = "one spawn path shared by every agent; the observer is the only optional part")]
 async fn spawn_and_collect(
     executable: &Path,
@@ -748,6 +805,7 @@ async fn spawn_and_collect(
     extra_env: &[(&str, std::ffi::OsString)],
     authoring: bool,
     display_name: &str,
+    stream_json: bool,
     mut observer: Option<&mut SessionObserver>,
 ) -> Result<String, String> {
     let mut command = tokio::process::Command::new(executable);
@@ -820,25 +878,7 @@ async fn spawn_and_collect(
             input.write_all(text.as_bytes()).await?;
             drop(input);
         }
-        let mut raw = Vec::new();
-        let mut limited = stream.take(max_bytes + 1);
-        let mut chunk = [0u8; 8192];
-        loop {
-            let read = limited.read(&mut chunk).await?;
-            if read == 0 {
-                break;
-            }
-            raw.extend_from_slice(&chunk[..read]);
-            if let Some(watcher) = observer.as_deref_mut() {
-                watcher.feed(&chunk[..read]);
-            }
-            if raw.len() as u64 > max_bytes {
-                break;
-            }
-        }
-        if raw.len() as u64 > max_bytes {
-            return Err(std::io::Error::other("response too long"));
-        }
+        let raw = read_capped(stream, max_bytes, stream_json, observer.as_deref_mut()).await?;
         Ok::<_, std::io::Error>((child.wait().await?, raw))
     })
     .await;
@@ -951,6 +991,29 @@ fn io_err(_: impl std::fmt::Display) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    async fn capped(input: &[u8], max: u64, stream: bool) -> Result<Vec<u8>, std::io::Error> {
+        read_capped(input, max, stream, None).await
+    }
+
+    #[test]
+    fn stream_cap_counts_the_result_line_not_the_whole_trace() {
+        let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        runtime.block_on(async {
+            let trace = r#"{"type":"assistant","message":{"content":[{"type":"text","text":"thinking"}]}}"#;
+            let result = r#"{"type":"result","is_error":false,"result":"Done."}"#;
+            // Far more trace than the cap, but each line and the result fit.
+            let long: String = (0..200).map(|_| format!("{trace}\n")).collect::<String>() + result;
+            assert!(long.len() > 4000);
+            assert_eq!(capped(long.as_bytes(), 200, true).await.unwrap(), result.as_bytes());
+            // The same bytes as plain output are over the whole-output cap.
+            assert!(capped(long.as_bytes(), 200, false).await.is_err());
+            // An oversized result still fails, and so does one oversized trace line.
+            let big = format!(r#"{{"type":"result","result":"{}"}}"#, "x".repeat(400));
+            assert!(capped(format!("{trace}\n{big}\n").as_bytes(), 200, true).await.is_err());
+            assert!(capped(format!("{big}\n{result}\n").as_bytes(), 200, true).await.is_err());
+        });
+    }
 
     #[test]
     fn parses_agent_versions_and_outputs() {

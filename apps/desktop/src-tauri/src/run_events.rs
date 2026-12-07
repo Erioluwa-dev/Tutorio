@@ -17,7 +17,7 @@ use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 /// Webview event name the Run pane (A-013) listens to.
 pub const EVENT_NAME: &str = "tutorio:run-event";
 /// The authoring MCP tools are reported by the authoring server itself (with real timings), so the stream
-/// parser skips them rather than emit each call twice.
+/// parser skips them rather than emit each call twice. A vision-only session has no such reporter, so it keeps them.
 const AUTHORING_PREFIX: &str = "mcp__tutorio__";
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -72,6 +72,107 @@ pub fn now() -> String {
     OffsetDateTime::now_utc().format(&Rfc3339).unwrap_or_default()
 }
 
+/// Tool args reach the run log and the webview, so secrets and bulk are stripped first.
+const REDACTED: &str = "[redacted]";
+const MAX_ARG_VALUE_BYTES: usize = 2048;
+const MAX_ARGS_BYTES: usize = 8192;
+const MAX_ARGS_DEPTH: usize = 12;
+/// Field-name fragments that mark a value as secret. Substring and case-insensitive on purpose: wrongly hiding a
+/// `keywords` field costs a trace detail, missing a `x-api-key` leaks a credential.
+const SECRET_FIELDS: &[&str] = &["key", "token", "secret", "password", "passwd", "authorization", "cookie", "credential"];
+/// Prefixes of well-known credential formats (only counted when long enough to be a real one).
+const KEY_PREFIXES: &[&str] = &["sk-", "ghp_", "gho_", "ghs_", "xoxb-", "xoxp-", "AIza", "AKIA"];
+
+fn secret_name(name: &str) -> bool {
+    let lower = name.to_ascii_lowercase();
+    SECRET_FIELDS.iter().any(|fragment| lower.contains(fragment))
+}
+
+fn key_shaped(word: &str) -> bool {
+    let word = word.trim_matches(|c: char| matches!(c, '"' | '\'' | '`' | ',' | ';' | '(' | ')'));
+    if word.len() >= 20 && KEY_PREFIXES.iter().any(|prefix| word.starts_with(prefix)) {
+        return true;
+    }
+    // Long opaque run of token characters with both letters and digits: a bearer token or hash, not a path or prose.
+    word.len() >= 32
+        && word.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '-' | '+' | '='))
+        && word.chars().any(|c| c.is_ascii_digit())
+        && word.chars().any(|c| c.is_ascii_alphabetic())
+}
+
+/// `NAME=value` where NAME names a secret: the name stays so the trace still says what was set.
+fn env_secret(word: &str) -> Option<String> {
+    let (name, _) = word.split_once('=')?;
+    let plain = !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+    (plain && secret_name(name)).then(|| format!("{name}={REDACTED}"))
+}
+
+fn redact_text(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut after_bearer = false;
+    for piece in text.split_inclusive(char::is_whitespace) {
+        let word = piece.trim_end_matches(char::is_whitespace);
+        let space = &piece[word.len()..];
+        if word.is_empty() {
+            out.push_str(piece);
+            continue;
+        }
+        if let Some(pair) = env_secret(word) {
+            out.push_str(&pair);
+        } else if after_bearer || key_shaped(word) {
+            out.push_str(REDACTED);
+        } else {
+            out.push_str(word);
+        }
+        after_bearer = word.eq_ignore_ascii_case("bearer");
+        out.push_str(space);
+    }
+    out
+}
+
+fn truncate_bytes(text: &str, max: usize) -> String {
+    if text.len() <= max {
+        return text.to_owned();
+    }
+    let mut cut = max;
+    while !text.is_char_boundary(cut) {
+        cut -= 1;
+    }
+    format!("{}…[truncated {} bytes]", &text[..cut], text.len() - cut)
+}
+
+fn redact_value(value: Value, depth: usize) -> Value {
+    if depth > MAX_ARGS_DEPTH {
+        return Value::String("[truncated: too deep]".into());
+    }
+    match value {
+        Value::String(text) => Value::String(truncate_bytes(&redact_text(&text), MAX_ARG_VALUE_BYTES)),
+        Value::Array(items) => Value::Array(items.into_iter().map(|item| redact_value(item, depth + 1)).collect()),
+        Value::Object(map) => Value::Object(redact_map(map, depth + 1)),
+        other => other,
+    }
+}
+
+fn redact_map(map: Map<String, Value>, depth: usize) -> Map<String, Value> {
+    map.into_iter()
+        .map(|(name, value)| {
+            let value = if secret_name(&name) { Value::String(REDACTED.into()) } else { redact_value(value, depth) };
+            (name, value)
+        })
+        .collect()
+}
+
+/// The one gate every tool's args pass before the log or the webview: secrets replaced, each string and the whole
+/// object capped.
+fn safe_args(input: Value) -> Map<String, Value> {
+    let args = redact_map(args_object(input), 0);
+    match serde_json::to_string(&args) {
+        Ok(json) if json.len() <= MAX_ARGS_BYTES => args,
+        Ok(json) => Map::from_iter([("_truncated".to_owned(), Value::String(truncate_bytes(&json, MAX_ARGS_BYTES)))]),
+        Err(_) => Map::new(),
+    }
+}
+
 /// The contract wants a record; a tool that takes a bare value is kept under `value`.
 fn args_object(input: Value) -> Map<String, Value> {
     match input {
@@ -115,18 +216,29 @@ pub fn append(db: &Connection, root_id: &str, event: &RunEvent) -> Result<(), St
     .map_err(|error| error.to_string())
 }
 
-/// Every event of one run in the order it was written, for replay.
+/// Ids Tutorio makes are short; anything else is a bad request, not a run.
+const MAX_RUN_ID_LEN: usize = 128;
+/// A run that logs more than this is replayed up to here, so one runaway run cannot flood the webview.
+const MAX_REPLAY_ROWS: usize = 5000;
+
+/// Every event of one run in the order it was written, for replay (the first `MAX_REPLAY_ROWS`). A row that cannot be
+/// read is skipped and reported: one bad row must not hide the rest of the trace.
 pub fn replay(db: &Connection, root_id: &str) -> Result<Vec<RunEvent>, String> {
+    if root_id.is_empty() || root_id.len() > MAX_RUN_ID_LEN {
+        return Err("That run id is not valid.".into());
+    }
     let mut statement = db
-        .prepare("SELECT event FROM run_log WHERE root_id = ?1 ORDER BY seq")
+        .prepare("SELECT event FROM run_log WHERE root_id = ?1 ORDER BY seq LIMIT ?2")
         .map_err(|error| error.to_string())?;
     let rows = statement
-        .query_map([root_id], |row| row.get::<_, String>(0))
+        .query_map(params![root_id, MAX_REPLAY_ROWS as i64], |row| row.get::<_, String>(0))
         .map_err(|error| error.to_string())?;
     let mut events = Vec::new();
     for row in rows {
-        let json = row.map_err(|error| error.to_string())?;
-        events.push(serde_json::from_str(&json).map_err(|error| error.to_string())?);
+        match row.map_err(|error| error.to_string()).and_then(|json| serde_json::from_str(&json).map_err(|e| e.to_string())) {
+            Ok(event) => events.push(event),
+            Err(error) => eprintln!("tutorio: skipped an unreadable run log row: {error}"),
+        }
     }
     Ok(events)
 }
@@ -339,13 +451,15 @@ struct OpenCall {
 /// `succeeded` or `failed` when its result arrives, with the same `runId` and `startedAt`.
 pub struct ToolTracker {
     session: String,
+    /// True when the authoring server reports its own tools for this session; only then are they skipped here.
+    skip_authoring: bool,
     open: HashMap<String, OpenCall>,
 }
 
 impl ToolTracker {
     /// `session` is the agent session's own run id; every tool call nests under it.
-    pub fn new(session: &str) -> Self {
-        Self { session: session.to_owned(), open: HashMap::new() }
+    pub fn new(session: &str, skip_authoring: bool) -> Self {
+        Self { session: session.to_owned(), skip_authoring, open: HashMap::new() }
     }
 
     fn event(&self, id: &str, call: &OpenCall, state: RunEventState) -> RunEvent {
@@ -366,10 +480,10 @@ impl ToolTracker {
     pub fn apply(&mut self, signal: Signal) -> Vec<RunEvent> {
         match signal {
             Signal::Start { id, name, args } => {
-                if name.starts_with(AUTHORING_PREFIX) || self.open.contains_key(&id) {
+                if (self.skip_authoring && name.starts_with(AUTHORING_PREFIX)) || self.open.contains_key(&id) {
                     return Vec::new();
                 }
-                let call = OpenCall { name, args: Some(args_object(args)), started_at: now() };
+                let call = OpenCall { name, args: Some(safe_args(args)), started_at: now() };
                 let event = self.event(&id, &call, RunEventState::Pending);
                 self.open.insert(id, call);
                 vec![event]
@@ -430,7 +544,7 @@ impl<'a> CallLog<'a> {
             started_at: now(),
             finished_at: None,
             tool_name: Some(name.to_owned()),
-            args: Some(args_object(args.clone())),
+            args: Some(safe_args(args.clone())),
         };
         self.write(&event);
         OpenAuthoringCall { event }
@@ -478,24 +592,27 @@ pub struct SessionObserver {
     root: String,
     tracker: ToolTracker,
     tail: Option<FileTail>,
-    partial: String,
+    /// Raw bytes of the line in progress: a chunk boundary can fall inside a multibyte character, so decoding
+    /// waits for the whole line.
+    partial: Vec<u8>,
 }
 
 impl SessionObserver {
     pub fn new(scope: &Scope, session: &str, authoring_events: Option<PathBuf>) -> Self {
         Self {
             root: scope.root.clone(),
-            tracker: ToolTracker::new(session),
+            tracker: ToolTracker::new(session, authoring_events.is_some()),
             tail: authoring_events.map(FileTail::new),
-            partial: String::new(),
+            partial: Vec::new(),
         }
     }
 
     /// Feed a chunk of stdout; whole lines are parsed, a split line waits for its rest.
     pub fn feed(&mut self, chunk: &[u8]) {
-        self.partial.push_str(&String::from_utf8_lossy(chunk));
-        while let Some(end) = self.partial.find('\n') {
-            let line: String = self.partial.drain(..=end).collect();
+        self.partial.extend_from_slice(chunk);
+        while let Some(end) = self.partial.iter().position(|&byte| byte == b'\n') {
+            let bytes: Vec<u8> = self.partial.drain(..=end).collect();
+            let line = String::from_utf8_lossy(&bytes);
             for signal in parse_claude_line(line.trim()) {
                 for event in self.tracker.apply(signal) {
                     publish(&self.root, &event);
@@ -581,7 +698,7 @@ mod tests {
 
     #[test]
     fn claude_stream_gives_pending_then_result_per_tool() {
-        let mut tracker = ToolTracker::new("agent-1");
+        let mut tracker = ToolTracker::new("agent-1", true);
         let events: Vec<_> = CLAUDE_STREAM
             .iter()
             .flat_map(|line| parse_claude_line(line))
@@ -618,7 +735,7 @@ mod tests {
     #[test]
     fn acp_updates_become_pending_running_and_final_states() {
         let mut titles = HashMap::new();
-        let mut tracker = ToolTracker::new("acp-1");
+        let mut tracker = ToolTracker::new("acp-1", false);
         let events: Vec<_> = ACP_UPDATES
             .iter()
             .flat_map(|raw| parse_acp_update(&serde_json::from_str(raw).unwrap(), &mut titles))
@@ -639,7 +756,7 @@ mod tests {
 
     #[test]
     fn calls_left_open_are_failed_not_left_pending() {
-        let mut tracker = ToolTracker::new("s");
+        let mut tracker = ToolTracker::new("s", false);
         tracker.apply(Signal::Start { id: "a".into(), name: "x".into(), args: Value::Null });
         let closed = tracker.fail_open();
         assert_eq!((closed.len(), closed[0].state), (1, RunEventState::Failed));
@@ -714,6 +831,110 @@ mod tests {
             .unwrap();
             assert_eq!(parent_for(None, Role::Checker), None);
         });
+    }
+
+    // Fakes only: shaped like real secrets, none of them valid.
+    #[test]
+    fn secret_named_fields_are_redacted_at_any_depth_and_case() {
+        let args = args_object(serde_json::json!({
+            "Authorization": "Bearer abc", "API_KEY": "fake", "title": "Limits",
+            "nested": {"Password": "hunter2", "list": [{"cookie": "a=b"}, "plain"], "ok": 1}
+        }));
+        let safe = safe_args(Value::Object(args));
+        let json = Value::Object(safe);
+        assert_eq!(json["Authorization"], REDACTED);
+        assert_eq!(json["API_KEY"], REDACTED);
+        assert_eq!(json["title"], "Limits");
+        assert_eq!(json["nested"]["Password"], REDACTED);
+        assert_eq!(json["nested"]["list"][0]["cookie"], REDACTED);
+        assert_eq!(json["nested"]["list"][1], "plain");
+        assert_eq!(json["nested"]["ok"], 1);
+    }
+
+    #[test]
+    fn key_shaped_strings_are_redacted_inside_free_text() {
+        let args = safe_args(serde_json::json!({
+            "command": "curl -H x sk-ant-FAKE0123456789abcdefghij now",
+            "note": "run with OPENAI_API_KEY=fakevalue and DEBUG=1",
+            "header": "Bearer FAKEtokenvalue123",
+            "blob": "x 0123456789abcdef0123456789abcdef0123abcd y",
+            "path": "/home/learner/some/quite/long/directory/name/notes/limits-and-continuity.md",
+            "prose": "Find the limit of x squared as x approaches two."
+        }));
+        let args = Value::Object(args);
+        assert_eq!(args["command"], "curl -H x [redacted] now");
+        assert_eq!(args["note"], "run with OPENAI_API_KEY=[redacted] and DEBUG=1");
+        assert_eq!(args["header"], "Bearer [redacted]");
+        assert_eq!(args["blob"], "x [redacted] y");
+        assert_eq!(args["path"], "/home/learner/some/quite/long/directory/name/notes/limits-and-continuity.md");
+        assert_eq!(args["prose"], "Find the limit of x squared as x approaches two.");
+    }
+
+    #[test]
+    fn long_values_and_whole_args_are_capped_with_a_marker() {
+        let long = "é".repeat(5000);
+        let args = Value::Object(safe_args(serde_json::json!({ "text": long })));
+        let text = args["text"].as_str().unwrap();
+        assert!(text.len() < MAX_ARG_VALUE_BYTES + 64 && text.contains("truncated"));
+        assert!(text.starts_with("éé"), "cut on a character boundary");
+
+        let many: Vec<_> = (0..100).map(|i| (format!("field{i}"), Value::String("v".repeat(1500)))).collect();
+        let args = safe_args(Value::Object(Map::from_iter(many)));
+        let size = serde_json::to_string(&args).unwrap().len();
+        assert!(size <= MAX_ARGS_BYTES + 256, "{size}");
+        assert!(args.contains_key("_truncated"));
+    }
+
+    #[test]
+    fn tool_events_and_call_log_never_carry_raw_secrets() {
+        let secret = serde_json::json!({"token": "FAKE-token-value", "q": "ok"});
+        let mut tracker = ToolTracker::new("s", false);
+        let event = &tracker.apply(Signal::Start { id: "a".into(), name: "fetch".into(), args: secret.clone() })[0];
+        assert_eq!(event.args.as_ref().unwrap()["token"], REDACTED);
+        let mut out = Vec::new();
+        CallLog::new(&mut out, None).begin("fetch", &secret);
+        let written = String::from_utf8(out).unwrap();
+        assert!(!written.contains("FAKE-token-value") && written.contains("ok"));
+    }
+
+    #[test]
+    fn vision_only_tools_are_traced_but_authoring_tools_skip_only_with_a_tail() {
+        let start = |name: &str| Signal::Start { id: "a".into(), name: name.into(), args: Value::Null };
+        // No authoring server reports for this session, so the stream is the only record.
+        let mut vision_only = ToolTracker::new("s", false);
+        assert_eq!(vision_only.apply(start("mcp__tutorio__view_attached_images")).len(), 1);
+        let mut authoring = ToolTracker::new("s", true);
+        assert!(authoring.apply(start("mcp__tutorio__set_roadmap")).is_empty());
+        assert_eq!(authoring.apply(start("other_tool")).len(), 1);
+    }
+
+    #[test]
+    fn multibyte_characters_split_across_chunks_survive() {
+        let line = r#"{"type":"assistant","message":{"content":[{"type":"tool_use","id":"t","name":"x","input":{"q":"日本語"}}]}}"#;
+        let bytes = format!("{line}\n").into_bytes();
+        let cut = line.find('本').unwrap() + 1; // inside the 3-byte character
+        let scope = Scope { root: "root".into(), parent: "p".into(), lead: Arc::default() };
+        let mut observer = SessionObserver::new(&scope, "p", None);
+        observer.feed(&bytes[..cut]);
+        observer.feed(&bytes[cut..]);
+        let open = observer.tracker.open.values().next().expect("the call was parsed");
+        assert_eq!(open.args.as_ref().unwrap()["q"], "日本語");
+    }
+
+    #[test]
+    fn replay_skips_bad_rows_limits_rows_and_rejects_bad_ids() {
+        let db = Connection::open_in_memory().unwrap();
+        init(&db).unwrap();
+        append(&db, "root-a", &sample(RunEventState::Pending)).unwrap();
+        db.execute("INSERT INTO run_log (root_id, run_id, event) VALUES ('root-a', 'x', 'not json')", []).unwrap();
+        append(&db, "root-a", &sample(RunEventState::Succeeded)).unwrap();
+        assert_eq!(replay(&db, "root-a").unwrap().len(), 2, "the malformed row is skipped, not fatal");
+        assert!(replay(&db, "").is_err());
+        assert!(replay(&db, &"x".repeat(MAX_RUN_ID_LEN + 1)).is_err());
+        for _ in 0..MAX_REPLAY_ROWS + 5 {
+            append(&db, "root-b", &sample(RunEventState::Running)).unwrap();
+        }
+        assert_eq!(replay(&db, "root-b").unwrap().len(), MAX_REPLAY_ROWS);
     }
 
     #[test]
