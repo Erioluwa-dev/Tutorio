@@ -5,6 +5,7 @@ import { ApprovalCard } from "@tutorio/agent-ui/tutorio"
 import { applyEvent, blindSolveMatches, buildMessages, type WireEvent } from "./events"
 import { ApprovalList, PublishGate, SteerBar, TraceView, submitSteer } from "./run-pane"
 import { resolveApproval, type Invoke } from "./host"
+import { APPROVALS_CHANGED, createActivity, createResolver, watchApprovals } from "./approvals"
 
 /** A disabled button, not the card's aria-disabled="false". */
 const DISABLED_BUTTON = /<button[^>]*\sdisabled/
@@ -120,5 +121,120 @@ describe("input bar", () => {
   })
   test("submitSteer does nothing when unsupported", async () => {
     await submitSteer("hi", { supported: false, reason: "no" })
+  })
+})
+
+describe("single approval owner", () => {
+  const items = [{ id: "req-1", agent: "External ACP session", action: "read_protected_file", reason: "Needs notes.txt" }]
+  const flush = async () => { for (let i = 0; i < 5; i++) await Promise.resolve() }
+  /** Records intervals instead of scheduling them. */
+  function fakeTimers() {
+    const handlers: (() => void)[] = []
+    return { handlers, timers: { setInterval: (h: () => void) => handlers.push(h), clearInterval: () => { handlers.length = 0 } } }
+  }
+
+  test("an inactive pane does not poll, on a timer or on the refresh signal", async () => {
+    const calls: string[] = []
+    const invoke: Invoke = (command) => { calls.push(command); return Promise.resolve([]) }
+    const target = new EventTarget()
+    const { handlers, timers } = fakeTimers()
+    const stop = watchApprovals({ active: false, invoke, onItems: () => undefined, onError: () => undefined, target, timers })
+    target.dispatchEvent(new CustomEvent(APPROVALS_CHANGED))
+    await flush()
+    stop()
+    expect(calls).toEqual([])
+    expect(handlers).toHaveLength(0)
+  })
+
+  test("an active pane polls at once, on each tick and on the refresh signal, then stops", async () => {
+    const calls: string[] = []
+    const invoke: Invoke = (command) => { calls.push(command); return Promise.resolve(items) }
+    const target = new EventTarget()
+    const { handlers, timers } = fakeTimers()
+    const seen: number[] = []
+    const stop = watchApprovals({ active: true, invoke, onItems: (list) => seen.push(list.length), onError: () => undefined, target, timers })
+    await flush()
+    expect(calls).toEqual(["council_pending"])
+    handlers[0]?.()
+    target.dispatchEvent(new CustomEvent(APPROVALS_CHANGED))
+    await flush()
+    expect(calls).toHaveLength(3)
+    stop()
+    target.dispatchEvent(new CustomEvent(APPROVALS_CHANGED))
+    await flush()
+    expect(calls).toHaveLength(3)
+  })
+
+  test("a read that started before a newer one cannot overwrite it", async () => {
+    const resolvers: ((value: unknown) => void)[] = []
+    const invoke: Invoke = () => new Promise((resolve) => { resolvers.push(resolve) })
+    const target = new EventTarget()
+    const seen: number[] = []
+    watchApprovals({ active: true, invoke, onItems: (list) => seen.push(list.length), onError: () => undefined, target, timers: fakeTimers().timers })
+    target.dispatchEvent(new CustomEvent(APPROVALS_CHANGED))
+    resolvers[1]?.([])
+    resolvers[0]?.(items)
+    await flush()
+    expect(seen).toEqual([0])
+  })
+
+  test("resolving from the pane dispatches the refresh signal", async () => {
+    const target = new EventTarget()
+    let signals = 0
+    target.addEventListener(APPROVALS_CHANGED, () => { signals++ })
+    const resolved: string[] = []
+    const resolve = createResolver({ invoke: () => Promise.resolve({}), target, onBusy: () => undefined, onResolved: (id) => resolved.push(id), onError: () => undefined })
+    await resolve("req-1", true)
+    expect(resolved).toEqual(["req-1"])
+    expect(signals).toBe(1)
+  })
+
+  test("a failed resolve reports the error, sends no signal and frees the buttons", async () => {
+    const target = new EventTarget()
+    let signals = 0
+    target.addEventListener(APPROVALS_CHANGED, () => { signals++ })
+    const errors: string[] = []
+    const busy: string[][] = []
+    const resolve = createResolver({
+      invoke: () => Promise.reject(new Error("already resolved")),
+      target,
+      onBusy: (ids) => busy.push([...ids]),
+      onResolved: () => undefined,
+      onError: (message) => errors.push(message),
+    })
+    await resolve("req-1", false)
+    expect(errors).toEqual(["Couldn’t record the decision: already resolved"])
+    expect(signals).toBe(0)
+    expect(busy).toEqual([["req-1"], []])
+  })
+
+  test("a second press while the first is in flight is ignored and the card is disabled", async () => {
+    let release: (value: unknown) => void = () => undefined
+    let invokes = 0
+    const invoke: Invoke = () => { invokes++; return new Promise((resolve) => { release = resolve }) }
+    const busy: string[][] = []
+    const resolve = createResolver({ invoke, target: new EventTarget(), onBusy: (ids) => busy.push([...ids]), onResolved: () => undefined, onError: () => undefined })
+    const first = resolve("req-1", true)
+    await resolve("req-1", false)
+    expect(invokes).toBe(1)
+    expect(busy[0]).toEqual(["req-1"])
+    release({})
+    await first
+    expect(busy.at(-1)).toEqual([])
+    const inFlight = renderToStaticMarkup(<ApprovalList approvals={items} onResolve={() => Promise.resolve()} busy={new Set(["req-1"])} />)
+    expect(inFlight.match(/<button[^>]*\sdisabled/g)).toHaveLength(2)
+    const idle = renderToStaticMarkup(<ApprovalList approvals={items} onResolve={() => Promise.resolve()} />)
+    expect(idle).not.toMatch(DISABLED_BUTTON)
+  })
+
+  test("activity notifies only on a change", () => {
+    const activity = createActivity()
+    let notified = 0
+    activity.subscribe(() => { notified++ })
+    activity.set(false)
+    activity.set(true)
+    activity.set(true)
+    expect(notified).toBe(1)
+    expect(activity.get()).toBe(true)
   })
 })

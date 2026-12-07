@@ -2,6 +2,8 @@
 
 const council = { view: null, request: null };
 const approvalDialog = elements['approval-dialog'];
+// Fired by whichever side resolves a request (this file's modal or the Run pane's cards) so the other re-reads it.
+const APPROVALS_CHANGED = 'tutorio:approvals-changed';
 const pendingApprovals = {
   items: [],
   poll: null,
@@ -26,6 +28,7 @@ function showCouncil() {
   window.scrollTo(0, 0);
   // The Run pane is a React island (run-pane/run-pane.js, built from apps/desktop/run-pane); mount is idempotent.
   window.TutorioRunPane?.mount(document.getElementById('run-pane-root'));
+  window.TutorioRunPane?.setActive(true);
   void loadCouncil();
 }
 
@@ -191,6 +194,11 @@ function agentLabel(view, id) {
 function renderCouncilApprovals(view) {
   const section = node('section', undefined, 'learning-card');
   section.id = 'council-approvals';
+  // In the Council view the Run pane's cards are the only approval UI; keep the node so replaceWith still finds it.
+  if (state.location === 'council') {
+    section.hidden = true;
+    return section;
+  }
   section.append(node('h3', 'Approval requests'));
   if (!view.approvals.length) {
     section.append(node('p', 'No requests are waiting for a decision.', 'learning-copy'));
@@ -293,7 +301,8 @@ function updatePendingApprovals(items) {
   const count = items.length;
   const trigger = elements['open-approval'];
   const message = count === 1 ? 'Approval requested' : `${count} approvals requested`;
-  trigger.hidden = count === 0;
+  // The trigger opens the modal, which stays closed in the Council view (the Run pane owns approvals there).
+  trigger.hidden = count === 0 || state.location === 'council';
   if (count) trigger.textContent = message;
   const notice = elements['approval-notice'];
   if (notice.textContent !== (count ? message : '')) notice.textContent = count ? message : '';
@@ -319,7 +328,7 @@ function updatePendingApprovals(items) {
 }
 
 function openPendingApproval(manual = false) {
-  if (document.querySelector('dialog[open]') || state.transitioning || council.request) return;
+  if (state.location === 'council' || document.querySelector('dialog[open]') || state.transitioning || council.request) return;
   const request = pendingApprovals.items.find(({ id }) => manual || id !== pendingApprovals.dismissed);
   if (!request) return;
   pendingApprovals.displayed = request;
@@ -350,6 +359,7 @@ async function decideApproval(approve) {
   if (!request || pendingApprovals.resolving) return;
   const errorStatus = elements['approval-error'];
   const controls = [elements['approval-deny'], elements['approval-allow']];
+  let resolved = false;
   pendingApprovals.resolving = true;
   controls.forEach((control) => { control.disabled = true; });
   errorStatus.hidden = true;
@@ -362,14 +372,34 @@ async function decideApproval(approve) {
       document.getElementById('council-activity')?.replaceWith(renderCouncilActivity(view));
     }
     approvalDialog.close();
+    resolved = true;
   } catch (error) {
     errorStatus.textContent = operationError(error, 'Couldn’t record the decision. Try again.');
     errorStatus.hidden = false;
   } finally {
     pendingApprovals.resolving = false;
     controls.forEach((control) => { control.disabled = false; });
+    // After `resolving` clears, or the listener's pollApprovals would skip itself.
+    if (resolved) window.dispatchEvent(new CustomEvent(APPROVALS_CHANGED));
   }
 }
+
+// Called from updateLocation (app.js) on every view change: the pane polls only while Council shows.
+function syncCouncilPresence() {
+  window.TutorioRunPane?.setActive(state.location === 'council');
+  updatePendingApprovals(pendingApprovals.items);
+}
+
+window.addEventListener(APPROVALS_CHANGED, () => {
+  // Our own dispatch (after the modal resolves) lands here too; the re-read is cheap and keeps one code path.
+  if (state.location === 'council') {
+    if (!council.request) void loadCouncil();
+  } else if (pendingApprovals.poll) {
+    void pendingApprovals.poll.finally(pollApprovals);
+  } else {
+    pollApprovals();
+  }
+});
 
 elements['nav-council'].addEventListener('click', () => {
   if (state.location !== 'council') void transition(showCouncil);

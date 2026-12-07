@@ -1,8 +1,9 @@
-import { useCallback, useEffect, useMemo, useState, type SyntheticEvent } from "react"
+import { useEffect, useMemo, useState, useSyncExternalStore, type SyntheticEvent } from "react"
 import { AgentChat, tutorioTheme } from "@tutorio/agent-ui"
 import { ApprovalCard } from "@tutorio/agent-ui/tutorio"
 import { applyEvent, blindSolveMatches, buildMessages, type WireEvent } from "./events"
-import { isWireEvent, loadApprovals, replayRun, resolveApproval, type Approval, type TauriBridge } from "./host"
+import { createActivity, createResolver, watchApprovals, type Activity } from "./approvals"
+import { isWireEvent, replayRun, type Approval, type TauriBridge } from "./host"
 
 const describe = (cause: unknown): string => (cause instanceof Error ? cause.message : String(cause))
 const noop = (): void => undefined
@@ -24,7 +25,10 @@ export function TraceView({ events }: { events: readonly WireEvent[] }) {
   )
 }
 
-export function ApprovalList({ approvals, onResolve }: { approvals: readonly Approval[]; onResolve: (id: string, approve: boolean) => Promise<unknown> }) {
+const NOT_BUSY: ReadonlySet<string> = new Set()
+
+/** `busy` holds ids whose decision is in flight; their card is disabled so it cannot be sent twice. */
+export function ApprovalList({ approvals, onResolve, busy = NOT_BUSY }: { approvals: readonly Approval[]; onResolve: (id: string, approve: boolean) => Promise<unknown>; busy?: ReadonlySet<string> }) {
   if (approvals.length === 0) return null
   return (
     <div className="run-pane-approvals">
@@ -35,6 +39,7 @@ export function ApprovalList({ approvals, onResolve }: { approvals: readonly App
           body={a.reason}
           primary={{ label: "Approve once", onClick: () => void onResolve(a.id, true) }}
           secondary={{ label: "Deny", onClick: () => void onResolve(a.id, false) }}
+          disabled={busy.has(a.id)}
         />
       ))}
     </div>
@@ -92,13 +97,16 @@ export function SteerBar({ steer }: { steer: Steer }) {
   )
 }
 
-const APPROVAL_POLL_MS = 3000
+/** The one Activity the app uses; main.tsx exposes it to council.js as setActive. */
+export const paneActivity: Activity = createActivity()
 
-export function RunPane({ bridge, steer = NO_STEER }: { bridge: TauriBridge; steer?: Steer }) {
+export function RunPane({ bridge, steer = NO_STEER, activity = paneActivity }: { bridge: TauriBridge; steer?: Steer; activity?: Activity }) {
   const [events, setEvents] = useState<WireEvent[]>([])
   const [approvals, setApprovals] = useState<Approval[]>([])
+  const [busy, setBusy] = useState<ReadonlySet<string>>(NOT_BUSY)
   const [notice, setNotice] = useState<string | null>(null)
   const [runId, setRunId] = useState("")
+  const active = useSyncExternalStore(activity.subscribe, activity.get)
 
   useEffect(() => {
     let cancelled = false
@@ -112,30 +120,23 @@ export function RunPane({ bridge, steer = NO_STEER }: { bridge: TauriBridge; ste
     return () => { cancelled = true; unlisten?.() }
   }, [bridge])
 
-  useEffect(() => {
-    let cancelled = false
-    const poll = () => {
-      loadApprovals(bridge.invoke).then(
-        (items) => { if (!cancelled) setApprovals(items) },
-        // A failed poll keeps the last list; the next tick retries, as council.js does.
-        (cause: unknown) => { if (!cancelled) setNotice(`Approvals could not be loaded: ${describe(cause)}`) },
-      )
-    }
-    poll()
-    const timer = setInterval(poll, APPROVAL_POLL_MS)
-    return () => { cancelled = true; clearInterval(timer) }
-  }, [bridge])
+  useEffect(
+    () => watchApprovals({ active, invoke: bridge.invoke, onItems: setApprovals, onError: setNotice, target: window }),
+    [bridge, active],
+  )
 
-  const resolve = useCallback(
-    async (id: string, approve: boolean) => {
-      try {
-        await resolveApproval(bridge.invoke, id, approve)
-        setApprovals((current) => current.filter((a) => a.id !== id))
-        setNotice(null)
-      } catch (cause) {
-        setNotice(`Couldn’t record the decision: ${describe(cause)}`)
-      }
-    },
+  const resolve = useMemo(
+    () =>
+      createResolver({
+        invoke: bridge.invoke,
+        target: window,
+        onBusy: setBusy,
+        onResolved: (id) => {
+          setApprovals((current) => current.filter((a) => a.id !== id))
+          setNotice(null)
+        },
+        onError: setNotice,
+      }),
     [bridge],
   )
 
@@ -160,7 +161,7 @@ export function RunPane({ bridge, steer = NO_STEER }: { bridge: TauriBridge; ste
       <div className="run-pane-trace">
         {events.length === 0 ? <p className="run-pane-empty">No run yet. Start a roadmap, guide or review and its steps appear here.</p> : <TraceView events={events} />}
       </div>
-      <ApprovalList approvals={approvals} onResolve={resolve} />
+      <ApprovalList approvals={approvals} onResolve={resolve} busy={busy} />
       <PublishGate matched={blindSolveMatches(events)} onPublish={null} />
       <SteerBar steer={steer} />
     </div>
