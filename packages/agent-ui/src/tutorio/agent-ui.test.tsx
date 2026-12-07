@@ -10,6 +10,7 @@ import {
   type CustomToolRendererProps,
   type UIMessage,
 } from "../index"
+import { RawTrace, traceMessages } from "./trace"
 
 const noop = () => undefined
 
@@ -172,5 +173,19 @@ describe("lookups ignore Object.prototype", () => {
   test("a tool named constructor does not resolve to a prototype member", () => {
     const html = chat([{ type: "tool-mcp__tutorio__constructor", toolCallId: "p1", state: "output-available", input: {}, output: {} }], { toolRenderers: {} })
     expect(html).not.toContain("custom")
+  })
+})
+
+describe("raw trace (admin review)", () => {
+  const rows = [
+    { seq: 1, runId: "r1", parentId: null, kind: "stage", stage: "notes", state: "running" as const, counts: { done: 0, total: 3 }, startedAt: "2026-01-01T00:00:00.000Z", finishedAt: null },
+    { seq: 2, runId: "r2", parentId: "r1", kind: "stage", stage: "notes_section", state: "failed" as const, counts: { done: 0, total: 3 }, startedAt: "2026-01-01T00:00:01.000Z", finishedAt: "2026-01-01T00:00:02.000Z" },
+  ]
+  test("one tool row per event, with its state, and no input bar", () => {
+    const html = renderToStaticMarkup(<RawTrace rows={rows} />)
+    expect(traceMessages(rows)[0]?.parts).toHaveLength(2)
+    expect(html).toContain("notes_section")
+    expect(html).toContain('data-an-state="error"')
+    expect(html).not.toContain("<textarea")
   })
 })
