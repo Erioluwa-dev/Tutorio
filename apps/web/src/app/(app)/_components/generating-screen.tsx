@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { JobRunSteps } from "./run-steps";
 
 const STEPS = [
   { from: 0, label: "Planning the concepts", detail: "Working out which ideas lead to your topic, and in what order." },
@@ -11,9 +12,10 @@ const STEPS = [
 
 /**
  * The wait while a new course is built (about a minute). The steps are an honest outline of the work, advanced by
- * elapsed time; the server does not report progress, so nothing here claims a percentage.
+ * elapsed time; the server does not report progress, so nothing here claims a percentage. With a `jobId` (a job whose
+ * events the server records, A-001) it shows the job's real steps instead, live.
  */
-export function GeneratingScreen({ topic, authored }: { topic: string; authored: boolean }) {
+export function GeneratingScreen({ topic, authored, jobId }: { topic: string; authored: boolean; jobId?: string }) {
   const [seconds, setSeconds] = useState(0);
   useEffect(() => {
     const timer = setInterval(() => {
@@ -30,6 +32,19 @@ export function GeneratingScreen({ topic, authored }: { topic: string; authored:
         <div className="spinner" aria-hidden="true" />
         <h2 id="generating-heading">Opening the recursion course</h2>
         <p role="status">Getting your short starting check ready. This takes a few seconds.</p>
+      </section>
+    );
+  }
+
+  if (jobId !== undefined) {
+    return (
+      <section className="generating" aria-labelledby="generating-heading">
+        <h2 id="generating-heading">Building your course</h2>
+        <p>
+          <strong>{topic.trim()}</strong>
+        </p>
+        <JobRunSteps key={jobId} jobId={jobId} />
+        <p className="muted">Please keep this page open; you will go straight to your first check when it is ready.</p>
       </section>
     );
   }

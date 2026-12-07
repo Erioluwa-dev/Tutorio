@@ -7,6 +7,7 @@
   "types": "src/index.ts",
   "exports": {
     ".": "./src/index.ts",
+    "./tutorio": "./src/tutorio/index.ts",
     "./styles.css": "./styles/agent-ui.css"
   },
   "scripts": {
