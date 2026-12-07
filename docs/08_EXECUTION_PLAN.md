@@ -516,6 +516,60 @@ Review both halves against D-38; end-to-end run with a real agent: course, lesso
 
 ---
 
+## Phase 8 — Agentic interface (web and Dev Mode)
+
+Decision D-39 in `02_SYSTEM_ARCHITECTURE.md`. Order: A-001 (the event contract) and A-002 (the component package) first, in parallel; then the web track (A-003 to A-011) and the Dev Mode track (A-012 to A-015) in parallel, with no shared files between the two. A-006 to A-008 own `packages/ai` config and the credit ledger, so no other task edits them. A-016 closes the phase.
+
+### A-001
+Run event contract: one `RunEvent` type shared by web and Dev Mode (run id, parent id for nested steps, kind, stage, state `pending`/`running`/`succeeded`/`failed`, counts, started and finished times, and for Dev Mode only the tool name and arguments). Web: a `job_event` table (append-only, counts only, no content, user-scoped like `job`) written by each generation and verification stage, and an owner-only SSE route `/api/jobs/[id]/events` that sends the latest rows on connect and then follows new ones. Pages read the latest rows on load, so a refresh with no JS still shows the right step.
+
+### A-002
+`packages/agent-ui`: the Agent Elements source (`@21st-sdk/react` 0.2.3, MIT, licence kept) copied into a workspace package with Tutorio's theme mapped onto its `--an-*` variables, light and dark. Fix the gaps found when rendering it: the root never becomes a flex column (its utilities only match inside `.an-root`); a failed tool call and a non-zero exit look like successes; nested sub-agent rows print the raw part type; custom renderers only fire for the `user-tools` server. Add an approval card and plain-language step rows. No dependency on the 21st relay (`createAgentChat` is not used). Tests cover every tool state in both themes.
+
+### A-003
+Paste on the web: the materials and course-start inputs accept pasted pictures and pasted outlines. Pictures go through the existing upload path without the file picker. Outlines keep the rich text's heading levels and become course structure as a visible step. The server checks the real file type, caps the size and strips photo metadata; frontend checks are not trusted.
+
+### A-004
+Thinking level: a per-student setting (Low, Auto, High; default Auto) passed to the learning service with each job. The gateway config gains, per tier, a cost-effective order (Low), a balanced order (Auto) and a capable order (High), drawn only from targets that passed the D-7 benchmark. The `verifier` tier and grading ignore the level. Config load fails if the verifier could share a model family with the question writer on any level.
+
+### A-005
+Complexity routing: the planner labels each task `light`, `normal` or `hard`; code maps the label to a tier (`fast`, `standard`, `reasoning`); the planner and the notes editor start on `reasoning`. A label outside the three values is treated as `normal`. Update `03_AI_ORCHESTRATION.md` with the routing table.
+
+### A-006
+Hard per-reply caps: `maxOutputTokens` becomes required on every gateway target; each role gets its own output ceiling and input limit; each call asks for the smallest of the role ceiling, the target limit and the job's remaining budget, so the check in `packages/learning/src/env.ts` can no longer be overshot by the last call. Inputs over the role limit are trimmed before sending, never sent whole.
+
+### A-007
+Credit ledger: a `credit_event` table (user, job, kind `hold`/`charge`/`release`, credits, time). Credits are tokens weighted by tier (`fast` 1×, `standard` 4×, `reasoning` 12×; the weights live in config until real prices are set). Rolling windows of 600 credits per 5 hours, 1,500 per 24 hours and 7,500 per 7 days, all three checked. A read API returns each window's remaining credits and when the next credits free up.
+
+### A-008
+Hold, charge and release: each job kind gets a credit estimate (set from the generation benchmark's token counts); a job holds its estimate at start, is charged what it used when it ends, and releases the rest. A job that does not fit is refused before it starts with the shortfall and the time credits free up, on the "Limited" screen from `10_SCREEN_PLAN.md`. When a job's budget runs low it steps down from `reasoning` to `standard`, then stops cleanly and keeps what is finished. Verification is never stepped down.
+
+### A-009
+Provider exhaustion: quota and billing errors are told apart from ordinary failures. When every target of a tier is exhausted, the job runner pauses new and running jobs instead of spending attempts, keeps them queued, and resumes when a target recovers. Students see that new questions cannot be made right now and that their progress is saved; practice on existing questions keeps working. Document the provider dashboard spending alerts in `MODEL_SELECTION_RUNBOOK.md`.
+
+### A-010
+Notes sub-agents: the planner writes the outline (headings, terms, notation, the concept each section covers); up to three section writers run in parallel on the `standard` tier, each with its outline slice and materials; one editor pass on `reasoning` merges, removes repetition, checks every term against the outline and runs the existing note checks. Writers share the job's credit hold. Each writer is a nested step in the run events.
+
+### A-011
+Web run surfaces with `packages/agent-ui`: the course-building screen as plain-language steps (replacing the wait screen), "Ask the tutor" as a sheet with at most one step row per answer, the thinking-level control in Me, the credits view, and the admin-only raw trace in the review queue. Phone first at 390px, no horizontal scroll at 320px, accessibility as in `13_FRONTEND_REDESIGN.md`.
+
+### A-012
+Dev Mode run events: a normaliser in `apps/desktop/src-tauri` that reads the agent stream (Claude Code stream-json, ACP tool-call updates) and the authoring MCP server's calls, emits one `tutorio:run-event` per step, nests checker calls under their sub-agent, and appends each event to a SQLite run log so a reopened run replays its trace.
+
+### A-013
+Dev Mode Run pane: a React island built with Vite into `apps/desktop/ui`, mounting `packages/agent-ui` with the full trace; the rest of the UI stays vanilla JS. The approval card comes from `council_pending` and resolves through `council_action`; publish stays disabled until the blind solve matches. The input bar steers the lead mid-run where the CLI accepts follow-up input and is disabled where it does not.
+
+### A-014
+Dev Mode paste: pasted pictures go through `upload_study_images`; pasted outlines become the course's study topics as a visible step. The same type, size and metadata checks as uploads.
+
+### A-015
+Dev Mode thinking level and run limits: Low, Auto and High map to each supported CLI's own model and effort settings (checked against each CLI's current options when built). Every run has a maximum number of turns, a time limit and a cap on each tool output's size. No credits.
+
+### A-016
+Review against D-39: verification is never downgraded on any level; no web event carries content; credit windows hold under concurrent jobs; a provider running out pauses rather than fails jobs; end-to-end runs on the web (paste an outline, build a course, write notes with sub-agents) and in Dev Mode (a lead and a checker with a live trace and an approval).
+
+---
+
 ## Parallelization rules
 
 Good parallelization:
