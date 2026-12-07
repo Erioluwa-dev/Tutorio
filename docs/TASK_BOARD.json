@@ -1380,7 +1380,7 @@
       "owner": "builder",
       "phase": 8,
       "depends_on": [],
-      "status": "todo",
+      "status": "done",
       "title": "packages/agent-ui: Agent Elements source with Tutorio theme and gap fixes"
     },
     {

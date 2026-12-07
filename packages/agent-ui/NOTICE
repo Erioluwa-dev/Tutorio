@@ -1,0 +1,3 @@
+Contains source copied from @21st-sdk/react 0.2.3 (https://21st.dev/agents), MIT licence, Copyright (c) 2026 21st.dev; see LICENSE.
+Changes by Tutorio: removed the relay client (create-an-chat) and the ai/@ai-sdk dependencies, added Tutorio's theme, error states,
+sub-agent row names, custom renderers for any server, ApprovalCard and StudentStep. Tutorio's own code is in src/tutorio/.
