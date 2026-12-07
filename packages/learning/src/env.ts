@@ -5,6 +5,7 @@ import type { z } from "zod";
 import type { GenerationStats } from "./generation";
 import { createStringFieldExtractor } from "./json-stream";
 import { attemptsOf, recordRuns, type TelemetryErrorHandler } from "./run-telemetry";
+import type { RunTrace } from "./run-trace";
 import type { CodeRunner } from "./sandbox";
 import type { LlmGateway, Result, LearningError, LearningErrorCode, LearningErrorDetails } from "./types";
 
@@ -71,6 +72,8 @@ export interface Scope {
   spend?: Spend;
   /** The student's thinking level (A-004), read from the database by the caller, never from a request. Absent means Auto. */
   thinkingLevel?: ThinkingLevel;
+  /** Where this work reports its stages (D-39); absent for work nobody follows live. */
+  trace?: RunTrace;
 }
 
 /** Shared background work has neither a student nor a session owner. */
