@@ -1,5 +1,6 @@
 import type { z } from "zod";
 import type { Env, Scope } from "../env";
+import { noteProviderExhausted } from "../jobs/provider-pause";
 import { attemptsOf, recordRuns } from "../run-telemetry";
 
 /**
@@ -25,6 +26,7 @@ export async function callPaperModel<S extends z.ZodType>(
   });
   // The gateway refused because what is left of the budget cannot hold a reply: same outcome as the check above.
   if (!res.ok && res.error.code === "over_budget") scope.budgetExceeded = true;
+  if (!res.ok && res.error.code === "exhausted") noteProviderExhausted();
   const records = attemptsOf(env.runs, traceId, res);
   if (spend !== undefined) for (const r of records) spend.tokens += r.tokensIn + r.tokensOut;
   await recordRuns(env.db, { sessionId: null, userId: scope.userId, traceId, inputReference: call.inputReference }, records, null, env.onTelemetryError);

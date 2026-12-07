@@ -1,5 +1,6 @@
+import { pauseCode, pausedFor, pausesIn, watchProviders } from "./provider-pause";
 import { finishJobCredits, releaseEndedHolds, startJobCredits, withJobCredits } from "./credits";
-import { appendJobEvent, claimJobs, claimSweep, completeJob, enqueueJob, failJob, type Db, type JobRow, type NewJob } from "@tutorio/db";
+import { appendJobEvent, claimJobs, claimSweep, completeJob, enqueueJob, failJob, pauseJob, type Db, type JobRow, type NewJob } from "@tutorio/db";
 
 export type JobOutcome =
   | { ok: true; result?: Record<string, unknown> }
@@ -69,6 +70,26 @@ export function createJobRunner(opts: {
     return false;
   }
 
+  /**
+   * Every provider is out of quota or money, so the job waits instead of failing (A-009): it is queued again with a growing
+   * delay, no attempt is spent, and its credit hold is released so the student is not charged while it waits (it takes a
+   * new hold when it resumes). The student's event carries counts only: how many pauses in a row, and the wait in minutes.
+   */
+  async function pause(row: JobRow): Promise<void> {
+    const at = now();
+    const n = pausesIn(row.lastError) + 1;
+    const waitMs = pausedFor(n);
+    await pauseJob(db, row.id, pauseCode(n), at, waitMs, row.attempts);
+    if (row.userId === null) return;
+    await finishJobCredits(db, row.userId, row.id, at);
+    try {
+      await appendJobEvent(db, row.userId, row.id, { runId: crypto.randomUUID(), parentId: null, kind: "stage", stage: "provider", state: "paused", counts: { done: n, total: Math.round(waitMs / 60_000) }, startedAt: at, finishedAt: at });
+    } catch (error) {
+      // The notice is for the student's screen; losing it must not undo the pause.
+      console.error(JSON.stringify({ event: "jobs.pause_event_failed", jobId: row.id, error: error instanceof Error ? error.name : "unknown" }));
+    }
+  }
+
   /** Runs one claimed job. A handler that throws is a retryable failure; its message is never stored. */
   async function runOne(row: JobRow, ctx: JobContext): Promise<boolean> {
     const handler = opts.handlers[row.kind];
@@ -90,11 +111,19 @@ export function createJobRunner(opts: {
     }
     if (handler === undefined) outcome = { ok: false, code: "no_handler", retry: false };
     else {
-      try {
-        const start = credits.start;
-        outcome = await (start === null ? handler(row, ctx) : withJobCredits({ ...start, now }, () => handler(row, ctx)));
-      } catch {
-        outcome = { ok: false, code: "handler_threw", retry: true };
+      const start = credits.start;
+      const watched = await watchProviders(async (): Promise<JobOutcome> => {
+        try {
+          return await (start === null ? handler(row, ctx) : withJobCredits({ ...start, now }, () => handler(row, ctx)));
+        } catch {
+          return { ok: false, code: "handler_threw", retry: true };
+        }
+      });
+      outcome = watched.value;
+      // A handler that carried on past the outage (a fallback it chose) is finished; one that failed because of it waits.
+      if (watched.exhausted && !outcome.ok) {
+        await pause(row);
+        return true;
       }
     }
     if (outcome.ok && "continueAfterMs" in outcome) {
@@ -104,7 +133,7 @@ export function createJobRunner(opts: {
     if (outcome.ok) {
       await completeJob(db, row.id, outcome.result ?? null, now(), row.attempts);
     } else if (outcome.retry && row.attempts < row.maxAttempts) {
-      await failJob(db, row.id, outcome.code, now(), outcome.retryInMs ?? backoffFor(row.attempts), row.attempts);
+      await failJob(db, row.id, outcome.code, now(), outcome.retryInMs ?? backoffFor(row.attempts - pausesIn(row.lastError)), row.attempts);
       ended = false; // it runs again under the same hold
     } else {
       await failJob(db, row.id, outcome.code, now(), null, row.attempts);
