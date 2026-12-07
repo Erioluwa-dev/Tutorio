@@ -123,6 +123,48 @@ describe("job events SSE", () => {
     expect(f.sleeps).toEqual([]);
   });
 
+  test("a reader that cancels mid-stream: nothing throws and polling stops", async () => {
+    const f = fake({ script: [{ status: "running", rows: [ev(1), ev(2)] }] });
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    f.deps.sleep = async () => {
+      await gate;
+    };
+    const res = await jobEventsFlow(f.deps, "j1", null, abort);
+    const reader = res.body?.getReader();
+    if (reader === undefined) throw new Error("expected a body");
+    expect((await reader.read()).done).toBe(false);
+    await reader.cancel();
+    const polledAtCancel = f.listed.length;
+    release();
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(f.listed.length).toBe(polledAtCancel);
+  });
+
+  test("a failure sends a generic error frame and is logged server-side", async () => {
+    const f = fake({ script: [{ status: "running", rows: [] }] });
+    f.deps.list = () => Promise.reject(new TypeError("password=hunter2 in query"));
+    const logged: string[] = [];
+    const original = console.error;
+    console.error = (...args: unknown[]) => {
+      logged.push(args.map(String).join(" "));
+    };
+    let body: string;
+    try {
+      body = await text(await jobEventsFlow(f.deps, "j1", null, abort));
+    } finally {
+      console.error = original;
+    }
+    expect(body).toContain("event: error");
+    expect(body).toContain("Something went wrong.");
+    expect(body).not.toContain("hunter2");
+    expect(logged.join("\n")).toContain("job_events.stream_failed");
+    expect(logged.join("\n")).toContain("TypeError");
+    expect(logged.join("\n")).not.toContain("hunter2");
+  });
+
   test("the event payload carries counts and codes, no Dev Mode fields", async () => {
     const f = fake({ script: [{ status: "succeeded", rows: [ev(1)] }] });
     const body = await text(await jobEventsFlow(f.deps, "j1", null, abort));

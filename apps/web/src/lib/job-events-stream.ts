@@ -42,13 +42,26 @@ export async function jobEventsFlow(deps: JobEventsDeps, jobId: string, lastEven
   let cursor = Number.isInteger(resumeFrom) && resumeFrom > 0 ? resumeFrom : 0;
   const encoder = new TextEncoder();
 
+  // Set when the reader goes away (cancel) or a write finds the stream already closed; from then on nothing is written.
+  let closed = false;
   const body = new ReadableStream<Uint8Array>({
     async start(controller) {
       const send = (text: string) => {
-        controller.enqueue(encoder.encode(text));
+        if (closed) return;
+        try {
+          controller.enqueue(encoder.encode(text));
+        } catch {
+          // The client disconnected between our check and the write.
+          closed = true;
+        }
+      };
+      const close = () => {
+        if (closed) return;
+        closed = true;
+        controller.close();
       };
       try {
-        while (!signal.aborted) {
+        while (!signal.aborted && !closed) {
           // Status first, rows second: a row written between the two is still sent before a terminal status ends the stream.
           const now = await deps.getOwner(jobId);
           const rows = await deps.list(userId, jobId, cursor);
@@ -69,12 +82,16 @@ export async function jobEventsFlow(deps: JobEventsDeps, jobId: string, lastEven
           }
           await deps.sleep(deps.pollMs);
         }
-      } catch {
-        // Never forward internals; the client reconnects and resumes from the last id it saw.
+      } catch (error) {
+        // Log the cause here; the client only gets a generic frame and reconnects, resuming from the last id it saw.
+        console.error(JSON.stringify({ event: "job_events.stream_failed", jobId, error: error instanceof Error ? error.name : "unknown" }));
         send(frame("error", { message: "Something went wrong." }));
       } finally {
-        controller.close();
+        close();
       }
+    },
+    cancel() {
+      closed = true;
     },
   });
   return new Response(body, { headers: SSE });

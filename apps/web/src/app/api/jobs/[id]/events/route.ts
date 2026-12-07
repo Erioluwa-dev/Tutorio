@@ -20,7 +20,18 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
       getSession: async () => getAuth().api.getSession({ headers: await headers() }),
       getOwner: (jobId) => getJobOwner(db, jobId),
       list: (userId, jobId, afterSeq) => listJobEvents(db, userId, jobId, afterSeq),
-      sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
+      // Wakes on abort, so a closed connection does not wait out the interval or poll once more.
+      sleep: (ms) =>
+        new Promise<void>((resolve) => {
+          const done = () => {
+            clearTimeout(timer);
+            request.signal.removeEventListener("abort", done);
+            resolve();
+          };
+          const timer = setTimeout(done, ms);
+          request.signal.addEventListener("abort", done, { once: true });
+          if (request.signal.aborted) done();
+        }),
       clock: () => Date.now() - startedAt,
       pollMs: POLL_MS,
       maxMs: STREAM_MS,
