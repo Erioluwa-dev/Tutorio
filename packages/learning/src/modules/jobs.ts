@@ -182,6 +182,10 @@ export function createModuleJobHandlers(opts: ModuleServiceOptions & { materials
         },
         now: opts.now,
         newId: env.newId,
+        // A lost progress row never fails generation, but it is reported (ids and the error's name only).
+        onError: (error) => {
+          env.onTelemetryError?.({ role: "job_event", traceId: job.id, error: error instanceof Error ? error.name : "unknown" });
+        },
       },
     };
     const planned = curriculum.concepts.map((c) => plannedFromCurriculum(curriculum, c));

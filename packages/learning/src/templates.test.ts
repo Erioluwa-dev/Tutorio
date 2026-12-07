@@ -198,7 +198,7 @@ describe("maths courses built from templates", () => {
     h.fake.script("solver", solve(honestAnswers(templates)), solve(honestAnswers(templates)));
     const events: RunEvent[] = [];
     let n = 0;
-    const trace = { emit: (e: RunEvent) => { events.push(e); return Promise.resolve(); }, now: () => new Date(), newId: () => `run-${String((n += 1))}` };
+    const trace = { emit: (e: RunEvent) => { events.push(e); return Promise.resolve(); }, now: () => new Date(), newId: () => `run-${String((n += 1))}`, onError: () => undefined };
     const env: Env = {
       db: h.db, gateway: h.fake.gateway, now: () => new Date("2026-01-01T00:00:00Z"), newId: () => crypto.randomUUID(),
       maxLlmCalls: 100, runs: undefined, defaultSlug: undefined, curriculum: () => Promise.resolve(null),

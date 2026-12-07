@@ -9,7 +9,7 @@ export interface RunTrace {
   now(): Date;
   newId(): string;
   /** Told when `emit` fails: a progress row that could not be written must never fail the work it describes. */
-  onError?(error: unknown): void;
+  onError(error: unknown): void;
 }
 
 /** How a finished stage counts: `passed` of `total` (total defaults to what was announced); `ok: false` marks the stage failed. */
@@ -24,7 +24,7 @@ async function safeEmit(trace: RunTrace, event: RunEvent): Promise<void> {
   try {
     await trace.emit(event);
   } catch (error) {
-    trace.onError?.(error);
+    trace.onError(error);
   }
 }
 
