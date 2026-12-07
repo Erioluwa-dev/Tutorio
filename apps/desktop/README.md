@@ -21,3 +21,7 @@ The client writes newline-delimited JSON. Read a `review` event and submit a res
 For a peer you intend to reconnect, add `--show-session-id` when you start it. Store the private session ID separately from the public reviewer ID. Pass it as the fourth positional argument on reconnection, after the executable path.
 
 External clients can request one-time consent for `read_protected_file` or `delete_file` using `tutorio/request_permission`. Tutorio shows the exact path before recording a decision. Check the decision with `tutorio/permission_status`, then call `tutorio/execute_permission` with the original session and request IDs. Tutorio can read a single UTF-8 file up to 16 KB or delete a single ordinary local file. It returns file contents only to the requesting session, and records the outcome without the contents. The client's own tools remain subject to its separate permissions and sandbox.
+
+## Run pane (React island)
+
+Council's **Run** pane is a React island in `apps/desktop/run-pane`, built with Vite into `apps/desktop/ui/run-pane/` (`run-pane.js`, `run-pane.css`). It mounts `packages/agent-ui` with the full trace from `tutorio:run-event` and replays a reopened run through `run_log`. The rest of the UI is vanilla JS. `ui/` ships as committed files with no build step in `tauri.conf.json`, so the built output is committed too. After changing the island, rebuild and commit it: `bun run --cwd apps/desktop/run-pane build`.
