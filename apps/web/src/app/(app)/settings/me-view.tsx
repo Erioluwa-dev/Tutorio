@@ -3,6 +3,7 @@ import type { Streak } from "@tutorio/core";
 import type { DashboardCourse } from "@tutorio/learning";
 import { PasswordForm, ProfileForm } from "./forms";
 import { SignOutRow, ThemeRow } from "./setting-rows";
+import { ThinkingLevelRow, type ThinkingLevel } from "./thinking-level";
 
 /** A topic course with the share of its concepts at proficient or better, exactly as Today counts it. */
 export interface CourseProgress {
@@ -26,6 +27,8 @@ export interface MeData {
   modules: ModuleProgress[];
   /** Open items in the admin review queue, or null for anyone not on ADMIN_EMAILS. */
   adminOpenItems: number | null;
+  /** The saved thinking level (A-004); Auto until the student chooses. */
+  thinkingLevel: ThinkingLevel;
   showKeyReview?: boolean;
 }
 
@@ -109,7 +112,7 @@ function ProgressSection({ progress, modules }: Pick<MeData, "progress" | "modul
 }
 
 /** "Me" (/settings): who you are, your progress, the admin queue for reviewers, and your settings as rows. */
-export function MeView({ user, progress, modules, adminOpenItems, showKeyReview = false }: MeData) {
+export function MeView({ user, progress, modules, adminOpenItems, thinkingLevel, showKeyReview = false }: MeData) {
   const streak = progress?.streak.current ?? 0;
   return (
     <div className="me">
@@ -139,6 +142,11 @@ export function MeView({ user, progress, modules, adminOpenItems, showKeyReview 
           </span>
         </Link>
       )}
+
+      <section aria-labelledby="thinking-heading" className="me-section">
+        <h2 id="thinking-heading">Thinking level</h2>
+        <ThinkingLevelRow level={thinkingLevel} />
+      </section>
 
       {showKeyReview && <Link className="row-link me-admin" href="/admin/keys" prefetch={false}>Answer key review</Link>}
 
@@ -171,6 +179,15 @@ export function MeView({ user, progress, modules, adminOpenItems, showKeyReview 
           </li>
           <li>
             <ThemeRow />
+          </li>
+          <li>
+            <Link className="row-link" href="/settings/credits">
+              <span className="row-link-body">
+                <span className="row-link-title">Credits</span>
+                <span className="row-link-meta">What you have left, and when more free up</span>
+              </span>
+              <Chevron />
+            </Link>
           </li>
           {/* Assignment help (E-013) gets its own row here once assignment modes exist. */}
           <li>

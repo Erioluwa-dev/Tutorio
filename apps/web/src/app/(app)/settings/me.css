@@ -45,3 +45,14 @@
 .me-setting-body form > :last-child { margin-bottom: 0; }
 .me .me-row-danger, .me .me-row-danger:hover { color: var(--danger); }
 .me-row-error { margin: 0; padding: 0 var(--s-4) var(--s-3); }
+
+/* Thinking level: three full-width choices (each at least 52px tall) with their explanation under each. */
+.thinking { padding: 0; }
+.thinking fieldset { border: 0; padding: 0; margin: 0; background: none; display: grid; gap: var(--s-2); min-width: 0; }
+.thinking legend { padding: 0; margin-bottom: var(--s-2); font-size: var(--t-sm); font-weight: 600; }
+.thinking-options { display: grid; gap: var(--s-2); }
+.thinking-option { display: grid; gap: var(--s-1); padding: var(--s-2) var(--s-3); border: 1px solid var(--line); border-radius: 14px; background: var(--surface); }
+.thinking-option:has(input:checked) { border-color: var(--ink); background: var(--accent-wash); }
+.thinking-option:has(input:focus-visible) { outline: 3px solid var(--focus); outline-offset: 2px; }
+.thinking-option .choice { align-items: center; min-height: 2.75rem; }
+.thinking-option .help { margin: 0 0 0 calc(var(--s-3) + 1.25rem); overflow-wrap: anywhere; }

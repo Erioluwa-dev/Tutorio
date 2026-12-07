@@ -16,6 +16,7 @@ const base: MeData = {
   progress: { streak, courses: [{ courseId: "c1", title: "Recursion", done: 2, total: 5 }] },
   modules: [{ moduleId: "m1", code: "CSC101", title: "Introduction to Computing" }],
   adminOpenItems: null,
+  thinkingLevel: "auto",
 };
 const render = (over: Partial<MeData> = {}): string => renderToStaticMarkup(<MeView {...base} {...over} />);
 
@@ -83,5 +84,32 @@ describe("Me page", () => {
 
   test("does not offer assignment help before it is built", () => {
     expect(render()).not.toMatch(/assignment help/i);
+  });
+
+  test("offers Low, Auto and High as one radio group with the saved level checked", () => {
+    const html = render({ thinkingLevel: "high" });
+    expect(html).toMatch(/<fieldset[^>]*>\s*<legend[^>]*>How hard should the tutor think\?<\/legend>/);
+    const radios = html.match(/<input[^>]*type="radio"[^>]*>/g) ?? [];
+    expect(radios).toHaveLength(3);
+    const tag = (value: string): string => radios.find((r) => r.includes(`value="${value}"`)) ?? "";
+    for (const r of radios) expect(r).toContain('name="level"');
+    expect(tag("high")).toContain("checked");
+    expect(tag("low")).not.toContain("checked");
+    expect(tag("auto")).not.toContain("checked");
+  });
+
+  test("explains each level in plain words, wired to its radio for screen readers", () => {
+    const html = render();
+    for (const id of ["thinking-low", "thinking-auto", "thinking-high"]) {
+      expect(html).toContain(`id="${id}"`);
+      expect(html).toContain(`aria-describedby="${id}-help"`);
+      expect(html).toContain(`id="${id}-help"`);
+    }
+    expect(html).toContain("Checking your answers is the same on every level");
+    for (const banned of ["model", "tier", "token", "gemini", "openrouter"]) expect(html.toLowerCase()).not.toContain(banned);
+  });
+
+  test("links to the credits view", () => {
+    expect(render()).toMatch(/<a class="row-link" href="\/settings\/credits">/);
   });
 });

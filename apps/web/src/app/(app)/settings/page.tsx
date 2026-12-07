@@ -1,6 +1,6 @@
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { adminOverview, getActiveTeacherRole, listEnrolments } from "@tutorio/db";
+import { adminOverview, getActiveTeacherRole, getThinkingLevel, listEnrolments } from "@tutorio/db";
 import type { Dashboard } from "@tutorio/learning";
 import { isAdmin } from "@/lib/admin";
 import { getAuth, getDb, getLearning } from "@/lib/server";
@@ -21,7 +21,7 @@ export default async function SettingsPage() {
   const tzOffset = parseTzOffset((await cookies()).get(TZ_COOKIE)?.value);
   const db = getDb();
 
-  const [dashboard, enrolments, overview, teacher] = await Promise.all([
+  const [dashboard, enrolments, overview, teacher, thinkingLevel] = await Promise.all([
     getLearning()
       .getDashboard(userId, tzOffset)
       .catch((e: unknown): Dashboard | null => {
@@ -32,6 +32,7 @@ export default async function SettingsPage() {
     listEnrolments(db, userId),
     admin ? adminOverview(db, new Date(Date.now() - DAY_MS)) : Promise.resolve(null),
     admin ? Promise.resolve(null) : getActiveTeacherRole(db, userId),
+    getThinkingLevel(db, userId),
   ]);
   const modules: ModuleProgress[] = enrolments.map((e) => ({ moduleId: e.module.id, code: e.module.code, title: e.module.title }));
 
@@ -41,6 +42,7 @@ export default async function SettingsPage() {
       progress={dashboard === null ? null : { streak: dashboard.progress.streak, courses: courseProgress(dashboard.courses) }}
       modules={modules}
       adminOpenItems={overview === null ? null : openQueueItems(overview)}
+      thinkingLevel={thinkingLevel}
       showKeyReview={teacher !== null}
     />
   );
