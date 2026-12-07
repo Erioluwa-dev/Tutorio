@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { TeacherVisualSchema } from "@tutorio/core";
+import { ComplexitySchema } from "./complexity";
 
 /** Every agent returns the 03 contract; student-facing text lives inside `result`. */
 function contract<R extends z.ZodType>(result: R) {
@@ -84,6 +85,8 @@ export const PlannerSchema = contract(
         description: z.string(),
         prerequisite_keys: z.array(z.string()),
         difficulty: z.number().int(),
+        /** light, normal or hard; anything else reads as normal. Code maps it to a tier (`tierForComplexity`). */
+        complexity: ComplexitySchema,
         misconceptions: z.array(z.object({ key: z.string(), description: z.string() })),
       }),
     ),

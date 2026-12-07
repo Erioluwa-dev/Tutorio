@@ -170,6 +170,23 @@ Use only on escalation:
 
 If the escalated call is still low-confidence, record `insufficient_evidence` rather than guessing.
 
+### Complexity routing (D-39)
+
+The planner labels each task (a concept in a course plan) `light`, `normal` or `hard`. Code maps the label to a tier in one function, `tierForComplexity` in `packages/learning/src/complexity.ts`:
+
+| Label | Tier |
+|---|---|
+| `light` | `fast` |
+| `normal` | `standard` |
+| `hard` | `reasoning` |
+
+Rules:
+- Code decides the tier. The model never names a tier or a model; a missing label, or any value other than the three, is treated as `normal`.
+- The label applies only to the roles that write content for a task (question writing and template authoring today). Every other role keeps the tier its call site names.
+- The planner and the notes editor start on `reasoning` whatever the label (`tierForRole` in `tier-routing.ts`).
+- The `verifier` tier and every grading, solving or checking role are never routed by the label, so a cheaper label cannot make checking looser.
+- A job that runs low on credits may step a call down from `reasoning` to `standard` (A-008). That step-down is separate from the label and never applies to verification.
+
 Do not route a role to a cheaper tier merely because it is cheaper. A tier change for a role must pass the evaluator benchmark in `06_EVALUATION.md`.
 
 ---

@@ -320,6 +320,7 @@ export function plannerPrompt(r: PlanRequest): Prompt {
       "concepts: 2 to 6 concepts ordered prerequisites first; the last concept is the requested topic itself.",
       "Each concept has a key (lowercase-kebab-case), a name, a one or two sentence description of what the learner must understand,",
       "prerequisite_keys (keys of earlier concepts in this list only), difficulty from 1 to 5, and 1 to 3 common misconceptions (key, description).",
+      "Each concept also has complexity: 'light' for recall or simple definitions, 'normal' for ordinary teaching, 'hard' for multi-step or subtle material. Use only those three words.",
       "Pitch the map to the student's goal and level: include only prerequisites that are genuinely needed and likely to be missing at that level.",
       DATA_RULE,
       "Respond only with the requested JSON object.",
