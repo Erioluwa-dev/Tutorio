@@ -1529,6 +1529,103 @@
       ],
       "status": "done",
       "title": "Review Phase 8 against D-39 with end-to-end runs"
+    },
+    {
+      "id": "CD-001",
+      "owner": "builder",
+      "phase": 9,
+      "depends_on": [],
+      "status": "todo",
+      "title": "Keep diagrams when transcribing pictures: figures as ai_described passages, chunk origin, Re-read this file"
+    },
+    {
+      "id": "CD-002",
+      "owner": "builder",
+      "phase": 9,
+      "depends_on": [
+        "CD-001"
+      ],
+      "status": "todo",
+      "title": "Class drop data model"
+    },
+    {
+      "id": "CD-003",
+      "owner": "builder",
+      "phase": 9,
+      "depends_on": [
+        "CD-002"
+      ],
+      "status": "todo",
+      "title": "Add a class screen"
+    },
+    {
+      "id": "CD-004",
+      "owner": "builder",
+      "phase": 9,
+      "depends_on": [
+        "CD-002"
+      ],
+      "status": "todo",
+      "title": "Drop analysis job"
+    },
+    {
+      "id": "CD-005",
+      "owner": "builder",
+      "phase": 9,
+      "depends_on": [
+        "CD-003",
+        "CD-004"
+      ],
+      "status": "todo",
+      "title": "Per-student overlay topics"
+    },
+    {
+      "id": "CD-006",
+      "owner": "builder",
+      "phase": 9,
+      "depends_on": [
+        "CD-005"
+      ],
+      "status": "todo",
+      "title": "Learn this class: interactive"
+    },
+    {
+      "id": "CD-007",
+      "owner": "builder",
+      "phase": 9,
+      "depends_on": [
+        "CD-005"
+      ],
+      "status": "todo",
+      "title": "Learn this class: generated notes"
+    },
+    {
+      "id": "CD-008",
+      "owner": "builder",
+      "phase": 9,
+      "depends_on": [
+        "CD-004",
+        "CD-005"
+      ],
+      "status": "todo",
+      "title": "Custom modules"
+    },
+    {
+      "id": "CD-009",
+      "owner": "architect",
+      "phase": 9,
+      "depends_on": [
+        "CD-001",
+        "CD-002",
+        "CD-003",
+        "CD-004",
+        "CD-005",
+        "CD-006",
+        "CD-007",
+        "CD-008"
+      ],
+      "status": "todo",
+      "title": "Review and end-to-end run for class drops"
     }
   ]
 }

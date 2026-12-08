@@ -570,6 +570,39 @@ Review against D-39: verification is never downgraded on any level; no web event
 
 ---
 
+## Phase 9 — Class drops
+
+Decisions D-40 and D-41 in `02_SYSTEM_ARCHITECTURE.md`. A student drops pictures and pasted notes from one class into a module; Tutorio understands them and teaches structured topics from them, interactively or as generated notes. Order: CD-001, then CD-002; CD-003 and CD-004 in parallel; CD-005; then CD-006 and CD-007 in parallel; CD-008 after CD-004 and CD-005; CD-009 closes the phase.
+
+### CD-001
+Keep exact text transcription but stop replacing diagrams with a one-line note. `TranscriptSchema` gains a `figures` array (kind `tree`/`graph`/`flowchart`/`table`/`code`/`circuit`/`other`, description, structured form that may be empty, confidence 0 to 1). Each figure becomes its own chunk. `material_chunk` gets an `origin` column (`text`, `transcribed`, `ai_described`) through a migration. Search and grounding return the origin, and notes that cite an `ai_described` passage say "described by AI". A per-upload "Re-read this file" action (service function plus server action) re-reads a picture or scan, charged to the same daily upload quota; there is no bulk backfill. Tests use the fake provider. Decision D-41.
+
+### CD-002
+`class_drop` table (id, user, module, title, taught on, status, created at). `material_upload` gains nullable `drop_id` and `drop_position`. Pasted text (for example from Granola) is stored as an upload of kind `notes`, not parsed as an outline. Identical pictures are skipped by content hash within one student and module.
+
+### CD-003
+A sheet on the module page (`/semester/[moduleId]`): many pictures (drop, paste or pick), pasted text, title and date. Inside a drop, rich text defaults to notes. Reuses the existing server checks (sniffed type, size cap, metadata strip). Phone first at 390px, no horizontal scroll at 320px, accessibility per `13`.
+
+### CD-004
+When every upload of a drop is ready, a background job (existing job runner and credit hold) maps passages to module concepts with the existing mapping. Code works out what is covered (enough passages), assumed (prerequisites of covered concepts that are not in the drop and where the student's mastery is below developing) and unmatched. One cheap model call clusters unmatched passages into candidate extra topics; code checks that each cites passages and enforces a hard cap. Drop summary page. Job events carry counts only (D-19).
+
+### CD-005
+Accepting an extra topic creates a concept visible only to that student, linked to shared concepts through `cross_concept_prerequisite`. The shared map is untouched (E-010, D-40). Questions are written lazily through the normal verification and are practice-only until verified. A daily cap applies. First read how `module_course`, curriculum and concept fit together, and report if a private concept cannot sit beside the shared map cleanly.
+
+### CD-006
+Code builds a queue: weak assumed prerequisites first, covered concepts in prerequisite order, then accepted extra topics. The next-action policy (D-5) takes the drop queue, sessions still target one concept, and the drop page shows progress.
+
+### CD-007
+The A-010 notes pipeline, scoped to the drop's concepts and passages. Citations read like "Tue 3 Dec class, picture 4"; figures are labelled "described by AI"; tutor additions go in a "Not in your class material" section; note checks reject drafts that break these rules.
+
+### CD-008
+"Add my own course": institution, code, title, level and semester. The module is owned by, and private to, the student (owner column and catalogue picker change). Extend-the-map mode: each drop adds concepts, and code checks for cycles and duplicates; the 6-concept minimum does not apply to growing a custom module. Record the decision in `02_SYSTEM_ARCHITECTURE.md`.
+
+### CD-009
+Privacy (drops are private, no content in job events), injection (pasted text is fenced), cost per drop, and a Playwright run with the fake provider: paste 5 screenshots and a Granola note, analyse, use both learning modes, on a seeded module and a custom one, with phone screenshots.
+
+---
+
 ## Parallelization rules
 
 Good parallelization:

@@ -141,6 +141,16 @@ The web app and Dev Mode show agent work live, take pasted outlines and pictures
 
 Reason: learners trust what they can watch, and the live trace makes the verification visible. Letting a model choose vendor models directly would make grading inconsistent between students, make costs unpredictable and skip the benchmark, so the model labels complexity and code decides. Per-reply ceilings and rolling credit windows bound one student's spend without a product-wide cap.
 
+### D-40 A student's extra topics are a private overlay on the shared module map
+Class drops (Phase 9, CD-001 to CD-009) let a student add pictures and pasted notes from one class to a module. When a drop covers material the shared concept map does not, accepting an "extra topic" creates a concept that only that student can see. It is linked to shared concepts through `cross_concept_prerequisite`. The shared module map never changes because of one student's drop (E-010). Questions for an overlay concept are written lazily through the normal verification and stay practice-only until verified. Code, not a model, decides what a drop covers, what it assumes and what is unmatched; one cheap model call only clusters unmatched passages into candidate topics, and code checks that each cites passages and stays under a hard cap.
+
+Reason: a shared map that any student's notes could grow would let one student's mistakes, or an injected note, change what everyone else is taught.
+
+### D-41 Figures in pictures become separate `ai_described` passages
+When a picture or scanned PDF is read, the transcript still holds only the text that is on the page, exactly as written; the model never summarises or adds to it. Each diagram, tree, table, code listing or circuit becomes its own passage (a `material_chunk`) with origin `ai_described`, holding the model's description and a structured form (markdown table, code block or parent-to-child list). Every passage has an origin: `text` (a text layer), `transcribed` (read from an image by a model) or `ai_described`. Anything that cites an `ai_described` passage says "described by AI". A student can re-read one file on demand ("Re-read this file"), which uses the same daily upload quota and model calls as a new upload; there is no bulk backfill.
+
+Reason: a description is the model's interpretation and a transcript is the student's own text. Keeping them apart stops a description being quoted as if the lecturer wrote it.
+
 ---
 
 ## High-level architecture
