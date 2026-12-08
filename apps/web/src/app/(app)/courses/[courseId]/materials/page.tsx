@@ -5,7 +5,7 @@ import { getAuth, getLearning, getMaterials } from "@/lib/server";
 import { UploadForm } from "../../../_components/material-forms";
 import { MaterialItem } from "../../../_components/material-item";
 import { BackButton } from "../../../_components/row-icons";
-import { deleteMaterialAction, uploadMaterialAction } from "./actions";
+import { deleteMaterialAction, rereadMaterialAction, uploadMaterialAction } from "./actions";
 import "../course.css";
 
 // Uploads are read inside the request (extraction, then model calls for scans and photos).
@@ -45,6 +45,7 @@ export default async function MaterialsPage({ params }: { params: Promise<{ cour
               upload={u}
               downloadHref={`/courses/${courseId}/materials/${u.id}/file`}
               deleteAction={deleteMaterialAction.bind(null, courseId, u.id)}
+              rereadAction={getMaterials().canReread(u) ? rereadMaterialAction.bind(null, courseId, u.id) : undefined}
               showConceptLinks
               showKind
             />

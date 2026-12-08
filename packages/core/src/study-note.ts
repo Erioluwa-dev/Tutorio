@@ -247,16 +247,20 @@ export const CitationSchema = z.object({
   pageFrom: PageNumber.nullable(),
   pageTo: PageNumber.nullable(),
   passage: z.number().int().positive().optional(),
+  // Optional so notes stored before chunk origins existed stay valid. Set only for passages a model wrote about a figure.
+  origin: z.enum(["text", "transcribed", "ai_described"]).optional(),
 }).refine((c) => c.pageFrom === null ? c.pageTo === null : c.pageTo !== null && c.pageTo >= c.pageFrom);
 
 export type Citation = z.infer<typeof CitationSchema>;
 
 export function citationLabel(citation: Citation): string {
   const { fileName, pageFrom, pageTo, passage } = citation;
-  if (pageFrom === null || pageTo === null) return fileName + ", passage " + String(passage ?? citation.n);
-  return pageFrom === pageTo
+  // A figure's description is the model's reading, not the student's own words; the label must say so (D-41).
+  const suffix = citation.origin === "ai_described" ? " (described by AI)" : "";
+  if (pageFrom === null || pageTo === null) return fileName + ", passage " + String(passage ?? citation.n) + suffix;
+  return (pageFrom === pageTo
     ? fileName + ", p. " + String(pageFrom)
-    : fileName + ", pp. " + String(pageFrom) + "\u2013" + String(pageTo);
+    : fileName + ", pp. " + String(pageFrom) + "\u2013" + String(pageTo)) + suffix;
 }
 
 export interface ModuleSheetContent {

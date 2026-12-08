@@ -11,7 +11,7 @@ import { BackButton, Icon } from "../../_components/row-icons";
 import { EnrolToggleForm } from "../../_components/semester-forms";
 import { moduleSections } from "./_backend/sections";
 import { MostTestedSection } from "./_backend/most-tested";
-import { deleteModuleMaterialAction, uploadModuleMaterialAction } from "./actions";
+import { deleteModuleMaterialAction, rereadModuleMaterialAction, uploadModuleMaterialAction } from "./actions";
 import { renderModuleSections } from "./module-sections";
 import "./module.css";
 
@@ -127,6 +127,7 @@ export default async function ModuleMaterialsPage({ params }: { params: Promise<
                   upload={u}
                   downloadHref={`/semester/${moduleId}/${u.id}/file`}
                   deleteAction={deleteModuleMaterialAction.bind(null, moduleId, u.id)}
+                  rereadAction={getMaterials().canReread(u) ? rereadModuleMaterialAction.bind(null, moduleId, u.id) : undefined}
                   showConceptLinks={false}
                   showKind={false}
                   headingLevel={4}

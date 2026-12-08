@@ -333,6 +333,8 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
       let truncated = false;
       let offsets: PageOffset[] = [];
       let extraction: "text" | "ai" = "text";
+      // Words a model read from a picture are "transcribed"; a text layer is "text".
+      let textOrigin: MaterialChunkOrigin = "text";
       const needsAi = async (): Promise<MaterialView | null> => {
         calls += 1;
         const t = await transcribe(userId, row.id, mime, bytes, row.fileName);
@@ -340,6 +342,7 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
         text = t.text;
         figures = t.figures;
         extraction = "ai";
+        textOrigin = "transcribed";
         return null;
       };
 
@@ -362,8 +365,7 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
         }
       }
 
-      // Words a model read from a picture are "transcribed"; a text layer is "text".
-      const built = buildChunks(text, offsets, extraction === "ai" ? "transcribed" : "text", figures, truncated);
+      const built = buildChunks(text, offsets, textOrigin, figures, truncated);
       if (built === null) return await failed("no_text");
       const { chunks, pages } = built;
       truncated = built.truncated;
@@ -482,6 +484,10 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
     return ok(null);
   }
 
+  /** Only a picture or scan a model read, of a kind with no ready-handler. Handlers are not idempotent, so they are never re-run. */
+  const canReread = (u: { status: string; extraction: string | null; mimeType: string; kind: MaterialKind }): boolean =>
+    u.status === "ready" && u.extraction === "ai" && (isImageMime(u.mimeType as MaterialMime) || u.mimeType === "application/pdf") && handlersFor(u.kind).length === 0;
+
   /**
    * Reads a picture or scanned PDF again with the current prompt (so older uploads gain their figures). It charges the
    * same daily quota as an upload. The new reading is made before anything is touched, then the passages are swapped in
@@ -493,10 +499,9 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
     const row = await getMaterialUpload(db, userId, uploadId);
     if (row === null) return fail("not_found");
     const mime = row.mimeType as MaterialMime;
-    const eligible = row.status === "ready" && row.extraction === "ai" && (isImageMime(mime) || mime === "application/pdf") && handlersFor(row.kind).length === 0;
-    if (!eligible) return fail("cannot_reread");
+    if (!canReread(row)) return fail("cannot_reread");
 
-    const event = (outcome: "ready" | "failed" | "rejected", detail: { code?: string; chunks?: number; mapped?: number; calls?: number }): void =>
+    const event = (outcome: "ready" | "failed" | "rejected", detail: { code?: string; chunks?: number; mapped?: number; calls?: number }): void => {
       emit(
         {
           event: "material.upload",
@@ -512,6 +517,7 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
         },
         started,
       );
+    };
     const stop = (code: MaterialErrorCode, calls = 0): MaterialResult<MaterialView> => {
       event("rejected", { code, calls });
       return fail(code);
@@ -657,6 +663,7 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
     moduleFileCounts,
     deleteMaterial,
     rereadMaterial,
+    canReread,
     deleteAllMaterials,
     deleteAllModuleMaterials,
     mapModuleChunks,

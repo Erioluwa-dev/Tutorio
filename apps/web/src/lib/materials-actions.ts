@@ -56,6 +56,14 @@ export function uploadModuleMaterialFlow(
   return uploadFlow(materials, userId, { moduleId: raw.moduleId }, raw.file, raw.kind, raw.pasted === "1");
 }
 
+/** Reads a picture or scan again. The service checks ownership and eligibility and charges the daily upload quota. */
+export async function rereadMaterialFlow(materials: MaterialsService, userId: string, uploadId: unknown): Promise<Outcome<null>> {
+  const parsed = id.safeParse(uploadId);
+  if (!parsed.success) return { ok: false, message: INVALID };
+  const result = await materials.rereadMaterial(userId, parsed.data);
+  return result.ok ? { ok: true, value: null } : { ok: false, message: result.error.message };
+}
+
 export async function deleteMaterialFlow(materials: MaterialsService, userId: string, uploadId: unknown): Promise<Outcome<null>> {
   const parsed = id.safeParse(uploadId);
   if (!parsed.success) return { ok: false, message: INVALID };
