@@ -327,6 +327,15 @@ fn step(run_id: &str, parent: Option<&str>, stage: &str, state: RunEventState, s
     }
 }
 
+/// Records that the run in progress was stopped by a limit (A-015): a failed step under the current session, so the
+/// Run pane shows the reason. Outside a run there is nothing to show it in.
+pub fn limit_step(reason: &str) {
+    let Some(scope) = current() else { return };
+    let id = new_id("limit");
+    let event = step(&id, Some(&scope.parent), reason, RunEventState::Failed, &now());
+    publish(&scope.root, &event);
+}
+
 /// Runs `work` as one step. Inside an existing scope the step nests under it; otherwise it starts a new run.
 /// Returns the work's result unchanged.
 pub async fn within<T, E>(stage: &str, work: impl std::future::Future<Output = Result<T, E>>) -> Result<T, E> {

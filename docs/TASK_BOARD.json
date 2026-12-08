@@ -1513,7 +1513,7 @@
       "depends_on": [
         "A-012"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Dev Mode thinking level and run limits"
     },
     {
