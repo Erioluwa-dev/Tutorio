@@ -587,6 +587,8 @@ Done: migration 0040 adds `class_drop` and `material_upload.drop_id`, `drop_posi
 ### CD-003
 A sheet on the module page (`/semester/[moduleId]`): many pictures (drop, paste or pick), pasted text, title and date. Inside a drop, rich text defaults to notes. Reuses the existing server checks (sniffed type, size cap, metadata strip). Phone first at 390px, no horizontal scroll at 320px, accessibility per `13`.
 
+Done: the module page has an "Add a class" sheet (title, date taught, pictures by picking, dropping or pasting, and pasted notes kept as plain text) and a classes list with title, date, file count, Processing or Ready, and delete with confirmation. The class is created first and its files are sent one at a time, each with its own status and a retry against the same class. Server checks are the ones uploads use (empty, size, pasted bytes sniffed); the service re-checks. Adding to a class is serialised on the class row, so places stay distinct and the 30-file cap holds under concurrent adds.
+
 ### CD-004
 When every upload of a drop is ready, a background job (existing job runner and credit hold) maps passages to module concepts with the existing mapping. Code works out what is covered (enough passages), assumed (prerequisites of covered concepts that are not in the drop and where the student's mastery is below developing) and unmatched. One cheap model call clusters unmatched passages into candidate extra topics; code checks that each cites passages and enforces a hard cap. Drop summary page. Job events carry counts only (D-19).
 

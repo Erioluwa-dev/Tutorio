@@ -1,0 +1,28 @@
+/* Add a class (CD-003): the sheet's own parts. The sheet frame comes from report-sheet.css; tokens from globals.css. */
+.add-class-form { min-width: 0; }
+.add-class-form .field { margin-bottom: 0; }
+.add-class-form input, .add-class-form textarea { width: 100%; max-width: 100%; }
+.add-class-zone { display: grid; gap: var(--s-2); justify-items: start; padding: var(--s-3); border: 1px dashed var(--line-strong); border-radius: var(--r-l); background: var(--surface); }
+.add-class-zone p { margin: 0; }
+.add-class-zone:focus-visible { outline: 3px solid var(--focus); outline-offset: 3px; }
+.add-class-zone.is-over { border-style: solid; border-color: var(--ink); background: var(--accent-wash); }
+.add-class-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-2); }
+.add-class-item { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s-1) var(--s-2); padding: var(--s-2) var(--s-3); border: 1px solid var(--line); border-radius: var(--r-l); background: var(--surface); }
+.add-class-item.is-failed { border-color: var(--danger-line); }
+.add-class-name { font-weight: 600; overflow-wrap: anywhere; min-width: 0; }
+.add-class-state { font-size: var(--t-sm); color: var(--ink-2); }
+.add-class-message { grid-column: 1 / -1; font-weight: 400; }
+.add-class-item .btn { grid-column: 1 / -1; justify-self: start; }
+.add-class-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.add-class-progress { margin: 0; min-height: 1.5em; }
+
+/* The classes list on a module page. */
+.drop-list { list-style: none; margin: var(--s-3) 0; padding: 0; display: grid; gap: var(--s-2); }
+.drop-item { display: grid; gap: var(--s-2); padding: var(--s-3); border: 1px solid var(--line); border-radius: var(--r-l); background: var(--surface); min-width: 0; }
+.drop-item h3 { margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
+.drop-meta { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-3); margin: 0; font-size: var(--t-sm); color: var(--ink-2); }
+.drop-status { font-weight: 600; }
+.drop-status.is-ready { color: var(--ink); }
+.drop-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; }
+.drop-confirm { display: grid; gap: var(--s-2); margin: 0; }
+.drop-confirm p { margin: 0; }

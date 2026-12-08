@@ -2,16 +2,18 @@ import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { MATERIAL_KINDS, MATERIAL_KIND_LABELS } from "@tutorio/core";
 import { getModule } from "@tutorio/db";
-import { ALLOWED_MIME_TYPES, UPLOAD_NOTICE, type MaterialView } from "@tutorio/learning";
+import { ALLOWED_MIME_TYPES, MAX_DROP_FILES, UPLOAD_NOTICE, type MaterialView } from "@tutorio/learning";
 import { unitsLabel } from "@/lib/semester-actions";
 import { getAuth, getDb, getMaterials } from "@/lib/server";
+import { AddClassSheet } from "../../_components/add-class-sheet";
+import { DropItem } from "../../_components/drop-item";
 import { UploadForm } from "../../_components/material-forms";
 import { MaterialItem } from "../../_components/material-item";
 import { BackButton, Icon } from "../../_components/row-icons";
 import { EnrolToggleForm } from "../../_components/semester-forms";
 import { moduleSections } from "./_backend/sections";
 import { MostTestedSection } from "./_backend/most-tested";
-import { deleteModuleMaterialAction, rereadModuleMaterialAction, uploadModuleMaterialAction } from "./actions";
+import { addDropFileAction, addDropTextAction, createDropAction, deleteDropAction, deleteModuleMaterialAction, rereadModuleMaterialAction, uploadModuleMaterialAction } from "./actions";
 import { renderModuleSections } from "./module-sections";
 import "./module.css";
 
@@ -32,6 +34,7 @@ export default async function ModuleMaterialsPage({ params }: { params: Promise<
   const uploads = await getMaterials().listModuleMaterials(session.user.id, moduleId);
   const mod = uploads === null ? null : await getModule(getDb(), moduleId);
   if (uploads === null || mod === null) notFound();
+  const drops = (await getMaterials().listDrops(session.user.id, moduleId)) ?? [];
   const enrolled = await getMaterials().isEnrolled(session.user.id, moduleId);
   const backend = await renderModuleSections(moduleSections, moduleId, session.user.id);
 
@@ -74,6 +77,32 @@ export default async function ModuleMaterialsPage({ params }: { params: Promise<
               <li key={t}>{t}</li>
             ))}
           </ol>
+        )}
+      </section>
+
+      <section aria-labelledby="classes-heading">
+        <h2 id="classes-heading">
+          Your classes{drops.length > 0 && <span className="module-count"> ({String(drops.length)})</span>}
+        </h2>
+        {enrolled && (
+          <AddClassSheet
+            today={new Date().toISOString().slice(0, 10)}
+            maxFiles={MAX_DROP_FILES}
+            actions={{
+              create: createDropAction.bind(null, moduleId),
+              addFile: addDropFileAction.bind(null, moduleId),
+              addText: addDropTextAction.bind(null, moduleId),
+            }}
+          />
+        )}
+        {drops.length === 0 ? (
+          <p className="muted">{enrolled ? `Add pictures or notes from a class in ${mod.code} and we will read them.` : "No classes added."}</p>
+        ) : (
+          <ul className="drop-list">
+            {drops.map((d) => (
+              <DropItem key={d.id} title={d.title} takenOn={d.takenOn} fileCount={d.fileCount} status={d.status} deleteAction={deleteDropAction.bind(null, moduleId, d.id)} />
+            ))}
+          </ul>
         )}
       </section>
 

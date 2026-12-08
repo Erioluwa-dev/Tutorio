@@ -1555,7 +1555,7 @@
       "depends_on": [
         "CD-002"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Add a class screen"
     },
     {
