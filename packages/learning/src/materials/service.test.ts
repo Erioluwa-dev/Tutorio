@@ -9,6 +9,7 @@ import { fenceNotes } from "./prompts";
 import { bytesOf, includesBytes, makeDocx, makeJpeg, makePdf, makePng, SECRET } from "./fixtures";
 import { MAX_FIGURES_PER_FILE } from "./limits";
 import { createMaterialsService, MAP_ROLE, TRANSCRIBE_ROLE, type MaterialEvent, type MaterialResult } from "./service";
+import type { MaterialKindHandler } from "./handlers";
 import { createMemoryObjectStore, materialKey, type ObjectStore } from "./storage";
 import type { LlmGateway } from "../types";
 
@@ -80,7 +81,7 @@ interface Harness {
   clock: { now: Date };
 }
 
-async function harness(opts: { limits?: Parameters<typeof createMaterialsService>[0]["limits"]; store?: ObjectStore } = {}): Promise<Harness> {
+async function harness(opts: { limits?: Parameters<typeof createMaterialsService>[0]["limits"]; store?: ObjectStore; handlers?: MaterialKindHandler[] } = {}): Promise<Harness> {
   const db = await createTestDb();
   await seedCurriculum(db, recursionCurriculum);
   const courses: Record<string, string> = {};
@@ -101,6 +102,7 @@ async function harness(opts: { limits?: Parameters<typeof createMaterialsService
     now: () => clock.now,
     newId: () => `id${String((n += 1))}`,
     ...(opts.limits === undefined ? {} : { limits: opts.limits }),
+    ...(opts.handlers === undefined ? {} : { handlers: opts.handlers }),
     onEvent: (e) => events.push(e),
   });
   return { db, fake, store, events, svc, courses, clock };
@@ -641,6 +643,17 @@ describe("re-read this file (CD-001)", () => {
     expect(expectCode(await h.svc.rereadMaterial("alice", "missing"))).toBe("not_found");
     const docx = expectOk(await h.svc.uploadMaterial("alice", h.courses["alice"] ?? "", { name: "n.docx", bytes: makeDocx(NOTES.split("\n\n")) }));
     expect(expectCode(await h.svc.rereadMaterial("alice", docx.id))).toBe("cannot_reread");
+  });
+
+  test("a kind with a ready-handler cannot be re-read, because handlers are not idempotent", async () => {
+    let ran = 0;
+    const h = await harness({ handlers: [{ kinds: ["past_paper"], onReady: () => { ran += 1; return Promise.resolve(); } }] });
+    h.fake.script(TRANSCRIBE_ROLE, transcript("Question 1. Prove it."));
+    const paper = expectOk(await h.svc.uploadMaterial("alice", h.courses["alice"] ?? "", { name: "p.png", bytes: makePng() }, { kind: "past_paper" }));
+    expect(ran).toBe(1);
+    expect(expectCode(await h.svc.rereadMaterial("alice", paper.id))).toBe("cannot_reread");
+    expect(ran).toBe(1);
+    expect(h.fake.callsFor(TRANSCRIBE_ROLE)).toHaveLength(1);
   });
 
   test("a scanned PDF can be re-read", async () => {

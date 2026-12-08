@@ -8,6 +8,7 @@ import {
   insertMaterialChunkConcepts,
   countModuleUploads,
   insertMaterialChunks,
+  deleteMaterialChunks,
   insertMaterialChunkPages,
   isEnrolledInModule,
   listChunkConceptIds,
@@ -22,6 +23,7 @@ import {
   updateMaterialUpload,
   reserveMaterialUpload,
   type Db,
+  type MaterialChunkOrigin,
   type MaterialOwner,
   type MaterialUploadRow,
 } from "@tutorio/db";
@@ -32,10 +34,10 @@ import type { LlmGateway } from "../types";
 import { chunkText, CHUNK_LIMITS, pageOffsets, type PageOffset } from "./chunk";
 import type { MaterialKindHandler } from "./handlers";
 import { cleanText, extractDocx, extractPdf, EXTRACTION_LIMITS, type ExtractFailure } from "./extract";
-import { MAPPING, MATERIAL_LIMITS, STALE_PROCESSING_MS, type MaterialLimits } from "./limits";
+import { MAPPING, MATERIAL_LIMITS, MAX_FIGURES_PER_FILE, STALE_PROCESSING_MS, type MaterialLimits } from "./limits";
 import { validMappings } from "./map";
 import { materialMessage, type MaterialErrorCode, type MaterialNoteCode } from "./messages";
-import { mappingPrompt, MappingSchema, transcribePrompt, TranscriptSchema, type NoteHit, type Prompt, fenceNotes } from "./prompts";
+import { mappingPrompt, MappingSchema, transcribePrompt, TranscriptSchema, type Figure, type NoteHit, type Prompt, fenceNotes } from "./prompts";
 import { isImageMime, sniffMime, type MaterialMime, DOCX_MIME } from "./sniff";
 import { materialKey, type ObjectStore } from "./storage";
 import { MetadataStripError, stripImageMetadata } from "./strip-metadata";
@@ -78,6 +80,8 @@ export interface NoteSearchHit {
   /** Position of the passage within its file, starting at 0. */
   position: number;
   text: string;
+  /** Whether the passage is page text, a model's exact reading, or a model's description of a figure. */
+  origin: MaterialChunkOrigin;
   rank: number;
   conceptIds: string[];
 }
@@ -184,7 +188,7 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
     return res.ok ? res.output : null;
   }
 
-  async function transcribe(userId: string, uploadId: string, mime: MaterialMime, bytes: Uint8Array, name: string): Promise<{ text: string } | null> {
+  async function transcribe(userId: string, uploadId: string, mime: MaterialMime, bytes: Uint8Array, name: string): Promise<{ text: string; figures: Figure[] } | null> {
     const kind = isImageMime(mime) ? "image" : "document";
     const out = await callModel(userId, uploadId, {
       role: TRANSCRIBE_ROLE,
@@ -194,7 +198,43 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
       schema: TranscriptSchema,
       attachments: [{ kind, mimeType: mime, data: Buffer.from(bytes).toString("base64"), name }],
     });
-    return out === null ? null : { text: cleanText(out.text) };
+    return out === null ? null : { text: cleanText(out.text), figures: out.figures };
+  }
+
+  /**
+   * Splits text into passages and appends one passage per non-empty figure, so a diagram is never mixed into the
+   * transcript (D-41). Null when there is nothing to keep.
+   */
+  function buildChunks(
+    rawText: string,
+    offsets: PageOffset[],
+    textOrigin: MaterialChunkOrigin,
+    figures: readonly Figure[],
+    truncatedBefore: boolean,
+  ): { chunks: { id: string; position: number; text: string; origin: MaterialChunkOrigin }[]; pages: { chunkId: string; pageFrom: number; pageTo: number }[]; truncated: boolean } | null {
+    let text = rawText;
+    let truncated = truncatedBefore;
+    if (text.length > EXTRACTION_LIMITS.maxTextChars) {
+      text = text.slice(0, EXTRACTION_LIMITS.maxTextChars);
+      truncated = true;
+    }
+    const pieces = chunkText(text, CHUNK_LIMITS, offsets);
+    const described = figures
+      .map((f) => ({ kind: f.kind, description: cleanText(f.description), structured: cleanText(f.structured) }))
+      .filter((f) => f.description !== "" || f.structured !== "")
+      .slice(0, MAX_FIGURES_PER_FILE)
+      .map((f) => `Figure (${f.kind}): ${[f.description, f.structured].filter((part) => part !== "").join("\n\n")}`.slice(0, CHUNK_LIMITS.maxChars));
+    if (pieces.length === 0 && described.length === 0) return null;
+    if (pieces.length >= CHUNK_LIMITS.maxChunks && text.length > CHUNK_LIMITS.maxChunks * CHUNK_LIMITS.targetChars) truncated = true;
+    const chunks = [
+      ...pieces.map((piece) => ({ id: newId(), text: piece.text, origin: textOrigin })),
+      ...described.map((d) => ({ id: newId(), text: d, origin: "ai_described" as const })),
+    ].map((c, position) => ({ ...c, position }));
+    const pages = pieces.flatMap((piece, i) => {
+      const chunk = chunks[i];
+      return chunk === undefined || piece.pageFrom == null || piece.pageTo === null ? [] : [{ chunkId: chunk.id, pageFrom: piece.pageFrom, pageTo: piece.pageTo }];
+    });
+    return { chunks, pages, truncated };
   }
 
   /** Links chunks to concepts, batch by batch. A failed batch only leaves its chunks unlinked. */
@@ -289,6 +329,7 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
 
     try {
       let text: string;
+      let figures: Figure[] = [];
       let truncated = false;
       let offsets: PageOffset[] = [];
       let extraction: "text" | "ai" = "text";
@@ -297,6 +338,7 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
         const t = await transcribe(userId, row.id, mime, bytes, row.fileName);
         if (t === null) return failed("ai_unavailable");
         text = t.text;
+        figures = t.figures;
         extraction = "ai";
         return null;
       };
@@ -320,22 +362,11 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
         }
       }
 
-      const capped = text.length > EXTRACTION_LIMITS.maxTextChars;
-      if (capped) {
-        text = text.slice(0, EXTRACTION_LIMITS.maxTextChars);
-        truncated = true;
-      }
-      const pieces = chunkText(text, CHUNK_LIMITS, offsets);
-      if (pieces.length === 0) return await failed("no_text");
-      if (pieces.length >= CHUNK_LIMITS.maxChunks && text.length > CHUNK_LIMITS.maxChunks * CHUNK_LIMITS.targetChars) truncated = true;
-
-      const chunks = pieces.map((piece, position) => ({ id: newId(), position, text: piece.text }));
-      const pages = chunks.flatMap(({ id }, i) => {
-        const piece = pieces[i];
-        return piece?.pageFrom == null || piece.pageTo === null
-          ? []
-          : [{ chunkId: id, pageFrom: piece.pageFrom, pageTo: piece.pageTo }];
-      });
+      // Words a model read from a picture are "transcribed"; a text layer is "text".
+      const built = buildChunks(text, offsets, extraction === "ai" ? "transcribed" : "text", figures, truncated);
+      if (built === null) return await failed("no_text");
+      const { chunks, pages } = built;
+      truncated = built.truncated;
       await db.transaction(async (tx) => {
         await insertMaterialChunks(tx, userId, row.id, owner, chunks);
         await insertMaterialChunkPages(tx, pages);
@@ -452,6 +483,87 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
   }
 
   /**
+   * Reads a picture or scanned PDF again with the current prompt (so older uploads gain their figures). It charges the
+   * same daily quota as an upload. The new reading is made before anything is touched, then the passages are swapped in
+   * one transaction: any failure leaves the earlier passages and status as they were. Kind handlers are not re-run
+   * (they are not idempotent), so kinds that have them cannot be re-read.
+   */
+  async function rereadMaterial(userId: string, uploadId: string): Promise<MaterialResult<MaterialView>> {
+    const started = opts.now().getTime();
+    const row = await getMaterialUpload(db, userId, uploadId);
+    if (row === null) return fail("not_found");
+    const mime = row.mimeType as MaterialMime;
+    const eligible = row.status === "ready" && row.extraction === "ai" && (isImageMime(mime) || mime === "application/pdf") && handlersFor(row.kind).length === 0;
+    if (!eligible) return fail("cannot_reread");
+
+    const event = (outcome: "ready" | "failed" | "rejected", detail: { code?: string; chunks?: number; mapped?: number; calls?: number }): void =>
+      emit(
+        {
+          event: "material.upload",
+          mimeType: mime,
+          sizeBytes: row.sizeBytes,
+          kind: row.kind,
+          outcome,
+          ...(detail.code === undefined ? {} : { code: detail.code }),
+          ...(outcome === "ready" ? { extraction: "ai" as const } : {}),
+          ...(detail.chunks === undefined ? {} : { chunks: detail.chunks }),
+          ...(detail.mapped === undefined ? {} : { mappedChunks: detail.mapped }),
+          ...(detail.calls === undefined ? {} : { modelCalls: detail.calls }),
+        },
+        started,
+      );
+    const stop = (code: MaterialErrorCode, calls = 0): MaterialResult<MaterialView> => {
+      event("rejected", { code, calls });
+      return fail(code);
+    };
+
+    // Reserved before any model work and kept on failure, exactly like an upload.
+    if (!(await reserveMaterialUpload(db, userId, row.sizeBytes, limits, opts.now()))) return stop("daily_limit");
+    let bytes: Uint8Array | null;
+    try {
+      bytes = await store.get(row.storageKey);
+    } catch {
+      return stop("storage_unavailable");
+    }
+    if (bytes === null) return stop("not_found");
+
+    let calls = 1;
+    const t = await transcribe(userId, row.id, mime, bytes, row.fileName);
+    if (t === null) return stop("ai_unavailable", calls);
+    const built = buildChunks(t.text, [], "transcribed", t.figures, false);
+    if (built === null) return stop("no_text", calls);
+
+    const owner: MaterialOwner = row.courseId === null ? { moduleId: row.moduleId ?? "" } : { courseId: row.courseId };
+    const { chunks } = built;
+    try {
+      await db.transaction(async (tx) => {
+        await deleteMaterialChunks(tx, userId, row.id);
+        await insertMaterialChunks(tx, userId, row.id, owner, chunks);
+        await updateMaterialUpload(
+          tx,
+          userId,
+          row.id,
+          { status: "ready", extraction: "ai", chunkCount: chunks.length, mappedChunkCount: 0, noteCode: built.truncated ? ("truncated" satisfies MaterialNoteCode) : null },
+          opts.now(),
+        );
+      });
+    } catch (error) {
+      // The transaction rolled back, so the earlier reading is intact. Only the error's name is kept.
+      event("failed", { code: error instanceof Error ? error.name : "error", calls });
+      return fail("processing_failed");
+    }
+
+    // Same mapping as a first upload; a failed batch only leaves its chunks unlinked.
+    const concepts = "courseId" in owner ? ((await listOwnedCourseConcepts(db, userId, owner.courseId)) ?? []) : await listModuleConceptTexts(db, owner.moduleId);
+    const mapping = await mapChunks(userId, row.id, chunks, concepts);
+    calls += mapping.calls;
+    await updateMaterialUpload(db, userId, row.id, { status: "ready", mappedChunkCount: mapping.mapped }, opts.now());
+    event("ready", { chunks: chunks.length, mapped: mapping.mapped, calls });
+    const fresh = await getMaterialUpload(db, userId, row.id);
+    return ok(toView(fresh ?? row, opts.now()));
+  }
+
+  /**
    * Deletes every file, chunk and link of a student, or of one of their courses. An account or course deletion path
    * must call this before the database rows go: foreign keys remove the rows on their own, but not the stored files.
    */
@@ -544,6 +656,7 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
     isEnrolled,
     moduleFileCounts,
     deleteMaterial,
+    rereadMaterial,
     deleteAllMaterials,
     deleteAllModuleMaterials,
     mapModuleChunks,
