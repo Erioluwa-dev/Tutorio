@@ -2,50 +2,18 @@ import { DOMAIN_HINTS, LEARNING_GOALS, LEVELS, MAX_OUTLINE_MODULES, normalizeTop
 import type { NewJob } from "@tutorio/db";
 import { JOB_BUILD_COURSE, parseBuildCourseResult, type LearningError, type LearningErrorCode, type LearningService, type Result } from "@tutorio/learning";
 import { z } from "zod";
+import type { CourseFailure } from "./form-state";
+
+// Re-exported so server code keeps one import site; client components import "./form-state" directly.
+export { GOAL_LABELS, initialFormState, LEVEL_LABELS, type CourseFailure, type FormState } from "./form-state";
 
 /** What the UI sees from a mutation; never carries raw service messages. */
 export type ActionResult<T> = { ok: true; value: T } | { ok: false; message: string };
 
-/**
- * Why starting a course failed, in the terms the start-course screen designs for (U-001). Built on the server from
- * a service error code, so no provider or planner text ever reaches the screen.
- */
-export interface CourseFailure {
-  kind: "refused" | "limited" | "failed" | "generic";
-  message: string;
-  /** `refused`: supported topics closest to what was typed. */
-  suggestions?: string[];
-  /** `limited`: ISO time when another attempt becomes possible. */
-  resetsAt?: string;
-}
-
-export interface FormState {
-  error: string | null;
-  /** Set only by the start-course form. */
-  failure?: CourseFailure | null;
-  /** Start-course: the job building a new topic's course, whose steps the page follows. */
-  jobId?: string | null;
-  /** Start-course: the job ended and the page asked how it went (so its steps are no longer shown as running). */
-  finished?: boolean;
-}
-
-export const initialFormState: FormState = { error: null };
 
 /** Topics with a hand-written course; typing one of these uses it instead of generating a course. */
 export const AUTHORED_TOPICS: Readonly<Record<string, string>> = { recursion: "recursion" };
 
-export const GOAL_LABELS: Record<(typeof LEARNING_GOALS)[number], string> = {
-  exam: "Preparing for an exam",
-  class: "Keeping up with a class",
-  work: "For work or a project",
-  curiosity: "Just curious",
-};
-
-export const LEVEL_LABELS: Record<(typeof LEVELS)[number], string> = {
-  beginner: "Beginner",
-  intermediate: "Intermediate",
-  advanced: "Advanced",
-};
 
 const FRIENDLY: Record<LearningErrorCode, string> = {
   not_found: "We could not find that. It may have been removed.",

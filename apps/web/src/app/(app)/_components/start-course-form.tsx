@@ -3,7 +3,7 @@
 import { useActionState, useEffect, useRef, useState, useTransition } from "react";
 import { DOMAIN_HINT_LABELS, DOMAIN_HINTS, normalizeTopic } from "@tutorio/core";
 import { finishCourseAction, startCourseAction } from "@/app/actions";
-import { GOAL_LABELS, initialFormState, LEVEL_LABELS, type CourseFailure, type FormState } from "@/lib/learning-actions";
+import { GOAL_LABELS, initialFormState, LEVEL_LABELS, type CourseFailure, type FormState } from "@/lib/form-state";
 import type { Outline } from "@/lib/outline-parse";
 import { GeneratingScreen } from "./generating-screen";
 import { OutlinePaste } from "./outline-paste";

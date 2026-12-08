@@ -2,7 +2,7 @@
 
 import { useActionState, type ReactNode } from "react";
 import { startSessionAction } from "@/app/actions";
-import { initialFormState } from "@/lib/learning-actions";
+import { initialFormState } from "@/lib/form-state";
 
 export function StartSessionForm({
   courseId,
