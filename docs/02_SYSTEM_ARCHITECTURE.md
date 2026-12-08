@@ -191,6 +191,15 @@ Diagnostic  Teacher    Evaluator   Error Analyzer
 
 ## Core boundaries
 
+### D-42 An accepted extra topic is a concept in the student's private overlay curriculum
+Accepting a proposed topic (CD-005) creates a real `concept` in a per-student overlay curriculum, marked by `curriculum.owner_user_id`, with its own private `course`. `module_overlay` maps (student, module) to that curriculum and course, and `class_drop_topic.concept_id` and `accepted_at` link the topic to the concept. The concept's prerequisites are the shared concepts the drop covers, held in `overlay_concept_prerequisite`, so the shared map and its `cross_concept_prerequisite` rows never change. Question writing, sessions, mastery and key rules then run on the overlay concept unchanged: `generateConcept` resolves it through an owner-checked lookup, and unverified questions stay practice-only.
+
+- **Why a private curriculum:** the curriculum is the isolation unit for questions and sessions. A `module_concept` row would put the concept, and its generated questions, in front of every student on the module. Course lists, admin counts and the staff key review queue skip curricula with an owner.
+- **Deleting a drop keeps the concept.** The student has already spent question-writing calls on it, and may have practised it, so the concept and its prerequisites stay. Only the passage grounding taken from the deleted notes goes with them.
+- **Cap:** 5 accepted topics per student in a rolling day, because each one costs question-writing calls. Accepting the same topic twice is one concept.
+
+Reason: a shared map that one student's notes could grow would change what everyone is taught (D-40). Giving each student a private curriculum reuses every existing rule for questions and mastery without a second code path.
+
 ### 1. Product API
 Responsible for:
 - authentication

@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { expect, test } from "bun:test";
 import { recursionCurriculum } from "@tutorio/content";
-import { addKeyEvidence, attempt, listKeyEvidence, materialUpload, module, pastQuestion, pastQuestionContribution, question, questionStem, seedCurriculum, submitQuestionReport, user, type Db } from "./index";
+import { addKeyEvidence, attempt, curriculum, listKeyEvidence, materialUpload, module, pastQuestion, pastQuestionContribution, question, questionStem, seedCurriculum, submitQuestionReport, user, type Db } from "./index";
 import { getKeyReviewItem, listKeyReviewQueue } from "./repo/review-queue";
 import { createTestDb } from "./testing";
 
@@ -108,4 +108,20 @@ test("returns scoped, impact-sorted queue rows and anonymized evidence and repor
     "+234", localPhone, regroupedPhone, "Ada-candidate.pdf", "secret-upload", "hidden-model", "hidden-trace", "private answer"]) {
     expect(serialized).not.toContain(secret);
   }
+});
+
+test("a proposed question in a student's private overlay curriculum is not in the staff review queue (D-42)", async () => {
+  const db = await createTestDb();
+  await seedCurriculum(db, recursionCurriculum);
+  await db.insert(user).values({ id: "alice", name: "Alice", email: "alice@example.com" });
+  await db.insert(curriculum).values({ id: "ovl-alice", slug: "ovl-alice", title: "Your extra topics", version: "1", status: "generated", ownerUserId: "alice" });
+  const row = { conceptIds: ["base-case"], difficulty: 2, answerType: "exact_value", prompt: "What is 1 + 2?", isTransfer: false, source: "generated", position: 100, keyStatus: "proposed" } as const;
+  await db.insert(question).values([
+    { ...row, id: "shared-proposed", curriculumId: recursionCurriculum.id, variantGroup: "shared-proposed" },
+    { ...row, id: "overlay-proposed", curriculumId: "ovl-alice", variantGroup: "overlay-proposed" },
+  ]);
+  const ids = (await listKeyReviewQueue(db, { kind: "all" }, { limit: 10, offset: 0 })).map((item) => item.questionId);
+  // The shared one is the control: it proves the queue lists generated proposals at all.
+  expect(ids).toContain("shared-proposed");
+  expect(ids).not.toContain("overlay-proposed");
 });

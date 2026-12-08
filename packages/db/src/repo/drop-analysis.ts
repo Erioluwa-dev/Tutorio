@@ -118,7 +118,7 @@ export interface DropAnalysisRow {
   /** Null until the first analysis finishes. */
   analysedAt: Date | null;
   concepts: { conceptId: string; name: string; description: string; role: DropConceptRole; chunkCount: number }[];
-  topics: { id: string; name: string; description: string; status: DropTopicStatus; chunkCount: number }[];
+  topics: { id: string; name: string; description: string; status: DropTopicStatus; conceptId: string | null; chunkCount: number }[];
 }
 
 /** The stored analysis of one of the student's drops, or null when the drop is not theirs. */
@@ -137,6 +137,7 @@ export async function getDropAnalysis(db: Db, userId: string, dropId: string): P
       name: classDropTopic.name,
       description: classDropTopic.description,
       status: classDropTopic.status,
+      conceptId: classDropTopic.conceptId,
       chunkCount: sql<number>`(select count(*)::int from ${classDropTopicChunk} where ${classDropTopicChunk.topicId} = ${classDropTopic.id})`,
     })
     .from(classDropTopic)

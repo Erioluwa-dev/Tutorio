@@ -69,6 +69,8 @@ export async function deleteDropFlow(materials: MaterialsService, userId: string
   return deleted.ok ? { ok: true, value: null } : { ok: false, message: deleted.error.message };
 }
 
+const GONE = "That topic is no longer waiting for an answer.";
+
 /** Accept or dismiss one proposed topic. A topic that is not the student's, or already decided, reads as gone. */
 export async function decideTopicFlow(
   materials: MaterialsService,
@@ -77,6 +79,12 @@ export async function decideTopicFlow(
 ): Promise<Outcome<{ dropId: string }>> {
   const topicId = id.safeParse(raw.topicId);
   if (!topicId.success || (raw.decision !== "accept" && raw.decision !== "dismiss")) return { ok: false, message: INVALID };
-  const decided = raw.decision === "accept" ? await materials.acceptTopic(userId, topicId.data) : await materials.dismissTopic(userId, topicId.data);
-  return decided === null ? { ok: false, message: "That topic is no longer waiting for an answer." } : { ok: true, value: decided };
+  if (raw.decision === "accept") {
+    const accepted = await materials.acceptTopic(userId, topicId.data);
+    // The cap message ("5 topics today") is the one a student can act on; not_found keeps the generic wording below.
+    if (accepted.ok) return { ok: true, value: { dropId: accepted.value.dropId } };
+    return { ok: false, message: accepted.error.code === "topic_limit" ? accepted.error.message : GONE };
+  }
+  const decided = await materials.dismissTopic(userId, topicId.data);
+  return decided === null ? { ok: false, message: GONE } : { ok: true, value: decided };
 }

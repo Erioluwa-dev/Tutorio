@@ -22,7 +22,8 @@ function fake(upload: { status?: string; noteCode?: string | null; duplicate?: b
     },
     acceptTopic: (userId: string, id: string) => {
       calls.push(`accept ${userId} ${id}`);
-      return Promise.resolve(id === "t1" ? { dropId: "d1" } : null);
+      if (id === "cap") return Promise.resolve({ ok: false, error: { code: "topic_limit", message: "5 today" } });
+      return Promise.resolve(id === "t1" ? { ok: true, value: { dropId: "d1", conceptId: "c1" } } : { ok: false, error: { code: "not_found", message: "gone" } });
     },
     dismissTopic: (userId: string, id: string) => {
       calls.push(`dismiss ${userId} ${id}`);
@@ -100,10 +101,11 @@ describe("class drop flows", () => {
   test("accepting or dismissing a topic uses the session user and reports a topic that is not theirs as gone", async () => {
     const { svc, calls } = fake({});
     expect(await decideTopicFlow(svc, "alice", { topicId: "t1", decision: "accept" })).toEqual({ ok: true, value: { dropId: "d1" } });
+    expect(await decideTopicFlow(svc, "alice", { topicId: "cap", decision: "accept" })).toEqual({ ok: false, message: "5 today" });
     expect((await decideTopicFlow(svc, "alice", { topicId: "t1", decision: "dismiss" })).ok).toBe(true);
     expect((await decideTopicFlow(svc, "bob", { topicId: "other", decision: "accept" })).ok).toBe(false);
     expect((await decideTopicFlow(svc, "alice", { topicId: "", decision: "accept" })).ok).toBe(false);
     expect((await decideTopicFlow(svc, "alice", { topicId: "t1", decision: "delete" })).ok).toBe(false);
-    expect(calls).toEqual(["accept alice t1", "dismiss alice t1", "accept bob other"]);
+    expect(calls).toEqual(["accept alice t1", "accept alice cap", "dismiss alice t1", "accept bob other"]);
   });
 });

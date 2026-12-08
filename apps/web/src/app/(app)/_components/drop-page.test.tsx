@@ -51,7 +51,7 @@ describe("class page body", () => {
     analysed: true,
     covered: [{ conceptId: "c1", name: "Trees", chunkCount: 3 }],
     assumed: [{ conceptId: "c0", name: "Recursion" }],
-    topics: [{ id: "t1", name: "Graphs", description: "Nodes and edges.", status: "proposed" as const, passageCount: 2 }],
+    topics: [{ id: "t1", name: "Graphs", description: "Nodes and edges.", status: "proposed" as const, conceptId: null, passageCount: 2 }],
   };
   const render = (summary: DropSummary) => renderToStaticMarkup(<DropSummaryView summary={summary} backHref="/semester/m1" accept={() => noop} dismiss={() => noop} />);
 

@@ -1,10 +1,16 @@
 import { describe, expect, test } from "bun:test";
 import { modulePrerequisites, recursionCurriculum, unilagCs100FirstSemester } from "@tutorio/content";
-import { createSession as newSessionState } from "@tutorio/core";
+import { countsAsEvidence, createSession as newSessionState, servableCurriculum } from "@tutorio/core";
 import {
   claimJobs,
   appendQuestions,
   courseGenerationAttempt,
+  createClassDrop,
+  createMaterialUpload,
+  getConceptGeneration,
+  getDropAnalysis,
+  insertMaterialChunks,
+  replaceDropAnalysis,
   createSession,
   crossConceptPrerequisite,
   enqueueJob,
@@ -14,6 +20,7 @@ import {
   insertAgentRun,
   job,
   getModuleCurriculum,
+  getOverlayConcept,
   loadCurriculum,
   listModules,
   listModuleConcepts,
@@ -747,5 +754,82 @@ int main(void) { printf("%d", ${value}); return 0; }`
     expect(expectFail(await h.svc.startModuleSession("alice", id)).code).toBe("curriculum_not_found");
     await build(h, "alice", id);
     expect(expectFail(await h.svc.startModuleSession("alice", id, "nope")).code).toBe("invalid_target");
+  });
+});
+
+/** Alice's accepted extra topic in MTH101 (D-42): returns the module id and the overlay concept id. */
+async function acceptedTopic(h: H, userId = "alice"): Promise<{ moduleId: string; conceptId: string }> {
+  const moduleId = await enrol(h, userId, "MTH101");
+  await build(h, userId, moduleId);
+  const covered = (await listModuleConcepts(h.db, moduleId))[0]?.conceptId ?? "";
+  const at = h.clock.t;
+  await createClassDrop(h.db, userId, { id: `drop-${userId}`, moduleId, title: "Week 3", takenOn: "2026-02-27" }, new Date(at));
+  const upload = await createMaterialUpload(h.db, userId, { id: `up-${userId}`, kind: "notes", fileName: "n.txt", mimeType: "text/plain", sizeBytes: 1, storageKey: `k-${userId}`, moduleId, dropId: `drop-${userId}`, dropPosition: 0 }, new Date(at));
+  await insertMaterialChunks(h.db, userId, upload?.id ?? "", { moduleId }, [{ id: `chunk-${userId}`, position: 0, text: "A passage", origin: "transcribed" as const }]);
+  await replaceDropAnalysis(h.db, userId, `drop-${userId}`, {
+    concepts: [{ conceptId: covered, role: "covered", chunkCount: 1 }],
+    topics: [{ name: "Extra topic", description: "Beyond the outline.", chunkIds: [`chunk-${userId}`] }],
+  }, new Date(at));
+  const topic = (await getDropAnalysis(h.db, userId, `drop-${userId}`))?.topics[0];
+  const accepted = await h.materials.acceptTopic(userId, topic?.id ?? "");
+  if (!accepted.ok) throw new Error(accepted.error.code);
+  return { moduleId, conceptId: accepted.value.conceptId };
+}
+
+describe("overlay topics (CD-005, D-42)", () => {
+  test("the owner prepares questions into the private curriculum, then starts a session; the shared map gets none", async () => {
+    const h = await harness();
+    const { moduleId, conceptId } = await acceptedTopic(h);
+    const overlay = await getOverlayConcept(h.db, "alice", conceptId);
+    if (overlay === null) throw new Error("expected an overlay concept");
+    const preparing = expectOk(await h.svc.startOverlaySession("alice", conceptId));
+    expect("preparingJobId" in preparing).toBe(true);
+    expect(expectOk(await h.svc.startOverlaySession("alice", conceptId))).toEqual(preparing);
+
+    h.fake.script("examiner", examine());
+    h.fake.script("solver", solve(["3", "5", "3.5", "4", "15"]));
+    expect(await h.tick()).toMatchObject({ ran: 1, failed: 0 });
+    expect((await getConceptGeneration(h.db, conceptId))?.status).toBe("ready");
+    const stored = await h.db.select().from(question).where(eq(question.curriculumId, overlay.curriculumId));
+    expect(stored).toHaveLength(5);
+    expect(stored.every((q) => q.conceptIds[0] === conceptId)).toBe(true);
+    const shared = await h.db.select().from(question).where(eq(question.curriculumId, (await getModuleCurriculum(h.db, moduleId))?.curriculumId ?? ""));
+    expect(shared).toHaveLength(0);
+
+    const started = expectOk(await h.svc.startOverlaySession("alice", conceptId));
+    if (!("sessionId" in started)) throw new Error("expected a session");
+    expect(expectOk(await h.learning.getView("alice", started.sessionId)).conceptId).toBe(conceptId);
+  });
+
+  test("another student cannot start it or run its job", async () => {
+    const h = await harness();
+    const { conceptId } = await acceptedTopic(h);
+    await enrol(h, "bob", "MTH101");
+    expect(expectFail(await h.svc.startOverlaySession("bob", conceptId)).code).toBe("not_found");
+    // A job queued in bob's name for alice's concept finds nothing, even once it is ready.
+    const queued = await enqueueJob(h.db, { kind: JOB_GENERATE_CONCEPT, dedupeKey: "forged", payload: { moduleId: await h.mod("MTH101"), conceptId }, userId: "bob", maxAttempts: 1 }, new Date(h.clock.t));
+    await h.tick();
+    expect(await getLatestJob(h.db, JOB_GENERATE_CONCEPT, "forged")).toMatchObject({ id: queued.id, status: "failed", lastError: "not_found" });
+    expect(h.fake.callsFor("examiner")).toHaveLength(0);
+    expect((await getConceptGeneration(h.db, conceptId))?.status).toBe("pending");
+  });
+
+  test("overlay questions follow the shared evidence rules: unverified is not evidence, a disputed key is not served", async () => {
+    const h = await harness();
+    const { conceptId } = await acceptedTopic(h);
+    expectOk(await h.svc.startOverlaySession("alice", conceptId));
+    h.fake.script("examiner", examine());
+    h.fake.script("solver", solve(["3", "5", "3.5", "4", "15"]));
+    await h.tick();
+    const overlay = await getOverlayConcept(h.db, "alice", conceptId);
+    const loaded = await loadCurriculum(h.db, overlay?.curriculumSlug ?? "");
+    if (loaded === null) throw new Error("expected the overlay curriculum");
+    expect(servableCurriculum(loaded).questions).toHaveLength(loaded.questions.length);
+    const disputed = { ...loaded, questions: loaded.questions.map((q, i) => (i === 0 ? { ...q, key_status: "disputed" as const } : q)) };
+    expect(servableCurriculum(disputed).questions).toHaveLength(loaded.questions.length - 1);
+    // The evidence test takes the attempt's own tier; nothing about the curriculum's owner enters it.
+    const attempt = { outcome: "correct", verification_tier: "unverified" } as unknown as Parameters<typeof countsAsEvidence>[0];
+    expect(countsAsEvidence(attempt)).toBe(false);
+    expect(countsAsEvidence({ ...attempt, verification_tier: "model_agreed" })).toBe(true);
   });
 });

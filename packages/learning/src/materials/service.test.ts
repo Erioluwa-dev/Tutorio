@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { recursionCurriculum, unilagCs100FirstSemester } from "@tutorio/content";
 import type { Attachment, CallInput, CallResult, RunRecord } from "@tutorio/ai";
-import { agentRun, classDrop, concept, course, enrolInModule, listModules, replaceDropAnalysis, materialChunk, materialChunkConcept, materialUpload, materialUploadLog, seedCurriculum, seedModules, unenrolFromModule, user, type Db } from "@tutorio/db";
+import { agentRun, classDrop, concept, course, enrolInModule, listModules, moduleCurriculum, replaceDropAnalysis, materialChunk, materialChunkConcept, materialUpload, materialUploadLog, seedCurriculum, seedModules, unenrolFromModule, user, type Db } from "@tutorio/db";
 import { createTestDb } from "@tutorio/db/testing";
 import { eq } from "drizzle-orm";
 import type { z } from "zod";
@@ -1053,6 +1053,8 @@ describe("class drops (CD-002)", () => {
     expect(await h.svc.getDropSummary("bob", dropId)).toBeNull();
     const [conceptRow] = await h.db.select({ id: concept.id, name: concept.name }).from(concept).limit(2);
     expect(conceptRow).toBeDefined();
+    // Accepting writes an overlay beside the module's shared map, so the module needs one.
+    await h.db.insert(moduleCurriculum).values({ moduleId: h.mth, curriculumId: recursionCurriculum.id, builtBy: "alice", builtFrom: { outline: true, syllabusFiles: 0, notesFiles: 0 } });
     expectOk(await h.svc.addToDrop("alice", dropId, { text: "Graphs have nodes and edges." }));
     const [chunk] = await h.db.select({ id: materialChunk.id }).from(materialChunk).where(eq(materialChunk.userId, "alice"));
     const now = new Date("2026-03-01T12:00:00Z");
@@ -1066,9 +1068,13 @@ describe("class drops (CD-002)", () => {
     expect(summary).toMatchObject({ analysed: true, covered: [{ name: conceptRow?.name, chunkCount: 3 }], assumed: [], files: [{ status: "ready" }] });
     const topicId = summary?.topics[0]?.id ?? "";
     expect(summary?.topics[0]).toMatchObject({ name: "Graphs", status: "proposed", passageCount: 1 });
-    expect(await h.svc.acceptTopic("bob", topicId)).toBeNull();
-    expect(await h.svc.acceptTopic("alice", topicId)).toEqual({ dropId });
+    const strangers = await h.svc.acceptTopic("bob", topicId);
+    expect(strangers).toMatchObject({ ok: false, error: { code: "not_found" } });
+    const accepted = await h.svc.acceptTopic("alice", topicId);
+    expect(accepted).toMatchObject({ ok: true, value: { dropId } });
     expect(await h.svc.dismissTopic("alice", topicId)).toBeNull();
-    expect((await h.svc.getDropSummary("alice", dropId))?.topics[0]?.status).toBe("accepted");
+    const after = (await h.svc.getDropSummary("alice", dropId))?.topics[0];
+    expect(after?.status).toBe("accepted");
+    expect(after?.conceptId).toBe(accepted.ok ? accepted.value.conceptId : null);
   });
 });

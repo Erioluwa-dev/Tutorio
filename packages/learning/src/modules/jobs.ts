@@ -26,6 +26,7 @@ import {
   finishConceptGeneration,
   storeModuleMap,
   type ModuleRow,
+  getOverlayConcept,
 } from "@tutorio/db";
 import { runAgent, type Scope } from "../env";
 import { DEFAULT_GENERATION_LIMITS, generateConceptQuestions } from "../generation";
@@ -159,19 +160,25 @@ export function createModuleJobHandlers(opts: ModuleServiceOptions & { materials
   };
 
   const generateConcept: JobHandler = async (job) => {
-    const moduleId = typeof job.payload["moduleId"] === "string" ? job.payload["moduleId"] : "";
+    const payloadModuleId = typeof job.payload["moduleId"] === "string" ? job.payload["moduleId"] : "";
     const conceptId = typeof job.payload["conceptId"] === "string" ? job.payload["conceptId"] : "";
     const userId = job.userId;
-    const link = await getModuleCurriculum(db, moduleId);
-    if (link === null || userId === null) return { ok: false, code: "not_found", retry: false };
+    if (userId === null) return { ok: false, code: "not_found", retry: false };
+    // A student's accepted extra topic lives in their private overlay curriculum, not the shared module map (D-42).
+    // The owner check is in the lookup: another student's job for the same concept finds nothing and fails below.
+    const overlay = await getOverlayConcept(db, userId, conceptId);
+    const link = overlay === null ? await getModuleCurriculum(db, payloadModuleId) : { slug: overlay.curriculumSlug };
+    const moduleId = overlay?.moduleId ?? payloadModuleId;
+    if (link === null) return { ok: false, code: "not_found", retry: false };
     const state = await getConceptGeneration(db, conceptId);
     if (state === null) return { ok: false, code: "not_found", retry: false };
-    if (state.status === "ready") return { ok: true, result: { already: true } };
 
     env.forgetCurriculum(link.slug);
     const curriculum = await env.curriculum(link.slug);
     const stored = curriculum?.concepts.find((c) => c.id === conceptId);
     if (curriculum === null || stored === undefined || curriculum.generation === undefined) return { ok: false, code: "not_found", retry: false };
+    // Checked after the concept is known to belong to this curriculum, so a ready concept of someone else's overlay is not_found, not "already".
+    if (state.status === "ready") return { ok: true, result: { already: true } };
 
     await beginConceptGeneration(db, conceptId, opts.now());
     const scope: Scope = {

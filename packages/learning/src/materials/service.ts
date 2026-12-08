@@ -1,6 +1,7 @@
 import type { Attachment } from "@tutorio/ai";
 import { DEFAULT_MATERIAL_KIND, type MaterialKind } from "@tutorio/core";
 import {
+  acceptDropTopic,
   addUploadToDrop,
   copyUploadChunks,
   createClassDrop,
@@ -174,7 +175,7 @@ export interface DropSummary {
   analysed: boolean;
   covered: { conceptId: string; name: string; chunkCount: number }[];
   assumed: { conceptId: string; name: string }[];
-  topics: { id: string; name: string; description: string; status: "proposed" | "accepted" | "dismissed"; passageCount: number }[];
+  topics: { id: string; name: string; description: string; status: "proposed" | "accepted" | "dismissed"; conceptId: string | null; passageCount: number }[];
 }
 
 export interface DropInput {
@@ -792,7 +793,7 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
       analysed: analysis.analysedAt !== null,
       covered: analysis.concepts.filter((c) => c.role === "covered").map((c) => ({ conceptId: c.conceptId, name: c.name, chunkCount: c.chunkCount })),
       assumed: analysis.concepts.filter((c) => c.role === "assumed").map((c) => ({ conceptId: c.conceptId, name: c.name })),
-      topics: analysis.topics.map((t) => ({ id: t.id, name: t.name, description: t.description, status: t.status, passageCount: t.chunkCount })),
+      topics: analysis.topics.map((t) => ({ id: t.id, name: t.name, description: t.description, status: t.status, conceptId: t.conceptId, passageCount: t.chunkCount })),
     };
   }
 
@@ -802,7 +803,16 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
     if (owner === null || !(await setDropTopicStatus(db, userId, topicId, status))) return null;
     return owner;
   }
-  const acceptTopic = (userId: string, topicId: string) => decideTopic(userId, topicId, "accepted");
+  /**
+   * Accepting turns the topic into a concept in the student's private overlay (D-42), capped per day because each
+   * one costs question-writing later. Accepting twice returns the same concept.
+   */
+  async function acceptTopic(userId: string, topicId: string): Promise<MaterialResult<{ dropId: string; conceptId: string }>> {
+    const accepted = await acceptDropTopic(db, userId, topicId, opts.now());
+    if (accepted.ok) return ok({ dropId: accepted.dropId, conceptId: accepted.conceptId });
+    const code: MaterialErrorCode = accepted.code === "daily_cap" ? "topic_limit" : "not_found";
+    return { ok: false, error: { code, message: materialMessage(code) } };
+  }
   const dismissTopic = (userId: string, topicId: string) => decideTopic(userId, topicId, "dismissed");
 
   /**
