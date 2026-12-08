@@ -115,7 +115,7 @@ test("a proposed question in a student's private overlay curriculum is not in th
   await seedCurriculum(db, recursionCurriculum);
   await db.insert(user).values({ id: "alice", name: "Alice", email: "alice@example.com" });
   await db.insert(curriculum).values({ id: "ovl-alice", slug: "ovl-alice", title: "Your extra topics", version: "1", status: "generated", ownerUserId: "alice" });
-  const row = { conceptIds: ["base-case"], difficulty: 2, answerType: "exact_value", prompt: "What is 1 + 2?", isTransfer: false, source: "generated", position: 100, keyStatus: "proposed" } as const;
+  const row = { conceptIds: ["base-case"], difficulty: 2, answerType: "exact_value" as const, prompt: "What is 1 + 2?", isTransfer: false, source: "generated" as const, position: 100, keyStatus: "proposed" as const };
   await db.insert(question).values([
     { ...row, id: "shared-proposed", curriculumId: recursionCurriculum.id, variantGroup: "shared-proposed" },
     { ...row, id: "overlay-proposed", curriculumId: "ovl-alice", variantGroup: "overlay-proposed" },
