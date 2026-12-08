@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "../client";
 import {
   classDrop,
@@ -159,4 +159,14 @@ export async function setDropTopicStatus(db: Db, userId: string, topicId: string
 export async function getDropTopicOwnerDrop(db: Db, userId: string, topicId: string): Promise<{ dropId: string } | null> {
   const [row] = await db.select({ dropId: classDropTopic.dropId }).from(classDropTopic).where(and(eq(classDropTopic.id, topicId), eq(classDropTopic.userId, userId)));
   return row ?? null;
+}
+
+/** Ids of the student's ready drops in a module that have never been analysed (for example, the map did not exist yet). */
+export async function listUnanalysedReadyDrops(db: Db, userId: string, moduleId: string): Promise<string[]> {
+  const rows = await db
+    .select({ id: classDrop.id })
+    .from(classDrop)
+    .where(and(eq(classDrop.userId, userId), eq(classDrop.moduleId, moduleId), eq(classDrop.status, "ready"), isNull(classDrop.analysedAt)))
+    .orderBy(asc(classDrop.id));
+  return rows.map((r) => r.id);
 }
