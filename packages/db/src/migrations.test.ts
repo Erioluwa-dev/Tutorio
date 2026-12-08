@@ -3,7 +3,7 @@ import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq, sql } from "drizzle-orm";
-import { courseGenerationAttempt, curriculum, insertAgentRun, materialChunk, materialUpload, reserveWorkingPhoto, user, workingPhotoAttempt } from "./index";
+import { courseGenerationAttempt, insertAgentRun, materialChunk, materialUpload, reserveWorkingPhoto, user, workingPhotoAttempt } from "./index";
 import { createTestDb, migrateTestDb } from "./testing";
 
 test("material_kind migration backfills existing T-005 uploads as notes and keeps them valid", async () => {
