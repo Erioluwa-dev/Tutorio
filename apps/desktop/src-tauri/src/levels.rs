@@ -66,21 +66,27 @@ const TABLE: [Row; 4] = [
     },
     Row {
         agent: "codex",
-        // Not set: the Codex docs were unreachable when this was built, so no flag was checked.
+        // Not set: developers.openai.com was blocked (HTTP 403 from the egress proxy) on 2026-12-08, so no flag was
+        // read from the page. `-c model_reasoning_effort=<level>` was suggested but not confirmed; re-check, then
+        // map it. run_codex puts the level before the trailing `-` (the prompt), where `-c` is accepted.
         flags: None,
-        source: "unverified: docs unreachable when built",
+        source: "unverified: developers.openai.com/codex/cli/reference unreachable (403) on 2026-12-08",
     },
     Row {
         agent: "antigravity",
-        // Not set: the `agy` docs were unreachable when this was built, so no flag was checked.
-        flags: None,
-        source: "unverified: docs unreachable when built",
+        // https://antigravity.google/docs/cli-reference (read 2026-12-08): "--effort — Set the reasoning effort for
+        // the current CLI session (low through max, depending on the model)." High stops at `high`. run_agy puts the
+        // level before `-p <prompt>`.
+        flags: Some([&["--effort", "low"], &[], &["--effort", "high"]]),
+        source: "antigravity.google/docs/cli-reference, 2026-12-08: --effort (low through max, depending on the model)",
     },
     Row {
         agent: "opencode",
-        // Not set: the OpenCode docs were unreachable when this was built, so no flag was checked.
+        // https://opencode.ai/docs/models (read 2026-12-08), Variants: the only per-run setting is a model variant,
+        // `opencode run --model openai/<model>#high`, which needs a pinned model id. opencode.ai/docs/cli lists no
+        // `--variant`, `--effort` or `--thinking` flag. Pinning a model is against the rule above, so none is set.
         flags: None,
-        source: "unverified: docs unreachable when built",
+        source: "opencode.ai/docs/cli and /models, 2026-12-08: no effort flag; variants need a pinned model (--model provider/model#variant)",
     },
 ];
 
@@ -254,8 +260,27 @@ mod tests {
     }
 
     #[test]
+    fn antigravity_levels_map_to_effort_flags_and_auto_adds_nothing() {
+        assert_eq!(joined("antigravity", Level::Low), "--effort low");
+        assert_eq!(joined("antigravity", Level::Auto), "");
+        assert_eq!(joined("antigravity", Level::High), "--effort high");
+        assert!(supported("antigravity"));
+    }
+
+    #[test]
+    fn codex_and_opencode_have_no_mapped_flag_and_say_why() {
+        for agent in ["codex", "opencode"] {
+            for level in Level::ALL {
+                assert!(args(agent, level).is_empty(), "{agent} {level:?}");
+            }
+            assert!(!supported(agent));
+            assert!(row(agent).unwrap().source.contains("2026-12-08"), "{agent}");
+        }
+    }
+
+    #[test]
     fn a_cli_with_no_checked_setting_gets_nothing_on_every_level() {
-        for agent in ["codex", "antigravity", "opencode", "gemini", "local"] {
+        for agent in ["codex", "opencode", "gemini", "local"] {
             for level in Level::ALL {
                 assert!(args(agent, level).is_empty(), "{agent} {level:?}");
             }
