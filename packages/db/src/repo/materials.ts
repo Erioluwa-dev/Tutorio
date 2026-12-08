@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import type { Db } from "../client";
-import { concept, course, materialChunk, materialChunkConcept, materialUpload, materialUploadLog, moduleEnrolment, type MaterialChunkOrigin } from "../schema";
+import { classDrop, concept, course, materialChunk, materialChunkConcept, materialUpload, materialUploadLog, moduleEnrolment, type MaterialChunkOrigin } from "../schema";
 import { newId } from "./ids";
 import { clearExtractedUploadRunOutput, withdrawKeyEvidence } from "./keys";
 import { lockModuleRowsTx } from "./modules";
@@ -79,6 +79,10 @@ export type NewMaterialUpload = {
   mimeType: string;
   sizeBytes: number;
   storageKey: string;
+  /** Only for a module upload: the class drop it joins (the student's own, in the same module), its place, and the picture's sha256. */
+  dropId?: string;
+  dropPosition?: number;
+  contentHash?: string;
 } & MaterialOwner;
 
 /** Records a previously reserved upload. A course must belong to the user; a module must be one they are enrolled in. */
@@ -89,6 +93,15 @@ export async function createMaterialUpload(db: Db, userId: string, input: NewMat
   } else if (!(await isEnrolledInModule(db, userId, input.moduleId))) {
     return null;
   }
+  if (input.dropId !== undefined) {
+    // A drop holds only its student's files of its own module.
+    if (!("moduleId" in input)) return null;
+    const [mine] = await db
+      .select({ id: classDrop.id })
+      .from(classDrop)
+      .where(and(eq(classDrop.id, input.dropId), eq(classDrop.userId, userId), eq(classDrop.moduleId, input.moduleId)));
+    if (mine === undefined) return null;
+  }
   const [row] = await db
     .insert(materialUpload)
     .values({
@@ -98,6 +111,9 @@ export async function createMaterialUpload(db: Db, userId: string, input: NewMat
       mimeType: input.mimeType,
       sizeBytes: input.sizeBytes,
       storageKey: input.storageKey,
+      dropId: input.dropId ?? null,
+      dropPosition: input.dropPosition ?? null,
+      contentHash: input.contentHash ?? null,
       ...ownerColumns(input),
       userId,
       status: "processing",
@@ -153,16 +169,17 @@ export async function updateMaterialUpload(db: Db, userId: string, uploadId: str
 
 /** Deletes the upload; its chunks and concept links go with it (foreign keys). Returns the storage key to delete, or null if not the user's. */
 export async function deleteMaterialUpload(db: Db, userId: string, uploadId: string, now = new Date()): Promise<string | null> {
-  const [key] = await deleteUploads(db, userId, eq(materialUpload.id, uploadId), now);
+  const [key] = await deleteUploadsWhere(db, userId, eq(materialUpload.id, uploadId), now);
   return key ?? null;
 }
 
 /** Deletes every upload of a user, or of one of their courses or modules. Returns the storage keys of the removed files. */
 export async function deleteMaterialUploads(db: Db, userId: string, owner?: MaterialOwner, now = new Date()): Promise<string[]> {
-  return deleteUploads(db, userId, owner === undefined ? undefined : ownerOfUpload(owner), now);
+  return deleteUploadsWhere(db, userId, owner === undefined ? undefined : ownerOfUpload(owner), now);
 }
 
-async function deleteUploads(db: Db, userId: string, scope: ReturnType<typeof and>, now: Date): Promise<string[]> {
+/** Deletes the matching uploads of one user, with the key-evidence clean-up that past papers and mark schemes need. Returns their storage keys. */
+export async function deleteUploadsWhere(db: Db, userId: string, scope: ReturnType<typeof and>, now: Date): Promise<string[]> {
   return db.transaction(async (tx) => {
     const uploads = await tx.select({ id: materialUpload.id, kind: materialUpload.kind, moduleId: materialUpload.moduleId })
       .from(materialUpload).where(and(eq(materialUpload.userId, userId), scope));

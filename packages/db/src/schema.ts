@@ -4,6 +4,7 @@ import {
   boolean,
   check,
   customType,
+  date,
   index,
   integer,
   jsonb,
@@ -601,6 +602,29 @@ export const materialStatusEnum = pgEnum("material_status", ["processing", "read
 /** What a file is for (E-003). Values mirror `MATERIAL_KINDS` in @tutorio/core. */
 export const materialKindEnum = pgEnum("material_kind", ["syllabus", "notes", "past_paper", "mark_scheme", "assignment", "timetable", "other"]);
 
+/** `processing` until every file of the drop is ready or failed, then `ready` (CD-004 analyses ready drops). */
+export const classDropStatusEnum = pgEnum("class_drop_status", ["processing", "ready"]);
+
+/**
+ * One class's worth of pictures and pasted notes that a student drops into a module (D-40). Private to the student.
+ * Its files are `material_upload` rows with `dropId` set; deleting a drop goes through the service so the stored files go too.
+ */
+export const classDrop = pgTable(
+  "class_drop",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    moduleId: text("module_id").notNull().references(() => module.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    /** The day the class was taught (a calendar date, no time zone). */
+    takenOn: date("taught_on", { mode: "string" }).notNull(),
+    status: classDropStatusEnum("status").notNull().default("processing"),
+    createdAt: createdAt(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+  },
+  (t) => [index("class_drop_user_module_idx").on(t.userId, t.moduleId, t.takenOn)],
+);
+
 /** Postgres full-text vector. Only ever filled by a generated column, so there is no JS-side value. */
 const tsvector = customType<{ data: string }>({ dataType: () => "tsvector" });
 
@@ -630,10 +654,18 @@ export const materialUpload = pgTable(
     chunkCount: integer("chunk_count").notNull().default(0),
     /** Chunks linked to at least one concept. */
     mappedChunkCount: integer("mapped_chunk_count").notNull().default(0),
+    /** The class drop this file belongs to, if any. The foreign key is only a safety net: the service deletes the stored files first. */
+    dropId: text("drop_id").references(() => classDrop.id, { onDelete: "cascade" }),
+    /** Order within the drop, starting at 0. */
+    dropPosition: integer("drop_position"),
+    /** sha256 (hex) of the stored picture bytes, set for pictures added to a drop so an identical one is skipped. */
+    contentHash: text("content_hash"),
     createdAt: createdAt(),
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },
   (t) => [
+    index("material_upload_drop_idx").on(t.dropId, t.dropPosition),
+    index("material_upload_user_hash_idx").on(t.userId, t.moduleId, t.contentHash),
     index("material_upload_user_course_idx").on(t.userId, t.courseId, t.createdAt),
     index("material_upload_user_module_idx").on(t.userId, t.moduleId, t.createdAt),
     check("material_upload_one_owner", sql`num_nonnulls(${t.courseId}, ${t.moduleId}) = 1`),

@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { recursionCurriculum, unilagCs100FirstSemester } from "@tutorio/content";
 import type { Attachment, CallInput, CallResult, RunRecord } from "@tutorio/ai";
-import { agentRun, course, enrolInModule, listModules, materialChunk, materialChunkConcept, materialUpload, materialUploadLog, seedCurriculum, seedModules, unenrolFromModule, user, type Db } from "@tutorio/db";
+import { agentRun, classDrop, course, enrolInModule, listModules, materialChunk, materialChunkConcept, materialUpload, materialUploadLog, seedCurriculum, seedModules, unenrolFromModule, user, type Db } from "@tutorio/db";
 import { createTestDb } from "@tutorio/db/testing";
 import { eq } from "drizzle-orm";
 import type { z } from "zod";
@@ -798,5 +798,214 @@ describe("module uploads (E-003)", () => {
     expect(h.fake.calls).toHaveLength(0);
     const hits = expectOk(await h.svc.searchModuleNotes("alice", h.mth, "instructions"));
     expect(fenceNotes(hits.map((x) => ({ fileName: x.fileName, position: x.position, text: x.text })))).toContain("DATA");
+  });
+});
+
+describe("class drops (CD-002)", () => {
+  async function dropHarness(opts: Parameters<typeof harness>[0] & { onDropReady?: (d: { userId: string; dropId: string; moduleId: string }) => void } = {}) {
+    const h = await harness(opts);
+    await seedModules(h.db, unilagCs100FirstSemester);
+    const mods = await listModules(h.db, { institution: "UNILAG", level: 100, semester: "first" });
+    const mth = mods.find((m) => m.code === "MTH101")?.id ?? "";
+    const phy = mods.find((m) => m.code === "PHY101")?.id ?? "";
+    await enrolInModule(h.db, "alice", mth);
+    await enrolInModule(h.db, "bob", mth);
+    return { ...h, mth, phy };
+  }
+  const CLASS = { title: "Week 3: trees", takenOn: "2026-02-26" };
+  type DropHarness = Awaited<ReturnType<typeof dropHarness>>;
+  const newDrop = async (h: DropHarness, user = "alice"): Promise<string> => expectOk(await h.svc.createDrop(user, h.mth, CLASS)).id;
+  const picture = (n: number) => ({ file: { name: `board-${String(n)}.png`, bytes: makePng(`pixels-${String(n)}`) } });
+
+  test("createDrop needs an enrolled module and a sensible title and date", async () => {
+    const h = await dropHarness();
+    expect(expectOk(await h.svc.createDrop("alice", h.mth, { title: "  Week 3  ", takenOn: "2026-02-26" }))).toMatchObject({
+      moduleId: h.mth, title: "Week 3", takenOn: "2026-02-26", status: "processing", fileCount: 0,
+    });
+    expect(expectCode(await h.svc.createDrop("alice", h.phy, CLASS))).toBe("not_found");
+    expect(expectCode(await h.svc.createDrop("alice", h.mth, { title: "   ", takenOn: "2026-02-26" }))).toBe("invalid_drop");
+    expect(expectCode(await h.svc.createDrop("alice", h.mth, { title: "x".repeat(121), takenOn: "2026-02-26" }))).toBe("invalid_drop");
+    for (const takenOn of ["26/02/2026", "2026-02-30", "", "2027-01-01"]) {
+      expect(expectCode(await h.svc.createDrop("alice", h.mth, { title: "ok", takenOn }))).toBe("invalid_drop");
+    }
+  });
+
+  test("pictures go through the normal upload path: sniffed, stripped, transcribed, kept in order", async () => {
+    const h = await dropHarness();
+    const dropId = await newDrop(h);
+    h.fake.script(TRANSCRIBE_ROLE, transcript("The base case stops the recursion."), transcript("A tree has a root and leaves."));
+    const first = expectOk(await h.svc.addToDrop("alice", dropId, picture(1)));
+    const second = expectOk(await h.svc.addToDrop("alice", dropId, picture(2)));
+    expect(first).toMatchObject({ duplicate: false, upload: { status: "ready", kind: "notes", mimeType: "image/png", moduleId: h.mth, extraction: "ai" } });
+    expect(h.fake.callsFor(TRANSCRIBE_ROLE)).toHaveLength(2);
+    const rows = await h.db.select().from(materialUpload).where(eq(materialUpload.dropId, dropId));
+    expect(rows.map((r) => r.dropPosition).sort()).toEqual([0, 1]);
+    expect(rows.every((r) => r.contentHash !== null && r.contentHash.length === 64)).toBe(true);
+    for (const r of rows) expect(includesBytes((await h.store.get(r.storageKey)) ?? new Uint8Array(), SECRET)).toBe(false);
+    const got = await h.svc.getDrop("alice", dropId);
+    expect(got?.uploads.map((u) => u.id)).toEqual([first.upload.id, second.upload.id]);
+    expect(got?.drop).toMatchObject({ fileCount: 2, status: "ready" });
+  });
+
+  test("pasted text is stored as a notes upload and never goes through a model or the outline parser", async () => {
+    const h = await dropHarness();
+    const dropId = await newDrop(h);
+    const text = "Granola notes\n\n1. Binary trees\n- root, left, right\n- height is the longest path to a leaf";
+    const added = expectOk(await h.svc.addToDrop("alice", dropId, { text }));
+    expect(added.upload).toMatchObject({ status: "ready", kind: "notes", mimeType: "text/plain", extraction: "text", moduleId: h.mth });
+    expect(h.fake.callsFor(TRANSCRIBE_ROLE)).toHaveLength(0);
+    const stored = (await h.db.select().from(materialUpload).where(eq(materialUpload.id, added.upload.id)))[0];
+    expect(stored).toMatchObject({ dropId, dropPosition: 0, kind: "notes" });
+    expect(new TextDecoder().decode(await h.store.get(stored?.storageKey ?? ""))).toContain("height is the longest path");
+    const chunks = await h.db.select().from(materialChunk).where(eq(materialChunk.uploadId, added.upload.id));
+    expect(chunks.map((c) => c.text).join(" ")).toContain("Binary trees");
+    expect(chunks.every((c) => c.origin === "text")).toBe(true);
+  });
+
+  test("empty, blank and oversized pasted text is refused before anything is stored", async () => {
+    const h = await dropHarness({ limits: { maxFileBytes: 100 } });
+    const dropId = await newDrop(h);
+    expect(expectCode(await h.svc.addToDrop("alice", dropId, { text: "   \n " }))).toBe("empty_file");
+    expect(expectCode(await h.svc.addToDrop("alice", dropId, { text: "word ".repeat(40) }))).toBe("too_large");
+    expect(h.store.keys()).toHaveLength(0);
+  });
+
+  test("an unsupported file is refused like any upload", async () => {
+    const h = await dropHarness();
+    const dropId = await newDrop(h);
+    expect(expectCode(await h.svc.addToDrop("alice", dropId, { file: { name: "a.png", bytes: bytesOf("MZ", new Array(40).fill(0)) } }))).toBe("unsupported_type");
+  });
+
+  test("an identical picture returns the existing upload and costs no quota and no model call", async () => {
+    const h = await dropHarness();
+    const dropId = await newDrop(h);
+    h.fake.script(TRANSCRIBE_ROLE, transcript("The base case stops the recursion."));
+    const first = expectOk(await h.svc.addToDrop("alice", dropId, picture(1)));
+    const logsBefore = (await h.db.select().from(materialUploadLog)).length;
+    const again = expectOk(await h.svc.addToDrop("alice", dropId, picture(1)));
+    expect(again).toMatchObject({ duplicate: true, upload: { id: first.upload.id } });
+    expect(h.fake.callsFor(TRANSCRIBE_ROLE)).toHaveLength(1);
+    expect((await h.db.select().from(materialUpload).where(eq(materialUpload.dropId, dropId))).length).toBe(1);
+    expect((await h.db.select().from(materialUploadLog)).length).toBe(logsBefore);
+    // The same picture with different camera metadata is still the same picture.
+    const withMetadata = expectOk(await h.svc.addToDrop("alice", dropId, { file: { name: "again.png", bytes: makePng("pixels-1") } }));
+    expect(withMetadata.duplicate).toBe(true);
+    // Another class of the same module is the same student and module, so it is skipped too.
+    const other = await newDrop(h);
+    expect(expectOk(await h.svc.addToDrop("alice", other, picture(1))).duplicate).toBe(true);
+  });
+
+  test("the same picture is not a duplicate for another student", async () => {
+    const h = await dropHarness();
+    const a = await newDrop(h, "alice");
+    const b = await newDrop(h, "bob");
+    h.fake.script(TRANSCRIBE_ROLE, transcript("The base case stops the recursion."), transcript("The base case stops the recursion."));
+    const fromAlice = expectOk(await h.svc.addToDrop("alice", a, picture(1)));
+    const fromBob = expectOk(await h.svc.addToDrop("bob", b, picture(1)));
+    expect(fromBob.duplicate).toBe(false);
+    expect(fromBob.upload.id).not.toBe(fromAlice.upload.id);
+  });
+
+  test("a drop stays processing until every file is ready or failed, then becomes ready once", async () => {
+    const ready: string[] = [];
+    const h = await dropHarness({ onDropReady: (d) => void ready.push(`${d.userId}:${d.dropId}:${d.moduleId}`) });
+    const dropId = await newDrop(h);
+    expect((await h.svc.getDrop("alice", dropId))?.drop.status).toBe("processing");
+    // The model is down for the first picture: the file fails, and the drop still settles.
+    const failedOne = expectOk(await h.svc.addToDrop("alice", dropId, picture(1)));
+    expect(failedOne.upload.status).toBe("failed");
+    expect((await h.svc.getDrop("alice", dropId))?.drop.status).toBe("ready");
+    expect(ready).toEqual([`alice:${dropId}:${h.mth}`]);
+    // Adding more reopens the drop, and it becomes ready (and is announced) again.
+    h.fake.script(TRANSCRIBE_ROLE, transcript("The base case stops the recursion."));
+    expectOk(await h.svc.addToDrop("alice", dropId, picture(2)));
+    expect((await h.svc.getDrop("alice", dropId))?.drop.status).toBe("ready");
+    expect(ready).toHaveLength(2);
+  });
+
+  test("a hook that throws never fails the add", async () => {
+    const h = await dropHarness({ onDropReady: () => { throw new Error("boom"); } });
+    const dropId = await newDrop(h);
+    expect(expectOk(await h.svc.addToDrop("alice", dropId, { text: "Some lecture notes about recursion and base cases." })).upload.status).toBe("ready");
+    expect((await h.svc.getDrop("alice", dropId))?.drop.status).toBe("ready");
+  });
+
+  test("a drop holds at most 30 files", async () => {
+    const h = await dropHarness();
+    const dropId = await newDrop(h);
+    for (let i = 0; i < 30; i += 1) {
+      await h.db.insert(materialUpload).values({ id: `x${String(i)}`, userId: "alice", moduleId: h.mth, dropId, dropPosition: i, fileName: "f", mimeType: "text/plain", sizeBytes: 1, storageKey: `x${String(i)}`, status: "ready" });
+    }
+    expect(expectCode(await h.svc.addToDrop("alice", dropId, { text: "One more page of notes." }))).toBe("drop_full");
+  });
+
+  test("everything is owner-scoped: another student sees, adds to and deletes nothing", async () => {
+    const h = await dropHarness();
+    const dropId = await newDrop(h, "alice");
+    expectOk(await h.svc.addToDrop("alice", dropId, { text: "Alice's notes about trees." }));
+    expect(await h.svc.getDrop("bob", dropId)).toBeNull();
+    expect(await h.svc.listDrops("bob", h.mth)).toEqual([]);
+    expect(expectCode(await h.svc.addToDrop("bob", dropId, { text: "sneaky" }))).toBe("not_found");
+    expect(expectCode(await h.svc.deleteDrop("bob", dropId))).toBe("not_found");
+    expect((await h.svc.getDrop("alice", dropId))?.uploads).toHaveLength(1);
+  });
+
+  test("adding needs enrolment, but a student who left still lists and deletes their drops", async () => {
+    const h = await dropHarness();
+    const dropId = await newDrop(h);
+    expectOk(await h.svc.addToDrop("alice", dropId, { text: "Notes about trees and recursion." }));
+    await unenrolFromModule(h.db, "alice", h.mth);
+    expect(expectCode(await h.svc.addToDrop("alice", dropId, { text: "more" }))).toBe("not_found");
+    expect((await h.svc.listDrops("alice", h.mth))?.map((d) => d.id)).toEqual([dropId]);
+    expectOk(await h.svc.deleteDrop("alice", dropId));
+    expect(await h.svc.listDrops("alice", h.mth)).toBeNull();
+  });
+
+  test("listDrops gives newest class first with file counts", async () => {
+    const h = await dropHarness();
+    const old = expectOk(await h.svc.createDrop("alice", h.mth, { title: "Week 1", takenOn: "2026-02-10" })).id;
+    const recent = expectOk(await h.svc.createDrop("alice", h.mth, { title: "Week 2", takenOn: "2026-02-20" })).id;
+    expectOk(await h.svc.addToDrop("alice", old, { text: "Week one notes about recursion." }));
+    const list = await h.svc.listDrops("alice", h.mth);
+    expect(list?.map((d) => [d.id, d.fileCount])).toEqual([[recent, 0], [old, 1]]);
+  });
+
+  test("deleting a drop removes its stored files, chunks and rows, and keeps other uploads", async () => {
+    const h = await dropHarness();
+    const dropId = await newDrop(h);
+    h.fake.script(TRANSCRIBE_ROLE, transcript("The base case stops the recursion."));
+    expectOk(await h.svc.addToDrop("alice", dropId, picture(1)));
+    expectOk(await h.svc.addToDrop("alice", dropId, { text: "Pasted notes about recursion." }));
+    const loose = expectOk(await h.svc.uploadModuleMaterial("alice", h.mth, { name: "a.docx", bytes: makeDocx(["Loose module notes about recursion and stacks."]) }));
+    expect(h.store.keys()).toHaveLength(3);
+    expectOk(await h.svc.deleteDrop("alice", dropId));
+    expect(h.store.keys()).toHaveLength(1);
+    expect(await h.svc.getDrop("alice", dropId)).toBeNull();
+    expect((await h.db.select().from(classDrop)).length).toBe(0);
+    expect((await h.db.select().from(materialUpload)).map((r) => r.id)).toEqual([loose.id]);
+    expect((await h.db.select().from(materialChunk)).every((c) => c.uploadId === loose.id)).toBe(true);
+  });
+
+  test("a stored file that cannot be deleted keeps the drop so it can be retried", async () => {
+    let failDeletes = false;
+    const inner = createMemoryObjectStore();
+    const store: ObjectStore = { ...inner, delete: (key) => (failDeletes ? Promise.reject(new Error("down")) : inner.delete(key)) };
+    const h = await dropHarness({ store });
+    const dropId = await newDrop(h);
+    expectOk(await h.svc.addToDrop("alice", dropId, { text: "Notes about recursion to keep." }));
+    failDeletes = true;
+    expect(expectCode(await h.svc.deleteDrop("alice", dropId))).toBe("storage_unavailable");
+    expect((await h.svc.getDrop("alice", dropId))?.uploads).toHaveLength(1);
+    failDeletes = false;
+    expectOk(await h.svc.deleteDrop("alice", dropId));
+    expect(await h.svc.getDrop("alice", dropId)).toBeNull();
+  });
+
+  test("events carry counts and codes, never names or text", async () => {
+    const h = await dropHarness();
+    const dropId = await newDrop(h);
+    expectOk(await h.svc.addToDrop("alice", dropId, { text: "Secret lecture content about trees." }));
+    expect(JSON.stringify(h.events)).not.toContain("Secret");
+    expect(JSON.stringify(h.events)).not.toContain("Week 3");
   });
 });
