@@ -100,33 +100,117 @@ fn key_shaped(word: &str) -> bool {
         && word.chars().any(|c| c.is_ascii_alphabetic())
 }
 
-/// `NAME=value` where NAME names a secret: the name stays so the trace still says what was set.
-fn env_secret(word: &str) -> Option<String> {
-    let (name, _) = word.split_once('=')?;
-    let plain = !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
-    (plain && secret_name(name)).then(|| format!("{name}={REDACTED}"))
+fn name_char(byte: u8) -> bool {
+    byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-')
 }
 
+/// Where an unquoted value ends: whitespace, or a character that closes the value in a URL query, JSON or shell text.
+fn value_stop(byte: u8) -> bool {
+    byte.is_ascii_whitespace() || matches!(byte, b'&' | b'"' | b'\'' | b',' | b';' | b'}' | b']' | b')' | b'`')
+}
+
+/// Auth schemes that sit between `Authorization:` and the credential, so the credential is the word after them.
+const AUTH_SCHEMES: &[&str] = &["bearer", "basic", "digest", "token"];
+
+/// The span of the secret value that follows the name `text[start..end]`, as (value start, value end, where to resume).
+/// None when the name is not secret or no value follows. Values follow `=`, `:` (also after a closing quote of a JSON
+/// name) or, for a `--flag`, a space. A quoted value keeps its quotes and loses its content; an unquoted one ends at
+/// `value_stop`. Positions are always at ASCII bytes, so slicing the text there is safe.
+fn secret_value(text: &str, start: usize, end: usize) -> Option<(usize, usize, usize)> {
+    let bytes = text.as_bytes();
+    if !secret_name(text[start..end].trim_start_matches('-')) {
+        return None;
+    }
+    let mut at = end;
+    // `"token":` in JSON: the name's own closing quote comes before the colon.
+    if at < bytes.len() && matches!(bytes[at], b'"' | b'\'') && start > 0 && bytes[start - 1] == bytes[at] {
+        at += 1;
+    }
+    let blank = |byte: u8| matches!(byte, b' ' | b'\t');
+    let flag = bytes[start] == b'-';
+    let separator = match bytes.get(at) {
+        Some(&sep @ (b'=' | b':')) => {
+            at += 1;
+            Some(sep)
+        }
+        Some(&byte) if flag && blank(byte) => None,
+        _ => return None,
+    };
+    // `: value` and `--flag value` allow blanks; `=` does not, so `a= b` stays text.
+    if separator != Some(b'=') {
+        while at < bytes.len() && blank(bytes[at]) {
+            at += 1;
+        }
+    }
+    let first = *bytes.get(at)?;
+    if separator.is_none() && first == b'-' {
+        // `--token --verbose`: the flag took no value.
+        return None;
+    }
+    if matches!(first, b'"' | b'\'') {
+        let inner = at + 1;
+        let close = bytes[inner..].iter().position(|&byte| byte == first).map_or(bytes.len(), |offset| inner + offset);
+        return Some((inner, close, close));
+    }
+    let word_end = |from: usize| bytes[from..].iter().position(|&byte| value_stop(byte)).map_or(bytes.len(), |offset| from + offset);
+    let mut stop = word_end(at);
+    if stop == at {
+        return None;
+    }
+    if separator == Some(b':') && AUTH_SCHEMES.iter().any(|scheme| text[at..stop].eq_ignore_ascii_case(scheme)) {
+        let mut next = stop;
+        while next < bytes.len() && blank(bytes[next]) {
+            next += 1;
+        }
+        if next > stop && word_end(next) > next {
+            stop = word_end(next);
+        }
+    }
+    Some((at, stop, stop))
+}
+
+/// Replaces secrets in free text in one pass over the bytes: the whole value after a secret-named `NAME=`, `NAME:` or
+/// `--name value` (the name stays so the trace still says what was set), the word after `Bearer`, and key-shaped words.
 fn redact_text(text: &str) -> String {
+    let bytes = text.as_bytes();
     let mut out = String::with_capacity(text.len());
+    // Text before this offset is already in `out`; everything from it on is copied as is unless redacted.
+    let mut copied = 0;
+    let mut at = 0;
     let mut after_bearer = false;
-    for piece in text.split_inclusive(char::is_whitespace) {
-        let word = piece.trim_end_matches(char::is_whitespace);
-        let space = &piece[word.len()..];
-        if word.is_empty() {
-            out.push_str(piece);
+    while at < bytes.len() {
+        let byte = bytes[at];
+        if byte.is_ascii_whitespace() {
+            at += 1;
             continue;
         }
-        if let Some(pair) = env_secret(word) {
-            out.push_str(&pair);
-        } else if after_bearer || key_shaped(word) {
-            out.push_str(REDACTED);
-        } else {
-            out.push_str(word);
+        if at == 0 || bytes[at - 1].is_ascii_whitespace() {
+            let end = bytes[at..].iter().position(u8::is_ascii_whitespace).map_or(bytes.len(), |offset| at + offset);
+            if after_bearer || key_shaped(&text[at..end]) {
+                out.push_str(&text[copied..at]);
+                out.push_str(REDACTED);
+                copied = end;
+                at = end;
+                after_bearer = false;
+                continue;
+            }
+            after_bearer = text[at..end].eq_ignore_ascii_case("bearer");
         }
-        after_bearer = word.eq_ignore_ascii_case("bearer");
-        out.push_str(space);
+        if name_char(byte) && (at == 0 || !name_char(bytes[at - 1])) {
+            let end = bytes[at..].iter().position(|&b| !name_char(b)).map_or(bytes.len(), |offset| at + offset);
+            if let Some((value, value_end, resume)) = secret_value(text, at, end) {
+                out.push_str(&text[copied..value]);
+                out.push_str(REDACTED);
+                copied = value_end;
+                at = resume;
+            } else {
+                at = end;
+            }
+            continue;
+        }
+        at += 1;
     }
+    out.push_str(&text[copied..]);
     out
 }
 
@@ -877,6 +961,42 @@ mod tests {
         assert_eq!(args["blob"], "x [redacted] y");
         assert_eq!(args["path"], "/home/learner/some/quite/long/directory/name/notes/limits-and-continuity.md");
         assert_eq!(args["prose"], "Find the limit of x squared as x approaches two.");
+    }
+
+    // Fakes only. Each form a command line, URL, header or embedded JSON can hide a secret in.
+    #[test]
+    fn secret_values_are_redacted_in_every_text_form() {
+        let cases = [
+            ("curl --api-key=abc123 now", "curl --api-key=[redacted] now"),
+            ("run --token abc123 --verbose", "run --token [redacted] --verbose"),
+            ("run --token --verbose", "run --token --verbose"),
+            ("GET https://x.test/a?token=abc123&page=2", "GET https://x.test/a?token=[redacted]&page=2"),
+            ("https://x.test/a?page=2&api_key=abc123", "https://x.test/a?page=2&api_key=[redacted]"),
+            (r#"KEY="a b c" next"#, r#"KEY="[redacted]" next"#),
+            ("KEY='a b' next", "KEY='[redacted]' next"),
+            ("Authorization: Basic dXNlcjpwYXNz", "Authorization: [redacted]"),
+            ("Authorization: Bearer abc123 x", "Authorization: [redacted] x"),
+            (r#"body {"token":"x y","n":1}"#, r#"body {"token":"[redacted]","n":1}"#),
+            (r#"{"api_key": "abc", "ok": true}"#, r#"{"api_key": "[redacted]", "ok": true}"#),
+            ("X-Api-Key: abc123", "X-Api-Key: [redacted]"),
+            ("password=hunter2 user=sam", "password=[redacted] user=sam"),
+            (r#"KEY="unterminated value"#, r#"KEY="[redacted]"#),
+        ];
+        for (input, expected) in cases {
+            assert_eq!(redact_text(input), expected, "input: {input}");
+        }
+    }
+
+    #[test]
+    fn ordinary_sentences_are_left_alone() {
+        for sentence in [
+            "Press the key to continue; the token count is shown in the keyboard settings.",
+            "Read the secret garden chapter: it is about passwords of the heart.",
+            "Use --verbose and --max-turns 5 with a=b and path=/tmp/x.",
+            "Find the limit: x squared as x approaches 2, then héllo wörld ünï.",
+        ] {
+            assert_eq!(redact_text(sentence), sentence);
+        }
     }
 
     #[test]
