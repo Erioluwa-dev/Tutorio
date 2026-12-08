@@ -202,7 +202,7 @@ function renderThinkingLevel(view) {
   section.append(group);
   const unsupported = thinking.agents.filter((agent) => !agent.supported).map((agent) => agent.label);
   if (unsupported.length) {
-    section.append(node('p', `The level does nothing for ${unsupported.join(', ')}: no thinking setting for it has been checked.`, 'learning-meta'));
+    section.append(node('p', `The level does nothing for ${unsupported.join(', ')}: Tutorio has no per-run thinking setting to send it.`, 'learning-meta'));
   }
   return section;
 }
