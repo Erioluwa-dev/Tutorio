@@ -169,6 +169,44 @@ function renderCouncilSettings(view) {
   return settings;
 }
 
+// Low, Auto and High reach each tutor's own effort setting; a tutor with none ignores the level, and the card says so.
+function renderThinkingLevel(view) {
+  const thinking = view.thinking;
+  const section = node('section', undefined, 'learning-card');
+  section.id = 'council-thinking';
+  section.append(node('h3', 'Thinking level'));
+  section.append(node(
+    'p',
+    'How hard the tutors think on every run. It uses your own tutor accounts, so it costs no Tutorio credits. Each run also has a turn limit, a time limit and a cap on each tool output.',
+    'learning-meta',
+  ));
+  const group = node('fieldset', undefined, 'learning-fields');
+  group.append(node('legend', 'Thinking level', 'sr-only'));
+  for (const option of thinking.options) {
+    const label = node('label', undefined, 'answer-choice');
+    const input = node('input');
+    input.type = 'radio';
+    input.name = 'thinking-level';
+    input.value = option.id;
+    input.checked = thinking.level === option.id;
+    input.addEventListener('change', () => {
+      void invoke('set_thinking_level', { level: option.id })
+        .then(() => requestCouncil(null, 'Saving thinking level…', `Thinking level set to ${option.label}.`))
+        .catch((error) => surfaceStatus('council', operationError(error, 'Couldn’t save the thinking level.'), { error: true }));
+    });
+    const text = node('span');
+    text.append(node('strong', option.label), node('br'), document.createTextNode(option.summary));
+    label.append(input, text);
+    group.append(label);
+  }
+  section.append(group);
+  const unsupported = thinking.agents.filter((agent) => !agent.supported).map((agent) => agent.label);
+  if (unsupported.length) {
+    section.append(node('p', `The level does nothing for ${unsupported.join(', ')}: no thinking setting for it has been checked.`, 'learning-meta'));
+  }
+  return section;
+}
+
 function renderCouncilAgents(view) {
   const section = node('section', undefined, 'learning-card');
   section.id = 'council-agents';
@@ -288,6 +326,7 @@ function renderCouncilHandoffs(view) {
 function renderCouncil(view) {
   elements['council-content'].replaceChildren(
     renderCouncilSettings(view),
+    renderThinkingLevel(view),
     renderCouncilApprovals(view),
     renderCouncilHandoffs(view),
     renderCouncilActivity(view),

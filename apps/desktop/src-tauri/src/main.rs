@@ -5,6 +5,7 @@ mod attachments;
 mod authoring;
 mod council;
 mod diagram;
+mod levels;
 mod notes_pdf;
 mod run_events;
 mod study;
@@ -139,6 +140,20 @@ async fn council_view(workspace: State<'_, Workspace>) -> Result<serde_json::Val
     council::view(&workspace)
 }
 
+/// The Dev Mode thinking level and what it reaches, for the settings screen.
+#[tauri::command]
+async fn get_thinking_level(workspace: State<'_, Workspace>) -> Result<serde_json::Value, String> {
+    council::thinking_view(&workspace)
+}
+
+#[tauri::command]
+async fn set_thinking_level(
+    workspace: State<'_, Workspace>,
+    level: levels::Level,
+) -> Result<serde_json::Value, String> {
+    council::set_thinking_level(&workspace, level)
+}
+
 #[tauri::command]
 async fn council_pending(
     workspace: State<'_, Workspace>,
@@ -234,6 +249,8 @@ fn main() {
             open_concept_video_search,
             council_view,
             council_pending,
+            get_thinking_level,
+            set_thinking_level,
             council_action,
             run_log,
             enable_close_confirmation,
