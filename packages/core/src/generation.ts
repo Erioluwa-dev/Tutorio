@@ -44,6 +44,14 @@ const OUTLINE_TITLE = z.string().trim().min(1).max(120);
  * A course outline the student pasted and confirmed (A-003b). The caps match the web parser's, so a client that skips the
  * parser still cannot send more than the parser would produce.
  */
+/**
+ * The most modules an outline may have to build a course from. Each module becomes a concept with its own question
+ * writing, all on one job's credit hold, so the parse cap below (50, for materials) is too high for a build.
+ */
+export const MAX_OUTLINE_MODULES = 12;
+/** The plain refusal for a longer outline, shared by the server check and the paste screen so they never disagree. */
+export const OUTLINE_TOO_LONG_MESSAGE = `A new course can follow up to ${String(MAX_OUTLINE_MODULES)} modules. Trim your outline or split it into two courses.`;
+
 export const OutlineSchema = z.object({
   modules: z.array(z.object({ title: OUTLINE_TITLE, topics: z.array(OUTLINE_TITLE).max(100) })).min(1).max(50),
 });

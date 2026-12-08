@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { agentRun, loadCurriculum, module, pastQuestion, pastQuestionContribution, question, questionTemplate, user, type Db } from "@tutorio/db";
 import { createTestDb } from "@tutorio/db/testing";
-import type { GenerationLimits } from "./generation";
+import { conceptCeiling, type GenerationLimits } from "./generation";
 import type { CodeRunner, RunResult } from "./sandbox";
 import { createLearningService } from "./index";
 import { agentOutput, createFakeGateway } from "./test-support";
@@ -160,6 +160,24 @@ describe("open-topic courses", () => {
     expect(prompt?.user).toContain("<<<DATA student-outline>>>");
     expect(prompt?.user).toContain("Variables");
     expect(prompt?.system).toContain("student-outline");
+  });
+
+  test("the concept ceiling follows the outline's module count but never passes 12", () => {
+    const outlineOf = (n: number) => ({ modules: Array.from({ length: n }, (_, i) => ({ title: `M${String(i)}`, topics: [] })) });
+    expect(conceptCeiling(undefined)).toBe(6);
+    expect(conceptCeiling(outlineOf(3))).toBe(6);
+    expect(conceptCeiling(outlineOf(12))).toBe(12);
+    expect(conceptCeiling(outlineOf(50))).toBe(12);
+  });
+
+  test("a plan with more than 12 concepts for a 13-module outline is refused before any question is written", async () => {
+    const h = await harness();
+    const concept = (key: string) => ({ key, name: key, description: "d " + key, prerequisite_keys: [], difficulty: 1, complexity: "normal", misconceptions: [] });
+    const modules = Array.from({ length: 13 }, (_, i) => ({ title: `m${String(i)}`, topics: [] }));
+    h.fake.script("planner", plan({ concepts: modules.map((m) => concept(m.title)) }));
+    const r = await h.svc.startTopicCourse("alice", { ...request, outline: { modules } });
+    expect(r.ok ? null : r.error.code).toBe("generation_failed");
+    expect(h.fake.callsFor("examiner")).toHaveLength(0);
   });
 
   test("a plan that drops or reorders the outline's modules fails with outline_not_kept and saves nothing", async () => {

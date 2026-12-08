@@ -228,6 +228,18 @@ describe("flows", () => {
     expect(jobs.enqueued[0]?.dedupeKey).not.toBe("u1:python for loops");
   });
 
+  test("a 13-module outline is refused with the limit message and nothing is queued; 12 modules are accepted", async () => {
+    const outlineOf = (n: number) => ({ modules: Array.from({ length: n }, (_, i) => ({ title: `M${String(i)}`, topics: [] })) });
+    const refusedJobs = fakeJobs();
+    const refused = await startCourseFlow(fakeService([]), refusedJobs, "u1", { ...formToObject(startForm("Python for loops")), outline: JSON.stringify(outlineOf(13)) }, earlier);
+    expect(refused).toEqual({ ok: false, message: "A new course can follow up to 12 modules. Trim your outline or split it into two courses." });
+    expect(refusedJobs.enqueued).toHaveLength(0);
+    const okJobs = fakeJobs();
+    const accepted = await startCourseFlow(fakeService([]), okJobs, "u1", { ...formToObject(startForm("Python for loops")), outline: JSON.stringify(outlineOf(12)) }, earlier);
+    expect(accepted.ok).toBe(true);
+    expect(okJobs.enqueued).toHaveLength(1);
+  });
+
   test("a form without an outline queues exactly what it did before", async () => {
     const jobs = fakeJobs();
     await startCourseFlow(fakeService([]), jobs, "u1", formToObject(startForm("Python for loops")), earlier);

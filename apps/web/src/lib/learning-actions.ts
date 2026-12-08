@@ -1,4 +1,4 @@
-import { DOMAIN_HINTS, LEARNING_GOALS, LEVELS, normalizeTopic, OutlineSchema, outlineFingerprint, type CourseOutline } from "@tutorio/core";
+import { DOMAIN_HINTS, LEARNING_GOALS, LEVELS, MAX_OUTLINE_MODULES, normalizeTopic, OUTLINE_TOO_LONG_MESSAGE, OutlineSchema, outlineFingerprint, type CourseOutline } from "@tutorio/core";
 import type { NewJob } from "@tutorio/db";
 import { JOB_BUILD_COURSE, parseBuildCourseResult, type LearningError, type LearningErrorCode, type LearningService, type Result } from "@tutorio/learning";
 import { z } from "zod";
@@ -270,6 +270,8 @@ export async function startCourseFlow(
   const read = readOutline(parsed.data.outline);
   if (read === "bad") return { ok: false, message: BAD_OUTLINE };
   const outline = read === "none" ? undefined : read;
+  // Refused before anything is queued: each module costs question writing on one job's credit hold.
+  if (outline !== undefined && outline.modules.length > MAX_OUTLINE_MODULES) return { ok: false, message: OUTLINE_TOO_LONG_MESSAGE };
   const date = targetDate === undefined ? undefined : new Date(`${targetDate}T00:00:00.000Z`);
   if (date !== undefined && (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== targetDate)) return invalid();
   if (date !== undefined) {

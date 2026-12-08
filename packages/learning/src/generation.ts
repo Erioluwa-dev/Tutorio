@@ -8,6 +8,7 @@ import {
   gradeDeterministic,
   isFactual,
   isQuantitative,
+  MAX_OUTLINE_MODULES,
   outlineKept,
   questionFromDraft,
   topicKey,
@@ -178,6 +179,14 @@ export async function courseForTopic(
  * The text a course is keyed and slugged by. A course shaped by a student's outline is a different course from the
  * plain one for the same topic, so the outline's titles are part of the key; the same outline still finds its own course.
  */
+/**
+ * The most concepts a plan may have. An outline asks for one concept per module, so the usual ceiling would refuse a
+ * longer outline; but it is bounded by MAX_OUTLINE_MODULES so one outline cannot fan out into unbounded question writing.
+ */
+export function conceptCeiling(outline: TopicRequest["outline"]): number {
+  return Math.max(MAX_CONCEPTS, Math.min(outline?.modules.length ?? 0, MAX_OUTLINE_MODULES));
+}
+
 function keyedTopic(topic: string, outline: TopicRequest["outline"]): string {
   if (outline === undefined) return topic;
   return `${topic}\n${outline.modules.map((m) => [m.title, ...m.topics].join("|")).join("\n")}`;
@@ -218,8 +227,7 @@ async function buildCourse(env: Env, userId: string, request: TopicRequest, limi
   }
   const concepts = cleanConcepts(plan);
   stats.concepts = concepts.length;
-  // An outline asks for one concept per module, so the usual ceiling would refuse any outline longer than it.
-  const ceiling = Math.max(MAX_CONCEPTS, request.outline?.modules.length ?? 0);
+  const ceiling = conceptCeiling(request.outline);
   if (concepts.length < MIN_CONCEPTS || concepts.length > ceiling) return fail("generation_failed", "the course plan was not usable");
   // Checked before any question is written: a plan that dropped the student's structure is not worth building.
   if (request.outline !== undefined && !outlineKept(request.outline, concepts.map((c) => c.name))) {
