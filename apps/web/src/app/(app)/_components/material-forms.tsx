@@ -3,7 +3,7 @@
 import { useActionState, useRef, useState, type ClipboardEvent } from "react";
 import { DEFAULT_MATERIAL_KIND, MATERIAL_KINDS, MATERIAL_KIND_LABELS, suggestMaterialKind, type MaterialKind } from "@tutorio/core";
 import { pastedImageFile } from "@/lib/pasted-file";
-import { initialFormState, type FormState } from "@/lib/learning-actions";
+import { initialFormState, type FormState } from "@/lib/form-state";
 import "./materials.css";
 
 type Action = (prev: FormState, form: FormData) => Promise<FormState>;

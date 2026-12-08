@@ -1,6 +1,6 @@
 import { MATERIAL_KIND_LABELS } from "@tutorio/core";
 import { materialMessage, type MaterialView } from "@tutorio/learning";
-import type { FormState } from "@/lib/learning-actions";
+import type { FormState } from "@/lib/form-state";
 import { DeleteButton } from "./material-forms";
 
 const STATUS_LABEL = { processing: "Processing", ready: "Ready", failed: "Failed" } as const;
