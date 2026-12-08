@@ -122,11 +122,16 @@ export const curriculum = pgTable(
     status: text("status").notNull(),
     /** Who triggered generation (null for authored seeds). Attempts are metered separately. */
     createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    /**
+     * Set only on a student's private overlay curriculum (D-42): it holds their accepted class-drop topics and no one
+     * else may see it. Every listing, count and queue over curricula must leave rows with an owner out.
+     */
+    ownerUserId: text("owner_user_id").references(() => user.id, { onDelete: "cascade" }),
     /** Request context of a generated course; null for authored seeds. */
     generation: jsonb("generation").$type<GenerationContext>(),
     createdAt: createdAt(),
   },
-  (t) => [index("curriculum_created_by_idx").on(t.createdBy, t.createdAt)],
+  (t) => [index("curriculum_created_by_idx").on(t.createdBy, t.createdAt), index("curriculum_owner_idx").on(t.ownerUserId)],
 );
 
 /** Reserved before model work, including builds that later fail or are refused. */
@@ -753,6 +758,10 @@ export const classDropTopic = pgTable(
     name: text("name").notNull(),
     description: text("description").notNull(),
     status: classDropTopicStatusEnum("status").notNull().default("proposed"),
+    /** The private concept an accepted topic became (D-42). It outlives the drop's deletion: the concept is the student's learning record. */
+    conceptId: text("concept_id").references(() => concept.id, { onDelete: "set null" }),
+    /** When the student accepted it; the daily cap counts these. */
+    acceptedAt: ts("accepted_at"),
     createdAt: createdAt(),
   },
   (t) => [index("class_drop_topic_drop_idx").on(t.dropId, t.userId)],
