@@ -1,5 +1,5 @@
 import Link from "next/link";
-import type { Dashboard, DashboardCourse, DashboardDueReview } from "@tutorio/learning";
+import type { Dashboard, DashboardCourse, DashboardDueReview, DropStep } from "@tutorio/learning";
 import { Icon } from "../_components/row-icons";
 import { StartReviewForm } from "../_components/start-review-form";
 import { StartSessionForm } from "../_components/start-session-form";
@@ -39,6 +39,7 @@ export type StartHere =
   | { kind: "review"; courseId: string; courseTitle: string; concepts: string[] }
   | { kind: "resume"; sessionId: string; heading: string; courseTitle: string | null; reason: string }
   | { kind: "step"; courseId: string; conceptId: string; heading: string; courseTitle: string | null; reason: string }
+  | { kind: "drop"; moduleId: string; dropId: string; title: string; conceptName: string; overlay: boolean }
   | { kind: "semester" }
   | { kind: "upload"; module: TodayModule }
   | { kind: "idle"; everyConceptDone: boolean; hasCourses: boolean };
@@ -47,8 +48,12 @@ export type StartHere =
  * Reviews first (the policy puts them before new material), then the stored recommendation, exactly as the dashboard
  * did before. Without a topic course to work on, it points at the semester: set it up, or add files to the first
  * enrolled course that has none.
+ *
+ * A class with something left to learn (CD-006) is offered only when nothing above has claimed the card: it never
+ * outranks a due review, a prerequisite offer, the stored recommendation or an open session. It is added after them
+ * rather than inside the recommendation policy, so the course policy and its tests are untouched.
  */
-export function pickStartHere(dashboard: Dashboard | null, modules: readonly TodayModule[]): StartHere {
+export function pickStartHere(dashboard: Dashboard | null, modules: readonly TodayModule[], dropStep: DropStep | null = null): StartHere {
   if (dashboard !== null) {
     const due = dashboard.dueReviews;
     if (due.length > 0) {
@@ -78,6 +83,9 @@ export function pickStartHere(dashboard: Dashboard | null, modules: readonly Tod
       const heading = open.mode === "review" ? `Review: ${open.courseTitle}` : `Continue ${open.conceptName}`;
       return { kind: "resume", sessionId: open.sessionId, heading, courseTitle: open.courseTitle, reason: `You have a session ${open.status === "PAUSED" ? "paused" : "in progress"} from ${open.startedAt.slice(0, 10)}. It picks up where you stopped.` };
     }
+  }
+  if (dropStep !== null) {
+    return { kind: "drop", moduleId: dropStep.moduleId, dropId: dropStep.dropId, title: dropStep.title, conceptName: dropStep.next.name, overlay: dropStep.next.kind === "overlay" };
   }
   const hasCourses = dashboard !== null && dashboard.courses.length > 0;
   if (!hasCourses) {
@@ -130,6 +138,21 @@ export function StartHereCard({ start }: { start: StartHere }) {
             ) : (
               <StartSessionForm courseId={start.courseId} conceptId={start.conceptId} label="Start this step" className="btn btn-accent" />
             )}
+          </div>
+        </section>
+      );
+    case "drop":
+      return (
+        <section className="highlight-card today-start" aria-labelledby="start-heading">
+          {kicker("Your class")}
+          <h2 id="start-heading">Continue your {start.title} class</h2>
+          <p>
+            Next up: {start.conceptName}. {start.overlay ? "This is an extra topic you added from the class." : "It comes from what the class covered."}
+          </p>
+          <div className="today-start-actions">
+            <Link className="btn btn-accent" href={`/semester/${start.moduleId}/drops/${start.dropId}`}>
+              Continue the class
+            </Link>
           </div>
         </section>
       );

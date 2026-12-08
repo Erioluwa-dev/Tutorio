@@ -10,6 +10,10 @@ import {
   findUploadByContentHash,
   getClassDrop,
   getDropAnalysis,
+  listAcceptedDropTopics,
+  listMasteryStates,
+  listPrerequisitesOf,
+  listRecentReadyDrops,
   getDropTopicOwnerDrop,
   setDropTopicStatus,
   listClassDrops,
@@ -44,6 +48,7 @@ import {
 } from "@tutorio/db";
 import { createHash } from "node:crypto";
 import type { z } from "zod";
+import { buildDropQueue, type DropQueue } from "../drops/queue";
 import type { RunBuffer } from "../env";
 import { attemptsOf, recordRuns, type TelemetryErrorHandler } from "../run-telemetry";
 import type { LlmGateway } from "../types";
@@ -176,6 +181,14 @@ export interface DropSummary {
   covered: { conceptId: string; name: string; chunkCount: number }[];
   assumed: { conceptId: string; name: string }[];
   topics: { id: string; name: string; description: string; status: "proposed" | "accepted" | "dismissed"; conceptId: string | null; passageCount: number }[];
+}
+
+/** A class with something left to learn, and the one concept to study next. */
+export interface DropStep {
+  dropId: string;
+  moduleId: string;
+  title: string;
+  next: { conceptId: string; name: string; kind: "shared" | "overlay" };
 }
 
 export interface DropInput {
@@ -797,6 +810,29 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
     };
   }
 
+  /** What to study next from one class (CD-006): code orders it from recorded facts, no model is asked. Null when the drop is not the student's. */
+  async function getDropQueue(userId: string, dropId: string): Promise<DropQueue | null> {
+    const analysis = await getDropAnalysis(db, userId, dropId);
+    if (analysis === null) return null;
+    const extras = await listAcceptedDropTopics(db, userId, dropId);
+    const named = (role: "covered" | "assumed") => analysis.concepts.filter((c) => c.role === role).map((c) => ({ conceptId: c.conceptId, name: c.name }));
+    const shared = analysis.concepts.map((c) => c.conceptId);
+    const [prerequisites, mastery] = await Promise.all([listPrerequisitesOf(db, shared), listMasteryStates(db, userId, [...shared, ...extras.map((e) => e.conceptId)])]);
+    return buildDropQueue({ assumed: named("assumed"), covered: named("covered"), extras, prerequisites, mastery });
+  }
+
+  /** How many of the newest classes Today looks through for one with something left to learn. */
+  const RECENT_DROPS_CONSIDERED = 5;
+
+  /** The newest ready class that still has something to learn, with its next step; null when there is none. */
+  async function getNextDropStep(userId: string): Promise<DropStep | null> {
+    for (const drop of await listRecentReadyDrops(db, userId, RECENT_DROPS_CONSIDERED)) {
+      const queue = await getDropQueue(userId, drop.id);
+      if (queue !== null && queue.next !== null) return { dropId: drop.id, moduleId: drop.moduleId, title: drop.title, next: { conceptId: queue.next.conceptId, name: queue.next.name, kind: queue.next.kind } };
+    }
+    return null;
+  }
+
   /** Accept or dismiss a proposed topic. The drop's id comes back so the caller can refresh its page; null when it is not the student's or already decided. */
   async function decideTopic(userId: string, topicId: string, status: "accepted" | "dismissed"): Promise<{ dropId: string } | null> {
     const owner = await getDropTopicOwnerDrop(db, userId, topicId);
@@ -951,6 +987,8 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
     listDrops,
     getDrop,
     getDropSummary,
+    getDropQueue,
+    getNextDropStep,
     acceptTopic,
     dismissTopic,
     deleteDrop,

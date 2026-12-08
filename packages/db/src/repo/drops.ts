@@ -43,6 +43,16 @@ export async function listClassDrops(db: Db, userId: string, moduleId: string): 
     .orderBy(desc(classDrop.takenOn), desc(classDrop.createdAt), desc(classDrop.id));
 }
 
+/** The student's newest finished classes across all modules, for choosing what to continue. Own rows only. */
+export async function listRecentReadyDrops(db: Db, userId: string, limit: number): Promise<ClassDropRow[]> {
+  return db
+    .select()
+    .from(classDrop)
+    .where(and(eq(classDrop.userId, userId), eq(classDrop.status, "ready")))
+    .orderBy(desc(classDrop.takenOn), desc(classDrop.createdAt), desc(classDrop.id))
+    .limit(limit);
+}
+
 /** The files of the given drops, in drop order. Only the student's own rows. */
 export async function listDropUploads(db: Db, userId: string, dropIds: readonly string[]): Promise<MaterialUploadRow[]> {
   if (dropIds.length === 0) return [];

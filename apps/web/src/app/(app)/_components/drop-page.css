@@ -8,3 +8,12 @@
 .drop-topic { display: grid; gap: var(--s-2); padding: var(--s-3); border: 1px solid var(--line); border-radius: var(--r-l); background: var(--surface); min-width: 0; }
 .drop-topic h3 { margin: 0; font-size: 1rem; overflow-wrap: anywhere; }
 .drop-topic p { margin: 0; overflow-wrap: anywhere; }
+
+/* "Learn this class" (CD-006): a numbered queue, the next step marked, one button below. Stacks on a phone. */
+.drop-queue-list { list-style: none; margin: 0; padding: 0; display: grid; gap: var(--s-2); }
+.drop-queue-list li { display: grid; grid-template-columns: 1.5rem minmax(0, 1fr); gap: 0 var(--s-2); align-items: baseline; padding: var(--s-2) var(--s-3); border: 1px solid var(--line); border-radius: var(--r-l); background: var(--surface); min-width: 0; }
+.drop-queue-list li.is-next { border-color: var(--accent, currentColor); }
+.drop-queue-list li.is-done .drop-queue-name { text-decoration: line-through; }
+.drop-queue-mark { grid-row: span 2; font-weight: 600; }
+.drop-queue-name { overflow-wrap: anywhere; }
+.drop-queue-list .muted { grid-column: 2; }

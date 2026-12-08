@@ -2,7 +2,7 @@ import Link from "next/link";
 import { cookies, headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { listEnrolments } from "@tutorio/db";
-import type { Dashboard, DashboardMisconception } from "@tutorio/learning";
+import type { Dashboard, DashboardMisconception, DropStep } from "@tutorio/learning";
 import { semesterFilter } from "@/lib/semester-actions";
 import { getAuth, getDb, getLearning, getMaterials, getModules } from "@/lib/server";
 import { FirstUseNotice } from "../_components/first-use-notice";
@@ -140,7 +140,11 @@ export default async function DashboardPage() {
   }
   const semesterModules = mods.status === "fulfilled" ? mods.value[0].filter((e) => e.module.institution === semesterFilter.institution && e.module.level === semesterFilter.level && e.module.semester === semesterFilter.semester) : [];
   const semesterUnits = semesterModules.reduce((n, e) => n + (e.module.units ?? 0), 0);
-  const start = pickStartHere(dashboard, modules);
+  // A failed lookup only hides the class suggestion; Today still works without it.
+  let dropStep: DropStep | null = null;
+  try { dropStep = await getMaterials().getNextDropStep(userId); }
+  catch (error) { console.error(JSON.stringify({ event: "dashboard.drop_step_failed", message: error instanceof Error ? error.message : "unknown" })); }
+  const start = pickStartHere(dashboard, modules, dropStep);
   let examPick = null;
   if (mods.status === "fulfilled") {
     try { examPick = await loadSemesterStartHere(getDb(), getModules(), userId, new Date()); }

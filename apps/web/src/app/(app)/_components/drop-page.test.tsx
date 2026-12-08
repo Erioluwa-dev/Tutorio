@@ -4,7 +4,7 @@ import { DropItem } from "./drop-item";
 import { dropStatusLabel } from "./drop-format";
 import { DropSummaryView } from "./drop-summary";
 import { DropTopic } from "./drop-topic";
-import type { DropSummary } from "@tutorio/learning";
+import type { DropQueue, DropSummary } from "@tutorio/learning";
 
 const noop = () => Promise.resolve({ error: null });
 
@@ -61,7 +61,7 @@ describe("class page body", () => {
     assumed: [{ conceptId: "c0", name: "Recursion" }],
     topics: [{ id: "t1", name: "Graphs", description: "Nodes and edges.", status: "proposed" as const, conceptId: null, passageCount: 2 }],
   };
-  const render = (summary: DropSummary) => renderToStaticMarkup(<DropSummaryView summary={summary} backHref="/semester/m1" accept={() => noop} dismiss={() => noop} study={({ name }) => <button type="button">Study {name}</button>} />);
+  const render = (summary: DropSummary, queue: DropQueue | null = null) => renderToStaticMarkup(<DropSummaryView summary={summary} queue={queue} start={({ name, overlay }) => <button type="button">Start {name}{overlay ? " (own)" : ""}</button>} backHref="/semester/m1" accept={() => noop} dismiss={() => noop} study={({ name }) => <button type="button">Study {name}</button>} />);
 
   test("an analysed class shows its header and the three sections", () => {
     const html = render(base);
@@ -96,5 +96,40 @@ describe("class page body", () => {
     expect(html).toContain("Needs files");
     expect(html).toContain('role="status"');
     expect(html).not.toContain("Processing");
+  });
+
+  const item = (conceptId: string, name: string, over: Partial<DropQueue["items"][number]> = {}): DropQueue["items"][number] =>
+    ({ conceptId, name, kind: "shared", reason: "covered", state: "UNKNOWN", done: false, ...over });
+
+  test("Learn this class lists the queue with reasons and a done tick, and one Start for the next item (CD-006)", () => {
+    const items = [item("c0", "Recursion", { reason: "revise_first", done: true, state: "PROFICIENT" }), item("c1", "Trees"), item("x1", "Graphs", { kind: "overlay", reason: "extra" })];
+    const html = render(base, { items, next: items[1] ?? null, finished: false });
+    expect(html).toContain("Learn this class");
+    expect(html).toMatch(/<p class="muted" role="status">1 of 3 done\./);
+    expect(html).toContain("Revise first");
+    expect(html).toContain("Covered in class");
+    expect(html).toContain("Extra topic");
+    expect(html).toContain("(done)");
+    expect(html).toContain('class="is-next"');
+    expect(html.match(/Start Trees/g)).toHaveLength(1);
+    expect(html).not.toContain("Start Graphs");
+  });
+
+  test("the Start button targets an overlay session when the next item is an extra topic", () => {
+    const next = item("x1", "Graphs", { kind: "overlay", reason: "extra" });
+    expect(render(base, { items: [next], next, finished: false })).toContain("Start Graphs (own)");
+  });
+
+  test("a finished queue says so and has no Start; an empty one explains itself", () => {
+    const done = item("c1", "Trees", { done: true, state: "MASTERED" });
+    const finished = render(base, { items: [done], next: null, finished: true });
+    expect(finished).toContain("You have worked through this class.");
+    expect(finished).not.toContain("Start Trees");
+    const empty = render(base, { items: [], next: null, finished: false });
+    expect(empty).toMatch(/<p role="status" class="muted">\s*Nothing to study from this class yet/);
+  });
+
+  test("no queue section on an unanalysed class", () => {
+    expect(render({ ...base, analysed: false, covered: [], assumed: [], topics: [] }, { items: [item("c1", "Trees")], next: null, finished: false })).not.toContain("Learn this class");
   });
 });

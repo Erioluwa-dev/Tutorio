@@ -12,9 +12,12 @@ export default async function DropPage({ params }: { params: Promise<{ moduleId:
   if (!session) redirect("/sign-in");
   const summary = await getMaterials().getDropSummary(session.user.id, dropId);
   if (summary === null || summary.drop.moduleId !== moduleId) notFound();
+  const queue = summary.analysed ? await getMaterials().getDropQueue(session.user.id, dropId) : null;
   return (
     <DropSummaryView
       summary={summary}
+      queue={queue}
+      start={({ conceptId, name, overlay }) => <StudyButton moduleId={moduleId} conceptId={conceptId} title={name} label={`Start: ${name}`} accent overlay={overlay} />}
       backHref={`/semester/${moduleId}`}
       study={({ conceptId, name }) => <StudyButton moduleId={moduleId} conceptId={conceptId} title={name} label="Study this topic" overlay />}
       accept={(topicId) => acceptTopicAction.bind(null, moduleId, topicId)}

@@ -1,14 +1,15 @@
 import type { ReactNode } from "react";
-import type { DropSummary } from "@tutorio/learning";
+import type { DropQueue, DropSummary } from "@tutorio/learning";
 import type { FormState } from "@/lib/form-state";
 import { BackButton } from "./row-icons";
+import { DropQueueSection } from "./drop-queue";
 import { DropTopic } from "./drop-topic";
 import { classDate, dropStatusLabel } from "./drop-format";
 import "./add-class.css";
 import "./drop-page.css";
 
 /** The body of a class's page: files, then what the analysis found, or why there is nothing yet. */
-export function DropSummaryView({ summary, backHref, accept, dismiss, study }: { summary: DropSummary; backHref: string; study: (topic: { conceptId: string; name: string }) => ReactNode; accept: (topicId: string) => () => Promise<FormState>; dismiss: (topicId: string) => () => Promise<FormState> }) {
+export function DropSummaryView({ summary, queue, backHref, accept, dismiss, study, start }: { summary: DropSummary; queue: DropQueue | null; backHref: string; start: (item: { conceptId: string; name: string; overlay: boolean }) => ReactNode; study: (topic: { conceptId: string; name: string }) => ReactNode; accept: (topicId: string) => () => Promise<FormState>; dismiss: (topicId: string) => () => Promise<FormState> }) {
   const { drop } = summary;
   const label = dropStatusLabel(drop.status, drop.needsFiles);
 
@@ -48,6 +49,8 @@ export function DropSummaryView({ summary, backHref, accept, dismiss, study }: {
         </p>
       ) : (
         <>
+          {queue !== null && <DropQueueSection queue={queue} start={start} />}
+
           <section aria-labelledby="covered-heading">
             <h2 id="covered-heading">What this class covered</h2>
             {summary.covered.length === 0 ? (

@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
 import type { Db } from "../client";
 import {
   classDrop,
@@ -144,6 +144,17 @@ export async function getDropAnalysis(db: Db, userId: string, dropId: string): P
     .where(and(eq(classDropTopic.dropId, dropId), eq(classDropTopic.userId, userId)))
     .orderBy(asc(classDropTopic.createdAt), asc(classDropTopic.id));
   return { analysedAt: drop.analysedAt, concepts, topics };
+}
+
+/** A drop's accepted extra topics that became private concepts, in the order the student accepted them. */
+export async function listAcceptedDropTopics(db: Db, userId: string, dropId: string): Promise<Array<{ conceptId: string; name: string }>> {
+  const rows = await db
+    .select({ conceptId: classDropTopic.conceptId, name: classDropTopic.name })
+    .from(classDropTopic)
+    .where(and(eq(classDropTopic.dropId, dropId), eq(classDropTopic.userId, userId), eq(classDropTopic.status, "accepted"), isNotNull(classDropTopic.conceptId)))
+    .orderBy(asc(classDropTopic.acceptedAt), asc(classDropTopic.id));
+  // The query already drops null concepts; this narrows the type without a cast.
+  return rows.flatMap((r) => (r.conceptId === null ? [] : [{ conceptId: r.conceptId, name: r.name }]));
 }
 
 /** Accepts or dismisses a proposed topic. False when it is not the student's or has already been decided. */

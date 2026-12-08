@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { recursionCurriculum, unilagCs100FirstSemester } from "@tutorio/content";
 import type { Attachment, CallInput, CallResult, RunRecord } from "@tutorio/ai";
-import { agentRun, classDrop, concept, course, enrolInModule, listModules, moduleCurriculum, replaceDropAnalysis, materialChunk, materialChunkConcept, materialUpload, materialUploadLog, seedCurriculum, seedModules, unenrolFromModule, user, type Db } from "@tutorio/db";
+import { agentRun, classDrop, concept, course, enrolInModule, listModules, moduleCurriculum, replaceDropAnalysis, materialChunk, materialChunkConcept, masteryRecord, materialUpload, materialUploadLog, seedCurriculum, seedModules, unenrolFromModule, user, type Db } from "@tutorio/db";
 import { createTestDb } from "@tutorio/db/testing";
 import { eq } from "drizzle-orm";
 import type { z } from "zod";
@@ -1076,5 +1076,34 @@ describe("class drops (CD-002)", () => {
     const after = (await h.svc.getDropSummary("alice", dropId))?.topics[0];
     expect(after?.status).toBe("accepted");
     expect(after?.conceptId).toBe(accepted.ok ? accepted.value.conceptId : null);
+  });
+  test("getDropQueue orders the class, marks done, is owner-scoped; getNextDropStep skips finished classes (CD-006)", async () => {
+    const h = await dropHarness();
+    const dropId = await newDrop(h);
+    expect(await h.svc.getDropQueue("bob", dropId)).toBeNull();
+    expect(await h.svc.getNextDropStep("alice")).toBeNull();
+    const [a, b] = await h.db.select({ id: concept.id }).from(concept).orderBy(concept.position).limit(2);
+    expect(a && b).toBeTruthy();
+    await h.db.insert(moduleCurriculum).values({ moduleId: h.mth, curriculumId: recursionCurriculum.id, builtBy: "alice", builtFrom: { outline: true, syllabusFiles: 0, notesFiles: 0 } });
+    expectOk(await h.svc.addToDrop("alice", dropId, { text: "Graphs have nodes and edges." }));
+    const [chunk] = await h.db.select({ id: materialChunk.id }).from(materialChunk).where(eq(materialChunk.userId, "alice"));
+    const now = new Date("2026-03-01T12:00:00Z");
+    await replaceDropAnalysis(
+      h.db, "alice", dropId,
+      { concepts: [{ conceptId: a?.id ?? "", role: "covered", chunkCount: 2 }], topics: [{ name: "Graphs", description: "Nodes and edges.", chunkIds: [chunk?.id ?? ""] }] },
+      now,
+    );
+    const summary = await h.svc.getDropSummary("alice", dropId);
+    const accepted = await h.svc.acceptTopic("alice", summary?.topics[0]?.id ?? "");
+    const queue = await h.svc.getDropQueue("alice", dropId);
+    expect(queue?.items.map((i) => [i.reason, i.kind, i.done])).toEqual([["covered", "shared", false], ["extra", "overlay", false]]);
+    expect(queue?.next?.conceptId).toBe(a?.id);
+    expect(await h.svc.getNextDropStep("alice")).toMatchObject({ dropId, moduleId: h.mth, next: { conceptId: a?.id, kind: "shared" } });
+    // Once the covered concept is solid, the extra topic is next.
+    await h.db.insert(masteryRecord).values({ id: "mr-a", userId: "alice", conceptId: a?.id ?? "", state: "PROFICIENT" });
+    expect((await h.svc.getNextDropStep("alice"))?.next).toMatchObject({ kind: "overlay", conceptId: accepted.ok ? accepted.value.conceptId : "" });
+    await h.db.insert(masteryRecord).values({ id: "mr-x", userId: "alice", conceptId: accepted.ok ? accepted.value.conceptId : "", state: "MASTERED" });
+    expect((await h.svc.getDropQueue("alice", dropId))?.finished).toBe(true);
+    expect(await h.svc.getNextDropStep("alice")).toBeNull();
   });
 });
