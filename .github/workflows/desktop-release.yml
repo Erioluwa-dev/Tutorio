@@ -3,6 +3,8 @@ name: Desktop release
 on:
   push:
     tags: ["desktop-v*", "dev-v*"]
+  # Builds installers for review on every PR; the release job below stays tag-only, so nothing is published.
+  pull_request:
   workflow_dispatch:
 
 jobs:
