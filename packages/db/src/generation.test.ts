@@ -53,4 +53,22 @@ describe("course generation reservations", () => {
     expect(await reserveCourseGeneration(db, "alice", SINCE, 0, NOW)).toBe(false);
     expect(await db.select().from(courseGenerationAttempt)).toHaveLength(0);
   });
+
+  test("a reservation key makes re-reserving for the same job a no-op, and different keys use separate attempts", async () => {
+    const db = await setup();
+    expect(await reserveCourseGeneration(db, "alice", SINCE, 2, NOW, "job-1")).toBe(true);
+    // The same job resuming after a pause must not use a second attempt, even when the allowance is nearly spent.
+    expect(await reserveCourseGeneration(db, "alice", SINCE, 2, NOW, "job-1")).toBe(true);
+    expect(await db.select().from(courseGenerationAttempt)).toHaveLength(1);
+    expect(await reserveCourseGeneration(db, "alice", SINCE, 2, NOW, "job-2")).toBe(true);
+    expect(await reserveCourseGeneration(db, "alice", SINCE, 2, NOW, "job-3")).toBe(false);
+    expect(await db.select().from(courseGenerationAttempt)).toHaveLength(2);
+  });
+
+  test("a key is scoped to its user, so another user's reservation is never reused or in the way", async () => {
+    const db = await setup();
+    expect(await reserveCourseGeneration(db, "alice", SINCE, 1, NOW, "job-1")).toBe(true);
+    expect(await reserveCourseGeneration(db, "bob", SINCE, 1, NOW, "job-1")).toBe(true);
+    expect(await db.select().from(courseGenerationAttempt)).toHaveLength(2);
+  });
 });

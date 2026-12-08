@@ -284,6 +284,22 @@ describe("open-topic courses", () => {
     expect(h.fake.callsFor("planner")).toHaveLength(2);
   });
 
+  test("a build resumed with the same reservation key uses one attempt; a different request uses another", async () => {
+    const h = await harness({ perUserPerDay: 2 });
+    h.fake.script("planner", "fail");
+    const paused = await h.svc.startTopicCourse("alice", { ...request, reservationKey: "job-1" });
+    expect(paused.ok ? null : paused.error.code).toBe("generation_failed");
+    scriptHappyPath(h.fake);
+    // The runner resumes the same job after a provider outage.
+    expectOk(await h.svc.startTopicCourse("alice", { ...request, reservationKey: "job-1" }));
+    // Another request still has its own attempt, and then the allowance is spent.
+    h.fake.script("planner", plan({ refusal: "Unsupported topic." }));
+    const other = await h.svc.startTopicCourse("alice", { ...request, topic: "fractions", reservationKey: "job-2" });
+    expect(other.ok ? null : other.error.code).toBe("topic_not_supported");
+    const limited = await h.svc.startTopicCourse("alice", { ...request, topic: "decimals", reservationKey: "job-3" });
+    expect(limited.ok ? null : limited.error.code).toBe("generation_limit");
+  });
+
   test("concurrent requests reserve quota before planning across service instances", async () => {
     const h = await harness({ perUserPerDay: 1 });
     const other = createLearningService({ db: h.db, gateway: h.fake.gateway, now: () => new Date("2026-01-01T00:01:00Z"), generation: { perUserPerDay: 1 } });
