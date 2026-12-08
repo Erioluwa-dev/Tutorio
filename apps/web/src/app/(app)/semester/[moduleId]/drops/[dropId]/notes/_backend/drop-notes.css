@@ -1,0 +1,3 @@
+/* The tutor's additions: the accent wash and rule of .notice, so it reads as a note beside the class, not part of it. */
+.drop-notes-extra { border-left: 4px solid var(--accent); background: var(--accent-wash); }
+.drop-notes-extra-why { color: var(--ink-2); font-size: var(--t-sm); }

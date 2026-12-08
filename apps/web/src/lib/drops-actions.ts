@@ -1,4 +1,4 @@
-import { materialMessage, MATERIAL_LIMITS, type MaterialsService } from "@tutorio/learning";
+import { materialMessage, MATERIAL_LIMITS, type DropNotesService, type MaterialsService } from "@tutorio/learning";
 import { z } from "zod";
 import { checkPastedImageBytes } from "./pasted-file";
 import type { Outcome } from "./learning-actions";
@@ -87,4 +87,29 @@ export async function decideTopicFlow(
   }
   const decided = await materials.dismissTopic(userId, topicId.data);
   return decided === null ? { ok: false, message: GONE } : { ok: true, value: decided };
+}
+
+const NOTES_UNAVAILABLE = "We couldn't start the class notes. Please try again.";
+
+/** Asks for class notes. A class that is not the student's reads as gone; "not analysed yet" keeps the service's own wording. */
+export async function requestDropNotesFlow(notes: Pick<DropNotesService, "request">, userId: string, raw: { dropId: unknown }): Promise<Outcome<{ jobId: string }>> {
+  const dropId = id.safeParse(raw.dropId);
+  if (!dropId.success) return { ok: false, message: INVALID };
+  const result = await notes.request(userId, dropId.data);
+  if (result.ok) return { ok: true, value: { jobId: result.value.jobId } };
+  if (result.error.code === "not_found") return { ok: false, message: "That class is no longer here." };
+  return { ok: false, message: result.error.code === "invalid_input" ? result.error.message : NOTES_UNAVAILABLE };
+}
+
+/** The Markdown download for one class's notes. Another student's class and a class with no notes both read as 404. */
+export async function dropNotesExport(notes: Pick<DropNotesService, "exportMarkdown">, userId: string, dropId: string): Promise<Response> {
+  const result = await notes.exportMarkdown(userId, dropId);
+  if (!result.ok) return new Response("Class notes not found.", { status: 404 });
+  return new Response(result.value.markdown, {
+    headers: {
+      "Content-Type": "text/markdown; charset=utf-8",
+      "Content-Disposition": 'attachment; filename="class-notes.md"',
+      "Cache-Control": "private, no-store",
+    },
+  });
 }

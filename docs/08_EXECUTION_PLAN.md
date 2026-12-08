@@ -607,6 +607,8 @@ Done: `buildDropQueue` (pure, in `packages/learning/src/drops/queue.ts`) orders 
 ### CD-007
 The A-010 notes pipeline, scoped to the drop's concepts and passages. Citations read like "Tue 3 Dec class, picture 4"; figures are labelled "described by AI"; tutor additions go in a "Not in your class material" section; note checks reject drafts that break these rules.
 
+Done: the class page has a "Class notes" section (disabled with a reason until the class is analysed). "Make class notes" queues the `drop.notes` job and watches it; finished notes show "View class notes" and, when the class changed since, "Your class changed — make notes again". The notes page (`/semester/<module>/drops/<class>/notes`, owner only, another student's class is "not found") reuses the module sheet markup with citations such as "Tue 3 Nov class, picture 4", the AI notice, print and a Markdown download (`notes.md`). The "Not in your class material" section is set apart with the accent wash and says it was added by the tutor.
+
 ### CD-008
 "Add my own course": institution, code, title, level and semester. The module is owned by, and private to, the student (owner column and catalogue picker change). Extend-the-map mode: each drop adds concepts, and code checks for cycles and duplicates; the 6-concept minimum does not apply to growing a custom module. Record the decision in `02_SYSTEM_ARCHITECTURE.md`.
 

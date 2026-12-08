@@ -63,6 +63,14 @@ describe("class page body", () => {
   };
   const render = (summary: DropSummary, queue: DropQueue | null = null) => renderToStaticMarkup(<DropSummaryView summary={summary} queue={queue} start={({ name, overlay }) => <button type="button">Start {name}{overlay ? " (own)" : ""}</button>} backHref="/semester/m1" accept={() => noop} dismiss={() => noop} study={({ name }) => <button type="button">Study {name}</button>} />);
 
+  test("the notes slot shows under the files once the class has files, analysed or not", () => {
+    expect(render(base).includes("Class notes")).toBe(false);
+    const withNotes = (summary: DropSummary) => renderToStaticMarkup(<DropSummaryView summary={summary} queue={null} start={() => null} backHref="/semester/m1" accept={() => noop} dismiss={() => noop} study={() => null} notes={<button type="button">Make class notes</button>} />);
+    expect(withNotes(base)).toContain("Make class notes");
+    expect(withNotes({ ...base, analysed: false })).toContain("Make class notes");
+    expect(withNotes({ ...base, drop: { ...base.drop, needsFiles: true } })).not.toContain("Make class notes");
+  });
+
   test("an analysed class shows its header and the three sections", () => {
     const html = render(base);
     expect(html).toContain("<h1>Week 3</h1>");

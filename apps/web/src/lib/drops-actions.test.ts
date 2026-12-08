@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import type { MaterialsService } from "@tutorio/learning";
-import { addDropFileFlow, addDropTextFlow, createDropFlow, decideTopicFlow, deleteDropFlow } from "./drops-actions";
+import type { DropNotesService, MaterialsService } from "@tutorio/learning";
+import { addDropFileFlow, addDropTextFlow, createDropFlow, decideTopicFlow, deleteDropFlow, requestDropNotesFlow } from "./drops-actions";
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
 
@@ -107,5 +107,29 @@ describe("class drop flows", () => {
     expect((await decideTopicFlow(svc, "alice", { topicId: "", decision: "accept" })).ok).toBe(false);
     expect((await decideTopicFlow(svc, "alice", { topicId: "t1", decision: "delete" })).ok).toBe(false);
     expect(calls).toEqual(["accept alice t1", "accept alice cap", "dismiss alice t1", "accept bob other"]);
+  });
+});
+
+describe("requestDropNotesFlow", () => {
+  const svc = (result: Awaited<ReturnType<DropNotesService["request"]>>) => ({ request: () => Promise.resolve(result) });
+
+  test("returns the job to watch", async () => {
+    expect(await requestDropNotesFlow(svc({ ok: true, value: { jobId: "j1" } }), "u", { dropId: "d1" })).toEqual({ ok: true, value: { jobId: "j1" } });
+  });
+
+  test("a class that is not the student's reads as gone", async () => {
+    const r = await requestDropNotesFlow(svc({ ok: false, error: { code: "not_found", message: "class not found" } }), "u", { dropId: "d1" });
+    expect(r).toEqual({ ok: false, message: "That class is no longer here." });
+  });
+
+  test("not analysed keeps the service's wording; other failures stay generic", async () => {
+    const early = await requestDropNotesFlow(svc({ ok: false, error: { code: "invalid_input", message: "this class has not been analysed yet" } }), "u", { dropId: "d1" });
+    expect(early).toEqual({ ok: false, message: "this class has not been analysed yet" });
+    const other = await requestDropNotesFlow(svc({ ok: false, error: { code: "ai_unavailable", message: "x" } } as never), "u", { dropId: "d1" });
+    expect(other.ok).toBe(false);
+  });
+
+  test("an empty id never reaches the service", async () => {
+    expect((await requestDropNotesFlow(svc({ ok: true, value: { jobId: "j" } }), "u", { dropId: "" })).ok).toBe(false);
   });
 });

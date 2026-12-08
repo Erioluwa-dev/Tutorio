@@ -9,7 +9,7 @@ import "./add-class.css";
 import "./drop-page.css";
 
 /** The body of a class's page: files, then what the analysis found, or why there is nothing yet. */
-export function DropSummaryView({ summary, queue, backHref, accept, dismiss, study, start }: { summary: DropSummary; queue: DropQueue | null; backHref: string; start: (item: { conceptId: string; name: string; overlay: boolean }) => ReactNode; study: (topic: { conceptId: string; name: string }) => ReactNode; accept: (topicId: string) => () => Promise<FormState>; dismiss: (topicId: string) => () => Promise<FormState> }) {
+export function DropSummaryView({ summary, queue, backHref, accept, dismiss, study, start, notes }: { summary: DropSummary; queue: DropQueue | null; backHref: string; start: (item: { conceptId: string; name: string; overlay: boolean }) => ReactNode; study: (topic: { conceptId: string; name: string }) => ReactNode; accept: (topicId: string) => () => Promise<FormState>; dismiss: (topicId: string) => () => Promise<FormState>; notes?: ReactNode }) {
   const { drop } = summary;
   const label = dropStatusLabel(drop.status, drop.needsFiles);
 
@@ -36,6 +36,13 @@ export function DropSummaryView({ summary, queue, backHref, accept, dismiss, stu
               </li>
             ))}
           </ul>
+        </section>
+      )}
+
+      {!drop.needsFiles && notes !== undefined && (
+        <section aria-labelledby="notes-heading">
+          <h2 id="notes-heading">Class notes</h2>
+          {notes}
         </section>
       )}
 

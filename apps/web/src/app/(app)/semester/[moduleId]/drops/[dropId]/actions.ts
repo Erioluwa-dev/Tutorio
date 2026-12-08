@@ -3,9 +3,10 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import { withUser, type FormState, type Outcome } from "@/lib/learning-actions";
-import { decideTopicFlow } from "@/lib/drops-actions";
-import { getAuth, getMaterials } from "@/lib/server";
+import { decideTopicFlow, requestDropNotesFlow } from "@/lib/drops-actions";
+import { getAuth, getDropNotes, getJobRunner, getMaterials } from "@/lib/server";
 
 async function authed<T>(run: (userId: string) => Promise<Outcome<T>>): Promise<Outcome<T>> {
   const result = await withUser(async () => getAuth().api.getSession({ headers: await headers() }), run);
@@ -22,3 +23,24 @@ async function decide(moduleId: string, topicId: string, decision: "accept" | "d
 
 export const acceptTopicAction = (moduleId: string, topicId: string): Promise<FormState> => decide(moduleId, topicId, "accept");
 export const dismissTopicAction = (moduleId: string, topicId: string): Promise<FormState> => decide(moduleId, topicId, "dismiss");
+
+/** Runs due jobs right after the response, so the notes do not wait for the next cron tick. A failure here is the cron's to retry. */
+function kickJobs(): void {
+  try {
+    after(async () => {
+      await getJobRunner().tick({ limit: 5, budgetMs: 50_000 });
+    });
+  } catch {
+    // Outside a request scope there is nothing to defer to; the cron picks the job up.
+  }
+}
+
+export type NotesRequestOutcome = { ok: true; jobId: string } | { ok: false; message: string };
+
+export async function requestDropNotesAction(moduleId: string, dropId: string): Promise<NotesRequestOutcome> {
+  const outcome = await authed((userId) => requestDropNotesFlow(getDropNotes(), userId, { dropId }));
+  if (!outcome.ok) return { ok: false, message: outcome.message };
+  kickJobs();
+  revalidatePath(`/semester/${moduleId}/drops/${dropId}`);
+  return { ok: true, jobId: outcome.value.jobId };
+}
