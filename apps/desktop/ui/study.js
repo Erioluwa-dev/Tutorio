@@ -168,6 +168,7 @@ function renderSetup(view) {
   elements['study-course-images'].value = '';
   study.courseImages = [...(view.images ?? [])];
   renderCourseImageList();
+  hideOutlineCheck();
 }
 
 function showCoursePane(pane, moveFocus = true) {
@@ -1604,6 +1605,90 @@ elements['study-syllabus-file'].addEventListener('change', async ({ target }) =>
 });
 elements['open-course-pdf'].addEventListener('click', () => void handleNotesPdf('open'));
 elements['save-course-pdf'].addEventListener('click', () => void handleNotesPdf('save'));
+// Paste (Dev Mode, A-014). Pictures take the same path as picked files, so the Rust side re-checks type, size and
+// metadata; this code only forwards them. Text is held back only when it looks like an outline.
+let pendingOutline = null;
+
+function pastedImageFiles(clipboard) {
+  const files = [];
+  for (const item of clipboard.items ?? []) {
+    if (item.kind !== 'file' || !item.type.startsWith('image/')) continue;
+    const file = item.getAsFile();
+    if (!file) continue;
+    // The clipboard names every picture "image.png"; a distinct name keeps the stored list readable.
+    const extension = item.type === 'image/jpeg' ? 'jpg' : item.type.split('/')[1];
+    files.push(new File([file], `pasted-image-${study.courseImages.length + files.length + 1}.${extension}`, { type: item.type }));
+  }
+  return files;
+}
+
+function hideOutlineCheck() {
+  pendingOutline = null;
+  elements['study-outline-check'].hidden = true;
+}
+
+function refreshOutlineSummary() {
+  const outline = parseOutline({ text: elements['study-outline-text'].value });
+  elements['study-outline-summary'].textContent = outlineSummary(outline);
+  elements['study-outline-use'].disabled = outline.modules.length === 0;
+}
+
+function showOutlineCheck(pending) {
+  pendingOutline = pending;
+  elements['study-outline-text'].value = outlineToText(parseOutline(pending));
+  elements['study-outline-check'].hidden = false;
+  refreshOutlineSummary();
+  elements['study-outline-title'].focus();
+}
+
+async function attachPastedImages(files) {
+  const courseId = study.courseId;
+  surfaceStatus('study', 'Attaching pasted picture…');
+  try {
+    const uploaded = await uploadSelectedImages(files, study.courseImages.length);
+    if (study.courseId !== courseId) return;
+    study.courseImages = [...study.courseImages, ...uploaded];
+    renderCourseImageList();
+    surfaceStatus('study', 'Pasted picture attached. Save setup or generate your study plan to keep it with this course.');
+  } catch (error) {
+    if (study.courseId !== courseId) return;
+    surfaceStatus('study', operationError(error, 'Couldn’t attach the pasted picture.'), { error: true });
+  }
+}
+
+elements['study-configure'].addEventListener('paste', (event) => {
+  const clipboard = event.clipboardData;
+  if (!clipboard) return;
+  const images = pastedImageFiles(clipboard);
+  if (images.length) {
+    event.preventDefault();
+    void attachPastedImages(images);
+    return;
+  }
+  if (event.target !== elements['study-syllabus']) return;
+  const input = { text: clipboard.getData('text/plain'), html: clipboard.getData('text/html') || undefined };
+  if (!looksLikeOutline(input)) return; // plain text lands in the box exactly as the browser pastes it
+  event.preventDefault();
+  showOutlineCheck(input);
+});
+elements['study-outline-text'].addEventListener('input', refreshOutlineSummary);
+elements['study-outline-use'].addEventListener('click', () => {
+  const outline = parseOutline({ text: elements['study-outline-text'].value });
+  if (!outline.modules.length) return;
+  // The roadmap planner groups the syllabus into study topics, so the confirmed outline goes there, visibly and editable.
+  const box = elements['study-syllabus'];
+  const existing = box.value.trim();
+  box.value = existing ? `${existing}\n\n${outlineToText(outline)}` : outlineToText(outline);
+  hideOutlineCheck();
+  surfaceStatus('study', 'Outline added to the syllabus. Save setup or plan the roadmap to turn it into study topics.');
+  box.focus();
+});
+elements['study-outline-cancel'].addEventListener('click', () => {
+  const box = elements['study-syllabus'];
+  if (pendingOutline) box.setRangeText(pendingOutline.text, box.selectionStart, box.selectionEnd, 'end');
+  hideOutlineCheck();
+  box.focus();
+});
 elements['study-course-images'].addEventListener('change', async ({ target }) => {
   if (!target.files?.length) return;
   const courseId = study.courseId;

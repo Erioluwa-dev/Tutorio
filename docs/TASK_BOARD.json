@@ -1503,7 +1503,7 @@
       "depends_on": [
         "A-013"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Dev Mode paste for pictures and outlines"
     },
     {
