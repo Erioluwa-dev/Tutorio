@@ -182,3 +182,41 @@ export async function listUnanalysedReadyDrops(db: Db, userId: string, moduleId:
     .orderBy(asc(classDrop.id));
   return rows.map((r) => r.id);
 }
+
+export interface DropGroundingChunk {
+  chunkId: string;
+  uploadId: string;
+  fileName: string;
+  mimeType: string;
+  /** 0-based order of the file within the drop. */
+  dropPosition: number;
+  position: number;
+  text: string;
+  origin: (typeof materialChunk.$inferSelect)["origin"];
+}
+
+/** Every passage of the drop's ready files, in drop order then reading order. Only this drop's own files are read. */
+export async function listDropGroundingChunks(db: Db, userId: string, dropId: string): Promise<DropGroundingChunk[]> {
+  const rows = await db
+    .select({
+      chunkId: materialChunk.id,
+      uploadId: materialUpload.id,
+      fileName: materialUpload.fileName,
+      mimeType: materialUpload.mimeType,
+      dropPosition: materialUpload.dropPosition,
+      position: materialChunk.position,
+      text: materialChunk.text,
+      origin: materialChunk.origin,
+    })
+    .from(materialChunk)
+    .innerJoin(materialUpload, eq(materialUpload.id, materialChunk.uploadId))
+    .where(and(
+      eq(materialUpload.userId, userId),
+      eq(materialUpload.dropId, dropId),
+      eq(materialUpload.status, "ready"),
+      eq(materialChunk.userId, userId),
+      isNotNull(materialUpload.dropPosition),
+    ))
+    .orderBy(asc(materialUpload.dropPosition), asc(materialUpload.id), asc(materialChunk.position));
+  return rows.flatMap((r) => (r.dropPosition === null ? [] : [{ ...r, dropPosition: r.dropPosition }]));
+}

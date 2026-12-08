@@ -1,6 +1,6 @@
 import { and, eq, isNull, lte, ne, or, sql } from "drizzle-orm";
 import type { Db } from "../client";
-import { attempt, question } from "../schema";
+import { attempt, classDrop, question } from "../schema";
 import { moduleSheet, type ModuleSheetKind } from "../schema/material-pages";
 import { newId } from "./ids";
 
@@ -10,17 +10,21 @@ interface SheetKey {
   userId: string;
   moduleId: string;
   outlineTopic: number | null;
+  /** Set for a class drop's notes (CD-007); the sheet is then kind "class" and has no outline topic. */
+  dropId?: string;
 }
 
-function sheetKind(outlineTopic: number | null): ModuleSheetKind {
-  return outlineTopic === null ? "summary" : "revision";
+function sheetKind(key: SheetKey): ModuleSheetKind {
+  if (key.dropId !== undefined) return "class";
+  return key.outlineTopic === null ? "summary" : "revision";
 }
 
 function sheetKey(key: SheetKey) {
   return and(
     eq(moduleSheet.userId, key.userId),
     eq(moduleSheet.moduleId, key.moduleId),
-    eq(moduleSheet.kind, sheetKind(key.outlineTopic)),
+    eq(moduleSheet.kind, sheetKind(key)),
+    key.dropId === undefined ? isNull(moduleSheet.dropId) : eq(moduleSheet.dropId, key.dropId),
     key.outlineTopic === null ? isNull(moduleSheet.outlineTopic) : eq(moduleSheet.outlineTopic, key.outlineTopic),
   );
 }
@@ -39,7 +43,7 @@ export async function upsertModuleSheet(
   return db.transaction(async (tx) => {
     // The unique index coalesces the null summary topic. An update keeps the existing id and creation time.
     const [inserted] = await tx.insert(moduleSheet)
-      .values({ ...key, ...input, id: newId(), kind: sheetKind(key.outlineTopic), createdAt: now, updatedAt: now })
+      .values({ ...key, ...input, id: newId(), kind: sheetKind(key), createdAt: now, updatedAt: now })
       .onConflictDoNothing().returning();
     if (inserted !== undefined) return inserted;
     const newest = lte(moduleSheet.buildOrder, input.buildOrder);
@@ -53,6 +57,25 @@ export async function upsertModuleSheet(
     if (retained !== null) return retained;
     throw new Error("module sheet upsert returned no row");
   });
+}
+
+/** A drop's class notes. The drop must be the student's own: the key carries the owner and the row is never read by drop id alone. */
+export async function getDropSheet(db: Db, userId: string, moduleId: string, dropId: string): Promise<ModuleSheetRow | null> {
+  return getModuleSheet(db, { userId, moduleId, outlineTopic: null, dropId });
+}
+
+export async function upsertDropSheet(
+  db: Db,
+  userId: string,
+  moduleId: string,
+  dropId: string,
+  input: Pick<ModuleSheetRow, "content" | "groundedHash" | "traceId" | "buildOrder">,
+  now: Date,
+): Promise<ModuleSheetRow | null> {
+  const [owned] = await db.select({ id: classDrop.id }).from(classDrop)
+    .where(and(eq(classDrop.id, dropId), eq(classDrop.userId, userId), eq(classDrop.moduleId, moduleId)));
+  if (owned === undefined) return null;
+  return upsertModuleSheet(db, { userId, moduleId, outlineTopic: null, dropId }, input, now);
 }
 
 export async function pruneModuleSheetCitations(db: Db, stored: ModuleSheetRow, content: ModuleSheetRow["content"]): Promise<void> {

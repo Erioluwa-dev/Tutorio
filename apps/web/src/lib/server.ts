@@ -22,7 +22,9 @@ import {
   type RegradeDeps,
   type MaterialKindHandler,
   createModuleService,
+  createDropNotesService,
   createModuleSheetService,
+  type DropNotesService,
   type ModuleSheetService,
   createPastPaperJobHandlers,
   createPastPaperService,
@@ -231,6 +233,20 @@ export function getModuleSheets(): ModuleSheetService {
 
 export function getModules(): ModuleService {
   return getModuleParts().service;
+}
+
+let dropNotes: DropNotesService | undefined;
+
+export function getDropNotes(): DropNotesService {
+  dropNotes ??= createDropNotesService({
+    db: getDb(),
+    gateway: getAi().gateway,
+    now: () => new Date(),
+    runs: getAi().runs,
+    onTelemetryError,
+    jobs: { enqueue: (input) => enqueueJob(getDb(), input, new Date()) },
+  });
+  return dropNotes;
 }
 
 let dropJobs: Record<string, JobHandler> | undefined;

@@ -16,7 +16,11 @@ import {
   enrolInModule,
   findUploadByContentHash,
   getClassDrop,
+  getDropSheet,
   listClassDrops,
+  listDropGroundingChunks,
+  upsertDropSheet,
+  updateMaterialUpload,
   listDropUploads,
   listMaterialUploads,
   listModules,
@@ -193,5 +197,41 @@ describe("class drops", () => {
     expect(await getClassDrop(db, "alice", "d1")).toBeNull();
     expect((await listMaterialUploads(db, "alice", { moduleId: mth })).length).toBe(1);
     expect((await db.select().from(classDrop)).map((d) => d.id)).toEqual(["d2"]);
+  });
+  test("grounding chunks are the ready files of this drop only, in drop then reading order", async () => {
+    const { db, mth } = await setup();
+    await createClassDrop(db, "alice", drop("d1", mth), NOW);
+    await createClassDrop(db, "alice", drop("d2", mth), NOW);
+    const a = await createMaterialUpload(db, "alice", { ...file("d1", mth), dropPosition: 0 }, NOW);
+    const b = await createMaterialUpload(db, "alice", { ...file("d1", mth), dropPosition: 1, mimeType: "text/plain" }, NOW);
+    const late = await createMaterialUpload(db, "alice", { ...file("d1", mth), dropPosition: 2 }, NOW);
+    const other = await createMaterialUpload(db, "alice", { ...file("d2", mth), dropPosition: 0 }, NOW);
+    const owner = { moduleId: mth };
+    await insertMaterialChunks(db, "alice", b?.id ?? "", owner, [{ id: "cb0", position: 0, text: "pasted" }]);
+    await insertMaterialChunks(db, "alice", a?.id ?? "", owner, [
+      { id: "ca1", position: 1, text: "second", origin: "ai_described" },
+      { id: "ca0", position: 0, text: "first" },
+    ]);
+    await insertMaterialChunks(db, "alice", late?.id ?? "", owner, [{ id: "cl", position: 0, text: "not ready" }]);
+    await insertMaterialChunks(db, "alice", other?.id ?? "", owner, [{ id: "co", position: 0, text: "other drop" }]);
+    for (const u of [a, b, other]) await updateMaterialUpload(db, "alice", u?.id ?? "", { status: "ready" }, NOW);
+    const rows = await listDropGroundingChunks(db, "alice", "d1");
+    expect(rows.map((r) => r.chunkId)).toEqual(["ca0", "ca1", "cb0"]);
+    expect(rows.map((r) => [r.dropPosition, r.mimeType, r.origin])).toEqual([[0, "image/png", "text"], [0, "image/png", "ai_described"], [1, "text/plain", "text"]]);
+    expect(await listDropGroundingChunks(db, "bob", "d1")).toEqual([]);
+  });
+
+  test("a drop's sheet is kept apart from module sheets and only its owner can store one", async () => {
+    const { db, mth } = await setup();
+    await createClassDrop(db, "alice", drop("d1", mth), NOW);
+    const content = { title: "Week 3", sections: [], selfCheck: [], citations: [], fallback: false };
+    const input = { content, groundedHash: "h", traceId: "t", buildOrder: 1 };
+    expect(await upsertDropSheet(db, "bob", mth, "d1", input, NOW)).toBeNull();
+    const row = await upsertDropSheet(db, "alice", mth, "d1", input, NOW);
+    expect(row).toMatchObject({ kind: "class", dropId: "d1", outlineTopic: null });
+    const again = await upsertDropSheet(db, "alice", mth, "d1", { ...input, groundedHash: "h2", buildOrder: 2 }, NOW);
+    expect(again?.id).toBe(row?.id);
+    expect((await getDropSheet(db, "alice", mth, "d1"))?.groundedHash).toBe("h2");
+    expect(await getDropSheet(db, "bob", mth, "d1")).toBeNull();
   });
 });

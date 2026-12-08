@@ -7,13 +7,21 @@ import {
   listModuleConcepts,
   listPrerequisitesOf,
   replaceDropAnalysis,
+  upsertDropSheet,
 } from "@tutorio/db";
+import { scrubSheet } from "../notes/sheets";
+import { reserveNotesCall } from "../notes/quota";
 import { runAgent, type Scope } from "../env";
 import type { JobHandler } from "../jobs/runner";
 import { moduleEnv, type ModuleEnvOptions } from "../modules/env";
+import { dropLeakTargets, enforceProvenance, prepareDropNotes, writeDropNotes } from "./notes";
 import { ClusterSchema, DROP_ANALYSE_ROLE, clusterPrompt, computeDrop, validateTopics, type ValidTopic } from "./analyse";
 
 export const JOB_DROP_ANALYSE = "drop.analyse";
+export const JOB_DROP_NOTES = "drop.notes";
+
+/** One planner, three writers, one editor; the single-call fallback replaces them, so five calls is the most any path makes. */
+export const DROP_NOTES_BUDGET = { maxCalls: 5, maxTokens: 80_000 } as const;
 
 /** One cheap call (E-004): clustering is the only model step, so a second try is not worth the credits. */
 export const DROP_ANALYSE_BUDGET = { maxCalls: 1, maxTokens: 30_000 } as const;
@@ -95,5 +103,49 @@ export function createDropJobHandlers(opts: ModuleEnvOptions): Record<string, Jo
     return { ok: true, result: { covered: computed.covered.length, assumed: computed.assumed.length, unmatched: computed.unmatched.length, topics: topics.length } };
   };
 
-  return { [JOB_DROP_ANALYSE]: analyse };
+  /** The `drop.notes` job (CD-007): class notes grounded only in this drop's passages. Events carry counts only. */
+  const notes: JobHandler = async (job) => {
+    const dropId = typeof job.payload["dropId"] === "string" ? job.payload["dropId"] : "";
+    const userId = job.userId;
+    if (userId === null || dropId === "") return { ok: false, code: "not_found", retry: false };
+    const drop = await getClassDrop(db, userId, dropId);
+    if (drop === null) return { ok: false, code: "not_found", retry: false };
+    if (drop.analysedAt === null) return { ok: false, code: "not_analysed", retry: false };
+    const prepared = await prepareDropNotes(db, userId, drop);
+    if (prepared === null) return { ok: false, code: "not_found", retry: false };
+    if (prepared.sources.hits.length === 0) return { ok: true, result: { skipped: "no_material" } };
+
+    const reservation = await reserveNotesCall(env, userId, opts.now());
+    if (reservation === null) return { ok: false, code: "notes_limit", retry: false };
+    const scope: Scope = {
+      userId,
+      sessionId: null,
+      budgetExceeded: false,
+      thinkingLevel: parseThinkingLevel(job.payload["thinkingLevel"]),
+      spend: { tokens: 0, calls: 0, maxTokens: DROP_NOTES_BUDGET.maxTokens, maxCalls: DROP_NOTES_BUDGET.maxCalls },
+      trace: {
+        emit: async (event) => {
+          await appendJobEvent(db, userId, job.id, event);
+        },
+        now: opts.now,
+        newId: env.newId,
+        onError: (error) => {
+          env.onTelemetryError?.({ role: "job_event", traceId: job.id, error: error instanceof Error ? error.name : "unknown" });
+        },
+      },
+    };
+    const out = await writeDropNotes(env, scope, prepared.input, prepared.sources.hits, reservation.traceId);
+    // No stored fallback: an outline of topic names is not class notes, so a failed run keeps whatever was there before.
+    if (out === null) return { ok: false, code: "generation_failed", retry: false };
+    const title = `${drop.title} notes`;
+    const targets = await dropLeakTargets(db, userId, drop.moduleId);
+    const checked = enforceProvenance({ title: out.title, sections: out.sections, selfCheck: out.self_check }, prepared.sources.refs);
+    const content = scrubSheet(checked, title, targets);
+    if (content.sections.length === 0) return { ok: false, code: "generation_failed", retry: false };
+    const row = await upsertDropSheet(db, userId, drop.moduleId, dropId, { content, groundedHash: prepared.hash, traceId: reservation.traceId, buildOrder: reservation.buildOrder }, opts.now());
+    if (row === null) return { ok: false, code: "not_found", retry: false };
+    return { ok: true, result: { sections: content.sections.length, points: content.sections.reduce((n, s) => n + s.points.length, 0), citations: content.citations.length } };
+  };
+
+  return { [JOB_DROP_ANALYSE]: analyse, [JOB_DROP_NOTES]: notes };
 }
