@@ -76,8 +76,12 @@ export async function addUploadToDrop(
   now: Date,
 ): Promise<MaterialUploadRow | "full" | null> {
   return db.transaction(async (tx) => {
-    const locked = await tx.execute(sql`select ${classDrop.id} from ${classDrop} where ${classDrop.id} = ${dropId} and ${classDrop.userId} = ${userId} for update`);
-    if (locked.rows.length === 0) return null;
+    const locked = await tx
+      .select({ id: classDrop.id })
+      .from(classDrop)
+      .where(and(eq(classDrop.id, dropId), eq(classDrop.userId, userId)))
+      .for("update");
+    if (locked.length === 0) return null;
     const [count] = await tx
       .select({ n: sql<number>`count(*)::int` })
       .from(materialUpload)
