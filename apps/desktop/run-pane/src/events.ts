@@ -45,6 +45,14 @@ function topAncestor(event: WireEvent, byId: ReadonlyMap<string, WireEvent>): Wi
 }
 
 /**
+ * The chat only draws a row as "running" while its status is "streaming"; at "ready" every unfinished row reads as
+ * completed or interrupted. So the trace streams while any event has not ended (paused counts: it is still part of a live run).
+ */
+export function traceStatus(events: readonly WireEvent[]): "streaming" | "ready" {
+  return events.some((e) => e.state !== "succeeded" && e.state !== "failed") ? "streaming" : "ready"
+}
+
+/**
  * The full Dev Mode trace as one assistant message. A step with children becomes a Task row; every descendant, however
  * deep (a checker under the lead it checks), is listed under its top-level run because the chat nests one level.
  * Tool rows carry their tool name and arguments as the input, so the trace shows what was called and with what.
@@ -60,7 +68,7 @@ export function buildMessages(events: readonly WireEvent[]): UIMessage[] {
     const suffix = e.state === "paused" ? " (paused)" : ""
     const name = (e.toolName ?? e.stage) + suffix
     const input = isTask
-      ? { description: name, subagent_type: e.stage }
+      ? { description: name, subagent_type: e.stage, paused: e.state === "paused", keepOpen: true }
       : { ...(e.args ?? {}), ...(e.toolName ? {} : { stage: e.stage, kind: e.kind, counts: e.counts }), state: e.state, startedAt: e.startedAt, finishedAt: e.finishedAt }
     return {
       type: isTask ? "tool-Task" : `tool-${name}`,

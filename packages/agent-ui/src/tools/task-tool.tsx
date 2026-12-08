@@ -1,5 +1,5 @@
 import React, { memo, useState, useEffect, useRef } from "react"
-import { ChevronRight } from "lucide-react"
+import { Check, ChevronRight, Loader2, Pause } from "lucide-react"
 import { toolRegistry } from "./tool-registry"
 import { GenericTool } from "./generic-tool"
 import { TextShimmer } from "../components/text-shimmer"
@@ -18,6 +18,18 @@ interface TaskToolProps {
   defaultExpanded?: boolean
   /** Name map for nested rows; falls back to the one set on AgentChat. */
   toolNames?: ToolNames
+}
+
+/** Words and icon for a nested row's state. A failed row already carries the ErrorBadge, so it gets no second marker. */
+function StateMarker({ state }: { state: "running" | "paused" | "done" }) {
+  const Icon = state === "running" ? Loader2 : state === "paused" ? Pause : Check
+  const label = state === "running" ? "Running" : state === "paused" ? "Paused" : "Done"
+  return (
+    <span className="an-tool-state" data-an-state={state}>
+      <Icon size={12} aria-hidden="true" className={state === "running" ? "an-spin" : undefined} />
+      {label}
+    </span>
+  )
 }
 
 const MAX_VISIBLE_TOOLS = 5
@@ -40,7 +52,11 @@ export const TaskTool = memo(function TaskTool({ part, nestedTools = [], chatSta
   const toolSize = config.toolCallStyle === "compact" ? "compact" : "normal"
   const s = TOOL_ROW_STYLES[toolSize]
   const { isPending, isInterrupted, isError } = getToolStatus(part, chatStatus)
-  const [isExpanded, setIsExpanded] = useState(defaultExpanded)
+  // A caller that lists a whole run (the Dev Mode trace) sets input.keepOpen so the steps stay on screen, finished or not.
+  const keepOpen = part.input?.keepOpen === true
+  // The chat has no paused status of its own (input-available reads as running), so the caller marks it in the input.
+  const isPaused = part.input?.paused === true && !isError
+  const [isExpanded, setIsExpanded] = useState(defaultExpanded || keepOpen)
   const scrollRef = useRef<HTMLDivElement>(null)
   const wasStreamingRef = useRef(isPending)
   const description = part.input?.description || ""
@@ -52,11 +68,11 @@ export const TaskTool = memo(function TaskTool({ part, nestedTools = [], chatSta
   const outputDuration = part.output?.totalDurationMs || part.output?.duration || part.output?.duration_ms
 
   useEffect(() => {
-    if (wasStreamingRef.current && !isPending) {
+    if (wasStreamingRef.current && !isPending && !keepOpen) {
       setIsExpanded(false)
     }
     wasStreamingRef.current = isPending
-  }, [isPending])
+  }, [isPending, keepOpen])
 
   useEffect(() => {
     if (isPending && isExpanded && scrollRef.current) {
@@ -112,7 +128,9 @@ export const TaskTool = memo(function TaskTool({ part, nestedTools = [], chatSta
       >
         <div className="flex-1 min-w-0 flex items-center gap-1.5">
           <div className={cn("flex max-w-full items-center gap-1.5 min-w-0", s.text, s.textColor)}>
-            {isPending ? (
+            {isPaused ? (
+              <span className="font-medium whitespace-nowrap shrink-0">Paused Subagent</span>
+            ) : isPending ? (
               <TextShimmer
                 as="span"
                 duration={1.2}
@@ -165,13 +183,20 @@ export const TaskTool = memo(function TaskTool({ part, nestedTools = [], chatSta
                   <div key={idx} className={cn("group flex items-center rounded-md w-fit select-none", s.container)}>
                     <div className={cn("flex items-center gap-1.5 min-w-0", s.text, s.textColor)}>
                       <span className="font-medium whitespace-nowrap shrink-0">{toolLabel(nestedPart, names)}</span>
-                      {getToolStatus(nestedPart, chatStatus).isError && <ErrorBadge />}
+                      {getToolStatus(nestedPart, chatStatus).isError ? <ErrorBadge /> : <StateMarker state={nestedPart.input?.state === "paused" ? "paused" : getToolStatus(nestedPart, chatStatus).isPending ? "running" : "done"} />}
                     </div>
                   </div>
                 )
               }
               const { isPending: nestedIsPending, isError: nestedIsError } = getToolStatus(nestedPart, chatStatus)
-              return <GenericTool key={idx} icon={nestedMeta.icon} title={nestedToolTitle(nestedPart, names, () => nestedMeta.title(nestedPart))} subtitle={nestedMeta.subtitle?.(nestedPart)} isPending={nestedIsPending} isError={nestedIsError} size={toolSize} />
+              const nestedPaused = nestedPart.input?.state === "paused" && !nestedIsError
+              const nestedState = nestedPaused ? "paused" : nestedIsPending ? "running" : "done"
+              return (
+                <div key={idx} className="flex items-center gap-2">
+                  <GenericTool icon={nestedMeta.icon} title={nestedToolTitle(nestedPart, names, () => nestedMeta.title(nestedPart))} subtitle={nestedMeta.subtitle?.(nestedPart)} isPending={nestedIsPending && !nestedPaused} isError={nestedIsError} size={toolSize} />
+                  {nestedIsError ? null : <StateMarker state={nestedState} />}
+                </div>
+              )
             })}
           </div>
         </div>
