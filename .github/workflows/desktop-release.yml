@@ -27,7 +27,9 @@ jobs:
             rust-targets: x86_64-apple-darwin
             build-args: --target x86_64-apple-darwin --bundles app,dmg
             bundle-glob: apps/desktop/src-tauri/target/x86_64-apple-darwin/release/bundle/dmg/*.dmg
-    runs-on: ${{ matrix.os }}
+    # PR builds of the Intel bundle use the Intel macOS runner: arm64 runners repeatedly could not be acquired
+    # (capacity), and an x86_64 target builds natively there. Tag releases keep the runner they were made with.
+    runs-on: ${{ (github.event_name == 'pull_request' && matrix.os == 'macos-latest') && 'macos-15-intel' || matrix.os }}
     env:
       # Keeps compiled C code (bundled SQLite) loadable on macOS Monterey.
       MACOSX_DEPLOYMENT_TARGET: "12.0"
