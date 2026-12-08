@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 // The desktop webview loads ui/outline-parse.js as a classic script; bun imports the same file as CommonJS.
-import { outlineSummary, outlineToText, parseOutline } from "../../ui/outline-parse.js";
+import { looksLikeOutline, outlineSummary, outlineToText, parseOutline } from "../../ui/outline-parse.js";
 
 describe("parseOutline from rich text", () => {
   test("h1 is the module and h2/h3 are its topics when h1 is the shallowest level", () => {
@@ -78,5 +78,22 @@ describe("outline summary and text", () => {
     const outline = parseOutline({ text: "1. Algebra\n1.1 Equations\n2. Geometry" });
     expect(outlineToText(outline)).toBe("Algebra\n  Equations\nGeometry");
     expect(parseOutline({ text: outlineToText(outline) })).toEqual(outline);
+  });
+});
+
+describe("looksLikeOutline decides when a paste opens the Check your outline step", () => {
+  test("headings, nesting and fully marked lists are outlines", () => {
+    expect(looksLikeOutline({ html: "<h1>A</h1><h2>b</h2>", text: "A\nb" })).toBe(true);
+    expect(looksLikeOutline({ text: "1. Algebra\n1.1 Equations" })).toBe(true);
+    expect(looksLikeOutline({ text: "- Loops\n- Functions" })).toBe(true);
+    expect(looksLikeOutline({ text: "# Unit\n## Part" })).toBe(true);
+  });
+
+  test("ordinary prose, a single line and a flat unmarked list are left as typed", () => {
+    expect(looksLikeOutline({ text: "Descriptive statistics" })).toBe(false);
+    expect(looksLikeOutline({ text: "We cover means and medians.\nThen spread." })).toBe(false);
+    expect(looksLikeOutline({ text: "Algebra\nGeometry" })).toBe(false);
+    expect(looksLikeOutline({ text: "- only one bullet" })).toBe(false);
+    expect(looksLikeOutline({ text: "" })).toBe(false);
   });
 });

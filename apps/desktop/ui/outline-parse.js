@@ -105,4 +105,15 @@ function outlineToText(outline) {
     .join('\n');
 }
 
-if (typeof module !== 'undefined') module.exports = { parseOutline, outlineSummary, outlineToText };
+/**
+ * Whether a paste into the syllabus box should open the Check your outline step. Prose, one line or a flat list with no
+ * markers stays as typed: a student pasting a sentence must not be interrupted.
+ */
+function looksLikeOutline(input) {
+  const outline = parseOutline(input);
+  if (outline.modules.some((module) => module.topics.length > 0)) return true;
+  const lines = input.text.split(/\r?\n/).filter((line) => line.trim() !== '');
+  return lines.length >= 2 && lines.every((line) => /^\s*(?:#{1,6}\s|\d+(?:\.\d+)*[.)]?\s|[-*•–]\s)/.test(line));
+}
+
+if (typeof module !== 'undefined') module.exports = { parseOutline, outlineSummary, outlineToText, looksLikeOutline };

@@ -818,3 +818,5 @@ input { width: 100%; min-height: 43px; padding: 8px 11px; border: 1px solid #cbd
   .course-heading .course-mark { width: 42px; height: 42px; border-radius: 10px; font-size: 20px; }
   .course-tab { padding-inline: 8px; }
 }
+.outline-check { border-style: dashed; }
+.outline-check textarea { font-family: Consolas, 'Courier New', monospace; font-size: 13px; }
