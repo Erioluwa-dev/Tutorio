@@ -5,7 +5,7 @@ import {
   getConceptGeneration,
   getLatestJob,
   getLiveJob,
-  getModule,
+  getModuleForUser,
   getOverlayConcept,
   getModuleCourseId,
   getModuleLanguageChoice,
@@ -81,7 +81,7 @@ export function createModuleService(opts: ModuleServiceOptions): ModuleService {
   const env: Env = moduleEnv(opts);
 
   async function enrolledModule(userId: string, moduleId: string) {
-    const mod = await getModule(db, moduleId);
+    const mod = await getModuleForUser(db, userId, moduleId);
     if (mod === null || !(await isEnrolledInModule(db, userId, moduleId))) return null;
     return mod;
   }

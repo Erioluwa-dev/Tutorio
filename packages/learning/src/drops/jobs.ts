@@ -2,18 +2,21 @@ import { parseThinkingLevel } from "@tutorio/ai";
 import {
   appendJobEvent,
   getClassDrop,
+  getModule,
   listDropPassages,
   listMasteryStates,
   listModuleConcepts,
   listPrerequisitesOf,
   replaceDropAnalysis,
+  setDropMapExtended,
   upsertDropSheet,
 } from "@tutorio/db";
 import { scrubSheet } from "../notes/sheets";
 import { reserveNotesCall } from "../notes/quota";
 import { runAgent, type Scope } from "../env";
 import type { JobHandler } from "../jobs/runner";
-import { moduleEnv, type ModuleEnvOptions } from "../modules/env";
+import { JOB_MAP_CHUNKS, moduleEnv, type ModuleEnvOptions } from "../modules/env";
+import { growCustomModule } from "../modules/growth";
 import { dropLeakTargets, enforceProvenance, prepareDropNotes, writeDropNotes } from "./notes";
 import { ClusterSchema, DROP_ANALYSE_ROLE, clusterPrompt, computeDrop, validateTopics, type ValidTopic } from "./analyse";
 
@@ -35,16 +38,19 @@ export function createDropJobHandlers(opts: ModuleEnvOptions): Record<string, Jo
   const { db } = opts;
   const env = moduleEnv(opts);
 
-  const analyse: JobHandler = async (job) => {
+  const analyse: JobHandler = async (job, ctx) => {
     const dropId = typeof job.payload["dropId"] === "string" ? job.payload["dropId"] : "";
     const userId = job.userId;
     if (userId === null || dropId === "") return { ok: false, code: "not_found", retry: false };
     const drop = await getClassDrop(db, userId, dropId);
     if (drop === null) return { ok: false, code: "not_found", retry: false };
 
-    // Without a map nothing can be matched, and calling every passage "extra" would be wrong: wait for the map.
+    const mod = await getModule(db, drop.moduleId);
+    // Only a student's own module grows, and once per drop (D-43); a shared module's map never changes here (D-40).
+    const growable = mod !== null && mod.ownerUserId === userId && drop.mapExtendedAt === null;
     const moduleConcepts = await listModuleConcepts(db, drop.moduleId);
-    if (moduleConcepts.length === 0) return { ok: true, result: { skipped: "no_map" } };
+    // Without a map nothing can be matched, and calling every passage "extra" would be wrong: wait for the map.
+    if (moduleConcepts.length === 0 && !growable) return { ok: true, result: { skipped: "no_map" } };
     const moduleConceptIds = new Set(moduleConcepts.map((c) => c.conceptId));
 
     const { passages, links } = await listDropPassages(db, userId, dropId);
@@ -52,6 +58,22 @@ export function createDropJobHandlers(opts: ModuleEnvOptions): Record<string, Jo
     const prerequisites = await listPrerequisitesOf(db, [...coveredIds]);
     const mastery = await listMasteryStates(db, userId, prerequisites.map((p) => p.prerequisiteId));
     const computed = computeDrop({ passageIds: passages.map((p) => p.id), links, prerequisites, mastery, moduleConceptIds });
+
+    if (growable && computed.unmatched.length > 0 && (await setDropMapExtended(db, userId, dropId, opts.now()))) {
+      const byText = new Map(passages.map((p) => [p.id, p.text] as const));
+      const added = await growCustomModule(env, db, {
+        mod,
+        userId,
+        unmatched: computed.unmatched.map((id) => byText.get(id) ?? ""),
+        thinkingLevel: parseThinkingLevel(job.payload["thinkingLevel"]),
+      });
+      if (added > 0) {
+        // The passages are mapped against the grown map first; that job asks for this analysis again, so nothing is stored now.
+        await ctx.enqueue({ kind: JOB_MAP_CHUNKS, dedupeKey: `${userId}:${drop.moduleId}`, payload: { moduleId: drop.moduleId }, userId });
+        return { ok: true, result: { grown: added } };
+      }
+    }
+    if (moduleConcepts.length === 0) return { ok: true, result: { skipped: "no_map" } };
 
     let topics: ValidTopic[] = [];
     if (computed.unmatched.length > 0) {

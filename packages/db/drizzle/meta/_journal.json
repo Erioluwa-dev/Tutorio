@@ -316,6 +316,13 @@
       "when": 1796763557681,
       "tag": "0044_cd008_custom_modules",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1796773362428,
+      "tag": "0045_cd008_custom_module_log",
+      "breakpoints": true
     }
   ]
 }

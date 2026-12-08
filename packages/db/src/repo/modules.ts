@@ -1,6 +1,7 @@
 import { and, asc, eq, gt, inArray, isNull, or, sql } from "drizzle-orm";
 import type { Db } from "../client";
-import { module, moduleEnrolment, user } from "../schema";
+import { course, curriculum, customModuleLog, module, moduleEnrolment, user } from "../schema";
+import { moduleCourse, moduleCurriculum } from "../schema/modules-map";
 import { newId } from "./ids";
 
 export type ModuleRow = typeof module.$inferSelect;
@@ -161,8 +162,8 @@ export async function insertCustomModule(db: Db, userId: string, input: NewCusto
     await tx.select({ id: user.id }).from(user).where(eq(user.id, userId)).for("update");
     const [{ n } = { n: 0 }] = await tx
       .select({ n: sql<number>`count(*)::int` })
-      .from(module)
-      .where(and(eq(module.ownerUserId, userId), gt(module.createdAt, new Date(now.getTime() - DAY_MS))));
+      .from(customModuleLog)
+      .where(and(eq(customModuleLog.userId, userId), gt(customModuleLog.createdAt, new Date(now.getTime() - DAY_MS))));
     if (n >= maxPerDay) return { ok: false, code: "daily_cap" } as const;
     const [existing] = await tx
       .select({ id: module.id })
@@ -175,6 +176,8 @@ export async function insertCustomModule(db: Db, userId: string, input: NewCusto
       .returning();
     if (row === undefined) throw new Error("custom module insert returned no row");
     await tx.insert(moduleEnrolment).values({ id: newId(), userId, moduleId: row.id });
+    // The cap counts this log, not the module rows, so deleting a module does not give the slot back.
+    await tx.insert(customModuleLog).values({ id: newId(), userId, createdAt: now });
     return { ok: true, module: row } as const;
   });
 }
@@ -185,8 +188,20 @@ export async function getOwnedCustomModule(db: Db, userId: string, moduleId: str
   return row ?? null;
 }
 
-/** Deletes the module row (everything keyed to it cascades). Owner only; true when a row was removed. Stored files go first, elsewhere. */
+/**
+ * Deletes the module with its private map (CD-008), in one transaction: the student's course on it first (a course holds its
+ * curriculum without cascade), then the curriculum, then the module row, which cascades the rest. Owner only; true when
+ * a row was removed. Stored files go first, elsewhere.
+ */
 export async function deleteCustomModuleRow(db: Db, userId: string, moduleId: string): Promise<boolean> {
-  const removed = await db.delete(module).where(and(eq(module.id, moduleId), eq(module.ownerUserId, userId))).returning({ id: module.id });
-  return removed.length > 0;
+  return db.transaction(async (tx) => {
+    const [owned] = await tx.select({ id: module.id }).from(module).where(and(eq(module.id, moduleId), eq(module.ownerUserId, userId))).for("update");
+    if (owned === undefined) return false;
+    const [link] = await tx.select({ curriculumId: moduleCurriculum.curriculumId }).from(moduleCurriculum).where(eq(moduleCurriculum.moduleId, moduleId));
+    const courses = await tx.select({ id: moduleCourse.courseId }).from(moduleCourse).where(eq(moduleCourse.moduleId, moduleId));
+    if (courses.length > 0) await tx.delete(course).where(inArray(course.id, courses.map((c) => c.id)));
+    await tx.delete(module).where(eq(module.id, moduleId));
+    if (link !== undefined) await tx.delete(curriculum).where(and(eq(curriculum.id, link.curriculumId), eq(curriculum.ownerUserId, userId)));
+    return true;
+  });
 }

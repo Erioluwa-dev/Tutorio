@@ -4,11 +4,8 @@ import {
   isFactual,
   questionFromDraft,
   validateCurriculum,
-  type Concept,
-  type Curriculum,
   type Domain,
   type FactCard,
-  type PlannedConcept,
 } from "@tutorio/core";
 import {
   appendQuestions,
@@ -62,27 +59,8 @@ export async function mapRefusal(opts: ModuleServiceOptions, mod: ModuleRow, use
   return null;
 }
 
-export const moduleSlug = (mod: Pick<ModuleRow, "institution" | "code">): string =>
-  `mod-${mod.institution}-${mod.code}`
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-
-/** The planner's view of a stored concept, recovered from its namespaced ids. */
-export function plannedFromCurriculum(curriculum: Curriculum, concept: Concept): PlannedConcept {
-  const prefix = `${curriculum.slug}--`;
-  const misPrefix = `${concept.id}--mis-`;
-  return {
-    key: concept.id.slice(prefix.length),
-    name: concept.name,
-    description: concept.description,
-    prerequisite_keys: concept.prerequisite_concept_ids.map((p) => p.slice(prefix.length)),
-    difficulty: concept.difficulty,
-    misconceptions: curriculum.misconceptions
-      .filter((m) => m.concept_id === concept.id && m.id.startsWith(misPrefix))
-      .map((m) => ({ key: m.id.slice(misPrefix.length), description: m.description })),
-  };
-}
+export { moduleSlug, customModuleSlug, plannedFromCurriculum } from "./planned";
+import { customModuleSlug, moduleSlug, plannedFromCurriculum } from "./planned";
 
 /** Structural problems only: a map has no questions yet, so the question rules do not apply. */
 const STRUCTURAL = new Set(["unknown_prerequisite", "prerequisite_cycle", "unknown_concept_in_misconception", "unknown_concept_in_question"]);
@@ -129,7 +107,7 @@ export function createModuleJobHandlers(opts: ModuleServiceOptions & { materials
     }
     if (!plan.ok) return { ok: false, code: "map_failed", retry: false };
 
-    const slug = moduleSlug(mod);
+    const slug = mod.ownerUserId === null ? moduleSlug(mod) : customModuleSlug(mod.id);
     const curriculum = assembleCurriculum({
       slug,
       title: `${mod.code} ${mod.title}`,
@@ -146,6 +124,7 @@ export function createModuleJobHandlers(opts: ModuleServiceOptions & { materials
       builtBy: userId,
       builtFrom: { outline: mod.topics.length > 0, syllabusFiles, notesFiles },
       outlineTopics,
+      ownerUserId: mod.ownerUserId,
     });
     if (!stored) return { ok: true, result: { already: true } };
 

@@ -696,6 +696,20 @@ export const materialUploadLog = pgTable(
   (t) => [index("material_upload_log_user_idx").on(t.userId, t.createdAt)],
 );
 
+/**
+ * One row per custom module created (CD-008), kept after the module is deleted so deleting and recreating cannot
+ * reset the daily cap (each module can cost planner calls). Holds no title or code; goes with the account.
+ */
+export const customModuleLog = pgTable(
+  "custom_module_log",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("custom_module_log_user_idx").on(t.userId, t.createdAt)],
+);
+
 /** Where a passage came from: a text layer, a model reading an image (exact words), or a model's description of a figure (D-41). */
 export const materialChunkOriginEnum = pgEnum("material_chunk_origin", ["text", "transcribed", "ai_described"]);
 export type MaterialChunkOrigin = (typeof materialChunkOriginEnum.enumValues)[number];
