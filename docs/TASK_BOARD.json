@@ -1565,7 +1565,7 @@
       "depends_on": [
         "CD-002"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Drop analysis job"
     },
     {

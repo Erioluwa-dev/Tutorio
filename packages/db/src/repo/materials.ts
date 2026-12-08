@@ -1,4 +1,4 @@
-import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "../client";
 import { classDrop, concept, course, materialChunk, materialChunkConcept, materialUpload, materialUploadLog, moduleEnrolment, type MaterialChunkOrigin } from "../schema";
 import { newId } from "./ids";
@@ -133,12 +133,15 @@ export async function getMaterialUpload(db: Db, userId: string, uploadId: string
   return row ?? null;
 }
 
-/** Newest first. */
-export async function listMaterialUploads(db: Db, userId: string, owner: MaterialOwner): Promise<MaterialUploadRow[]> {
+/**
+ * Newest first. `excludeDrops` leaves out class-drop files: they belong to their class's page, not a module's file list
+ * (their passages are still searched and still ground notes).
+ */
+export async function listMaterialUploads(db: Db, userId: string, owner: MaterialOwner, options: { excludeDrops?: boolean } = {}): Promise<MaterialUploadRow[]> {
   return db
     .select()
     .from(materialUpload)
-    .where(and(eq(materialUpload.userId, userId), ownerOfUpload(owner)))
+    .where(and(eq(materialUpload.userId, userId), ownerOfUpload(owner), options.excludeDrops === true ? isNull(materialUpload.dropId) : undefined))
     .orderBy(desc(materialUpload.createdAt), desc(materialUpload.id));
 }
 

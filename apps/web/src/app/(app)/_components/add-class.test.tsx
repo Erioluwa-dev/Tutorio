@@ -2,7 +2,8 @@ import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import { AddClassSheet } from "./add-class-sheet";
 import { localToday, runQueue, summary, STEP_FAILED, type DropStep, type QueueItem } from "./add-class-queue";
-import { classDate, DropItem } from "./drop-item";
+import { DropItem } from "./drop-item";
+import { classDate } from "./drop-format";
 
 const ok = (duplicate = false): DropStep => ({ ok: true, duplicate, dropId: null });
 const item = (key: string, over: Partial<QueueItem> = {}): QueueItem => ({ key, label: key, file: new File(["x"], `${key}.png`), pasted: false, status: "waiting", message: null, ...over });

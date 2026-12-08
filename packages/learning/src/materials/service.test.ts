@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { recursionCurriculum, unilagCs100FirstSemester } from "@tutorio/content";
 import type { Attachment, CallInput, CallResult, RunRecord } from "@tutorio/ai";
-import { agentRun, classDrop, course, enrolInModule, listModules, materialChunk, materialChunkConcept, materialUpload, materialUploadLog, seedCurriculum, seedModules, unenrolFromModule, user, type Db } from "@tutorio/db";
+import { agentRun, classDrop, concept, course, enrolInModule, listModules, replaceDropAnalysis, materialChunk, materialChunkConcept, materialUpload, materialUploadLog, seedCurriculum, seedModules, unenrolFromModule, user, type Db } from "@tutorio/db";
 import { createTestDb } from "@tutorio/db/testing";
 import { eq } from "drizzle-orm";
 import type { z } from "zod";
@@ -1021,5 +1021,54 @@ describe("class drops (CD-002)", () => {
     expectOk(await h.svc.addToDrop("alice", dropId, { text: "Secret lecture content about trees." }));
     expect(JSON.stringify(h.events)).not.toContain("Secret");
     expect(JSON.stringify(h.events)).not.toContain("Week 3");
+  });
+
+  test("drop files stay out of the module's file list but are still searchable (CD-004)", async () => {
+    const h = await dropHarness();
+    const dropId = await newDrop(h);
+    expectOk(await h.svc.addToDrop("alice", dropId, { text: "Quadratic formula solves ax squared plus bx plus c." }));
+    expectOk(await h.svc.uploadModuleMaterial("alice", h.mth, { name: "own.docx", bytes: makeDocx(["Quadratic notes of my own about roots, long enough to read."]) }));
+    expect((await h.svc.listModuleMaterials("alice", h.mth))?.map((m) => m.fileName)).toEqual(["own.docx"]);
+    expect(expectOk(await h.svc.searchModuleNotes("alice", h.mth, "quadratic")).length).toBe(2);
+    // A module holding only drop files is still the student's, not "not found".
+    expect(await h.svc.listModuleMaterials("alice", h.mth)).not.toBeNull();
+  });
+
+  test("a drop with no files, or only failed files, needs files; one with a good file does not", async () => {
+    const h = await dropHarness();
+    const dropId = await newDrop(h);
+    expect((await h.svc.getDrop("alice", dropId))?.drop).toMatchObject({ status: "processing", needsFiles: true });
+    expect((await h.svc.listDrops("alice", h.mth))?.[0]?.needsFiles).toBe(true);
+    // The model is down, so the only picture fails; the drop settles but has nothing readable.
+    expect(expectOk(await h.svc.addToDrop("alice", dropId, picture(1))).upload.status).toBe("failed");
+    expect((await h.svc.getDrop("alice", dropId))?.drop).toMatchObject({ status: "ready", needsFiles: true });
+    expectOk(await h.svc.addToDrop("alice", dropId, { text: "The base case stops the recursion." }));
+    expect((await h.svc.getDrop("alice", dropId))?.drop.needsFiles).toBe(false);
+  });
+
+  test("getDropSummary is owner-scoped; topics can be accepted once and only by the owner (CD-004)", async () => {
+    const h = await dropHarness();
+    const dropId = await newDrop(h);
+    expect((await h.svc.getDropSummary("alice", dropId))?.analysed).toBe(false);
+    expect(await h.svc.getDropSummary("bob", dropId)).toBeNull();
+    const [conceptRow] = await h.db.select({ id: concept.id, name: concept.name }).from(concept).limit(2);
+    expect(conceptRow).toBeDefined();
+    expectOk(await h.svc.addToDrop("alice", dropId, { text: "Graphs have nodes and edges." }));
+    const [chunk] = await h.db.select({ id: materialChunk.id }).from(materialChunk).where(eq(materialChunk.userId, "alice"));
+    const now = new Date("2026-03-01T12:00:00Z");
+    const stored = await replaceDropAnalysis(
+      h.db, "alice", dropId,
+      { concepts: [{ conceptId: conceptRow?.id ?? "", role: "covered", chunkCount: 3 }], topics: [{ name: "Graphs", description: "Nodes and edges.", chunkIds: [chunk?.id ?? ""] }] },
+      now,
+    );
+    expect(stored).toBe(true);
+    const summary = await h.svc.getDropSummary("alice", dropId);
+    expect(summary).toMatchObject({ analysed: true, covered: [{ name: conceptRow?.name, chunkCount: 3 }], assumed: [], files: [{ status: "ready" }] });
+    const topicId = summary?.topics[0]?.id ?? "";
+    expect(summary?.topics[0]).toMatchObject({ name: "Graphs", status: "proposed", passageCount: 1 });
+    expect(await h.svc.acceptTopic("bob", topicId)).toBeNull();
+    expect(await h.svc.acceptTopic("alice", topicId)).toEqual({ dropId });
+    expect(await h.svc.dismissTopic("alice", topicId)).toBeNull();
+    expect((await h.svc.getDropSummary("alice", dropId))?.topics[0]?.status).toBe("accepted");
   });
 });

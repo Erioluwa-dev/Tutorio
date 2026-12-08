@@ -1,0 +1,22 @@
+import { headers } from "next/headers";
+import { notFound, redirect } from "next/navigation";
+import { getAuth, getMaterials } from "@/lib/server";
+import { DropSummaryView } from "../../../../_components/drop-summary";
+import { acceptTopicAction, dismissTopicAction } from "./actions";
+
+/** One class's page. Only its owner can open it; anyone else, and a drop under the wrong course, gets "not found". */
+export default async function DropPage({ params }: { params: Promise<{ moduleId: string; dropId: string }> }) {
+  const { moduleId, dropId } = await params;
+  const session = await getAuth().api.getSession({ headers: await headers() });
+  if (!session) redirect("/sign-in");
+  const summary = await getMaterials().getDropSummary(session.user.id, dropId);
+  if (summary === null || summary.drop.moduleId !== moduleId) notFound();
+  return (
+    <DropSummaryView
+      summary={summary}
+      backHref={`/semester/${moduleId}`}
+      accept={(topicId) => acceptTopicAction.bind(null, moduleId, topicId)}
+      dismiss={(topicId) => dismissTopicAction.bind(null, moduleId, topicId)}
+    />
+  );
+}

@@ -8,6 +8,9 @@ import {
   deleteClassDrop,
   findUploadByContentHash,
   getClassDrop,
+  getDropAnalysis,
+  getDropTopicOwnerDrop,
+  setDropTopicStatus,
   listClassDrops,
   listDropUploads,
   refreshClassDropStatus,
@@ -155,7 +158,23 @@ export interface DropView {
   takenOn: string;
   status: "processing" | "ready";
   fileCount: number;
+  /**
+   * Nothing readable is in the drop: no files yet, or every file failed. The student must add files, so the screen
+   * says so instead of "Processing" (a drop with no files stays `processing` until the first one arrives).
+   */
+  needsFiles: boolean;
   createdAt: string;
+}
+
+/** What a class drop's analysis found, for the drop's page. Never holds passage text. */
+export interface DropSummary {
+  drop: DropView;
+  files: { id: string; fileName: string; status: MaterialStatus }[];
+  /** False until the first analysis finishes. */
+  analysed: boolean;
+  covered: { conceptId: string; name: string; chunkCount: number }[];
+  assumed: { conceptId: string; name: string }[];
+  topics: { id: string; name: string; description: string; status: "proposed" | "accepted" | "dismissed"; passageCount: number }[];
 }
 
 export interface DropInput {
@@ -511,7 +530,7 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
   /** Listing needs ownership, not enrolment: a student who left a module still sees (and can delete) their own files. */
   async function list(userId: string, owner: MaterialOwner): Promise<MaterialView[] | null> {
     const now = opts.now();
-    const rows = (await listMaterialUploads(db, userId, owner)).map((r) => toView(r, now));
+    const rows = (await listMaterialUploads(db, userId, owner, { excludeDrops: true })).map((r) => toView(r, now));
     return rows.length > 0 || (await canUse(userId, owner)) ? rows : null;
   }
 
@@ -706,13 +725,14 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
   const searchModuleNotes = (userId: string, moduleId: string, query: string, options: { limit?: number; kind?: MaterialKind } = {}) =>
     search(userId, { moduleId }, query, options);
 
-  const toDropView = (row: ClassDropRow, fileCount: number): DropView => ({
+  const toDropView = (row: ClassDropRow, statuses: readonly MaterialStatus[]): DropView => ({
     id: row.id,
     moduleId: row.moduleId,
     title: row.title,
     takenOn: row.takenOn,
     status: row.status,
-    fileCount,
+    fileCount: statuses.length,
+    needsFiles: statuses.every((st) => st === "failed"),
     createdAt: row.createdAt.toISOString(),
   });
 
@@ -739,18 +759,18 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
       return fail("not_found");
     }
     emit({ event: "material.drop", outcome: "ok", files: 0 }, started);
-    return ok(toDropView(row, 0));
+    return ok(toDropView(row, []));
   }
 
   /** Like `list`: ownership is enough, so a student who left the module still sees their classes. Null when there are none and they are not enrolled. */
   async function listDrops(userId: string, moduleId: string): Promise<DropView[] | null> {
     const drops = await listClassDrops(db, userId, moduleId);
     if (drops.length === 0) return (await isEnrolledInModule(db, userId, moduleId)) ? [] : null;
-    const counts = new Map<string, number>();
+    const statuses = new Map<string, MaterialStatus[]>();
     for (const u of await listDropUploads(db, userId, drops.map((d) => d.id))) {
-      if (u.dropId !== null) counts.set(u.dropId, (counts.get(u.dropId) ?? 0) + 1);
+      if (u.dropId !== null) statuses.set(u.dropId, [...(statuses.get(u.dropId) ?? []), u.status]);
     }
-    return drops.map((d) => toDropView(d, counts.get(d.id) ?? 0));
+    return drops.map((d) => toDropView(d, statuses.get(d.id) ?? []));
   }
 
   async function getDrop(userId: string, dropId: string): Promise<{ drop: DropView; uploads: MaterialView[] } | null> {
@@ -758,8 +778,32 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
     if (row === null) return null;
     const now = opts.now();
     const uploads = (await listDropUploads(db, userId, [dropId])).map((u) => toView(u, now));
-    return { drop: toDropView(row, uploads.length), uploads };
+    return { drop: toDropView(row, uploads.map((u) => u.status)), uploads };
   }
+
+  /** A drop's page: files, and what the analysis found. Null when the drop is not the student's. */
+  async function getDropSummary(userId: string, dropId: string): Promise<DropSummary | null> {
+    const found = await getDrop(userId, dropId);
+    const analysis = found === null ? null : await getDropAnalysis(db, userId, dropId);
+    if (found === null || analysis === null) return null;
+    return {
+      drop: found.drop,
+      files: found.uploads.map((u) => ({ id: u.id, fileName: u.fileName, status: u.status })),
+      analysed: analysis.analysedAt !== null,
+      covered: analysis.concepts.filter((c) => c.role === "covered").map((c) => ({ conceptId: c.conceptId, name: c.name, chunkCount: c.chunkCount })),
+      assumed: analysis.concepts.filter((c) => c.role === "assumed").map((c) => ({ conceptId: c.conceptId, name: c.name })),
+      topics: analysis.topics.map((t) => ({ id: t.id, name: t.name, description: t.description, status: t.status, passageCount: t.chunkCount })),
+    };
+  }
+
+  /** Accept or dismiss a proposed topic. The drop's id comes back so the caller can refresh its page; null when it is not the student's or already decided. */
+  async function decideTopic(userId: string, topicId: string, status: "accepted" | "dismissed"): Promise<{ dropId: string } | null> {
+    const owner = await getDropTopicOwnerDrop(db, userId, topicId);
+    if (owner === null || !(await setDropTopicStatus(db, userId, topicId, status))) return null;
+    return owner;
+  }
+  const acceptTopic = (userId: string, topicId: string) => decideTopic(userId, topicId, "accepted");
+  const dismissTopic = (userId: string, topicId: string) => decideTopic(userId, topicId, "dismissed");
 
   /**
    * Adds a picture, document or pasted text to a class. A picture the student already has in this module (same bytes
@@ -896,6 +940,9 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
     addToDrop,
     listDrops,
     getDrop,
+    getDropSummary,
+    acceptTopic,
+    dismissTopic,
     deleteDrop,
     uploadMaterial,
     uploadModuleMaterial,

@@ -68,3 +68,15 @@ export async function deleteDropFlow(materials: MaterialsService, userId: string
   const deleted = await materials.deleteDrop(userId, parsed.data);
   return deleted.ok ? { ok: true, value: null } : { ok: false, message: deleted.error.message };
 }
+
+/** Accept or dismiss one proposed topic. A topic that is not the student's, or already decided, reads as gone. */
+export async function decideTopicFlow(
+  materials: MaterialsService,
+  userId: string,
+  raw: { topicId: unknown; decision: unknown },
+): Promise<Outcome<{ dropId: string }>> {
+  const topicId = id.safeParse(raw.topicId);
+  if (!topicId.success || (raw.decision !== "accept" && raw.decision !== "dismiss")) return { ok: false, message: INVALID };
+  const decided = raw.decision === "accept" ? await materials.acceptTopic(userId, topicId.data) : await materials.dismissTopic(userId, topicId.data);
+  return decided === null ? { ok: false, message: "That topic is no longer waiting for an answer." } : { ok: true, value: decided };
+}

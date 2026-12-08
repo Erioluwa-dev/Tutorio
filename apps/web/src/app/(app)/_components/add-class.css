@@ -23,6 +23,7 @@
 .drop-meta { display: flex; flex-wrap: wrap; gap: var(--s-1) var(--s-3); margin: 0; font-size: var(--t-sm); color: var(--ink-2); }
 .drop-status { font-weight: 600; }
 .drop-status.is-ready { color: var(--ink); }
+.drop-status.is-needs { color: var(--danger); }
 .drop-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); align-items: center; }
 .drop-confirm { display: grid; gap: var(--s-2); margin: 0; }
 .drop-confirm p { margin: 0; }

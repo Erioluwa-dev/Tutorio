@@ -592,6 +592,8 @@ Done: the module page has an "Add a class" sheet (title, date taught, pictures b
 ### CD-004
 When every upload of a drop is ready, a background job (existing job runner and credit hold) maps passages to module concepts with the existing mapping. Code works out what is covered (enough passages), assumed (prerequisites of covered concepts that are not in the drop and where the student's mastery is below developing) and unmatched. One cheap model call clusters unmatched passages into candidate extra topics; code checks that each cites passages and enforces a hard cap. Drop summary page. Job events carry counts only (D-19).
 
+Done: the class page `/semester/[moduleId]/drops/[dropId]` (owner only) shows the class's files, what it covered, what is worth revising first, and the extra topics with Accept and Dismiss; before the analysis finishes it says "Not analysed yet". Each class in the list links to it. A class with no files, or only failed files, shows "Needs files" instead of "Processing". Class files no longer appear in the module's "Your materials" list (their passages are still searched and still ground notes).
+
 ### CD-005
 Accepting an extra topic creates a concept visible only to that student, linked to shared concepts through `cross_concept_prerequisite`. The shared map is untouched (E-010, D-40). Questions are written lazily through the normal verification and are practice-only until verified. A daily cap applies. First read how `module_course`, curriculum and concept fit together, and report if a private concept cannot sit beside the shared map cleanly.
 

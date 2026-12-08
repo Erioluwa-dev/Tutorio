@@ -100,7 +100,7 @@ export default async function ModuleMaterialsPage({ params }: { params: Promise<
         ) : (
           <ul className="drop-list">
             {drops.map((d) => (
-              <DropItem key={d.id} title={d.title} takenOn={d.takenOn} fileCount={d.fileCount} status={d.status} deleteAction={deleteDropAction.bind(null, moduleId, d.id)} />
+              <DropItem key={d.id} title={d.title} takenOn={d.takenOn} fileCount={d.fileCount} status={d.status} needsFiles={d.needsFiles} href={`/semester/${moduleId}/drops/${d.id}`} deleteAction={deleteDropAction.bind(null, moduleId, d.id)} />
             ))}
           </ul>
         )}

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { MaterialsService } from "@tutorio/learning";
-import { addDropFileFlow, addDropTextFlow, createDropFlow, deleteDropFlow } from "./drops-actions";
+import { addDropFileFlow, addDropTextFlow, createDropFlow, decideTopicFlow, deleteDropFlow } from "./drops-actions";
 
 const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
 
@@ -19,6 +19,14 @@ function fake(upload: { status?: string; noteCode?: string | null; duplicate?: b
     deleteMaterial: (userId: string, id: string) => {
       calls.push(`remove ${userId} ${id}`);
       return Promise.resolve({ ok: true, value: null });
+    },
+    acceptTopic: (userId: string, id: string) => {
+      calls.push(`accept ${userId} ${id}`);
+      return Promise.resolve(id === "t1" ? { dropId: "d1" } : null);
+    },
+    dismissTopic: (userId: string, id: string) => {
+      calls.push(`dismiss ${userId} ${id}`);
+      return Promise.resolve(id === "t1" ? { dropId: "d1" } : null);
     },
     deleteDrop: (userId: string, id: string) => {
       calls.push(`delete ${userId} ${id}`);
@@ -87,5 +95,15 @@ describe("class drop flows", () => {
     expect(await deleteDropFlow(svc, "alice", "other")).toEqual({ ok: false, message: "gone" });
     expect((await deleteDropFlow(svc, "alice", "")).ok).toBe(false);
     expect(calls).toEqual(["delete alice d1", "delete alice other"]);
+  });
+
+  test("accepting or dismissing a topic uses the session user and reports a topic that is not theirs as gone", async () => {
+    const { svc, calls } = fake({});
+    expect(await decideTopicFlow(svc, "alice", { topicId: "t1", decision: "accept" })).toEqual({ ok: true, value: { dropId: "d1" } });
+    expect((await decideTopicFlow(svc, "alice", { topicId: "t1", decision: "dismiss" })).ok).toBe(true);
+    expect((await decideTopicFlow(svc, "bob", { topicId: "other", decision: "accept" })).ok).toBe(false);
+    expect((await decideTopicFlow(svc, "alice", { topicId: "", decision: "accept" })).ok).toBe(false);
+    expect((await decideTopicFlow(svc, "alice", { topicId: "t1", decision: "delete" })).ok).toBe(false);
+    expect(calls).toEqual(["accept alice t1", "dismiss alice t1", "accept bob other"]);
   });
 });
