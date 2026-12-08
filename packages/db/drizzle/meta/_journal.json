@@ -302,6 +302,13 @@
       "when": 1796760188721,
       "tag": "0042_cd005_overlay_topics",
       "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1796762233855,
+      "tag": "0043_cd007_class_notes",
+      "breakpoints": true
     }
   ]
 }
