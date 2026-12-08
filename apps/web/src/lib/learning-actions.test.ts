@@ -218,6 +218,36 @@ describe("flows", () => {
     });
   });
 
+  test("a confirmed outline is parsed again on the server and joins the job payload", async () => {
+    const jobs = fakeJobs();
+    const outline = { modules: [{ title: "Loops", topics: ["for", "while"] }, { title: "Functions", topics: [] }] };
+    const out = await startCourseFlow(fakeService([]), jobs, "u1", { ...formToObject(startForm("Python for loops")), outline: JSON.stringify(outline) }, earlier);
+    expect(out.ok).toBe(true);
+    expect(jobs.enqueued[0]?.payload).toMatchObject({ topic: "Python for loops", outline });
+    // A different outline for the same topic is its own build, not the one already running.
+    expect(jobs.enqueued[0]?.dedupeKey).not.toBe("u1:python for loops");
+  });
+
+  test("a form without an outline queues exactly what it did before", async () => {
+    const jobs = fakeJobs();
+    await startCourseFlow(fakeService([]), jobs, "u1", formToObject(startForm("Python for loops")), earlier);
+    expect(jobs.enqueued[0]?.payload).not.toHaveProperty("outline");
+    expect(jobs.enqueued[0]?.dedupeKey).toBe("u1:python for loops");
+  });
+
+  test("a bad, oversized or hand-made outline is refused with a plain message and nothing is queued", async () => {
+    const big = { modules: Array.from({ length: 51 }, (_, i) => ({ title: `M${String(i)}`, topics: [] })) };
+    const longTitle = { modules: [{ title: "x".repeat(121), topics: [] }] };
+    for (const outline of ["not json {", JSON.stringify(big), JSON.stringify(longTitle), JSON.stringify({ modules: [] }), JSON.stringify({ modules: "Loops" }), "x".repeat(900_000)]) {
+      const jobs = fakeJobs();
+      const out = await startCourseFlow(fakeService([]), jobs, "u1", { ...formToObject(startForm("Python for loops")), outline }, earlier);
+      expect(out).toMatchObject({ ok: false });
+      if (out.ok) throw new Error("unreachable");
+      expect(out.message).toContain("outline");
+      expect(jobs.enqueued).toHaveLength(0);
+    }
+  });
+
   test("a double click returns the job already running instead of starting a second", async () => {
     const jobs = fakeJobs();
     const first = await startCourseFlow(fakeService([]), jobs, "u1", formToObject(startForm("Python for loops")), earlier);
@@ -388,6 +418,13 @@ describe("finishing a started course (U-001)", () => {
     const noCredits = await finishCourseFlow(fakeService([]), done("u1", null, { status: "failed", lastError: "credits_limited" }), "u1", { jobId: "job-9" });
     expect(noCredits).toMatchObject({ ok: false, failure: { kind: "limited" } });
     expect(JSON.stringify([failed, crashed, other, noCredits])).not.toContain("handler_threw");
+  });
+
+  test("outline_not_kept shows the generation-failed panel with its own sentence, never the planner's text", async () => {
+    const out = await finishCourseFlow(fakeService([]), done("u1", { ok: false, code: "outline_not_kept", message: "RAW PLANNER TITLES" }), "u1", { jobId: "job-9" });
+    expect(out).toMatchObject({ ok: false, failure: { kind: "failed", message: friendlyMessage("outline_not_kept") } });
+    expect(friendlyMessage("outline_not_kept")).toContain("outline");
+    expect(JSON.stringify(out)).not.toContain("RAW PLANNER");
   });
 
   test("a stored result that is not one of ours is a generic failure, not a crash", async () => {

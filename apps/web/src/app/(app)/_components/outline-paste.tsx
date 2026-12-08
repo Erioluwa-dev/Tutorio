@@ -14,7 +14,7 @@ export function outlineSummary(outline: Outline): string {
  * Paste a course outline (from a web page, a document or plain text). Rich text keeps its heading levels; plain text
  * uses numbering, bullets or indent. Nothing is used until the student confirms the parsed modules and topics.
  */
-export function OutlinePaste({ onConfirm }: { onConfirm: (outline: Outline) => void }) {
+export function OutlinePaste({ onConfirm }: { onConfirm: (outline: Outline | null) => void }) {
   const id = useId();
   const [text, setText] = useState("");
   const [html, setHtml] = useState<string | undefined>(undefined);
@@ -30,6 +30,7 @@ export function OutlinePaste({ onConfirm }: { onConfirm: (outline: Outline) => v
     setText(plain);
     setHtml(rich);
     setConfirmed(false);
+    onConfirm(null);
   };
 
   return (
@@ -51,6 +52,8 @@ export function OutlinePaste({ onConfirm }: { onConfirm: (outline: Outline) => v
           // Typing changes the text, so the pasted rich text no longer describes it.
           setHtml(undefined);
           setConfirmed(false);
+          // The confirmed outline described the old text; the form must not send it for the new text.
+          onConfirm(null);
         }}
       />
       <p id={`${id}-status`} role="status" aria-live="polite" className="help">

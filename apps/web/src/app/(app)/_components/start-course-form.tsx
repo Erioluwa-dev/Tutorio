@@ -161,6 +161,8 @@ export function StartCourseForm({ compact = false, initialState = initialFormSta
         </div>
 
         <OutlinePaste onConfirm={setOutline} />
+        {/* Only the confirmed outline is sent. The server parses and checks it again; this field is not trusted. */}
+        {outline !== null && <input type="hidden" name="outline" value={JSON.stringify(outline)} />}
         {outline !== null && (
           <div className="field" role="group" aria-labelledby="outline-start-label">
             <p id="outline-start-label">

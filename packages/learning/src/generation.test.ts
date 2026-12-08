@@ -151,6 +151,39 @@ describe("open-topic courses", () => {
     if (view.kind === "diagnostic_question") expect(view.question.answerType).not.toBe("free_text");
   });
 
+  test("a confirmed outline goes to the planner in a labelled fence, and a plan that keeps its modules is stored", async () => {
+    const h = await harness();
+    scriptHappyPath(h.fake);
+    const outline = { modules: [{ title: "Variables", topics: ["names"] }, { title: " for LOOPS ", topics: [] }] };
+    expectOk(await h.svc.startTopicCourse("alice", { ...request, outline }));
+    const prompt = h.fake.callsFor("planner")[0];
+    expect(prompt?.user).toContain("<<<DATA student-outline>>>");
+    expect(prompt?.user).toContain("Variables");
+    expect(prompt?.system).toContain("student-outline");
+  });
+
+  test("a plan that drops or reorders the outline's modules fails with outline_not_kept and saves nothing", async () => {
+    for (const modules of [[{ title: "For loops", topics: [] }, { title: "Variables", topics: [] }], [{ title: "Variables", topics: [] }, { title: "Recursion", topics: [] }]]) {
+      const h = await harness();
+      scriptHappyPath(h.fake);
+      const r = await h.svc.startTopicCourse("alice", { ...request, outline: { modules } });
+      expect(r.ok ? null : r.error.code).toBe("outline_not_kept");
+      // Checked before any question is written, so nothing is spent on a course that will not be kept.
+      expect(h.fake.callsFor("examiner")).toHaveLength(0);
+      expect(await loadCurriculum(h.db, "gen-for-loops-in-python-class-beginner")).toBeNull();
+    }
+  });
+
+  test("a course built from an outline is not reused for the same topic without one", async () => {
+    const h = await harness();
+    scriptHappyPath(h.fake);
+    const withOutline = expectOk(await h.svc.startTopicCourse("alice", { ...request, outline: { modules: [{ title: "Variables", topics: [] }] } }));
+    scriptHappyPath(h.fake);
+    const plain = expectOk(await h.svc.startTopicCourse("alice", request));
+    expect(plain.courseId).not.toBe(withOutline.courseId);
+    expect(h.fake.callsFor("planner")).toHaveLength(2);
+  });
+
   test("the same request from another student reuses the course with no model calls", async () => {
     const h = await harness();
     scriptHappyPath(h.fake);

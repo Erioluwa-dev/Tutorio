@@ -17,7 +17,7 @@ import type {
   VisualSpec,
 } from "@tutorio/core";
 import type { Db } from "@tutorio/db";
-import type { WorkingStep } from "@tutorio/core";
+import type { CourseOutline, WorkingStep } from "@tutorio/core";
 import type { ProseSink, RunBuffer } from "./env";
 import type { GenerationLimits, GenerationStats } from "./generation";
 import type { RunTrace } from "./run-trace";
@@ -55,6 +55,7 @@ export interface LearningServiceOptions {
 }
 
 export type LearningErrorCode =
+  | "outline_not_kept"
   | "not_found"
   | "curriculum_not_found"
   | "invalid_target"
@@ -454,6 +455,8 @@ export interface StartTopicCourseInput {
   level: Level;
   selfReportedConfidence: Confidence;
   targetDate?: Date;
+  /** The modules and topics the student confirmed; the planner keeps them in order (A-003b). Validated again here, never trusted from the web. */
+  outline?: CourseOutline;
   /** Where the build reports its steps (D-39); set by the background job so the student can follow them. */
   trace?: RunTrace;
 }

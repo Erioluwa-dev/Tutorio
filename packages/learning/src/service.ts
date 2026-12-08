@@ -480,7 +480,7 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     userId: string,
     input: Parameters<LearningService["startTopicCourse"]>[1],
   ): Promise<Result<{ courseId: string; targetConceptId: string }>> {
-    const request = TopicRequestSchema.safeParse({ topic: input.topic, goal: input.goal, level: input.level });
+    const request = TopicRequestSchema.safeParse({ topic: input.topic, goal: input.goal, level: input.level, ...(input.outline !== undefined && { outline: input.outline }) });
     if (!request.success) return fail("invalid_input", "topic, goal and level are required");
     const slug = await courseForTopic(env, userId, request.data, generationLimits, env.onGenerationStats, input.trace);
     if (!slug.ok) return slug;

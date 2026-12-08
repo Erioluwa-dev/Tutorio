@@ -1,4 +1,4 @@
-import { DOMAIN_HINTS, LEARNING_GOALS, LEVELS, normalizeTopic } from "@tutorio/core";
+import { DOMAIN_HINTS, LEARNING_GOALS, LEVELS, normalizeTopic, OutlineSchema, outlineFingerprint, type CourseOutline } from "@tutorio/core";
 import type { NewJob } from "@tutorio/db";
 import { JOB_BUILD_COURSE, parseBuildCourseResult, type LearningError, type LearningErrorCode, type LearningService, type Result } from "@tutorio/learning";
 import { z } from "zod";
@@ -60,6 +60,7 @@ const FRIENDLY: Record<LearningErrorCode, string> = {
   conflict: "This screen was out of date, so we refreshed it. Please try again.",
   topic_not_supported: "We can't build a course on that one yet. For now Tutorio covers programming, maths, physics and chemistry.",
   generation_failed: "We couldn't build a reliable course for that topic. Try rephrasing it, or try again later.",
+  outline_not_kept: "The course plan didn't keep your outline, so we didn't save it. Nothing was lost. Try again, or leave the outline out.",
   generation_limit: "You've reached the limit for course creation attempts in the last 24 hours. Previously created topics still work.",
   notes_locked: "Study notes unlock once you've started developing this concept. Keep practicing.",
   notes_limit: "You've reached today's limit for study notes. Try again tomorrow.",
@@ -105,6 +106,7 @@ export function courseFailure({ code, resetsAt, suggestions }: StoredFailure): C
     case "generation_limit":
       return { kind: "limited", message, ...(resetsAt !== undefined && { resetsAt }) };
     case "generation_failed":
+    case "outline_not_kept":
       return { kind: "failed", message };
     default:
       return { kind: "generic", message };
@@ -142,6 +144,9 @@ export const signedOutMessage = SIGNED_OUT;
 // --- Input schemas (unknown keys, such as a client-supplied userId, are stripped) ---
 
 const confidence = z.enum(["low", "medium", "high"]);
+
+/** The most JSON the outline caps allow (50 modules, 100 topics each, 120 characters per title), with room for quoting. */
+const MAX_OUTLINE_JSON = 800_000;
 const id = z.string().trim().min(1).max(200);
 
 const startCourseSchema = z.object({
@@ -156,7 +161,27 @@ const startCourseSchema = z.object({
     .trim()
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .optional(),
+  /** The confirmed outline as JSON text from a hidden field. It is parsed and checked again on the server, never trusted. */
+  outline: z.string().optional(),
 });
+
+const BAD_OUTLINE = "We couldn't use that outline. Paste it again and press \u201CUse this outline\u201D, or leave it out.";
+
+/** Reads the form's outline field; "none" when it was not sent, "bad" when it is not valid JSON or breaks the caps. */
+function readOutline(text: string | undefined): CourseOutline | "none" | "bad" {
+  if (text === undefined) return "none";
+  // Checked before parsing so a huge body is never parsed; the caps below still bound what a small one can hold.
+  if (text.length > MAX_OUTLINE_JSON) return "bad";
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    // Not JSON at all: a hand-made request, not something the form sends. The caller shows a plain message.
+    return "bad";
+  }
+  const parsed = OutlineSchema.safeParse(json);
+  return parsed.success ? parsed.data : "bad";
+}
 
 const MAX_TARGET_YEARS = 5;
 
@@ -242,6 +267,9 @@ export async function startCourseFlow(
   const parsed = startCourseSchema.safeParse(raw);
   if (!parsed.success) return invalid();
   const { topic, goal, level, selfReportedConfidence, targetDate, domainHint } = parsed.data;
+  const read = readOutline(parsed.data.outline);
+  if (read === "bad") return { ok: false, message: BAD_OUTLINE };
+  const outline = read === "none" ? undefined : read;
   const date = targetDate === undefined ? undefined : new Date(`${targetDate}T00:00:00.000Z`);
   if (date !== undefined && (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== targetDate)) return invalid();
   if (date !== undefined) {
@@ -264,10 +292,11 @@ export async function startCourseFlow(
     // user, never a form field. One attempt only: a retry would use another of the student's daily course attempts.
     const queued = await jobs.enqueue({
       kind: JOB_BUILD_COURSE,
-      dedupeKey: `${userId}:${normalizeTopic(topic)}`,
+      // A different outline for the same topic is a different build, so it gets its own key.
+      dedupeKey: `${userId}:${normalizeTopic(topic)}${outline === undefined ? "" : `:${outlineFingerprint(outline)}`}`,
       userId,
       maxAttempts: 1,
-      payload: { topic, goal, level, selfReportedConfidence, ...(domainHint !== undefined && { domainHint }), ...(date !== undefined && { targetDate: date.toISOString() }) },
+      payload: { topic, goal, level, selfReportedConfidence, ...(domainHint !== undefined && { domainHint }), ...(date !== undefined && { targetDate: date.toISOString() }), ...(outline !== undefined && { outline }) },
     });
     return { ok: true, value: { jobId: queued.id } };
   } catch (error) {

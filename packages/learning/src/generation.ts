@@ -8,6 +8,7 @@ import {
   gradeDeterministic,
   isFactual,
   isQuantitative,
+  outlineKept,
   questionFromDraft,
   topicKey,
   SANDBOX_UNAVAILABLE_ERROR,
@@ -173,8 +174,17 @@ export async function courseForTopic(
   return result;
 }
 
+/**
+ * The text a course is keyed and slugged by. A course shaped by a student's outline is a different course from the
+ * plain one for the same topic, so the outline's titles are part of the key; the same outline still finds its own course.
+ */
+function keyedTopic(topic: string, outline: TopicRequest["outline"]): string {
+  if (outline === undefined) return topic;
+  return `${topic}\n${outline.modules.map((m) => [m.title, ...m.topics].join("|")).join("\n")}`;
+}
+
 async function buildCourse(env: Env, userId: string, request: TopicRequest, limits: GenerationLimits, stats: GenerationStats, trace?: RunTrace): Promise<Result<string>> {
-  const requestKey = topicKey(request.topic, request.goal, request.level);
+  const requestKey = topicKey(keyedTopic(request.topic, request.outline), request.goal, request.level);
   const known = await findCurriculumSlugByAlias(env.db, requestKey);
   if (known !== null) return ok(known);
 
@@ -208,10 +218,16 @@ async function buildCourse(env: Env, userId: string, request: TopicRequest, limi
   }
   const concepts = cleanConcepts(plan);
   stats.concepts = concepts.length;
-  if (concepts.length < MIN_CONCEPTS || concepts.length > MAX_CONCEPTS) return fail("generation_failed", "the course plan was not usable");
+  // An outline asks for one concept per module, so the usual ceiling would refuse any outline longer than it.
+  const ceiling = Math.max(MAX_CONCEPTS, request.outline?.modules.length ?? 0);
+  if (concepts.length < MIN_CONCEPTS || concepts.length > ceiling) return fail("generation_failed", "the course plan was not usable");
+  // Checked before any question is written: a plan that dropped the student's structure is not worth building.
+  if (request.outline !== undefined && !outlineKept(request.outline, concepts.map((c) => c.name))) {
+    return fail("outline_not_kept", "the course plan did not keep the student's outline");
+  }
 
   const canonical = plan.canonical_topic.trim() === "" ? request.topic : plan.canonical_topic;
-  const canonicalKey = topicKey(canonical, request.goal, request.level);
+  const canonicalKey = topicKey(keyedTopic(canonical, request.outline), request.goal, request.level);
   const existing = await findCurriculumSlugByAlias(env.db, canonicalKey);
   if (existing !== null) {
     const course = await env.curriculum(existing);
@@ -227,7 +243,7 @@ async function buildCourse(env: Env, userId: string, request: TopicRequest, limi
   stats.conceptsFailed = perConcept.filter((qs) => qs === null).length;
   if (stats.conceptsFailed > 0) return fail("generation_failed", "not enough questions could be verified");
 
-  const slug = generatedSlug(canonical, request.goal, request.level);
+  const slug = generatedSlug(keyedTopic(canonical, request.outline), request.goal, request.level);
   const curriculum = assembleCurriculum({
     slug,
     title: plan.title.trim() === "" ? canonical : plan.title.trim(),
