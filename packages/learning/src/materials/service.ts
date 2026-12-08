@@ -1,7 +1,18 @@
 import type { Attachment } from "@tutorio/ai";
 import { DEFAULT_MATERIAL_KIND, type MaterialKind } from "@tutorio/core";
 import {
+  copyUploadChunks,
+  createClassDrop,
   createMaterialUpload,
+  deleteClassDrop,
+  findUploadByContentHash,
+  getClassDrop,
+  listClassDrops,
+  listDropUploads,
+  nextDropPosition,
+  refreshClassDropStatus,
+  setClassDropStatus,
+  type ClassDropRow,
   deleteMaterialUpload,
   deleteMaterialUploads,
   getMaterialUpload,
@@ -27,6 +38,7 @@ import {
   type MaterialOwner,
   type MaterialUploadRow,
 } from "@tutorio/db";
+import { createHash } from "node:crypto";
 import type { z } from "zod";
 import type { RunBuffer } from "../env";
 import { attemptsOf, recordRuns, type TelemetryErrorHandler } from "../run-telemetry";
@@ -53,6 +65,14 @@ const fail = (code: MaterialErrorCode): { ok: false; error: { code: MaterialErro
 export const TRANSCRIBE_ROLE = "material.transcribe";
 export const MAP_ROLE = "material.map";
 
+/** What a stored file can be: an uploaded type, or pasted text kept as a plain-text file. */
+export type StoredMime = MaterialMime | "text/plain";
+const TEXT_MIME = "text/plain";
+/** The name shown for pasted text. */
+const PASTED_NAME = "Pasted notes";
+/** Most files one class drop holds. */
+export const MAX_DROP_FILES = 30;
+
 export type MaterialStatus = "processing" | "ready" | "failed";
 
 export interface MaterialView {
@@ -62,7 +82,7 @@ export interface MaterialView {
   moduleId: string | null;
   kind: MaterialKind;
   fileName: string;
-  mimeType: MaterialMime;
+  mimeType: StoredMime;
   sizeBytes: number;
   status: MaterialStatus;
   /** Why it failed, or a notice on a ready upload. `materialMessage(code)` is the student-facing text. */
@@ -91,7 +111,7 @@ export interface NoteSearchHit {
  * The app decides where these go.
  */
 export interface MaterialEvent {
-  event: "material.upload" | "material.delete" | "material.search" | "material.read" | "material.handler";
+  event: "material.upload" | "material.delete" | "material.search" | "material.read" | "material.handler" | "material.drop";
   mimeType?: string;
   sizeBytes?: number;
   kind?: MaterialKind;
@@ -101,6 +121,8 @@ export interface MaterialEvent {
   chunks?: number;
   mappedChunks?: number;
   modelCalls?: number;
+  /** Files in a class drop; counts only, never titles or text. */
+  files?: number;
   ms: number;
 }
 
@@ -118,7 +140,32 @@ export interface MaterialsServiceOptions {
   /** Per-kind handlers (C-3), called after an upload is ready and before it is deleted. Their failures never fail the upload. */
   handlers?: readonly MaterialKindHandler[];
   onEvent?: (event: MaterialEvent) => void;
+  /**
+   * Called when a class drop turns ready (every file read or failed). The analysis job hangs here (CD-004). It runs
+   * once per transition, and a failure is emitted as an event and never fails the add.
+   */
+  onDropReady?: (drop: { userId: string; dropId: string; moduleId: string }) => void | Promise<void>;
 }
+
+export interface DropView {
+  id: string;
+  moduleId: string;
+  title: string;
+  /** `YYYY-MM-DD`, the day of the class. */
+  takenOn: string;
+  status: "processing" | "ready";
+  fileCount: number;
+  createdAt: string;
+}
+
+export interface DropInput {
+  title: string;
+  takenOn: string;
+}
+
+/** One thing added to a drop: a picture or document, or pasted text. */
+export type DropItem = { file: UploadFile } | { text: string };
+
 
 export interface UploadOptions {
   /** What the student said the file is. Defaults to lecture notes. */
@@ -145,7 +192,7 @@ function toView(row: MaterialUploadRow, now: Date): MaterialView {
     moduleId: row.moduleId,
     kind: row.kind,
     fileName: row.fileName,
-    mimeType: row.mimeType as MaterialMime,
+    mimeType: row.mimeType as StoredMime,
     sizeBytes: row.sizeBytes,
     status: stale ? "failed" : row.status,
     noteCode: stale ? "timed_out" : (row.noteCode as MaterialView["noteCode"]),
@@ -300,7 +347,7 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
   }
 
   /** Reads the file and fills the database. Never throws; the outcome is recorded on the upload. */
-  async function process(userId: string, row: MaterialUploadRow, owner: MaterialOwner, mime: MaterialMime, bytes: Uint8Array, started: number): Promise<MaterialView> {
+  async function process(userId: string, row: MaterialUploadRow, owner: MaterialOwner, mime: StoredMime, bytes: Uint8Array, started: number): Promise<MaterialView> {
     let calls = 0;
     const finish = async (
       patch: Parameters<typeof updateMaterialUpload>[3],
@@ -336,6 +383,8 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
       // Words a model read from a picture are "transcribed"; a text layer is "text".
       let textOrigin: MaterialChunkOrigin = "text";
       const needsAi = async (): Promise<MaterialView | null> => {
+        // Pasted text never reaches a model; this only narrows the type.
+        if (mime === TEXT_MIME) return failed("processing_failed");
         calls += 1;
         const t = await transcribe(userId, row.id, mime, bytes, row.fileName);
         if (t === null) return failed("ai_unavailable");
@@ -347,7 +396,10 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
       };
 
       text = "";
-      if (isImageMime(mime)) {
+      if (mime === TEXT_MIME) {
+        // Pasted text is read as it is: no outline parser, no model.
+        text = cleanText(new TextDecoder().decode(bytes));
+      } else if (isImageMime(mime)) {
         const early = await needsAi();
         if (early !== null) return early;
       } else {
@@ -605,7 +657,7 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
   const moduleFileCounts = (userId: string): Promise<Map<string, number>> => countModuleUploads(db, userId);
 
   /** The original bytes, for the owner only (the route that serves them streams these; there is no public URL). */
-  async function readMaterialFile(userId: string, uploadId: string): Promise<MaterialResult<{ bytes: Uint8Array; mimeType: MaterialMime; fileName: string }>> {
+  async function readMaterialFile(userId: string, uploadId: string): Promise<MaterialResult<{ bytes: Uint8Array; mimeType: StoredMime; fileName: string }>> {
     const started = opts.now().getTime();
     const row = await getMaterialUpload(db, userId, uploadId);
     if (row === null || row.status === "failed") return fail("not_found");
@@ -617,7 +669,7 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
     }
     if (bytes === null) return fail("not_found");
     emit({ event: "material.read", mimeType: row.mimeType, sizeBytes: row.sizeBytes, outcome: "ok" }, started);
-    return ok({ bytes, mimeType: row.mimeType as MaterialMime, fileName: row.fileName });
+    return ok({ bytes, mimeType: row.mimeType as StoredMime, fileName: row.fileName });
   }
 
   /**
@@ -654,7 +706,192 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
   const searchModuleNotes = (userId: string, moduleId: string, query: string, options: { limit?: number; kind?: MaterialKind } = {}) =>
     search(userId, { moduleId }, query, options);
 
+  const toDropView = (row: ClassDropRow, fileCount: number): DropView => ({
+    id: row.id,
+    moduleId: row.moduleId,
+    title: row.title,
+    takenOn: row.takenOn,
+    status: row.status,
+    fileCount,
+    createdAt: row.createdAt.toISOString(),
+  });
+
+  /** A real calendar day as `YYYY-MM-DD`, not later than tomorrow (a class is not in the future; a day of slack covers time zones). */
+  function validTakenOn(value: string, now: Date): boolean {
+    const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(value);
+    if (m === null) return false;
+    const day = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])));
+    if (day.toISOString().slice(0, 10) !== value) return false;
+    const latest = new Date(now.getTime() + 24 * 60 * 60 * 1000).toISOString().slice(0, 10);
+    return value <= latest;
+  }
+
+  async function createDrop(userId: string, moduleId: string, input: DropInput): Promise<MaterialResult<DropView>> {
+    const started = opts.now().getTime();
+    const title = input.title.trim();
+    if (title.length < 1 || title.length > 120 || !validTakenOn(input.takenOn, opts.now())) {
+      emit({ event: "material.drop", outcome: "rejected", code: "invalid_drop" }, started);
+      return fail("invalid_drop");
+    }
+    const row = await createClassDrop(db, userId, { id: newId(), moduleId, title, takenOn: input.takenOn }, opts.now());
+    if (row === null) {
+      emit({ event: "material.drop", outcome: "rejected", code: "not_found" }, started);
+      return fail("not_found");
+    }
+    emit({ event: "material.drop", outcome: "ok", files: 0 }, started);
+    return ok(toDropView(row, 0));
+  }
+
+  /** Like `list`: ownership is enough, so a student who left the module still sees their classes. Null when there are none and they are not enrolled. */
+  async function listDrops(userId: string, moduleId: string): Promise<DropView[] | null> {
+    const drops = await listClassDrops(db, userId, moduleId);
+    if (drops.length === 0) return (await isEnrolledInModule(db, userId, moduleId)) ? [] : null;
+    const counts = new Map<string, number>();
+    for (const u of await listDropUploads(db, userId, drops.map((d) => d.id))) {
+      if (u.dropId !== null) counts.set(u.dropId, (counts.get(u.dropId) ?? 0) + 1);
+    }
+    return drops.map((d) => toDropView(d, counts.get(d.id) ?? 0));
+  }
+
+  async function getDrop(userId: string, dropId: string): Promise<{ drop: DropView; uploads: MaterialView[] } | null> {
+    const row = await getClassDrop(db, userId, dropId);
+    if (row === null) return null;
+    const now = opts.now();
+    const uploads = (await listDropUploads(db, userId, [dropId])).map((u) => toView(u, now));
+    return { drop: toDropView(row, uploads.length), uploads };
+  }
+
+  /**
+   * Adds a picture, document or pasted text to a class. A picture the student already has in this module (same bytes
+   * once metadata is stripped) costs nothing: in the same drop it is returned as it is; in another drop the new upload
+   * copies the earlier reading, so every drop holds all of its pictures.
+   */
+  async function addToDrop(userId: string, dropId: string, item: DropItem): Promise<MaterialResult<{ upload: MaterialView; duplicate: boolean }>> {
+    const started = opts.now().getTime();
+    const drop = await getClassDrop(db, userId, dropId);
+    const moduleId = drop?.moduleId ?? "";
+    const isText = "text" in item;
+    const bytes = isText ? new TextEncoder().encode(item.text) : item.file.bytes;
+    const kind: MaterialKind = "notes";
+    const reject = (code: MaterialErrorCode, mimeType?: string): MaterialResult<never> => {
+      emit({ event: "material.upload", ...(mimeType === undefined ? {} : { mimeType }), sizeBytes: bytes.length, kind, outcome: "rejected", code }, started);
+      return fail(code);
+    };
+    if (drop === null || !(await isEnrolledInModule(db, userId, moduleId))) return reject("not_found");
+    if (isText ? item.text.trim() === "" : bytes.length === 0) return reject("empty_file");
+    if (bytes.length > limits.maxFileBytes) return reject("too_large");
+    const mime: StoredMime | null = isText ? TEXT_MIME : sniffMime(bytes);
+    if (mime === null) return reject("unsupported_type");
+
+    let stored = bytes;
+    if (mime !== TEXT_MIME && isImageMime(mime)) {
+      try {
+        stored = stripImageMetadata(bytes, mime);
+      } catch (error) {
+        if (error instanceof MetadataStripError) return reject("unreadable", mime);
+        throw error;
+      }
+    }
+    // Only pictures are compared: two pastes of the same text are the student's choice.
+    const contentHash = mime !== TEXT_MIME && isImageMime(mime) ? createHash("sha256").update(stored).digest("hex") : undefined;
+    const earlier = contentHash === undefined ? null : await findUploadByContentHash(db, userId, moduleId, contentHash);
+    // A failed or unfinished earlier reading is no use to copy, so that picture is read again like a new one.
+    const same = earlier !== null && earlier.status === "ready" ? earlier : null;
+    if (same !== null && same.dropId === dropId) {
+      emit({ event: "material.drop", outcome: "ok", code: "duplicate" }, started);
+      return ok({ upload: toView(same, opts.now()), duplicate: true });
+    }
+    if ((await listDropUploads(db, userId, [dropId])).length >= MAX_DROP_FILES) return reject("drop_full", mime);
+    if (same === null && !(await reserveMaterialUpload(db, userId, bytes.length, limits, opts.now()))) return reject("daily_limit", mime);
+
+    let touched = false;
+    try {
+      const id = newId();
+      const key = materialKey(userId, id);
+      try {
+        await store.put(key, stored, { contentType: mime });
+      } catch {
+        return reject("storage_unavailable", mime);
+      }
+      // The drop is busy from here until the file has settled.
+      touched = true;
+      await setClassDropStatus(db, userId, dropId, "processing", opts.now());
+      const row = await createMaterialUpload(
+        db,
+        userId,
+        {
+          id,
+          kind,
+          moduleId,
+          dropId,
+          dropPosition: await nextDropPosition(db, userId, dropId),
+          fileName: isText ? PASTED_NAME : displayName(item.file.name),
+          mimeType: mime,
+          sizeBytes: stored.length,
+          storageKey: key,
+          ...(contentHash === undefined ? {} : { contentHash }),
+        },
+        opts.now(),
+      );
+      if (row === null) {
+        await store.delete(key);
+        return reject("not_found", mime);
+      }
+      if (same === null) return ok({ upload: await process(userId, row, { moduleId }, mime, stored, started), duplicate: false });
+      // Its own stored copy and its own rows: deleting one drop must never take the other's file or passages.
+      const copied = await copyUploadChunks(db, userId, same.id, row.id, moduleId);
+      await updateMaterialUpload(
+        db,
+        userId,
+        row.id,
+        { status: "ready", extraction: toView(same, opts.now()).extraction, noteCode: same.noteCode, chunkCount: copied.chunks, mappedChunkCount: copied.mapped },
+        opts.now(),
+      );
+      emit({ event: "material.upload", mimeType: mime, sizeBytes: stored.length, kind, outcome: "ready", code: "duplicate", chunks: copied.chunks, mappedChunks: copied.mapped, modelCalls: 0 }, started);
+      const fresh = await getMaterialUpload(db, userId, row.id);
+      return ok({ upload: toView(fresh ?? row, opts.now()), duplicate: true });
+    } finally {
+      if (touched) await settleDrop(userId, dropId, moduleId);
+    }
+  }
+
+  /** Recomputes the drop's status and announces a change to ready. A failing hook is recorded and swallowed. */
+  async function settleDrop(userId: string, dropId: string, moduleId: string): Promise<void> {
+    const now = opts.now();
+    const result = await refreshClassDropStatus(db, userId, dropId, new Date(now.getTime() - STALE_PROCESSING_MS), now);
+    if (!result.changed || result.status !== "ready") return;
+    const started = now.getTime();
+    try {
+      await opts.onDropReady?.({ userId, dropId, moduleId });
+    } catch (error) {
+      emit({ event: "material.drop", outcome: "failed", code: error instanceof Error ? error.name : "error" }, started);
+    }
+  }
+
+  /** Stored files first; a file that cannot be deleted keeps the whole drop, so the delete can be retried. */
+  async function deleteDrop(userId: string, dropId: string): Promise<MaterialResult<null>> {
+    const started = opts.now().getTime();
+    const row = await getClassDrop(db, userId, dropId);
+    if (row === null) return fail("not_found");
+    const uploads = await listDropUploads(db, userId, [dropId]);
+    try {
+      for (const u of uploads) await store.delete(u.storageKey);
+    } catch {
+      emit({ event: "material.drop", outcome: "failed", code: "storage_unavailable", files: uploads.length }, started);
+      return fail("storage_unavailable");
+    }
+    await runOnDelete(userId, uploads.map((u) => ({ id: u.id, kind: u.kind, courseId: u.courseId, moduleId: u.moduleId })));
+    await deleteClassDrop(db, userId, dropId, opts.now());
+    emit({ event: "material.drop", outcome: "ok", files: uploads.length }, started);
+    return ok(null);
+  }
+
   return {
+    createDrop,
+    addToDrop,
+    listDrops,
+    getDrop,
+    deleteDrop,
     uploadMaterial,
     uploadModuleMaterial,
     listMaterials,

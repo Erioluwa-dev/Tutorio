@@ -1,8 +1,14 @@
 import { describe, expect, test } from "bun:test";
-import { unilagCs100FirstSemester } from "@tutorio/content";
+import { recursionCurriculum, unilagCs100FirstSemester } from "@tutorio/content";
 import { eq } from "drizzle-orm";
 import {
   classDrop,
+  copyUploadChunks,
+  insertMaterialChunkConcepts,
+  insertMaterialChunkPages,
+  insertMaterialChunks,
+  listMaterialChunks,
+  concept,
   createClassDrop,
   createMaterialUpload,
   deleteClassDrop,
@@ -16,6 +22,7 @@ import {
   materialUpload,
   nextDropPosition,
   refreshClassDropStatus,
+  seedCurriculum,
   seedModules,
   setClassDropStatus,
   user,
@@ -101,6 +108,41 @@ describe("class drops", () => {
     expect(await findUploadByContentHash(db, "alice", mth, "other")).toBeNull();
     expect(await findUploadByContentHash(db, "bob", mth, "h1")).toBeNull();
     expect(await findUploadByContentHash(db, "alice", phy, "h1")).toBeNull();
+  });
+
+  test("copyUploadChunks gives the new upload its own passages, page ranges and concept links", async () => {
+    const { db, mth } = await setup();
+    await createClassDrop(db, "alice", drop("d1", mth), NOW);
+    await seedCurriculum(db, recursionCurriculum);
+    const [c] = await db.select({ id: concept.id }).from(concept).limit(1);
+    const a = await createMaterialUpload(db, "alice", { ...file("d1", mth), dropPosition: 0 }, NOW);
+    const b = await createMaterialUpload(db, "alice", { ...file("d1", mth), dropPosition: 1 }, NOW);
+    await insertMaterialChunks(db, "alice", a?.id ?? "", { moduleId: mth }, [
+      { id: "ca1", position: 0, text: "first", origin: "transcribed" },
+      { id: "ca2", position: 1, text: "second", origin: "ai_described" },
+    ]);
+    await insertMaterialChunkPages(db, [{ chunkId: "ca1", pageFrom: 2, pageTo: 3 }]);
+    await insertMaterialChunkConcepts(db, "alice", [{ chunkId: "ca2", conceptId: c?.id ?? "" }]);
+    expect(await copyUploadChunks(db, "alice", a?.id ?? "", b?.id ?? "", mth)).toEqual({ chunks: 2, mapped: 1 });
+    const copy = await listMaterialChunks(db, "alice", b?.id ?? "");
+    expect(copy.map((x) => [x.position, x.text, x.origin])).toEqual([[0, "first", "transcribed"], [1, "second", "ai_described"]]);
+    expect(copy.every((x) => x.id !== "ca1" && x.id !== "ca2")).toBe(true);
+    // The original keeps its own rows, and a stranger copies nothing.
+    expect(await listMaterialChunks(db, "alice", a?.id ?? "")).toHaveLength(2);
+    expect(await copyUploadChunks(db, "bob", a?.id ?? "", b?.id ?? "", mth)).toEqual({ chunks: 0, mapped: 0 });
+  });
+
+  test("only one of two concurrent refreshes reports the change to ready", async () => {
+    const { db, mth } = await setup();
+    await createClassDrop(db, "alice", drop("d1", mth), NOW);
+    const staleBefore = new Date(NOW.getTime() - 60_000);
+    const a = await createMaterialUpload(db, "alice", { ...file("d1", mth), dropPosition: 0 }, NOW);
+    await db.update(materialUpload).set({ status: "ready" }).where(eq(materialUpload.id, a?.id ?? ""));
+    const results = await Promise.all([
+      refreshClassDropStatus(db, "alice", "d1", staleBefore, NOW),
+      refreshClassDropStatus(db, "alice", "d1", staleBefore, NOW),
+    ]);
+    expect(results.filter((r) => r.changed)).toHaveLength(1);
   });
 
   test("status turns ready once no file is still processing, and ignores stale ones", async () => {

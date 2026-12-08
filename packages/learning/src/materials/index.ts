@@ -1,5 +1,5 @@
-export { createMaterialsService, TRANSCRIBE_ROLE, MAP_ROLE } from "./service";
-export type { MaterialsService, MaterialsServiceOptions, MaterialView, MaterialEvent, MaterialResult, NoteSearchHit, UploadFile, UploadOptions } from "./service";
+export { createMaterialsService, TRANSCRIBE_ROLE, MAP_ROLE, MAX_DROP_FILES } from "./service";
+export type { MaterialsService, MaterialsServiceOptions, MaterialView, DropView, DropInput, DropItem, StoredMime, MaterialEvent, MaterialResult, NoteSearchHit, UploadFile, UploadOptions } from "./service";
 export { fenceNotes, type NoteHit } from "./prompts";
 export { materialMessage, UPLOAD_NOTICE, type MaterialErrorCode, type MaterialNoteCode } from "./messages";
 export { MATERIAL_LIMITS, type MaterialLimits } from "./limits";

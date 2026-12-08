@@ -10,6 +10,8 @@ export type MaterialErrorCode =
   | "storage_unavailable"
   | "invalid_query"
   | "cannot_reread"
+  | "invalid_drop"
+  | "drop_full"
   // Recorded on the upload when processing fails:
   | "unreadable"
   | "too_long"
@@ -32,6 +34,8 @@ const MESSAGES: Record<MaterialErrorCode | MaterialNoteCode, string> = {
   storage_unavailable: "We could not save your file just now. Please try again in a few minutes.",
   invalid_query: "Type a word or phrase to look for in your notes.",
   cannot_reread: "That file was read directly, so there is nothing to read again. Only pictures and scanned pages can be read again.",
+  invalid_drop: "Give the class a title (up to 120 characters) and the day it took place.",
+  drop_full: "That class already has 30 files. Start another class for the rest.",
   unreadable: "We could not read that file. It may be damaged or protected with a password.",
   too_long: "That document is too long for us to read. Try splitting it into smaller files.",
   no_text: "We could not find any readable text in that file.",

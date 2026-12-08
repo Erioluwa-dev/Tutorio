@@ -1,6 +1,8 @@
-import { and, asc, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import type { Db } from "../client";
-import { classDrop, materialUpload } from "../schema";
+import { classDrop, materialChunk, materialChunkConcept, materialUpload } from "../schema";
+import { materialChunkPage } from "../schema/material-pages";
+import { newId } from "./ids";
 import { deleteUploadsWhere, isEnrolledInModule, type MaterialUploadRow } from "./materials";
 
 export type ClassDropRow = typeof classDrop.$inferSelect;
@@ -96,9 +98,13 @@ export async function refreshClassDropStatus(db: Db, userId: string, dropId: str
     .from(materialUpload)
     .where(and(eq(materialUpload.userId, userId), eq(materialUpload.dropId, dropId)));
   const status: ClassDropStatus = (counts?.files ?? 0) > 0 && (counts?.busy ?? 0) === 0 ? "ready" : "processing";
-  if (status === drop.status) return { status, changed: false };
-  await setClassDropStatus(db, userId, dropId, status, now);
-  return { status, changed: true };
+  // The conditional UPDATE is the single decision point: of two concurrent callers only one matches the old status.
+  const rows = await db
+    .update(classDrop)
+    .set({ status, updatedAt: now })
+    .where(and(eq(classDrop.id, dropId), eq(classDrop.userId, userId), ne(classDrop.status, status)))
+    .returning({ id: classDrop.id });
+  return { status, changed: rows.length > 0 };
 }
 
 /**
@@ -111,5 +117,39 @@ export async function deleteClassDrop(db: Db, userId: string, dropId: string, no
     const keys = await deleteUploadsWhere(tx, userId, eq(materialUpload.dropId, dropId), now);
     await tx.delete(classDrop).where(and(eq(classDrop.id, dropId), eq(classDrop.userId, userId)));
     return keys;
+  });
+}
+
+/**
+ * Copies one upload's passages (text, origin, position, page range) and their concept links onto another upload of the
+ * same student, with fresh ids. This is how a repeated picture joins a second drop without a new model reading.
+ * Returns how many passages and how many of them are linked to a concept.
+ */
+export async function copyUploadChunks(db: Db, userId: string, fromUploadId: string, toUploadId: string, toModuleId: string): Promise<{ chunks: number; mapped: number }> {
+  return db.transaction(async (tx) => {
+    const source = await tx
+      .select({ id: materialChunk.id, position: materialChunk.position, text: materialChunk.text, origin: materialChunk.origin })
+      .from(materialChunk)
+      .where(and(eq(materialChunk.userId, userId), eq(materialChunk.uploadId, fromUploadId)))
+      .orderBy(asc(materialChunk.position));
+    if (source.length === 0) return { chunks: 0, mapped: 0 };
+    const ids = new Map(source.map((c) => [c.id, newId()] as const));
+    const sourceIds = source.map((c) => c.id);
+    for (let i = 0; i < source.length; i += 200) {
+      await tx.insert(materialChunk).values(
+        source.slice(i, i + 200).map((c) => ({ id: ids.get(c.id) ?? "", uploadId: toUploadId, userId, moduleId: toModuleId, position: c.position, text: c.text, origin: c.origin })),
+      );
+    }
+    const pages = await tx
+      .select({ chunkId: materialChunkPage.chunkId, pageFrom: materialChunkPage.pageFrom, pageTo: materialChunkPage.pageTo })
+      .from(materialChunkPage)
+      .where(inArray(materialChunkPage.chunkId, sourceIds));
+    if (pages.length > 0) await tx.insert(materialChunkPage).values(pages.map((p) => ({ ...p, chunkId: ids.get(p.chunkId) ?? "" })));
+    const links = await tx
+      .select({ chunkId: materialChunkConcept.chunkId, conceptId: materialChunkConcept.conceptId })
+      .from(materialChunkConcept)
+      .where(and(eq(materialChunkConcept.userId, userId), inArray(materialChunkConcept.chunkId, sourceIds)));
+    if (links.length > 0) await tx.insert(materialChunkConcept).values(links.map((l) => ({ conceptId: l.conceptId, chunkId: ids.get(l.chunkId) ?? "", userId })));
+    return { chunks: source.length, mapped: new Set(links.map((l) => l.chunkId)).size };
   });
 }

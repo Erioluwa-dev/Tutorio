@@ -81,7 +81,7 @@ interface Harness {
   clock: { now: Date };
 }
 
-async function harness(opts: { limits?: Parameters<typeof createMaterialsService>[0]["limits"]; store?: ObjectStore; handlers?: MaterialKindHandler[] } = {}): Promise<Harness> {
+async function harness(opts: { limits?: Parameters<typeof createMaterialsService>[0]["limits"]; store?: ObjectStore; handlers?: MaterialKindHandler[]; onDropReady?: Parameters<typeof createMaterialsService>[0]["onDropReady"] } = {}): Promise<Harness> {
   const db = await createTestDb();
   await seedCurriculum(db, recursionCurriculum);
   const courses: Record<string, string> = {};
@@ -103,6 +103,7 @@ async function harness(opts: { limits?: Parameters<typeof createMaterialsService
     newId: () => `id${String((n += 1))}`,
     ...(opts.limits === undefined ? {} : { limits: opts.limits }),
     ...(opts.handlers === undefined ? {} : { handlers: opts.handlers }),
+    ...(opts.onDropReady === undefined ? {} : { onDropReady: opts.onDropReady }),
     onEvent: (e) => events.push(e),
   });
   return { db, fake, store, events, svc, courses, clock };
@@ -802,7 +803,7 @@ describe("module uploads (E-003)", () => {
 });
 
 describe("class drops (CD-002)", () => {
-  async function dropHarness(opts: Parameters<typeof harness>[0] & { onDropReady?: (d: { userId: string; dropId: string; moduleId: string }) => void } = {}) {
+  async function dropHarness(opts: Parameters<typeof harness>[0] = {}) {
     const h = await harness(opts);
     await seedModules(h.db, unilagCs100FirstSemester);
     const mods = await listModules(h.db, { institution: "UNILAG", level: 100, semester: "first" });
@@ -856,7 +857,7 @@ describe("class drops (CD-002)", () => {
     expect(h.fake.callsFor(TRANSCRIBE_ROLE)).toHaveLength(0);
     const stored = (await h.db.select().from(materialUpload).where(eq(materialUpload.id, added.upload.id)))[0];
     expect(stored).toMatchObject({ dropId, dropPosition: 0, kind: "notes" });
-    expect(new TextDecoder().decode(await h.store.get(stored?.storageKey ?? ""))).toContain("height is the longest path");
+    expect(new TextDecoder().decode((await h.store.get(stored?.storageKey ?? "")) ?? new Uint8Array())).toContain("height is the longest path");
     const chunks = await h.db.select().from(materialChunk).where(eq(materialChunk.uploadId, added.upload.id));
     expect(chunks.map((c) => c.text).join(" ")).toContain("Binary trees");
     expect(chunks.every((c) => c.origin === "text")).toBe(true);

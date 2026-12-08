@@ -582,6 +582,8 @@ Done: figures are kept as separate `ai_described` passages after the transcript 
 ### CD-002
 `class_drop` table (id, user, module, title, taught on, status, created at). `material_upload` gains nullable `drop_id` and `drop_position`. Pasted text (for example from Granola) is stored as an upload of kind `notes`, not parsed as an outline. Identical pictures are skipped by content hash within one student and module.
 
+Done: migration 0040 adds `class_drop` and `material_upload.drop_id`, `drop_position` and `content_hash`. The materials service has `createDrop`, `addToDrop`, `listDrops`, `getDrop` and `deleteDrop`; a drop holds at most 30 files, pasted text is a `text/plain` notes upload read without a model or the outline parser, and an `onDropReady` hook fires once per change to ready (the status change is a conditional update, so concurrent adds cannot both fire it). A picture already in the same drop is returned as is; one already in another drop of the student's module is added again as a copy of the earlier reading (own stored file, own passages, page ranges and concept links), with no model call and no quota charge, so every drop holds all of its pictures. Pasted text and pictures count against the daily upload quota.
+
 ### CD-003
 A sheet on the module page (`/semester/[moduleId]`): many pictures (drop, paste or pick), pasted text, title and date. Inside a drop, rich text defaults to notes. Reuses the existing server checks (sniffed type, size cap, metadata strip). Phone first at 390px, no horizontal scroll at 320px, accessibility per `13`.
 

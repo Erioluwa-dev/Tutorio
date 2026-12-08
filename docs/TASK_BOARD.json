@@ -1545,7 +1545,7 @@
       "depends_on": [
         "CD-001"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Class drop data model"
     },
     {
