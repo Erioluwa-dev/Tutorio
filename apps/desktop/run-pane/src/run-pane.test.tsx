@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { renderToStaticMarkup } from "react-dom/server"
 import { isValidElement, type ReactElement, type ReactNode } from "react"
 import { ApprovalCard } from "@tutorio/agent-ui/tutorio"
-import { applyEvent, blindSolveMatches, buildMessages, type WireEvent } from "./events"
+import { applyEvent, blindSolveMatches, buildMessages, traceStatus, type WireEvent } from "./events"
 import { ApprovalList, PublishGate, SteerBar, TraceView, submitSteer } from "./run-pane"
 import { resolveApproval, type Invoke } from "./host"
 import { APPROVALS_CHANGED, createActivity, createResolver, watchApprovals } from "./approvals"
@@ -43,6 +43,45 @@ describe("trace from fake run events", () => {
   test("a failed step is flagged", () => {
     const html = renderToStaticMarkup(<TraceView events={[ev({ runId: "f", state: "failed", stage: "x" })]} />)
     expect(html).toContain('data-an-state="error"')
+  })
+  describe("the Task row follows its event", () => {
+    const withChild = (state: WireEvent["state"]) => [
+      ev({ runId: "r", stage: "generate_notes", state, finishedAt: state === "running" || state === "paused" ? null : T0 }),
+      ev({ runId: "r:c", parentId: "r", stage: "lead:claude", state: "succeeded" }),
+    ]
+    test("running reads as running, not completed", () => {
+      const html = renderToStaticMarkup(<TraceView events={withChild("running")} />)
+      expect(html).toContain("Running Subagent")
+      expect(html).not.toContain("Completed Subagent")
+    })
+    test("succeeded reads as completed", () => {
+      const html = renderToStaticMarkup(<TraceView events={withChild("succeeded")} />)
+      expect(html).toContain("Completed Subagent")
+      expect(html).not.toContain("Running Subagent")
+    })
+    test("failed reads as failed, not completed", () => {
+      const html = renderToStaticMarkup(<TraceView events={withChild("failed")} />)
+      expect(html).not.toContain("Completed Subagent")
+      expect(html).toContain('data-an-state="error"')
+    })
+    test("paused reads as paused, not running or completed", () => {
+      const html = renderToStaticMarkup(<TraceView events={withChild("paused")} />)
+      expect(html).toContain("Paused Subagent")
+      expect(html).not.toContain("Completed Subagent")
+      expect(html).not.toContain("Running Subagent")
+    })
+    test("the chat streams while any event is unfinished and rests once all have ended", () => {
+      expect(traceStatus(withChild("running"))).toBe("streaming")
+      expect(traceStatus(withChild("paused"))).toBe("streaming")
+      expect(traceStatus(withChild("succeeded"))).toBe("ready")
+      expect(traceStatus(withChild("failed"))).toBe("ready")
+    })
+  })
+  test("every step row shows its state in words", () => {
+    const html = renderToStaticMarkup(
+      <TraceView events={[root, lead, ev({ runId: "t9", parentId: "run1", kind: "tool", toolName: "mcp__tutorio__submit_answer", state: "paused", finishedAt: null }), ev({ runId: "t8", parentId: "run1", kind: "tool", toolName: "mcp__tutorio__recompute_answers", state: "running", finishedAt: null }), ev({ runId: "t7", parentId: "run1", kind: "tool", toolName: "mcp__tutorio__replace_questions", state: "failed" })]} />,
+    )
+    for (const word of ["Done", "Running", "Paused", "Failed"]) expect(html).toContain(word)
   })
   test("a later event for the same run replaces the earlier one", () => {
     const next = applyEvent([root], { ...root, state: "succeeded" })

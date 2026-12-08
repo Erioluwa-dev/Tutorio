@@ -23,6 +23,10 @@
 .an-student-step[data-an-state="running"] .an-student-step-state { color: var(--an-warning-color); }
 .an-student-step[data-an-state="error"] .an-student-step-state { color: var(--an-error-color); }
 
+/* Nested tool row state marker: icon and word, so state never rests on colour alone. */
+.an-tool-state { display: inline-flex; gap: 4px; align-items: center; flex-shrink: 0; font-size: 12px; font-weight: 600; color: var(--an-success-color); white-space: nowrap; }
+.an-tool-state[data-an-state="running"], .an-tool-state[data-an-state="paused"] { color: var(--an-warning-color); }
+
 /* Approval card: inverted panel so it stands apart from the chat. */
 .an-approval-card { border-radius: var(--an-border-radius, 14px); padding: 14px; background: var(--an-primary-color); color: var(--an-send-button-color); }
 .an-approval-title { margin: 0 0 6px; font-size: 14px; font-weight: 600; line-height: 1.45; }
