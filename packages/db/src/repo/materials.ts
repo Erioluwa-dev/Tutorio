@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
 import type { Db } from "../client";
-import { concept, course, materialChunk, materialChunkConcept, materialUpload, materialUploadLog, moduleEnrolment } from "../schema";
+import { concept, course, materialChunk, materialChunkConcept, materialUpload, materialUploadLog, moduleEnrolment, type MaterialChunkOrigin } from "../schema";
 import { newId } from "./ids";
 import { clearExtractedUploadRunOutput, withdrawKeyEvidence } from "./keys";
 import { lockModuleRowsTx } from "./modules";
@@ -187,6 +187,13 @@ export interface NewMaterialChunk {
   id: string;
   position: number;
   text: string;
+  /** Defaults to `text` (a text layer). */
+  origin?: MaterialChunkOrigin;
+}
+
+/** Removes a student's passages for one upload (their concept links and page ranges go with them), so a re-read can replace them. */
+export async function deleteMaterialChunks(db: Db, userId: string, uploadId: string): Promise<void> {
+  await db.delete(materialChunk).where(and(eq(materialChunk.userId, userId), eq(materialChunk.uploadId, uploadId)));
 }
 
 export async function insertMaterialChunks(db: Db, userId: string, uploadId: string, owner: MaterialOwner, chunks: readonly NewMaterialChunk[]): Promise<void> {
@@ -210,11 +217,12 @@ export interface MaterialChunkRow {
   uploadId: string;
   position: number;
   text: string;
+  origin: MaterialChunkOrigin;
 }
 
 export async function listMaterialChunks(db: Db, userId: string, uploadId: string): Promise<MaterialChunkRow[]> {
   return db
-    .select({ id: materialChunk.id, uploadId: materialChunk.uploadId, position: materialChunk.position, text: materialChunk.text })
+    .select({ id: materialChunk.id, uploadId: materialChunk.uploadId, position: materialChunk.position, text: materialChunk.text, origin: materialChunk.origin })
     .from(materialChunk)
     .where(and(eq(materialChunk.userId, userId), eq(materialChunk.uploadId, uploadId)))
     .orderBy(asc(materialChunk.position));
@@ -256,6 +264,7 @@ export interface MaterialSearchHit {
   fileName: string;
   position: number;
   text: string;
+  origin: MaterialChunkOrigin;
   rank: number;
 }
 
@@ -287,6 +296,7 @@ export async function searchMaterialChunks(db: Db, input: MaterialSearchInput): 
       fileName: materialUpload.fileName,
       position: materialChunk.position,
       text: materialChunk.text,
+      origin: materialChunk.origin,
       rank,
     })
     .from(materialChunk)

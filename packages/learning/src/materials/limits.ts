@@ -23,3 +23,6 @@ export const MAPPING = {
 
 /** An upload still "processing" after this long was abandoned (the request died); the list shows it as timed out. */
 export const STALE_PROCESSING_MS = 10 * 60 * 1000;
+
+/** Figures kept from one file. Each becomes a passage of its own, so this also bounds what one picture adds to a module. */
+export const MAX_FIGURES_PER_FILE = 12;

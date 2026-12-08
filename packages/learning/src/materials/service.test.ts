@@ -7,6 +7,7 @@ import { eq } from "drizzle-orm";
 import type { z } from "zod";
 import { fenceNotes } from "./prompts";
 import { bytesOf, includesBytes, makeDocx, makeJpeg, makePdf, makePng, SECRET } from "./fixtures";
+import { MAX_FIGURES_PER_FILE } from "./limits";
 import { createMaterialsService, MAP_ROLE, TRANSCRIBE_ROLE, type MaterialEvent, type MaterialResult } from "./service";
 import { createMemoryObjectStore, materialKey, type ObjectStore } from "./storage";
 import type { LlmGateway } from "../types";
@@ -59,7 +60,14 @@ function fakeGateway() {
   };
 }
 
-const transcript = (text: string) => ({ text, confidence: 0.9 });
+const transcript = (text: string, figures: Record<string, unknown>[] = []) => ({ text, confidence: 0.9, figures });
+const figure = (over: Record<string, unknown> = {}) => ({
+  kind: "tree",
+  description: "A binary tree with root 8, left child 3 and right child 10.",
+  structured: "8 -> 3\n8 -> 10",
+  confidence: 0.8,
+  ...over,
+});
 const mapping = (...entries: [string, string[]][]) => ({ mappings: entries.map(([chunk, concepts]) => ({ chunk, concepts })), confidence: 0.9 });
 
 interface Harness {
@@ -515,6 +523,141 @@ describe("owner scoping", () => {
     expect(await h.db.select().from(materialChunk).where(eq(materialChunk.userId, "alice"))).toHaveLength(0);
     expect(await h.db.select().from(materialUploadLog).where(eq(materialUploadLog.userId, "alice"))).toHaveLength(0);
     expect(await h.db.select().from(materialUpload)).toHaveLength(1);
+  });
+});
+
+describe("figures in pictures (CD-001)", () => {
+  const chunksOf = async (h: Harness, uploadId: string) =>
+    (await h.db.select().from(materialChunk).where(eq(materialChunk.uploadId, uploadId))).sort((a, b) => a.position - b.position);
+
+  test("the transcript keeps its text exactly and each figure becomes its own ai_described chunk after it", async () => {
+    const h = await harness();
+    h.fake.script(TRANSCRIBE_ROLE, transcript("A binary search tree keeps smaller keys on the left.", [figure(), figure({ kind: "table", description: "Table of three traversals.", structured: "| order | result |\n|---|---|\n| in | 3 8 10 |" })]));
+    const view = expectOk(await h.svc.uploadMaterial("alice", h.courses["alice"] ?? "", { name: "tree.png", bytes: makePng() }));
+    expect(view).toMatchObject({ status: "ready", extraction: "ai", chunkCount: 3 });
+    const rows = await chunksOf(h, view.id);
+    expect(rows.map((r) => r.origin)).toEqual(["transcribed", "ai_described", "ai_described"]);
+    expect(rows[0]?.text).toBe("A binary search tree keeps smaller keys on the left.");
+    expect(rows[1]?.text).toContain("A binary tree with root 8");
+    expect(rows[1]?.text).toContain("8 -> 3");
+    expect(rows[2]?.text).toContain("| order | result |");
+    expect(rows.map((r) => r.position)).toEqual([0, 1, 2]);
+  });
+
+  test("a picture that is only a diagram is read, not rejected as empty", async () => {
+    const h = await harness();
+    h.fake.script(TRANSCRIBE_ROLE, transcript("", [figure()]));
+    const view = expectOk(await h.svc.uploadMaterial("alice", h.courses["alice"] ?? "", { name: "d.png", bytes: makePng() }));
+    expect(view).toMatchObject({ status: "ready", chunkCount: 1 });
+    expect((await chunksOf(h, view.id)).map((r) => r.origin)).toEqual(["ai_described"]);
+  });
+
+  test("empty figures are dropped and the number of figures is capped", async () => {
+    const h = await harness();
+    const many = Array.from({ length: 30 }, (_, i) => figure({ description: `Figure number ${String(i)}.` }));
+    h.fake.script(TRANSCRIBE_ROLE, transcript("Some text.", [figure({ description: " ", structured: "" }), ...many]));
+    const view = expectOk(await h.svc.uploadMaterial("alice", h.courses["alice"] ?? "", { name: "d.png", bytes: makePng() }));
+    expect(view.chunkCount).toBe(1 + MAX_FIGURES_PER_FILE);
+  });
+
+  test("text from a text layer is origin text, and a reply without figures still works", async () => {
+    const h = await harness();
+    const docx = expectOk(await h.svc.uploadMaterial("alice", h.courses["alice"] ?? "", { name: "n.docx", bytes: makeDocx(NOTES.split("\n\n")) }));
+    expect((await chunksOf(h, docx.id)).map((r) => r.origin)).toEqual(["text"]);
+    h.fake.script(TRANSCRIBE_ROLE, { text: "Plain transcript about recursion.", confidence: 0.9 });
+    const img = expectOk(await h.svc.uploadMaterial("alice", h.courses["alice"] ?? "", { name: "n.png", bytes: makePng() }));
+    expect((await chunksOf(h, img.id)).map((r) => r.origin)).toEqual(["transcribed"]);
+  });
+
+  test("the transcription prompt keeps text exact and sends diagrams to figures, not into the text", async () => {
+    const h = await harness();
+    h.fake.script(TRANSCRIBE_ROLE, transcript("x"));
+    expectOk(await h.svc.uploadMaterial("alice", h.courses["alice"] ?? "", { name: "n.png", bytes: makePng() }));
+    const [call] = h.fake.callsFor(TRANSCRIBE_ROLE);
+    expect(call?.system).toContain("figures");
+    expect(call?.system).not.toContain("[diagram:");
+    expect(call?.system).toContain("Do not summarise, correct, translate or add anything");
+  });
+
+  test("search hits say where a passage came from", async () => {
+    const h = await harness();
+    h.fake.script(TRANSCRIBE_ROLE, transcript("Notes about the zebra crossing.", [figure({ description: "A zebra shaped flowchart." })]));
+    expectOk(await h.svc.uploadMaterial("alice", h.courses["alice"] ?? "", { name: "n.png", bytes: makePng() }));
+    const hits = expectOk(await h.svc.searchMyNotes("alice", h.courses["alice"] ?? "", "zebra"));
+    expect(hits.map((x) => x.origin).sort()).toEqual(["ai_described", "transcribed"]);
+  });
+});
+
+describe("re-read this file (CD-001)", () => {
+  const upload = async (h: Harness, reply: unknown) => {
+    h.fake.script(TRANSCRIBE_ROLE, reply as Record<string, unknown>);
+    return expectOk(await h.svc.uploadMaterial("alice", h.courses["alice"] ?? "", { name: "n.png", bytes: makePng() }));
+  };
+
+  test("replaces the old passages with the new reading, using the stored file", async () => {
+    const h = await harness();
+    const first = await upload(h, transcript("Old reading about recursion."));
+    expect(first.chunkCount).toBe(1);
+    h.fake.script(TRANSCRIBE_ROLE, transcript("New reading about recursion.", [figure()]));
+    const again = expectOk(await h.svc.rereadMaterial("alice", first.id));
+    expect(again).toMatchObject({ id: first.id, status: "ready", chunkCount: 2 });
+    const rows = await h.db.select().from(materialChunk).where(eq(materialChunk.uploadId, first.id));
+    expect(rows.map((r) => r.text).join("|")).not.toContain("Old reading");
+    expect(rows.map((r) => r.origin).sort()).toEqual(["ai_described", "transcribed"]);
+    expect(h.store.size()).toBe(1);
+  });
+
+  test("counts against the daily upload limit", async () => {
+    const h = await harness({ limits: { maxFilesPerDay: 1 } });
+    const first = await upload(h, transcript("Old reading about recursion."));
+    h.fake.script(TRANSCRIBE_ROLE, transcript("New reading."));
+    expect(expectCode(await h.svc.rereadMaterial("alice", first.id))).toBe("daily_limit");
+    expect(h.fake.callsFor(TRANSCRIBE_ROLE)).toHaveLength(1);
+    const rows = await h.db.select().from(materialChunk).where(eq(materialChunk.uploadId, first.id));
+    expect(rows[0]?.text).toBe("Old reading about recursion.");
+  });
+
+  test("a failed re-read keeps the earlier reading and reports why", async () => {
+    const h = await harness();
+    const first = await upload(h, transcript("Old reading about recursion."));
+    expect(expectCode(await h.svc.rereadMaterial("alice", first.id))).toBe("ai_unavailable");
+    const [row] = await h.db.select().from(materialUpload).where(eq(materialUpload.id, first.id));
+    expect(row).toMatchObject({ status: "ready", chunkCount: 1 });
+    expect((await h.db.select().from(materialChunk).where(eq(materialChunk.uploadId, first.id)))[0]?.text).toBe("Old reading about recursion.");
+  });
+
+  test("a re-read with nothing readable keeps the earlier reading", async () => {
+    const h = await harness();
+    const first = await upload(h, transcript("Old reading about recursion."));
+    h.fake.script(TRANSCRIBE_ROLE, transcript(" "));
+    expect(expectCode(await h.svc.rereadMaterial("alice", first.id))).toBe("no_text");
+    expect(await h.db.select().from(materialChunk).where(eq(materialChunk.uploadId, first.id))).toHaveLength(1);
+  });
+
+  test("only the owner can re-read, and only files a model read", async () => {
+    const h = await harness();
+    const first = await upload(h, transcript("Old reading about recursion."));
+    expect(expectCode(await h.svc.rereadMaterial("bob", first.id))).toBe("not_found");
+    expect(expectCode(await h.svc.rereadMaterial("alice", "missing"))).toBe("not_found");
+    const docx = expectOk(await h.svc.uploadMaterial("alice", h.courses["alice"] ?? "", { name: "n.docx", bytes: makeDocx(NOTES.split("\n\n")) }));
+    expect(expectCode(await h.svc.rereadMaterial("alice", docx.id))).toBe("cannot_reread");
+  });
+
+  test("a scanned PDF can be re-read", async () => {
+    const h = await harness();
+    h.fake.script(TRANSCRIBE_ROLE, transcript("Scan one."));
+    const scan = expectOk(await h.svc.uploadMaterial("alice", h.courses["alice"] ?? "", { name: "s.pdf", bytes: makePdf(["", ""]) }));
+    h.fake.script(TRANSCRIBE_ROLE, transcript("Scan two.", [figure()]));
+    expect(expectOk(await h.svc.rereadMaterial("alice", scan.id))).toMatchObject({ status: "ready", chunkCount: 2 });
+  });
+
+  test("the event carries counts only", async () => {
+    const h = await harness();
+    const first = await upload(h, transcript("Old reading about recursion."));
+    h.fake.script(TRANSCRIBE_ROLE, transcript("Fresh private words.", [figure()]));
+    expectOk(await h.svc.rereadMaterial("alice", first.id));
+    expect(JSON.stringify(h.events)).not.toContain("Fresh private");
+    expect(h.events.at(-1)).toMatchObject({ event: "material.upload", outcome: "ready", extraction: "ai", chunks: 2 });
   });
 });
 

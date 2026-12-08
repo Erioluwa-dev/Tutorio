@@ -655,6 +655,10 @@ export const materialUploadLog = pgTable(
   (t) => [index("material_upload_log_user_idx").on(t.userId, t.createdAt)],
 );
 
+/** Where a passage came from: a text layer, a model reading an image (exact words), or a model's description of a figure (D-41). */
+export const materialChunkOriginEnum = pgEnum("material_chunk_origin", ["text", "transcribed", "ai_described"]);
+export type MaterialChunkOrigin = (typeof materialChunkOriginEnum.enumValues)[number];
+
 /** A passage of extracted text. `userId` and the owner (`courseId` or `moduleId`, exactly one) are repeated here so every search can be scoped without a join. */
 export const materialChunk = pgTable(
   "material_chunk",
@@ -666,6 +670,7 @@ export const materialChunk = pgTable(
     moduleId: text("module_id").references(() => module.id, { onDelete: "cascade" }),
     position: integer("position").notNull(),
     text: text("text").notNull(),
+    origin: materialChunkOriginEnum("origin").notNull().default("text"),
     search: tsvector("search").generatedAlwaysAs(sql`to_tsvector('english', "text")`),
   },
   (t) => [

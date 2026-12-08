@@ -1,6 +1,6 @@
 import { and, asc, desc, eq, inArray, or, sql } from "drizzle-orm";
 import type { Db } from "../client";
-import { materialChunk, materialChunkConcept, materialUpload } from "../schema";
+import { materialChunk, materialChunkConcept, materialUpload, type MaterialChunkOrigin } from "../schema";
 import { materialChunkPage } from "../schema/material-pages";
 
 export async function insertMaterialChunkPages(
@@ -18,6 +18,7 @@ export interface GroundingChunk {
   fileName: string;
   position: number;
   text: string;
+  origin: MaterialChunkOrigin;
   pageFrom: number | null;
   pageTo: number | null;
 }
@@ -53,6 +54,7 @@ export async function listGroundingChunks(
       fileName: materialUpload.fileName,
       position: materialChunk.position,
       text: materialChunk.text,
+      origin: materialChunk.origin,
       pageFrom: materialChunkPage.pageFrom,
       pageTo: materialChunkPage.pageTo,
     })
