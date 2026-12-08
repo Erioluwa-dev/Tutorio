@@ -1,6 +1,7 @@
 import type { Attachment } from "@tutorio/ai";
 import { DEFAULT_MATERIAL_KIND, type MaterialKind } from "@tutorio/core";
 import {
+  addUploadToDrop,
   copyUploadChunks,
   createClassDrop,
   createMaterialUpload,
@@ -9,7 +10,6 @@ import {
   getClassDrop,
   listClassDrops,
   listDropUploads,
-  nextDropPosition,
   refreshClassDropStatus,
   setClassDropStatus,
   type ClassDropRow,
@@ -816,15 +816,16 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
       // The drop is busy from here until the file has settled.
       touched = true;
       await setClassDropStatus(db, userId, dropId, "processing", opts.now());
-      const row = await createMaterialUpload(
+      // Place and cap are decided under the drop's lock, so files added together cannot share a place or pass the cap.
+      const row = await addUploadToDrop(
         db,
         userId,
+        dropId,
+        MAX_DROP_FILES,
         {
           id,
           kind,
           moduleId,
-          dropId,
-          dropPosition: await nextDropPosition(db, userId, dropId),
           fileName: isText ? PASTED_NAME : displayName(item.file.name),
           mimeType: mime,
           sizeBytes: stored.length,
@@ -833,6 +834,10 @@ export function createMaterialsService(opts: MaterialsServiceOptions) {
         },
         opts.now(),
       );
+      if (row === "full") {
+        await store.delete(key);
+        return reject("drop_full", mime);
+      }
       if (row === null) {
         await store.delete(key);
         return reject("not_found", mime);

@@ -3,7 +3,7 @@ import type { Db } from "../client";
 import { classDrop, materialChunk, materialChunkConcept, materialUpload } from "../schema";
 import { materialChunkPage } from "../schema/material-pages";
 import { newId } from "./ids";
-import { deleteUploadsWhere, isEnrolledInModule, type MaterialUploadRow } from "./materials";
+import { createMaterialUpload, deleteUploadsWhere, isEnrolledInModule, type MaterialUploadRow, type NewMaterialUpload } from "./materials";
 
 export type ClassDropRow = typeof classDrop.$inferSelect;
 export type ClassDropStatus = ClassDropRow["status"];
@@ -60,6 +60,31 @@ export async function nextDropPosition(db: Db, userId: string, dropId: string): 
     .from(materialUpload)
     .where(and(eq(materialUpload.userId, userId), eq(materialUpload.dropId, dropId)));
   return row?.next ?? 0;
+}
+
+/**
+ * Adds a file to a drop at the next free place, or says the drop is full. The drop row is locked for the whole
+ * count-position-insert, so two files added together cannot take one place or pass the cap. Null when the drop is not
+ * the student's own. Callers do the slow work (model, storage) before and after, never inside.
+ */
+export async function addUploadToDrop(
+  db: Db,
+  userId: string,
+  dropId: string,
+  maxFiles: number,
+  input: Omit<NewMaterialUpload, "dropId" | "dropPosition"> & { moduleId: string },
+  now: Date,
+): Promise<MaterialUploadRow | "full" | null> {
+  return db.transaction(async (tx) => {
+    const locked = await tx.execute(sql`select ${classDrop.id} from ${classDrop} where ${classDrop.id} = ${dropId} and ${classDrop.userId} = ${userId} for update`);
+    if (locked.rows.length === 0) return null;
+    const [count] = await tx
+      .select({ n: sql<number>`count(*)::int` })
+      .from(materialUpload)
+      .where(and(eq(materialUpload.userId, userId), eq(materialUpload.dropId, dropId)));
+    if ((count?.n ?? 0) >= maxFiles) return "full";
+    return createMaterialUpload(tx, userId, { ...input, dropId, dropPosition: await nextDropPosition(tx, userId, dropId) }, now);
+  });
 }
 
 /** An earlier picture with the same content in this student's module (in a drop or not), so a repeat costs nothing. */

@@ -9,6 +9,7 @@ import {
   insertMaterialChunks,
   listMaterialChunks,
   concept,
+  addUploadToDrop,
   createClassDrop,
   createMaterialUpload,
   deleteClassDrop,
@@ -130,6 +131,24 @@ describe("class drops", () => {
     // The original keeps its own rows, and a stranger copies nothing.
     expect(await listMaterialChunks(db, "alice", a?.id ?? "")).toHaveLength(2);
     expect(await copyUploadChunks(db, "bob", a?.id ?? "", b?.id ?? "", mth)).toEqual({ chunks: 0, mapped: 0 });
+  });
+
+  test("files added together to one drop take distinct places and never pass the cap", async () => {
+    const { db, mth } = await setup();
+    await createClassDrop(db, "alice", drop("d1", mth), NOW);
+    const results = await Promise.all(
+      Array.from({ length: 8 }, () => {
+        const { dropId: _unused, ...input } = file("d1", mth);
+        return addUploadToDrop(db, "alice", "d1", 5, input, NOW);
+      }),
+    );
+    const added = results.filter((r) => r !== null && r !== "full");
+    expect(added).toHaveLength(5);
+    expect(results.filter((r) => r === "full")).toHaveLength(3);
+    const places = (await listDropUploads(db, "alice", ["d1"])).map((u) => u.dropPosition);
+    expect(places).toEqual([0, 1, 2, 3, 4]);
+    const { dropId: _other, ...foreign } = file("d1", mth);
+    expect(await addUploadToDrop(db, "bob", "d1", 5, foreign, NOW)).toBeNull();
   });
 
   test("only one of two concurrent refreshes reports the change to ready", async () => {

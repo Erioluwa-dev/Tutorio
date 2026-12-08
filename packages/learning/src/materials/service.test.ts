@@ -940,6 +940,19 @@ describe("class drops (CD-002)", () => {
     expect(expectCode(await h.svc.addToDrop("alice", dropId, { text: "One more page of notes." }))).toBe("drop_full");
   });
 
+  test("pages added together to a nearly full drop take distinct places and stop at 30", async () => {
+    const h = await dropHarness();
+    const dropId = await newDrop(h);
+    for (let i = 0; i < 27; i += 1) {
+      await h.db.insert(materialUpload).values({ id: `y${String(i)}`, userId: "alice", moduleId: h.mth, dropId, dropPosition: i, fileName: "f", mimeType: "text/plain", sizeBytes: 1, storageKey: `y${String(i)}`, status: "ready" });
+    }
+    const results = await Promise.all(Array.from({ length: 6 }, (_, i) => h.svc.addToDrop("alice", dropId, { text: `Concurrent notes number ${String(i)} on recursion.` })));
+    expect(results.filter((r) => r.ok)).toHaveLength(3);
+    expect(results.filter((r) => !r.ok && r.error.code === "drop_full")).toHaveLength(3);
+    const places = (await h.db.select({ p: materialUpload.dropPosition }).from(materialUpload).where(eq(materialUpload.dropId, dropId))).map((r) => r.p).sort((a, b) => (a ?? 0) - (b ?? 0));
+    expect(places).toEqual(Array.from({ length: 30 }, (_, i) => i));
+  });
+
   test("everything is owner-scoped: another student sees, adds to and deletes nothing", async () => {
     const h = await dropHarness();
     const dropId = await newDrop(h, "alice");
