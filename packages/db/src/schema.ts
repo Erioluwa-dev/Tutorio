@@ -621,6 +621,8 @@ export const classDrop = pgTable(
     status: classDropStatusEnum("status").notNull().default("processing"),
     createdAt: createdAt(),
     updatedAt: ts("updated_at").notNull().defaultNow(),
+    /** When code last finished analysing the drop (CD-004); null until then, so the page can tell "not yet" from "found nothing". */
+    analysedAt: ts("analysed_at"),
   },
   (t) => [index("class_drop_user_module_idx").on(t.userId, t.moduleId, t.takenOn)],
 );
@@ -723,6 +725,47 @@ export const materialChunkConcept = pgTable(
     userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
   },
   (t) => [primaryKey({ columns: [t.chunkId, t.conceptId] }), index("material_chunk_concept_concept_idx").on(t.userId, t.conceptId)],
+);
+
+/** What a class drop covers (`covered`) and what it takes for granted (`assumed`), worked out by code (CD-004, D-40). */
+export const classDropConceptRoleEnum = pgEnum("class_drop_concept_role", ["covered", "assumed"]);
+export const classDropTopicStatusEnum = pgEnum("class_drop_topic_status", ["proposed", "accepted", "dismissed"]);
+
+/** One row per concept a drop covers or assumes. `chunkCount` is how many of the drop's passages map to it (0 for assumed). */
+export const classDropConcept = pgTable(
+  "class_drop_concept",
+  {
+    dropId: text("drop_id").notNull().references(() => classDrop.id, { onDelete: "cascade" }),
+    conceptId: text("concept_id").notNull().references(() => concept.id, { onDelete: "cascade" }),
+    role: classDropConceptRoleEnum("role").notNull(),
+    chunkCount: integer("chunk_count").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.dropId, t.conceptId] })],
+);
+
+/** A candidate extra topic found in a drop's unmatched passages. Only the student's own; accepting is the student's choice. */
+export const classDropTopic = pgTable(
+  "class_drop_topic",
+  {
+    id: text("id").primaryKey(),
+    dropId: text("drop_id").notNull().references(() => classDrop.id, { onDelete: "cascade" }),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    description: text("description").notNull(),
+    status: classDropTopicStatusEnum("status").notNull().default("proposed"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("class_drop_topic_drop_idx").on(t.dropId, t.userId)],
+);
+
+/** The passages a topic was found in. */
+export const classDropTopicChunk = pgTable(
+  "class_drop_topic_chunk",
+  {
+    topicId: text("topic_id").notNull().references(() => classDropTopic.id, { onDelete: "cascade" }),
+    chunkId: text("chunk_id").notNull().references(() => materialChunk.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.topicId, t.chunkId] })],
 );
 
 // ---------- university modules (E-002) ----------

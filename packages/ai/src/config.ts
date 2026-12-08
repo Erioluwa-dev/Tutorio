@@ -136,6 +136,8 @@ export const ROLE_LIMITS: Readonly<Record<string, RoleLimits>> = {
   // Uploaded material: transcription and extraction copy their input, so the reply is as long as the input window.
   "material.transcribe": { maxOutputTokens: 8_000, maxInputTokens: 32_000 },
   "material.map": { maxOutputTokens: 4_000, maxInputTokens: 32_000 },
+  // Class drops (CD-004): groups a drop's unmatched passages into at most five candidate topics.
+  "drop.cluster": { maxOutputTokens: 1_500, maxInputTokens: 12_000 },
   "working.transcribe": { maxOutputTokens: 3_000, maxInputTokens: 8_000 },
   "timetable.extract": { maxOutputTokens: 4_000, maxInputTokens: 16_000 },
   "past_paper.extract": { maxOutputTokens: 8_000, maxInputTokens: 32_000 },

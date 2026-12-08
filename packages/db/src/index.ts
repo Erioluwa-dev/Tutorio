@@ -10,6 +10,7 @@ export * from "./repo/mastery";
 export * from "./repo/study-notes";
 export * from "./repo/materials";
 export * from "./repo/drops";
+export * from "./repo/drop-analysis";
 export * from "./repo/working-photos";
 export * from "./repo/telemetry";
 export * from "./repo/learning";
