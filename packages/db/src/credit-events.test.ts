@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { canSpendCredits, creditEvent, enqueueJob, getCreditWindows, job, listCreditEvents, recordCreditEvent, user, withUserCreditLock, type Db, type NewCreditEvent } from "./index";
 import { createTestDb } from "./testing";
 import { eq } from "drizzle-orm";
+import { CREDIT_WINDOWS } from "@tutorio/core";
 
 const HOUR = 3_600_000;
 const NOW = new Date("2026-03-10T12:00:00Z");
@@ -163,5 +164,38 @@ describe("credit ledger: release once, per-user lock (A-008)", () => {
       }),
     );
     expect(await listCreditEvents(db, "alice", NOW)).toEqual([]);
+  });
+});
+
+describe("credit ledger: two holds racing for one user's windows", () => {
+  // What this can and cannot show. PGlite runs one connection and serialises transactions, so even without the advisory
+  // lock the two callbacks could not interleave here: this test proves the check-then-hold logic is correct when each
+  // caller sees the other's finished hold, and that the lock path runs and does not deadlock. It cannot prove the lock
+  // itself excludes two real connections. That needs a real server: run it with TEST_DATABASE_URL set (`test:pg`), where
+  // the two transactions really overlap and only pg_advisory_xact_lock keeps both from passing the check.
+  test("holds that together exceed a window grant at most one, and no window goes negative", async () => {
+    const { db, jobId } = await setup();
+    const second = await enqueueJob(db, { kind: "k", userId: "alice" }, ago(10 * HOUR));
+    const fiveHour = CREDIT_WINDOWS[0];
+    if (fiveHour === undefined) throw new Error("no credit windows");
+    // Each fits alone, the two together do not: the same check-then-hold startJobCredits does under the lock.
+    const amount = Math.floor(fiveHour.limit * 0.6);
+    expect(amount * 2).toBeGreaterThan(fiveHour.limit);
+
+    const tryHold = (id: string): Promise<boolean> =>
+      withUserCreditLock(db, "alice", async (tx) => {
+        const windows = await getCreditWindows(tx, "alice", NOW);
+        if (windows.some((w) => w.remaining < amount)) return false;
+        return (await recordCreditEvent(tx, "alice", { kind: "hold", credits: amount, jobId: id }, NOW)) !== null;
+      });
+
+    const granted = await Promise.all([tryHold(jobId), tryHold(second.id)]);
+    expect(granted.filter(Boolean)).toHaveLength(1);
+    const windows = await getCreditWindows(db, "alice", NOW);
+    for (const w of windows) {
+      expect(w.remaining).toBeGreaterThanOrEqual(0);
+      expect(w.used).toBeLessThanOrEqual(w.limit);
+    }
+    expect(windows[0]?.used).toBe(amount);
   });
 });
