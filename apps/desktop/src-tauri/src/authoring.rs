@@ -219,6 +219,7 @@ fn serve_with_events(
                 } else {
                     rejected("Unknown tool.")
                 };
+                cap_text_blocks(&mut result);
                 if let Some(artifact) = result.get("structuredContent")
                     && let Some(log) = sink.as_deref_mut()
                     && write_frame(log, artifact).is_err()
@@ -507,6 +508,16 @@ fn rejected(message: &str) -> Value {
     json!({"content":[{"type":"text","text":message}],"isError":true})
 }
 
+/// The real cap on one tool output: each text block is cut at `TOOL_TEXT_CAP`. Images and the retained artifact are untouched.
+fn cap_text_blocks(result: &mut Value) {
+    let Some(blocks) = result.get_mut("content").and_then(Value::as_array_mut) else { return };
+    for block in blocks {
+        if let Some(text) = block["text"].as_str().filter(|text| text.len() > crate::levels::TOOL_TEXT_CAP) {
+            block["text"] = Value::String(crate::levels::cap_tool_text(text, crate::levels::TOOL_TEXT_CAP));
+        }
+    }
+}
+
 fn view_images_response(images: &[ResolvedImage]) -> Value {
     let mut content = Vec::with_capacity(images.len() * 2);
     for (index, img) in images.iter().enumerate() {
@@ -526,6 +537,15 @@ fn view_images_response(images: &[ResolvedImage]) -> Value {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_text_result_over_the_cap_is_cut_with_a_marker() {
+        let mut result = json!({"content":[{"type":"text","text":"x".repeat(100_000)},{"type":"image","data":"y".repeat(100_000)}]});
+        cap_text_blocks(&mut result);
+        let text = result["content"][0]["text"].as_str().unwrap();
+        assert!(text.len() < 66_000 && text.contains("100000 bytes"), "{}", text.len());
+        assert_eq!(result["content"][1]["data"].as_str().unwrap().len(), 100_000);
+    }
 
     #[test]
     fn every_tool_call_logs_pending_then_its_outcome_with_name_and_args() {

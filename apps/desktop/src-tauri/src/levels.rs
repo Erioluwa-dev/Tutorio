@@ -131,8 +131,25 @@ pub struct Limits {
     pub time: Duration,
     /// Assistant turns. Counted from the stream, because Claude Code 2.1.339's `--help` lists no turn flag.
     pub max_turns: u32,
-    /// One tool result's size.
+    /// Runaway guard on one tool result's text in the stream. It sits above what the CLI's own tools return (Claude
+    /// Code's Read gives up to ~100 KB), so it stops a loop, not a big read. The real cap on each result is
+    /// `TOOL_TEXT_CAP`, applied where Tutorio builds the result.
     pub max_tool_output_bytes: usize,
+}
+
+/// The most text one Tutorio-owned MCP tool result may carry; longer text is cut with a marker.
+pub const TOOL_TEXT_CAP: usize = 65_536;
+
+/// Cuts `text` to at most `cap` bytes on a char boundary and says it was cut and how big it was.
+pub fn cap_tool_text(text: &str, cap: usize) -> String {
+    if text.len() <= cap {
+        return text.to_owned();
+    }
+    let mut end = cap;
+    while !text.is_char_boundary(end) {
+        end -= 1;
+    }
+    format!("{}\n[Cut: this output was {} bytes; only the first {end} are shown.]", &text[..end], text.len())
 }
 
 /// Authoring runs write whole study guides or checked assessments, so they get more time and room.
@@ -141,7 +158,7 @@ pub fn limits(authoring: bool) -> Limits {
         max_response_bytes: if authoring { 4_194_304 } else { 524_288 },
         time: Duration::from_secs(if authoring { 900 } else { 130 }),
         max_turns: if authoring { 60 } else { 20 },
-        max_tool_output_bytes: 65_536,
+        max_tool_output_bytes: if authoring { 1_048_576 } else { 262_144 },
     }
 }
 
@@ -312,6 +329,29 @@ mod tests {
         assert_eq!(watch.hit, None);
         watch.line(&result(r#"[{"type":"text","text":"01234"},{"type":"text","text":"567890"}]"#));
         assert_eq!(watch.hit, Some(LimitHit::ToolOutput(10)));
+    }
+
+    #[test]
+    fn a_big_read_does_not_stop_a_run_but_a_runaway_does() {
+        let result = |bytes: usize| {
+            format!(r#"{{"type":"user","message":{{"content":[{{"type":"tool_result","tool_use_id":"t","content":"{}"}}]}}}}"#, "a".repeat(bytes))
+        };
+        for authoring in [false, true] {
+            let limits = limits(authoring);
+            let mut watch = LimitWatch::new(&limits);
+            watch.line(&result(100 * 1024));
+            assert_eq!(watch.hit, None, "100 KB read, authoring {authoring}");
+            watch.line(&result(limits.max_tool_output_bytes + 1));
+            assert_eq!(watch.hit, Some(LimitHit::ToolOutput(limits.max_tool_output_bytes)));
+        }
+        assert!(limits(true).max_tool_output_bytes > limits(false).max_tool_output_bytes);
+    }
+
+    #[test]
+    fn tool_text_is_cut_on_a_char_boundary_with_a_marker() {
+        assert_eq!(cap_tool_text("short", 10), "short");
+        let cut = cap_tool_text(&"é".repeat(10), 5);
+        assert!(cut.starts_with("éé\n[Cut: this output was 20 bytes; only the first 4 are shown.]"), "{cut}");
     }
 
     #[test]

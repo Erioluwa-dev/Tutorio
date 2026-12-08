@@ -762,6 +762,11 @@ async fn read_capped<R: tokio::io::AsyncRead + Unpin>(
     mut watch: Option<&mut LimitWatch>,
 ) -> Result<Vec<u8>, std::io::Error> {
     let too_long = || std::io::Error::other("response too long");
+    // A single line past the cap is a size limit like the others, so the Run pane says why.
+    let line_too_long = || {
+        run_events::limit_step(&format!("Stopped because one line of the agent's output passed {max_bytes} bytes, the cap on a response."));
+        too_long()
+    };
     let mut raw = Vec::new();
     let mut line: Vec<u8> = Vec::new();
     let mut result: Vec<u8> = Vec::new();
@@ -796,7 +801,7 @@ async fn read_capped<R: tokio::io::AsyncRead + Unpin>(
         for piece in chunk[..read].split_inclusive(|&byte| byte == b'\n') {
             line.extend_from_slice(piece);
             if line.len() as u64 > max_bytes + 1 {
-                return Err(too_long());
+                return Err(line_too_long());
             }
             if piece.ends_with(b"\n") {
                 keep_if_result(&mut line, &mut result, watch.as_deref_mut());
