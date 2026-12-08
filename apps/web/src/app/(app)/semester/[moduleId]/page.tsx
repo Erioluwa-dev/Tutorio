@@ -1,7 +1,7 @@
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { MATERIAL_KINDS, MATERIAL_KIND_LABELS } from "@tutorio/core";
-import { getModule } from "@tutorio/db";
+import { getModule, listOverlayConcepts } from "@tutorio/db";
 import { ALLOWED_MIME_TYPES, MAX_DROP_FILES, UPLOAD_NOTICE, type MaterialView } from "@tutorio/learning";
 import { unitsLabel } from "@/lib/semester-actions";
 import { getAuth, getDb, getMaterials } from "@/lib/server";
@@ -11,6 +11,8 @@ import { UploadForm } from "../../_components/material-forms";
 import { MaterialItem } from "../../_components/material-item";
 import { BackButton, Icon } from "../../_components/row-icons";
 import { EnrolToggleForm } from "../../_components/semester-forms";
+import { ExtraTopicsView } from "./_backend/extra-topics";
+import { StudyButton } from "./_backend/map-controls";
 import { moduleSections } from "./_backend/sections";
 import { MostTestedSection } from "./_backend/most-tested";
 import { addDropFileAction, addDropTextAction, createDropAction, deleteDropAction, deleteModuleMaterialAction, rereadModuleMaterialAction, uploadModuleMaterialAction } from "./actions";
@@ -35,6 +37,7 @@ export default async function ModuleMaterialsPage({ params }: { params: Promise<
   const mod = uploads === null ? null : await getModule(getDb(), moduleId);
   if (uploads === null || mod === null) notFound();
   const drops = (await getMaterials().listDrops(session.user.id, moduleId)) ?? [];
+  const extraTopics = await listOverlayConcepts(getDb(), session.user.id, moduleId);
   const enrolled = await getMaterials().isEnrolled(session.user.id, moduleId);
   const backend = await renderModuleSections(moduleSections, moduleId, session.user.id);
 
@@ -105,6 +108,11 @@ export default async function ModuleMaterialsPage({ params }: { params: Promise<
           </ul>
         )}
       </section>
+
+      <ExtraTopicsView
+        topics={extraTopics}
+        study={(t) => <StudyButton moduleId={moduleId} conceptId={t.conceptId} title={t.name} label="Study" secondary overlay />}
+      />
 
       <section aria-labelledby="materials-heading">
         <h2 id="materials-heading">Your materials</h2>

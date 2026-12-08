@@ -597,6 +597,8 @@ Done: the class page `/semester/[moduleId]/drops/[dropId]` (owner only) shows th
 ### CD-005
 Accepting an extra topic creates a concept visible only to that student, linked to shared concepts through `cross_concept_prerequisite`. The shared map is untouched (E-010, D-40). Questions are written lazily through the normal verification and are practice-only until verified. A daily cap applies. First read how `module_course`, curriculum and concept fit together, and report if a private concept cannot sit beside the shared map cleanly.
 
+Done: accepting a topic makes a private concept in the student's own overlay curriculum and course (migration 0042), linked to the covered shared concepts through `overlay_concept_prerequisite`; the shared map, course lists, admin counts and the key review queue never see it. Five accepts a day, and the cap message shows under the topic. An accepted topic reads "Added to your topics" and has "Study this topic", which starts a session on it, or shows the same generating screen as a course concept while its questions are written. The module page lists the student's extra topics with a Study button, and hides the list when there are none. Questions are practice-only until verified.
+
 ### CD-006
 Code builds a queue: weak assumed prerequisites first, covered concepts in prerequisite order, then accepted extra topics. The next-action policy (D-5) takes the drop queue, sessions still target one concept, and the drop page shows progress.
 

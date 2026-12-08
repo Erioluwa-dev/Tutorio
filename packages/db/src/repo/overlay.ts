@@ -113,6 +113,17 @@ export async function getOverlayConcept(db: Db, userId: string, conceptId: strin
   return row ?? null;
 }
 
+/** A student's own extra topics for one module, in the order they were accepted. Scoped by owner in the query, so nobody else's appear. */
+export async function listOverlayConcepts(db: Db, userId: string, moduleId: string): Promise<Array<{ conceptId: string; name: string }>> {
+  return db
+    .select({ conceptId: concept.id, name: concept.name })
+    .from(concept)
+    .innerJoin(curriculum, eq(curriculum.id, concept.curriculumId))
+    .innerJoin(moduleOverlay, eq(moduleOverlay.curriculumId, curriculum.id))
+    .where(and(eq(moduleOverlay.userId, userId), eq(moduleOverlay.moduleId, moduleId), eq(curriculum.ownerUserId, userId)))
+    .orderBy(concept.position);
+}
+
 /** The shared concepts an overlay concept builds on. */
 export async function listOverlayPrerequisites(db: Db, userId: string, conceptId: string): Promise<string[]> {
   if ((await getOverlayConcept(db, userId, conceptId)) === null) return [];

@@ -38,9 +38,17 @@ describe("extra topic", () => {
 
   test("a decided topic shows its outcome and no buttons", () => {
     const html = render("accepted");
-    expect(html).toContain("Added");
+    expect(html).toContain("Added to your topics");
     expect(html).not.toContain("<button");
     expect(render("dismissed")).toContain("Dismissed");
+  });
+
+  test("an accepted topic shows its study control; a proposed or dismissed one never does", () => {
+    const withStudy = (status: "proposed" | "accepted" | "dismissed") =>
+      renderToStaticMarkup(<DropTopic name="Graphs" description="Nodes and edges." passageCount={2} status={status} study={<button type="button">Study this topic</button>} accept={noop} dismiss={noop} />);
+    expect(withStudy("accepted")).toContain("Study this topic");
+    expect(withStudy("proposed")).not.toContain("Study this topic");
+    expect(withStudy("dismissed")).not.toContain("Study this topic");
   });
 });
 
@@ -53,7 +61,7 @@ describe("class page body", () => {
     assumed: [{ conceptId: "c0", name: "Recursion" }],
     topics: [{ id: "t1", name: "Graphs", description: "Nodes and edges.", status: "proposed" as const, conceptId: null, passageCount: 2 }],
   };
-  const render = (summary: DropSummary) => renderToStaticMarkup(<DropSummaryView summary={summary} backHref="/semester/m1" accept={() => noop} dismiss={() => noop} />);
+  const render = (summary: DropSummary) => renderToStaticMarkup(<DropSummaryView summary={summary} backHref="/semester/m1" accept={() => noop} dismiss={() => noop} study={({ name }) => <button type="button">Study {name}</button>} />);
 
   test("an analysed class shows its header and the three sections", () => {
     const html = render(base);
@@ -67,6 +75,14 @@ describe("class page body", () => {
     expect(html).toContain("Extra topics from your class");
     expect(html).toContain('aria-label="Accept Graphs"');
     expect(html).not.toContain("Not analysed yet");
+  });
+
+  test("only an accepted topic with its private concept gets a study control", () => {
+    const [topic] = base.topics;
+    if (topic === undefined) throw new Error("expected a topic");
+    const html = render({ ...base, topics: [{ ...topic, status: "accepted", conceptId: "ovl-c1" }, { ...topic, id: "t2", name: "Sets", conceptId: null }] });
+    expect(html).toContain("Study Graphs");
+    expect(html).not.toContain("Study Sets");
   });
 
   test("an unanalysed class says so as a status and shows no sections", () => {

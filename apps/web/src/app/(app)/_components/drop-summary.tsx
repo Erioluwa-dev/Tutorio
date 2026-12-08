@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import type { DropSummary } from "@tutorio/learning";
 import type { FormState } from "@/lib/form-state";
 import { BackButton } from "./row-icons";
@@ -7,7 +8,7 @@ import "./add-class.css";
 import "./drop-page.css";
 
 /** The body of a class's page: files, then what the analysis found, or why there is nothing yet. */
-export function DropSummaryView({ summary, backHref, accept, dismiss }: { summary: DropSummary; backHref: string; accept: (topicId: string) => () => Promise<FormState>; dismiss: (topicId: string) => () => Promise<FormState> }) {
+export function DropSummaryView({ summary, backHref, accept, dismiss, study }: { summary: DropSummary; backHref: string; study: (topic: { conceptId: string; name: string }) => ReactNode; accept: (topicId: string) => () => Promise<FormState>; dismiss: (topicId: string) => () => Promise<FormState> }) {
   const { drop } = summary;
   const label = dropStatusLabel(drop.status, drop.needsFiles);
 
@@ -89,6 +90,7 @@ export function DropSummaryView({ summary, backHref, accept, dismiss }: { summar
                     description={t.description}
                     passageCount={t.passageCount}
                     status={t.status}
+                    study={t.conceptId === null ? null : study({ conceptId: t.conceptId, name: t.name })}
                     accept={accept(t.id)}
                     dismiss={dismiss(t.id)}
                   />

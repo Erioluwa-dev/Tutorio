@@ -1,15 +1,17 @@
 "use client";
 
-import { useActionState } from "react";
+import { useActionState, type ReactNode } from "react";
 import { initialFormState, type FormState } from "@/lib/form-state";
 import "./drop-page.css";
 
 /** One topic the class touched that the module map does not cover: the student keeps it or sets it aside. */
-export function DropTopic({ name, description, passageCount, status, accept, dismiss }: {
+export function DropTopic({ name, description, passageCount, status, study, accept, dismiss }: {
   name: string;
   description: string;
   passageCount: number;
   status: "proposed" | "accepted" | "dismissed";
+  /** The "Study this topic" control, given only for an accepted topic that has its private concept; it owns its own errors. */
+  study?: ReactNode;
   accept: () => Promise<FormState>;
   dismiss: () => Promise<FormState>;
 }) {
@@ -23,8 +25,9 @@ export function DropTopic({ name, description, passageCount, status, accept, dis
       <p>{description}</p>
       <p className="drop-meta">
         <span>{passageCount === 1 ? "1 passage" : `${String(passageCount)} passages`}</span>
-        {status !== "proposed" && <span className="drop-status">{status === "accepted" ? "Added" : "Dismissed"}</span>}
+        {status !== "proposed" && <span className="drop-status">{status === "accepted" ? "Added to your topics" : "Dismissed"}</span>}
       </p>
+      {status === "accepted" && study}
       {status === "proposed" && (
         <div className="drop-actions">
           <form action={acceptForm}>

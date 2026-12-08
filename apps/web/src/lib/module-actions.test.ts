@@ -3,7 +3,7 @@ import { recursionCurriculum, unilagCs100FirstSemester } from "@tutorio/content"
 import { cancelJob, enqueueJob, enrolInModule, listModules, seedModules, storeModuleMap, unenrolFromModule, user } from "@tutorio/db";
 import { createTestDb } from "@tutorio/db/testing";
 import { JOB_GENERATE_CONCEPT, type ExternalPrerequisiteView, type LearningService, type ModuleService } from "@tutorio/learning";
-import { jobStatusFlow, startExternalPrerequisiteFlow } from "./module-actions";
+import { jobStatusFlow, startExternalPrerequisiteFlow, startOverlayFlow } from "./module-actions";
 import { waitForModuleJob } from "./module-job-poll";
 
 test("starts the offered concept only while the student can still take that route", async () => {
@@ -68,4 +68,23 @@ test("job polling returns control when a preparation is cancelled or its status 
   expect(await waitForModuleJob(() => Promise.resolve({ ok: false, message: "unavailable" }), hasLeft, delay)).toBe("unavailable");
   expect(await waitForModuleJob(() => Promise.reject(new Error("network")), hasLeft, delay)).toBe("unavailable");
   expect(await waitForModuleJob(() => Promise.resolve({ ok: true, value: { status: "succeeded", code: null } }), hasLeft, delay)).toBe("succeeded");
+});
+
+test("starting an extra topic passes the student and topic to the service and maps its answers", async () => {
+  const calls: string[][] = [];
+  const modules: Pick<ModuleService, "startOverlaySession"> = {
+    startOverlaySession: (userId, conceptId) => {
+      calls.push([userId, conceptId]);
+      if (userId === "bob") return Promise.resolve({ ok: false, error: { code: "not_found", message: "topic not found" } });
+      return Promise.resolve({ ok: true, value: conceptId === "ready" ? { sessionId: "s1" } : { preparingJobId: "j1" } });
+    },
+  };
+  expect(await startOverlayFlow(modules, "alice", { conceptId: "ready" })).toEqual({ ok: true, value: { sessionId: "s1" } });
+  expect(await startOverlayFlow(modules, "alice", { conceptId: "new" })).toEqual({ ok: true, value: { preparingJobId: "j1" } });
+  const refused = await startOverlayFlow(modules, "bob", { conceptId: "ready" });
+  expect(refused.ok).toBe(false);
+  if (!refused.ok) expect(refused.message).not.toContain("topic not found");
+  expect(await startOverlayFlow(modules, "alice", { conceptId: "" })).toMatchObject({ ok: false });
+  expect(await startOverlayFlow(modules, "alice", null)).toMatchObject({ ok: false });
+  expect(calls).toHaveLength(3);
 });

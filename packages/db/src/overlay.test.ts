@@ -21,6 +21,7 @@ import {
   listCourses,
   listModuleConcepts,
   listModules,
+  listOverlayConcepts,
   listOverlayPrerequisites,
   loadCurriculum,
   MAX_ACCEPTED_TOPICS_PER_DAY,
@@ -125,6 +126,19 @@ describe("accepting a topic makes a private concept (CD-005, D-42)", () => {
     expect(await listOverlayPrerequisites(db, "bob", accepted.conceptId)).toEqual([]);
     await db.update(classDropTopic).set({ status: "dismissed" }).where(eq(classDropTopic.id, t2 ?? ""));
     expect(await acceptDropTopic(db, "alice", t2 ?? "", NOW)).toEqual({ ok: false, code: "not_found" });
+  });
+
+  test("lists a student's own extra topics for a module in the order they were accepted, and nobody else's", async () => {
+    const { db, mth, shared } = await setup();
+    const [t1, t2] = await dropWithTopics(db, "alice", mth, "d1", 2, shared[0] ?? "");
+    expect(await listOverlayConcepts(db, "alice", mth)).toEqual([]);
+    const first = await acceptDropTopic(db, "alice", t1 ?? "", NOW);
+    const second = await acceptDropTopic(db, "alice", t2 ?? "", NOW);
+    if (!first.ok || !second.ok) throw new Error("not accepted");
+    const listed = await listOverlayConcepts(db, "alice", mth);
+    expect(listed.map((c) => c.conceptId)).toEqual([first.conceptId, second.conceptId]);
+    expect(await listOverlayConcepts(db, "bob", mth)).toEqual([]);
+    expect(await listOverlayConcepts(db, "alice", "another-module")).toEqual([]);
   });
 
   test("the overlay is invisible to course lists, admin counts, quota attempts and aliases", async () => {
