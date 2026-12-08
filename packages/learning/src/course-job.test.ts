@@ -56,6 +56,16 @@ const fails = (error: LearningError): Start => () => Promise.resolve({ ok: false
 const wins = (value: Course): Start => () => Promise.resolve({ ok: true, value } as Result<Course>);
 
 describe("course.build handler", () => {
+  test("the job id is the reservation key, so a resumed job reuses its one daily attempt", async () => {
+    const seen: (string | undefined)[] = [];
+    const t = setup((_u, input) => {
+      seen.push(input.reservationKey);
+      return Promise.resolve({ ok: true, value: { courseId: "c1", targetConceptId: "k1" } });
+    });
+    await t.run(row({ id: "job-7" }));
+    expect(seen).toEqual(["job-7"]);
+  });
+
   test("success stores the course ids", async () => {
     const t = setup(wins({ courseId: "c1", targetConceptId: "k1" }));
     expect(await t.run()).toEqual({ ok: true, result: { ok: true, courseId: "c1", targetConceptId: "k1" } });

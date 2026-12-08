@@ -456,6 +456,8 @@ export interface StartTopicCourseInput {
   targetDate?: Date;
   /** Where the build reports its steps (D-39); set by the background job so the student can follow them. */
   trace?: RunTrace;
+  /** The background job's id: reserving the daily attempt again under the same key (a resumed job) uses no second attempt. */
+  reservationKey?: string;
 }
 
 export interface SubmitAnswerInput {

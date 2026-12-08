@@ -75,6 +75,8 @@ export function createCourseJobHandlers(deps: CourseJobDeps): Record<string, Job
       level,
       selfReportedConfidence,
       ...(date !== undefined && { targetDate: date }),
+      // One job, one daily attempt: a job resumed after a provider pause reserves under the same key.
+      reservationKey: job.id,
       // Counts only, written for the job's owner so the page can show each step.
       trace: {
         emit: (event) => deps.appendEvent(userId, job.id, event),

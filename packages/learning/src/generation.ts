@@ -162,9 +162,10 @@ export async function courseForTopic(
   limits: GenerationLimits,
   onStats?: (stats: GenerationStats) => void,
   trace?: RunTrace,
+  reservationKey?: string,
 ): Promise<Result<string>> {
   const stats = emptyStats();
-  const result = await buildCourse(env, userId, request, limits, stats, trace);
+  const result = await buildCourse(env, userId, request, limits, stats, trace, reservationKey);
   if (result.ok) {
     if (stats.outcome === "failed") stats.outcome = "reused";
   } else if (result.error.code === "topic_not_supported") stats.outcome = "refused";
@@ -173,14 +174,14 @@ export async function courseForTopic(
   return result;
 }
 
-async function buildCourse(env: Env, userId: string, request: TopicRequest, limits: GenerationLimits, stats: GenerationStats, trace?: RunTrace): Promise<Result<string>> {
+async function buildCourse(env: Env, userId: string, request: TopicRequest, limits: GenerationLimits, stats: GenerationStats, trace?: RunTrace, reservationKey?: string): Promise<Result<string>> {
   const requestKey = topicKey(request.topic, request.goal, request.level);
   const known = await findCurriculumSlugByAlias(env.db, requestKey);
   if (known !== null) return ok(known);
 
   const now = env.now();
   const since = new Date(now.getTime() - DAY_MS);
-  if (!(await reserveCourseGeneration(env.db, userId, since, limits.perUserPerDay, now))) {
+  if (!(await reserveCourseGeneration(env.db, userId, since, limits.perUserPerDay, now, reservationKey))) {
     const oldest = await oldestCourseGenerationSince(env.db, userId, since);
     return fail(
       "generation_limit",
