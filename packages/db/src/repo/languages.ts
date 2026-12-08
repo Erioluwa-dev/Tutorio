@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import type { CodeLanguage } from "@tutorio/core";
 import type { Db } from "../client";
 import { module, moduleEnrolment } from "../schema";
@@ -11,7 +11,7 @@ export async function listModuleLanguages(db: Db, moduleId: string): Promise<Cod
 /** Idempotent catalogue configuration. Codes absent from the confirmed catalogue (for example CSC106) are skipped. */
 export async function seedModuleLanguages(db: Db, config: readonly { institution: string; code: string; languages: readonly CodeLanguage[] }[]): Promise<void> {
   await db.transaction(async (tx) => { for (const item of config) {
-    const [mod] = await tx.select({ id: module.id }).from(module).where(and(eq(module.institution, item.institution), eq(module.code, item.code)));
+    const [mod] = await tx.select({ id: module.id }).from(module).where(and(isNull(module.ownerUserId), eq(module.institution, item.institution), eq(module.code, item.code)));
     if (mod === undefined) continue;
     await tx.delete(moduleLanguage).where(eq(moduleLanguage.moduleId, mod.id));
     if (item.languages.length > 0) await tx.insert(moduleLanguage).values(item.languages.map((language, position) => ({ moduleId: mod.id, language, position })));

@@ -628,6 +628,8 @@ export const classDrop = pgTable(
     updatedAt: ts("updated_at").notNull().defaultNow(),
     /** When code last finished analysing the drop (CD-004); null until then, so the page can tell "not yet" from "found nothing". */
     analysedAt: ts("analysed_at"),
+    /** When extend-the-map mode last looked at this drop (CD-008); set once, so a drop grows the map at most once. */
+    mapExtendedAt: ts("map_extended_at"),
   },
   (t) => [index("class_drop_user_module_idx").on(t.userId, t.moduleId, t.takenOn)],
 );
@@ -800,10 +802,14 @@ export const module = pgTable(
     kind: moduleKindEnum("kind"),
     topics: jsonb("topics").$type<string[]>().notNull(),
     domain: text("domain").notNull(),
+    /** Set for a student's own module (CD-008): visible to that student only. Null for the shared catalogue. */
+    ownerUserId: text("owner_user_id").references(() => user.id, { onDelete: "cascade" }),
     createdAt: createdAt(),
   },
   (t) => [
-    uniqueIndex("module_institution_code_uq").on(t.institution, t.code),
+    // Two partial indexes, so a student's custom code never blocks the catalogue or another student.
+    uniqueIndex("module_institution_code_uq").on(t.institution, t.code).where(sql`${t.ownerUserId} is null`),
+    uniqueIndex("module_owner_institution_code_uq").on(t.ownerUserId, t.institution, t.code).where(sql`${t.ownerUserId} is not null`),
     index("module_listing_idx").on(t.institution, t.level, t.semester),
   ],
 );

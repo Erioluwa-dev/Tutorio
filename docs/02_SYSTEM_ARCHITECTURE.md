@@ -336,3 +336,8 @@ Separate:
 - tool permissions
 - model permissions
 - student data access
+
+### D-43 Custom modules are private to their owner, and their map grows from drops
+Decision: a student can add their own module (`module.owner_user_id`). It is visible only to its owner: catalogue listings, compulsory enrolment, role scopes and link seeding all filter on `owner_user_id is null`, and `getModuleForUser` and enrolment treat another student's custom module as not found. Uniqueness is two partial indexes (catalogue: institution and code where owner is null; custom: owner, institution and code), so one student's code never blocks the catalogue or another student. A custom module's map grows instead of being rebuilt: when a drop is ready and the module has no map, or the drop has passages that match no concept, one planner call proposes new concepts (at most 8 per drop, at most 30 in total), and code checks keys, duplicates and cycles before appending them. The drop's `map_extended_at` makes this happen at most once per drop. The 6-concept minimum does not apply to growth.
+Reason: the shared map must never grow from one student's notes (D-40), but a student's own module has no one else to affect, so growing it leaks nothing. The minimum of 6 exists to make a first map useful; a custom module starts empty and gains a few concepts per class, so a floor would reject exactly the small drops it is meant for.
+Status: the database layer is built (migration 0044); the growth step and the module service follow.

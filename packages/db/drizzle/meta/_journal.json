@@ -309,6 +309,13 @@
       "when": 1796762233855,
       "tag": "0043_cd007_class_notes",
       "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1796763557681,
+      "tag": "0044_cd008_custom_modules",
+      "breakpoints": true
     }
   ]
 }
