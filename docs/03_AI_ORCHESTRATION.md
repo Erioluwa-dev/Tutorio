@@ -170,7 +170,43 @@ Use only on escalation:
 
 If the escalated call is still low-confidence, record `insufficient_evidence` rather than guessing.
 
+### Complexity routing (D-39)
+
+The planner labels each task (a concept in a course plan) `light`, `normal` or `hard`. Code maps the label to a tier in one function, `tierForComplexity` in `packages/learning/src/complexity.ts`:
+
+| Label | Tier |
+|---|---|
+| `light` | `fast` |
+| `normal` | `standard` |
+| `hard` | `reasoning` |
+
+Rules:
+- Code decides the tier. The model never names a tier or a model; a missing label, or any value other than the three, is treated as `normal`.
+- The label applies only to the roles that write content for a task (question writing and template authoring today). Every other role keeps the tier its call site names.
+- The planner, the note planner and the notes editor start on `reasoning` whatever the label (`tierForRole` in `tier-routing.ts`).
+- **Hard-label cap.** At most 30% of a plan's tasks, rounded up (`ceil(0.3 × n)`), keep `hard`. Past that, the extra hard labels, counted in plan order, are read as `normal`: the first hard tasks keep the dearest tier. `capHardLabels` in `complexity.ts` is pure and runs where the plan's labels are read (`cleanConcepts` in `generation.ts`), so nothing downstream sees an uncapped label. The share is of all the plan's tasks, not of the hard ones; other labels are untouched.
+- The `verifier` tier and every grading, solving or checking role are never routed by the label, so a cheaper label cannot make checking looser.
+- A job that runs low on credits may step a call down from `reasoning` to `standard` (A-008). That step-down is separate from the label and never applies to verification.
+
 Do not route a role to a cheaper tier merely because it is cheaper. A tier change for a role must pass the evaluator benchmark in `06_EVALUATION.md`.
+
+### Notes sub-agents (D-39, A-010)
+
+A study note is written by three kinds of call inside one job, all through the same gateway and the job's credit hold (A-008):
+
+| Role | Tier | What it does |
+|---|---|---|
+| `notes.planner` | `reasoning` | Writes the outline: for each section (one to three) a heading, the one concept it covers, the terms it may use and the notation. Zod schema `NotesOutlineSchema`. |
+| `notes.writer` | `standard` | One per section, up to three, run in parallel. Each sees only its own outline slice and the student's uploaded excerpts, never another section. Returns a draft (`NoteSectionSchema`). |
+| `notes.editor` | `reasoning` | Merges the drafts, removes repetition and checks every term and symbol against the outline. Returns the usual notes JSON, so the existing checks (grounding, answer-leak scrub, citations) run on its output unchanged. |
+
+Rules:
+- A writer that fails (no reply, budget spent, or an error) leaves fewer sections, never a silent gap: the editor's prompt lists the headings with no draft and must not invent them. A writer that throws is captured per writer and reported to the run trace; if every writer failed the error is raised, or, when they only returned no reply, the single `teacher.notes` call writes the note as it did before.
+- Extra spend: when the planner succeeds and then every writer returns no reply, the job pays for the planner, the writers and the single `teacher.notes` call, at most one planner call, three writer calls and one single call, all inside the job's one credit hold. The run events show this as a nested `notes_fallback` step (counts only).
+- If the planner returns no usable outline, the single `teacher.notes` call writes the note. If the editor fails, the note falls back as before.
+- The three roles are in `ROLE_LIMITS` (planner 1,500 / writer 2,000 / editor 6,000 output tokens) and in `LEVEL_ROLES`, so they follow the student's thinking level. The `notes.writer` calls run at once and each reads the job's remaining credits before it starts, so the three together can pass the hold by up to three replies; the charge for each is still recorded.
+- Run events: the whole note is a `notes` step; each writer is a `notes_section` step nested under it (`parentId` = the notes step), `running` then `succeeded` or `failed`, with counts only.
+- Every place that builds a LEVEL_ROLES call for a student passes the level read from the database into its scope: the note (`buildNoteView`), the module sheet (`notes/sheets.ts`) and mock-exam marking (`mocks/service.ts`). Shared module linking (`modules/links.ts`) has no student, so it stays on Auto.
 
 ---
 

@@ -62,6 +62,8 @@ function isDirty() {
 function updateLocation() {
   const title = state.currentCourse?.title ?? (state.location === 'council' ? 'Council' : 'Today');
   elements['breadcrumb-current'].textContent = title;
+  // council.js loads after this file; its hook is absent until then.
+  globalThis.syncCouncilPresence?.();
   for (const page of ['today', 'council']) {
     const button = elements[`nav-${page}`];
     if (page === state.location) button.setAttribute('aria-current', 'page');

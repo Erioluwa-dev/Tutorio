@@ -1,5 +1,5 @@
 import { createDefaultProviders, createGateway, defaultConfig, type Gateway } from "@tutorio/ai";
-import { createDb, enqueueJob, type Db } from "@tutorio/db";
+import { appendJobEvent, createDb, enqueueJob, getUserJob, type Db } from "@tutorio/db";
 import {
   createLearningService,
   createMaterialsService,
@@ -9,6 +9,7 @@ import {
   type TelemetryErrorHandler,
   createCodeRunner,
   createJobRunner,
+  createCourseJobHandlers,
   createKeyJobHandlers,
   createRegradeJobHandlers,
   createRegradeSweep,
@@ -45,6 +46,7 @@ import {
 } from "@tutorio/learning";
 import { createAuth, type Auth } from "./auth";
 import { e2eState, isE2E } from "./e2e-mode";
+import type { CourseJobs } from "./learning-actions";
 import { jobHandlers, jobSweeps } from "./jobs";
 import { materialHandlers } from "./material-handlers";
 
@@ -274,6 +276,30 @@ function getRegradeParts(): NonNullable<typeof regrade> {
 
 export const getRegradeJobs = (): Record<string, JobHandler> => getRegradeParts().jobs;
 export const getRegradeSweep = (): JobSweep => getRegradeParts().sweep;
+
+let courseJobHandlers: Record<string, JobHandler> | undefined;
+
+/** The handler of `course.build`, the job that builds a new topic's course while the student follows its steps (D-39). */
+export function getCourseJobHandlers(): Record<string, JobHandler> {
+  courseJobHandlers ??= createCourseJobHandlers({
+    learning: getLearning(),
+    appendEvent: async (userId, jobId, event) => {
+      await appendJobEvent(getDb(), userId, jobId, event);
+    },
+    now: () => new Date(),
+    newId: () => crypto.randomUUID(),
+    onTelemetryError,
+  });
+  return courseJobHandlers;
+}
+
+/** The queue the start-course actions use: enqueue, and read back only the signed-in student's own job. */
+export function getCourseJobs(): CourseJobs {
+  return {
+    enqueue: (input) => enqueueJob(getDb(), input, new Date()),
+    get: (userId, jobId) => getUserJob(getDb(), userId, jobId),
+  };
+}
 
 let jobRunner: ReturnType<typeof createJobRunner> | undefined;
 

@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import type { FormState } from "@/lib/learning-actions";
+import type { FormState } from "@/lib/form-state";
 
 interface Props {
   /** A server action already bound to its session id. */

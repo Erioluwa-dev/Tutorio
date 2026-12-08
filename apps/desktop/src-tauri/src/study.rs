@@ -2633,8 +2633,10 @@ mod tests {
         )
         .unwrap();
 
+        // Signature plus an empty IEND chunk: stored images are parsed to strip metadata, so a bare signature is refused.
         let png = [
-            0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
+            0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x00, b'I', b'E', b'N', b'D', 0xAE, 0x42,
+            0x60, 0x82,
         ];
         let uploaded = attachments::store_inputs(
             &workspace,

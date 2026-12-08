@@ -5,7 +5,9 @@ mod attachments;
 mod authoring;
 mod council;
 mod diagram;
+mod levels;
 mod notes_pdf;
+mod run_events;
 mod study;
 mod workspace;
 
@@ -65,16 +67,23 @@ async fn study_action(
     course_id: CourseId,
     action: study::Action,
 ) -> Result<serde_json::Value, String> {
+    // Each agent-driven action is one top-level run in Dev Mode; its lead and checker sessions nest under it.
     match action {
-        study::Action::PlanRoadmap => council::plan_roadmap(&workspace, course_id).await,
+        study::Action::PlanRoadmap => {
+            run_events::within("plan_roadmap", council::plan_roadmap(&workspace, course_id)).await
+        }
         study::Action::Generate { subtopic } => {
-            council::generate(&workspace, course_id, subtopic).await
+            run_events::within("generate_notes", council::generate(&workspace, course_id, subtopic)).await
         }
         study::Action::GenerateAssessment { concept_id, assessment } => {
-            council::generate_assessment(&workspace, course_id, concept_id, assessment).await
+            run_events::within(
+                "generate_assessment",
+                council::generate_assessment(&workspace, course_id, concept_id, assessment),
+            )
+            .await
         }
         study::Action::ReviewWritten { attempt_id } => {
-            council::review_written(&workspace, course_id, attempt_id).await
+            run_events::within("review_written", council::review_written(&workspace, course_id, attempt_id)).await
         }
         action => study::change(&workspace, course_id, Some(action)),
     }
@@ -117,9 +126,32 @@ async fn open_concept_video_search(topic: String) -> Result<(), String> {
         .map_err(|_| "Could not open YouTube in your browser.".into())
 }
 
+/// Replays one run's trace: every event logged under `run_id`, oldest first.
+#[tauri::command]
+async fn run_log(
+    workspace: State<'_, Workspace>,
+    run_id: String,
+) -> Result<Vec<run_events::RunEvent>, String> {
+    run_events::replay(&workspace.connection()?, &run_id)
+}
+
 #[tauri::command]
 async fn council_view(workspace: State<'_, Workspace>) -> Result<serde_json::Value, String> {
     council::view(&workspace)
+}
+
+/// The Dev Mode thinking level and what it reaches, for the settings screen.
+#[tauri::command]
+async fn get_thinking_level(workspace: State<'_, Workspace>) -> Result<serde_json::Value, String> {
+    council::thinking_view(&workspace)
+}
+
+#[tauri::command]
+async fn set_thinking_level(
+    workspace: State<'_, Workspace>,
+    level: levels::Level,
+) -> Result<serde_json::Value, String> {
+    council::set_thinking_level(&workspace, level)
 }
 
 #[tauri::command]
@@ -183,6 +215,12 @@ fn main() {
             let connection = workspace.connection().map_err(std::io::Error::other)?;
             study::init(&connection).map_err(std::io::Error::other)?;
             council::init(&connection).map_err(std::io::Error::other)?;
+            run_events::init(&connection).map_err(std::io::Error::other)?;
+            let handle = app.handle().clone();
+            run_events::install(database.clone(), move |event| {
+                // No listener yet (the Run pane is not open) is fine: the log still has the event.
+                let _ = handle.emit(run_events::EVENT_NAME, event);
+            });
             app.manage(workspace);
             Ok(())
         })
@@ -211,7 +249,10 @@ fn main() {
             open_concept_video_search,
             council_view,
             council_pending,
+            get_thinking_level,
+            set_thinking_level,
             council_action,
+            run_log,
             enable_close_confirmation,
             close_window
         ])

@@ -10,6 +10,8 @@ export interface RecordedCall {
   traceId: string;
   system: string;
   user: string;
+  /** What the caller asked for; absent means the call did not set one (Auto). */
+  thinkingLevel: string | undefined;
 }
 
 /** Wraps a payload in the 03 agent contract. */
@@ -44,7 +46,7 @@ export function createFakeGateway(onRun?: (run: RunRecord) => void) {
   });
 
   function callSync<T extends z.ZodType>(input: CallInput<T>): CallResult<z.output<T>> {
-    calls.push({ role: input.role, tier: input.tier, traceId: input.traceId, system: input.system, user: input.user });
+    calls.push({ role: input.role, tier: input.tier, traceId: input.traceId, system: input.system, user: input.user, thinkingLevel: input.thinkingLevel });
     const next = scripts.get(input.role)?.shift();
     const failedRuns: RunRecord[] = [];
     const fail = (): CallResult<z.output<T>> => ({

@@ -4,6 +4,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { waitForModuleJob } from "@/lib/module-job-poll";
 import { GeneratingScreen } from "../../../_components/generating-screen";
+import { JobRunSteps } from "../../../_components/run-steps";
 import { jobStatusAction, requestMapAction, startStudyAction } from "./actions";
 
 const pollDelay = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 2500));
@@ -85,18 +86,42 @@ export function BuildMapButton({ moduleId, resumeJobId, label }: { moduleId: str
   );
 }
 
+/**
+ * What shows while a concept is prepared, and after polling stops. The steps stay mounted once the wait ends so the stream's
+ * end frame (for example the credits-limited wording) is still seen; only a new attempt clears them.
+ */
+export function PreparingView({ busy, preparing, title, message }: { busy: boolean; preparing: string | null; title: string; message: string | null }) {
+  return (
+    <>
+      {preparing !== null && busy && <GeneratingScreen topic={title} authored={false} jobId={preparing} />}
+      {preparing !== null && !busy && message !== null && <JobRunSteps key={preparing} jobId={preparing} />}
+      {message !== null && (
+        <p role="alert" className="error">
+          {message}
+        </p>
+      )}
+    </>
+  );
+}
+
+/** Which job's steps stay on screen once a wait ends with a message: the same job only when its steps explain the message, otherwise none. */
+export function preparingAfterStop(preparing: string | null, keepSteps: boolean): string | null {
+  return keepSteps ? preparing : null;
+}
+
 /** "Study": starts a session; when the concept needs its questions written first, shows the generating screen until they are ready. */
 export function StudyButton({ moduleId, conceptId, title, label, secondary = false, accent = false, sourceSessionId }: { moduleId: string; conceptId: string | null; title: string; label: string; secondary?: boolean; accent?: boolean; sourceSessionId?: string }) {
   const router = useRouter();
   const cancelled = useLeaveFlag();
   const [busy, setBusy] = useState(false);
-  const [preparing, setPreparing] = useState(false);
+  const [preparing, setPreparing] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
-  function stop(reason: string): void {
+  /** Ends the wait with a message. The job's steps stay only where they explain it (`keepSteps`: the credit limit); any other message would sit beside an older job's steps and read as theirs. */
+  function stop(reason: string, keepSteps = false): void {
+    setPreparing((current) => preparingAfterStop(current, keepSteps));
     setMessage(reason);
     setBusy(false);
-    setPreparing(false);
   }
 
   async function start(round = 1): Promise<void> {
@@ -109,8 +134,8 @@ export function StudyButton({ moduleId, conceptId, title, label, secondary = fal
       router.push(`/learn/${r.value.sessionId}`);
       return;
     }
-    setPreparing(true);
     const jobId = r.value.preparingJobId;
+    setPreparing(jobId);
     const outcome = await waitForModuleJob(() => jobStatusAction(jobId), cancelled, pollDelay);
     if (outcome === "left") return;
     if (outcome === "unavailable" || outcome === "cancelled") {
@@ -119,7 +144,7 @@ export function StudyButton({ moduleId, conceptId, title, label, secondary = fal
     }
     // Succeeded: the session can start now. Failed: asking again says why, or tries once more when it is allowed.
     if (round >= 3) {
-      stop("We couldn't prepare this concept right now. Please try again later.");
+      stop("We couldn't prepare this concept right now. Please try again later.", true);
       return;
     }
     await start(round + 1);
@@ -127,6 +152,7 @@ export function StudyButton({ moduleId, conceptId, title, label, secondary = fal
 
   async function onClick(): Promise<void> {
     setMessage(null);
+    setPreparing(null);
     setBusy(true);
     try {
       await start();
@@ -137,15 +163,10 @@ export function StudyButton({ moduleId, conceptId, title, label, secondary = fal
 
   return (
     <>
-      {preparing && <GeneratingScreen topic={title} authored={false} />}
       <button type="button" className={accent ? "btn btn-accent" : secondary ? "btn btn-secondary btn-sm" : "btn btn-primary"} onClick={() => void onClick()} disabled={busy}>
         {busy ? "Starting..." : label}
       </button>
-      {message !== null && (
-        <p role="alert" className="error">
-          {message}
-        </p>
-      )}
+      <PreparingView busy={busy} preparing={preparing} title={title} message={message} />
     </>
   );
 }

@@ -1,7 +1,7 @@
 {
   "name": "tutorio",
   "private": true,
-  "workspaces": ["packages/*", "apps/*"],
+  "workspaces": ["packages/*", "apps/*", "apps/desktop/run-pane"],
   "scripts": {
     "typecheck": "bun run --filter '*' typecheck",
     "lint": "bun run --filter '*' lint",

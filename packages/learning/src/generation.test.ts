@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { agentRun, loadCurriculum, module, pastQuestion, pastQuestionContribution, question, questionTemplate, user, type Db } from "@tutorio/db";
 import { createTestDb } from "@tutorio/db/testing";
-import type { GenerationLimits } from "./generation";
+import { conceptCeiling, type GenerationLimits } from "./generation";
 import type { CodeRunner, RunResult } from "./sandbox";
 import { createLearningService } from "./index";
 import { agentOutput, createFakeGateway } from "./test-support";
@@ -110,6 +110,17 @@ describe("open-topic courses", () => {
     expect(h.fake.callsFor("examiner")).toHaveLength(0);
   });
 
+  test("a plan that labels every task hard keeps hard on 30% of them (rounded up), in plan order", async () => {
+    const h = await harness();
+    const hard = (key: string) => ({ key, name: key, description: "d " + key, prerequisite_keys: [], difficulty: 1, complexity: "hard", misconceptions: [] });
+    h.fake.script("planner", plan({ concepts: [hard("a"), hard("b")] }));
+    h.fake.script("examiner", examine(), examine());
+    h.fake.script("solver", solve(ALL_RIGHT), solve(ALL_RIGHT));
+    expectOk(await h.svc.startTopicCourse("alice", request));
+    // ceil(0.3 * 2) = 1: the first task keeps its label (reasoning), the second reads as normal (standard).
+    expect(h.fake.callsFor("examiner").map((c) => c.tier)).toEqual(["reasoning", "standard"]);
+  });
+
   test("a new topic is planned, generated, verified, stored and started on its target concept", async () => {
     const h = await harness();
     scriptHappyPath(h.fake);
@@ -140,6 +151,57 @@ describe("open-topic courses", () => {
     if (view.kind === "diagnostic_question") expect(view.question.answerType).not.toBe("free_text");
   });
 
+  test("a confirmed outline goes to the planner in a labelled fence, and a plan that keeps its modules is stored", async () => {
+    const h = await harness();
+    scriptHappyPath(h.fake);
+    const outline = { modules: [{ title: "Variables", topics: ["names"] }, { title: " for LOOPS ", topics: [] }] };
+    expectOk(await h.svc.startTopicCourse("alice", { ...request, outline }));
+    const prompt = h.fake.callsFor("planner")[0];
+    expect(prompt?.user).toContain("<<<DATA student-outline>>>");
+    expect(prompt?.user).toContain("Variables");
+    expect(prompt?.system).toContain("student-outline");
+  });
+
+  test("the concept ceiling follows the outline's module count but never passes 12", () => {
+    const outlineOf = (n: number) => ({ modules: Array.from({ length: n }, (_, i) => ({ title: `M${String(i)}`, topics: [] })) });
+    expect(conceptCeiling(undefined)).toBe(6);
+    expect(conceptCeiling(outlineOf(3))).toBe(6);
+    expect(conceptCeiling(outlineOf(12))).toBe(12);
+    expect(conceptCeiling(outlineOf(50))).toBe(12);
+  });
+
+  test("a plan with more than 12 concepts for a 13-module outline is refused before any question is written", async () => {
+    const h = await harness();
+    const concept = (key: string) => ({ key, name: key, description: "d " + key, prerequisite_keys: [], difficulty: 1, complexity: "normal", misconceptions: [] });
+    const modules = Array.from({ length: 13 }, (_, i) => ({ title: `m${String(i)}`, topics: [] }));
+    h.fake.script("planner", plan({ concepts: modules.map((m) => concept(m.title)) }));
+    const r = await h.svc.startTopicCourse("alice", { ...request, outline: { modules } });
+    expect(r.ok ? null : r.error.code).toBe("generation_failed");
+    expect(h.fake.callsFor("examiner")).toHaveLength(0);
+  });
+
+  test("a plan that drops or reorders the outline's modules fails with outline_not_kept and saves nothing", async () => {
+    for (const modules of [[{ title: "For loops", topics: [] }, { title: "Variables", topics: [] }], [{ title: "Variables", topics: [] }, { title: "Recursion", topics: [] }]]) {
+      const h = await harness();
+      scriptHappyPath(h.fake);
+      const r = await h.svc.startTopicCourse("alice", { ...request, outline: { modules } });
+      expect(r.ok ? null : r.error.code).toBe("outline_not_kept");
+      // Checked before any question is written, so nothing is spent on a course that will not be kept.
+      expect(h.fake.callsFor("examiner")).toHaveLength(0);
+      expect(await loadCurriculum(h.db, "gen-for-loops-in-python-class-beginner")).toBeNull();
+    }
+  });
+
+  test("a course built from an outline is not reused for the same topic without one", async () => {
+    const h = await harness();
+    scriptHappyPath(h.fake);
+    const withOutline = expectOk(await h.svc.startTopicCourse("alice", { ...request, outline: { modules: [{ title: "Variables", topics: [] }] } }));
+    scriptHappyPath(h.fake);
+    const plain = expectOk(await h.svc.startTopicCourse("alice", request));
+    expect(plain.courseId).not.toBe(withOutline.courseId);
+    expect(h.fake.callsFor("planner")).toHaveLength(2);
+  });
+
   test("the same request from another student reuses the course with no model calls", async () => {
     const h = await harness();
     scriptHappyPath(h.fake);
@@ -149,6 +211,30 @@ describe("open-topic courses", () => {
     expect(h.fake.calls.length).toBe(callsBefore);
     expect(second.targetConceptId).toBe(first.targetConceptId);
     expect(second.courseId).not.toBe(first.courseId);
+  });
+
+  test("practice on a course that already exists makes no model call, even when every provider is out of quota (A-009)", async () => {
+    const h = await harness();
+    scriptHappyPath(h.fake);
+    const course = expectOk(await h.svc.startTopicCourse("alice", request));
+    const callsBefore = h.fake.calls.length;
+    // From here on any model call would fail: the gateway has nothing scripted, as when every provider is exhausted.
+    const answerFor = new Map(DRAFTS.filter((d) => d.kind === "exact_value").map((d) => [d.prompt, d.answer]));
+    const sessionId = expectOk(await h.svc.startSession("alice", { courseId: course.courseId, targetConceptId: course.targetConceptId }));
+    let answered = 0;
+    let practised = false;
+    for (let guard = 0; guard < 20; guard++) {
+      const view = expectOk(await h.svc.getView("alice", sessionId));
+      if (view.kind !== "diagnostic_question" && view.kind !== "practice_question") break;
+      if (view.kind === "practice_question") practised = true;
+      const response = answerFor.get(view.question.prompt);
+      if (response === undefined) break;
+      expectOk(await h.svc.submitAnswer("alice", sessionId, { questionId: view.question.id, response, selfReportedConfidence: "high" }));
+      answered += 1;
+    }
+    expect(answered).toBeGreaterThan(1);
+    expect(practised).toBe(true); // it got past the diagnostic into practice
+    expect(h.fake.calls.length).toBe(callsBefore);
   });
 
   test("a differently worded request with the same canonical topic reuses the course after only planning", async () => {
@@ -247,6 +333,22 @@ describe("open-topic courses", () => {
     const limited = await h.svc.startTopicCourse("alice", request);
     expect(limited.ok ? null : limited.error.code).toBe("generation_limit");
     expect(h.fake.callsFor("planner")).toHaveLength(2);
+  });
+
+  test("a build resumed with the same reservation key uses one attempt; a different request uses another", async () => {
+    const h = await harness({ perUserPerDay: 2 });
+    h.fake.script("planner", "fail");
+    const paused = await h.svc.startTopicCourse("alice", { ...request, reservationKey: "job-1" });
+    expect(paused.ok ? null : paused.error.code).toBe("generation_failed");
+    scriptHappyPath(h.fake);
+    // The runner resumes the same job after a provider outage.
+    expectOk(await h.svc.startTopicCourse("alice", { ...request, reservationKey: "job-1" }));
+    // Another request still has its own attempt, and then the allowance is spent.
+    h.fake.script("planner", plan({ refusal: "Unsupported topic." }));
+    const other = await h.svc.startTopicCourse("alice", { ...request, topic: "fractions", reservationKey: "job-2" });
+    expect(other.ok ? null : other.error.code).toBe("topic_not_supported");
+    const limited = await h.svc.startTopicCourse("alice", { ...request, topic: "decimals", reservationKey: "job-3" });
+    expect(limited.ok ? null : limited.error.code).toBe("generation_limit");
   });
 
   test("concurrent requests reserve quota before planning across service instances", async () => {

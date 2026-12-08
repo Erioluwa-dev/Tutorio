@@ -57,6 +57,101 @@ pub fn detect_image_mime(bytes: &[u8]) -> Option<(&'static str, &'static str)> {
     }
 }
 
+/// Removes location and camera metadata (EXIF, XMP, text comments) from a validated image so a pasted or picked
+/// photo cannot leak where it was taken. Image data is copied byte for byte; only metadata blocks are dropped.
+/// Structure that does not parse is refused rather than stored raw, because an unstripped copy could keep the leak.
+pub fn strip_metadata(bytes: &[u8]) -> Result<Vec<u8>, String> {
+    let broken = || "That image looks damaged. Try another copy of it.".to_owned();
+    match detect_image_mime(bytes) {
+        Some(("image/png", _)) => strip_png(bytes).ok_or_else(broken),
+        Some(("image/jpeg", _)) => strip_jpeg(bytes).ok_or_else(broken),
+        Some(("image/webp", _)) => strip_webp(bytes).ok_or_else(broken),
+        // GIF has no EXIF block; its comment and application extensions are not a location channel we strip.
+        Some(_) => Ok(bytes.to_vec()),
+        None => Err("Attach PNG, JPEG, WebP, or GIF images only.".into()),
+    }
+}
+
+fn strip_png(bytes: &[u8]) -> Option<Vec<u8>> {
+    let mut out = bytes.get(..8)?.to_vec();
+    let mut at = 8;
+    while at < bytes.len() {
+        let len = u32::from_be_bytes(bytes.get(at..at + 4)?.try_into().ok()?) as usize;
+        let end = at.checked_add(12)?.checked_add(len)?;
+        let chunk = bytes.get(at..end)?;
+        if !matches!(&chunk[4..8], b"eXIf" | b"tEXt" | b"zTXt" | b"iTXt" | b"tIME") {
+            out.extend_from_slice(chunk);
+        }
+        at = end;
+    }
+    Some(out)
+}
+
+fn strip_jpeg(bytes: &[u8]) -> Option<Vec<u8>> {
+    let mut out = bytes.get(..2)?.to_vec();
+    let mut at = 2;
+    loop {
+        if *bytes.get(at)? != 0xFF {
+            return None;
+        }
+        let marker = *bytes.get(at + 1)?;
+        match marker {
+            0xFF => {
+                at += 1; // fill byte before a marker
+                continue;
+            }
+            // Start of scan: the entropy-coded image data follows to the end, copied untouched.
+            0xDA => {
+                out.extend_from_slice(&bytes[at..]);
+                return Some(out);
+            }
+            // End of image, or a marker with no length (restart markers, TEM).
+            0xD9 | 0x01 | 0xD0..=0xD7 => {
+                out.extend_from_slice(&bytes[at..at + 2]);
+                at += 2;
+                if marker == 0xD9 {
+                    return Some(out);
+                }
+                continue;
+            }
+            _ => {}
+        }
+        let len = u16::from_be_bytes(bytes.get(at + 2..at + 4)?.try_into().ok()?) as usize;
+        let end = at.checked_add(2)?.checked_add(len)?;
+        let segment = bytes.get(at..end)?;
+        // APP1 (EXIF, XMP), APP13 (IPTC) and COM carry metadata; APP0 and the ICC profile in APP2 stay.
+        if len < 2 {
+            return None;
+        }
+        if !matches!(marker, 0xE1 | 0xED | 0xFE) {
+            out.extend_from_slice(segment);
+        }
+        at = end;
+    }
+}
+
+fn strip_webp(bytes: &[u8]) -> Option<Vec<u8>> {
+    let mut out = bytes.get(..12)?.to_vec();
+    let mut at = 12;
+    while at < bytes.len() {
+        let tag = bytes.get(at..at + 4)?;
+        let len = u32::from_le_bytes(bytes.get(at + 4..at + 8)?.try_into().ok()?) as usize;
+        let padded = len.checked_add(len % 2)?;
+        let end = at.checked_add(8)?.checked_add(padded)?;
+        let mut chunk = bytes.get(at..end)?.to_vec();
+        if tag == b"VP8X" && len >= 1 {
+            chunk[8] &= !0x0C; // EXIF and XMP flags, since those chunks go
+        }
+        if !matches!(tag, b"EXIF" | b"XMP ") {
+            out.extend_from_slice(&chunk);
+        }
+        at = end;
+    }
+    let riff_len = u32::try_from(out.len() - 8).ok()?;
+    out[4..8].copy_from_slice(&riff_len.to_le_bytes());
+    Some(out)
+}
+
 pub fn sanitize_image_name(raw: &str, ext: &str) -> String {
     let stem_source = Path::new(raw)
         .file_stem()
@@ -130,6 +225,8 @@ pub fn store_inputs(
         }
         let (mime, ext) = detect_image_mime(&bytes)
             .ok_or("Attach PNG, JPEG, WebP, or GIF images only.")?;
+        // Strip before storing so no unstripped copy ever reaches disk; the type check above is on the raw bytes.
+        let bytes = strip_metadata(&bytes)?;
         let id = format!("{}.{ext}", EventId::new());
         let name = sanitize_image_name(&input.name, ext);
         std::fs::write(dir.join(&id), &bytes)
@@ -230,9 +327,10 @@ mod tests {
 
     #[test]
     fn validates_magic_bytes_and_stores_images_roundtrip() {
-        let png = [
-            0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
-        ];
+        // Signature plus well-formed chunks: stored images are now parsed to strip metadata.
+        let mut png = PNG_HEAD.to_vec();
+        png.extend(png_chunk(b"IHDR", &[0; 13]));
+        png.extend(png_chunk(b"IEND", &[]));
         assert_eq!(detect_image_mime(&png), Some(("image/png", "png")));
         assert_eq!(detect_image_mime(b"not an image"), None);
 
@@ -285,5 +383,156 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    fn input(name: &str, mime: &str, bytes: &[u8]) -> ImageInput {
+        ImageInput {
+            id: None,
+            name: name.into(),
+            mime_type: mime.into(),
+            data_base64: Some(BASE64_STANDARD.encode(bytes)),
+        }
+    }
+
+    fn workspace_in(dir: &tempfile::TempDir) -> Workspace {
+        Workspace::open(&dir.path().join("tutorio.db")).unwrap()
+    }
+
+    const PNG_HEAD: [u8; 8] = [0x89, b'P', b'N', b'G', 0x0D, 0x0A, 0x1A, 0x0A];
+
+    fn png_chunk(kind: &[u8; 4], data: &[u8]) -> Vec<u8> {
+        let mut out = (data.len() as u32).to_be_bytes().to_vec();
+        out.extend_from_slice(kind);
+        out.extend_from_slice(data);
+        out.extend_from_slice(&[0, 0, 0, 0]); // CRC is not checked by the stripper
+        out
+    }
+
+    #[test]
+    fn paste_rejects_a_wrong_type_with_the_upload_wording() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = workspace_in(&dir);
+        for (name, mime, bytes) in [
+            ("notes.txt", "text/plain", b"hello".as_slice()),
+            ("doc.pdf", "application/pdf", b"%PDF-1.7 body".as_slice()),
+            ("shot.png", "image/png", b"<svg xmlns='x'/>".as_slice()),
+        ] {
+            let err = store_inputs(&workspace, &[input(name, mime, bytes)], &[]).unwrap_err();
+            assert_eq!(err, "Attach PNG, JPEG, WebP, or GIF images only.");
+        }
+    }
+
+    #[test]
+    fn paste_rejects_an_oversized_image_and_an_empty_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = workspace_in(&dir);
+        let mut big = PNG_HEAD.to_vec();
+        big.resize(MAX_IMAGE_BYTES + 1, 0);
+        let err = store_inputs(&workspace, &[input("big.png", "image/png", &big)], &[]).unwrap_err();
+        assert_eq!(err, "Each attached image must be under 4 MB.");
+        let err = store_inputs(&workspace, &[input("empty.png", "image/png", b"")], &[]).unwrap_err();
+        assert_eq!(err, "Each attached image must be under 4 MB.");
+    }
+
+    #[test]
+    fn paste_ignores_a_spoofed_type_and_trusts_the_magic_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = workspace_in(&dir);
+        // JPEG bytes that claim to be a PNG by mime type and extension are stored as what they are.
+        let jpeg = [0xFF, 0xD8, 0xFF, 0xE0, 0x00, 0x04, 0x00, 0x00, 0xFF, 0xDA, 0x00, 0x02, 0xFF, 0xD9];
+        let stored = store_inputs(&workspace, &[input("lie.png", "image/png", &jpeg)], &[]).unwrap();
+        assert_eq!(stored[0].mime_type, "image/jpeg");
+        assert!(stored[0].name.ends_with(".jpg"));
+        // A script claiming to be an image is refused outright.
+        assert!(store_inputs(&workspace, &[input("x.png", "image/png", b"#!/bin/sh\nrm -rf /")], &[]).is_err());
+    }
+
+    #[test]
+    fn paste_refuses_more_than_four_images() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = workspace_in(&dir);
+        let five: Vec<ImageInput> = (0..5).map(|i| input(&format!("{i}.png"), "image/png", &PNG_HEAD)).collect();
+        let err = store_inputs(&workspace, &five, &[]).unwrap_err();
+        assert_eq!(err, "You can attach up to 4 images here.");
+    }
+
+    #[test]
+    fn png_metadata_chunks_are_removed_and_image_chunks_kept() {
+        let mut png = PNG_HEAD.to_vec();
+        png.extend(png_chunk(b"IHDR", &[0; 13]));
+        png.extend(png_chunk(b"eXIf", b"GPS 51.5N"));
+        png.extend(png_chunk(b"tEXt", b"Comment\0secret"));
+        png.extend(png_chunk(b"IDAT", &[1, 2, 3]));
+        png.extend(png_chunk(b"IEND", &[]));
+        let clean = strip_metadata(&png).unwrap();
+        let text = String::from_utf8_lossy(&clean);
+        assert!(!text.contains("GPS") && !text.contains("secret"));
+        for kept in ["IHDR", "IDAT", "IEND"] {
+            assert!(text.contains(kept), "{kept} must survive");
+        }
+    }
+
+    #[test]
+    fn jpeg_exif_and_comment_segments_are_removed() {
+        let mut jpeg = vec![0xFF, 0xD8];
+        jpeg.extend([0xFF, 0xE0, 0x00, 0x04, b'J', b'F']); // APP0 kept
+        jpeg.extend([0xFF, 0xE1, 0x00, 0x0A]);
+        jpeg.extend(b"Exif\0GPS");
+        jpeg.extend([0xFF, 0xFE, 0x00, 0x09]);
+        jpeg.extend(b"my home");
+        jpeg.extend([0xFF, 0xDA, 0x00, 0x02, 0x11, 0x22, 0xFF, 0xD9]);
+        let clean = strip_metadata(&jpeg).unwrap();
+        let text = String::from_utf8_lossy(&clean);
+        assert!(!text.contains("Exif") && !text.contains("GPS") && !text.contains("my home"));
+        assert!(clean.starts_with(&[0xFF, 0xD8, 0xFF, 0xE0]));
+        assert!(clean.ends_with(&[0x11, 0x22, 0xFF, 0xD9]));
+    }
+
+    #[test]
+    fn webp_exif_and_xmp_chunks_are_removed_and_size_fixed() {
+        let chunk = |tag: &[u8; 4], data: &[u8]| {
+            let mut c = tag.to_vec();
+            c.extend((data.len() as u32).to_le_bytes());
+            c.extend(data);
+            if data.len() % 2 == 1 {
+                c.push(0);
+            }
+            c
+        };
+        let mut body = b"WEBP".to_vec();
+        body.extend(chunk(b"VP8X", &[0x0C, 0, 0, 0, 0, 0, 0, 0, 0, 0]));
+        body.extend(chunk(b"VP8 ", &[9, 9, 9]));
+        body.extend(chunk(b"EXIF", b"GPS here"));
+        body.extend(chunk(b"XMP ", b"<x:xmp/>"));
+        let mut webp = b"RIFF".to_vec();
+        webp.extend((body.len() as u32).to_le_bytes());
+        webp.extend(body);
+        let clean = strip_metadata(&webp).unwrap();
+        let text = String::from_utf8_lossy(&clean);
+        assert!(!text.contains("GPS") && !text.contains("xmp") && text.contains("VP8 "));
+        let declared = u32::from_le_bytes(clean[4..8].try_into().unwrap()) as usize;
+        assert_eq!(declared, clean.len() - 8);
+        assert_eq!(clean[20] & 0x0C, 0, "VP8X EXIF and XMP flags cleared");
+    }
+
+    #[test]
+    fn stored_paste_has_its_metadata_stripped() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = workspace_in(&dir);
+        let mut png = PNG_HEAD.to_vec();
+        png.extend(png_chunk(b"IHDR", &[0; 13]));
+        png.extend(png_chunk(b"eXIf", b"GPS 51.5N"));
+        png.extend(png_chunk(b"IEND", &[]));
+        let stored = store_inputs(&workspace, &[input("p.png", "image/png", &png)], &[]).unwrap();
+        let on_disk = std::fs::read(workspace.attachments_dir().unwrap().join(&stored[0].id)).unwrap();
+        assert!(!String::from_utf8_lossy(&on_disk).contains("GPS"));
+        assert_eq!(stored[0].size_bytes, on_disk.len());
+    }
+
+    #[test]
+    fn malformed_image_structure_is_refused_not_stored_raw() {
+        let mut png = PNG_HEAD.to_vec();
+        png.extend([0, 0, 1, 0, b'I', b'H', b'D', b'R', 1]); // chunk claims 256 bytes, has 1
+        assert!(strip_metadata(&png).is_err());
     }
 }

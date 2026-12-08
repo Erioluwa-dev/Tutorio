@@ -1,0 +1,21 @@
+import { defineConfig } from "vite"
+import react from "@vitejs/plugin-react"
+
+// The webview's CSP is `default-src 'self'; style-src 'self'` and `frontendDist` is `../ui`, so the build must be plain
+// files in apps/desktop/ui with fixed names (index.html links them) and no inline script or style. One IIFE script and
+// one stylesheet; no html entry, because index.html is hand-written like the rest of ui/.
+export default defineConfig({
+  plugins: [react()],
+  // agent-ui keeps its own react in its node_modules; two copies would break hooks, so every import resolves to this package's.
+  resolve: { dedupe: ["react", "react-dom"] },
+  build: {
+    outDir: "../ui/run-pane",
+    emptyOutDir: true,
+    cssCodeSplit: false,
+    assetsInlineLimit: 0,
+    rollupOptions: {
+      input: "src/main.tsx",
+      output: { format: "iife", entryFileNames: "run-pane.js", assetFileNames: "run-pane.[ext]" },
+    },
+  },
+})

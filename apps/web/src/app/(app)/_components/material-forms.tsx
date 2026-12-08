@@ -1,8 +1,9 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useRef, useState, type ClipboardEvent } from "react";
 import { DEFAULT_MATERIAL_KIND, MATERIAL_KINDS, MATERIAL_KIND_LABELS, suggestMaterialKind, type MaterialKind } from "@tutorio/core";
-import { initialFormState, type FormState } from "@/lib/learning-actions";
+import { pastedImageFile } from "@/lib/pasted-file";
+import { initialFormState, type FormState } from "@/lib/form-state";
 import "./materials.css";
 
 type Action = (prev: FormState, form: FormData) => Promise<FormState>;
@@ -75,6 +76,28 @@ export function UploadForm({ action, notice, accept }: { action: Action; notice:
   const [kind, setKind] = useState<MaterialKind>(DEFAULT_MATERIAL_KIND);
   const [suggested, setSuggested] = useState<MaterialKind | null>(null);
   const [chosen, setChosen] = useState<{ name: string; bytes: number } | null>(null);
+  const [pasted, setPasted] = useState(false);
+  const [announce, setAnnounce] = useState("");
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  /** A pasted picture is put into the file input, so it is queued and sent exactly like a picked file. */
+  const onPaste = (e: ClipboardEvent<HTMLDivElement>): void => {
+    const file = pastedImageFile([...e.clipboardData.items]);
+    if (file === null) {
+      setAnnounce("Nothing pasted. Copy a PNG, JPEG or WebP picture first, or choose a file.");
+      return;
+    }
+    e.preventDefault();
+    const input = inputRef.current;
+    if (input === null) return;
+    const transfer = new DataTransfer();
+    transfer.items.add(file);
+    input.files = transfer.files;
+    setChosen({ name: file.name, bytes: file.size });
+    setSuggested(null);
+    setPasted(true);
+    setAnnounce(`Picture pasted: ${file.name}, ${size(file.size)}. Choose what it is, then press Upload.`);
+  };
   return (
     <form
       action={formAction}
@@ -83,9 +106,20 @@ export function UploadForm({ action, notice, accept }: { action: Action; notice:
         setKind(DEFAULT_MATERIAL_KIND);
         setSuggested(null);
         setChosen(null);
+        setPasted(false);
+        setAnnounce("");
       }}
     >
       <p className="help">{notice}</p>
+      <div className="paste-area" tabIndex={0} role="group" aria-label="Paste a picture here, or choose a file below" aria-describedby="paste-hint" onPaste={onPaste}>
+        <p id="paste-hint" className="help">
+          <strong>Paste:</strong> click here and press Ctrl+V (Cmd+V on a Mac) to add a copied picture.
+        </p>
+        <p role="status" aria-live="polite" className="help">
+          {announce}
+        </p>
+      </div>
+      <input type="hidden" name="pasted" value={pasted ? "1" : "0"} />
       <label className={`file-pick${chosen === null ? "" : " has-file"}`}>
         <span className="file-pick-badge" aria-hidden="true">
           {chosen === null ? "+" : (chosen.name.split(".").pop() ?? "").slice(0, 4).toUpperCase() || "FILE"}
@@ -99,6 +133,7 @@ export function UploadForm({ action, notice, accept }: { action: Action; notice:
         </span>
         <input
           className="file-pick-input"
+          ref={inputRef}
           type="file"
           name="file"
           accept={accept}
@@ -107,6 +142,7 @@ export function UploadForm({ action, notice, accept }: { action: Action; notice:
           onChange={(e) => {
             const file = e.currentTarget.files?.[0];
             const next = file === undefined ? null : suggestMaterialKind(file.name);
+            setPasted(false);
             setChosen(file === undefined ? null : { name: file.name, bytes: file.size });
             setSuggested(next);
             setKind(next ?? DEFAULT_MATERIAL_KIND);

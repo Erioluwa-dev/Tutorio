@@ -1,5 +1,18 @@
 import { z } from "zod";
-import type { Capability, GatewayConfig, Target, Tier } from "./config";
+import {
+  ATTACHMENT_TOKENS,
+  CHARS_PER_TOKEN,
+  MIN_REPLY_TOKENS,
+  effectiveLevel,
+  roleLimits,
+  targetsFor,
+  validateConfig,
+  type Capability,
+  type GatewayConfig,
+  type Target,
+  type ThinkingLevel,
+  type Tier,
+} from "./config";
 import type { Attachment, FetchLike, Provider, ProviderErrorKind, ProviderRequest } from "./provider";
 
 export type RunStatus = "succeeded" | "failed" | "invalid_output" | "timed_out";
@@ -43,11 +56,22 @@ export interface CallInput<T extends z.ZodType> {
    * `no_targets` and no provider is called. Avoided targets are skipped before any health check, so their state is untouched.
    */
   avoid?: readonly { provider: string; model?: string }[];
+  /**
+   * Tokens the job may still spend, input and output together (A-006). Each request asks for no more reply than fits in
+   * what is left after the input, so the last call of a job cannot overshoot. Omit when no job budget applies.
+   */
+  budgetTokens?: number;
+  /**
+   * The student's thinking level (D-39): picks the model order inside the tier. Omitted means Auto. The verifier tier and
+   * grading roles ignore it. Callers must read it from the database, never from a request.
+   */
+  thinkingLevel?: ThinkingLevel;
 }
 
-export type GatewayErrorCode = "no_targets" | "all_failed" | "no_capable_target" | "stream_failed";
+export type GatewayErrorCode = "no_targets" | "all_failed" | "no_capable_target" | "stream_failed" | "over_budget" | "exhausted";
 
 export interface GatewayError {
+  /** `exhausted` (A-009): every target that could serve the call is out of quota or money. Not a fault: the caller should wait and retry. */
   code: GatewayErrorCode;
   message: string;
   /** For `no_capable_target`: the capabilities no target in the tier has. */
@@ -97,10 +121,13 @@ interface Health {
   failures: number;
   openUntil: number;
   trial: boolean;
+  /** Until when the target is out of quota or money (A-009). Separate from the circuit: it must not look like a fault. */
+  exhaustedUntil: number;
 }
 
 export function createGateway(opts: GatewayOptions) {
   const { config } = opts;
+  validateConfig(config); // a bad config stops the process here, before any student call
   const now = opts.now ?? (() => Date.now());
   const threshold = config.failureThreshold ?? 3;
   const cooldownMs = config.cooldownMs ?? 60_000;
@@ -113,9 +140,10 @@ export function createGateway(opts: GatewayOptions) {
   const key = (t: Target) => `${t.provider}/${t.model}`;
   const h = (t: Target): Health => {
     let s = health.get(key(t));
-    if (!s) health.set(key(t), (s = { failures: 0, openUntil: 0, trial: false }));
+    if (!s) health.set(key(t), (s = { failures: 0, openUntil: 0, trial: false, exhaustedUntil: 0 }));
     return s;
   };
+  const coolingOff = (t: Target) => now() < h(t).exhaustedUntil;
   /** Non-claiming check used when ordering targets. */
   const isHealthy = (t: Target) => {
     const s = h(t);
@@ -135,10 +163,18 @@ export function createGateway(opts: GatewayOptions) {
     if (success) {
       s.failures = 0;
       s.openUntil = 0;
+      s.exhaustedUntil = 0;
     } else {
       s.failures += 1;
       if (s.failures >= threshold) s.openUntil = now() + cooldownMs;
     }
+  };
+
+  /** A quota or billing failure: waits out the cooldown without counting towards the circuit breaker. */
+  const recordExhausted = (t: Target) => {
+    const s = h(t);
+    s.trial = false;
+    s.exhaustedUntil = now() + cooldownMs;
   };
 
   function emit(run: RunRecord) {
@@ -180,17 +216,19 @@ export function createGateway(opts: GatewayOptions) {
 
   function select(
     tier: Tier,
+    level: ThinkingLevel,
     caps: Capability[],
     streaming: boolean,
     avoid?: CallInput<z.ZodType>["avoid"],
-  ): { ok: true; candidates: Candidate[] } | { ok: false; error: GatewayError } {
+  ): { ok: true; candidates: Candidate[]; blocked: boolean } | { ok: false; error: GatewayError } {
     const tierCfg = config.tiers[tier];
-    const capable = tierCfg.targets.filter(
+    const ordered = targetsFor(tierCfg, level);
+    const capable = ordered.filter(
       (t) =>
         caps.every((c) => t.capabilities?.[c] === true) && (!streaming || providers.get(t.provider)?.stream !== undefined),
     );
-    if (tierCfg.targets.length > 0 && capable.length === 0) {
-      const missing = caps.filter((c) => !tierCfg.targets.some((t) => t.capabilities?.[c] === true));
+    if (ordered.length > 0 && capable.length === 0) {
+      const missing = caps.filter((c) => !ordered.some((t) => t.capabilities?.[c] === true));
       const lacking = missing.length > 0 ? missing : caps;
       return {
         ok: false,
@@ -205,11 +243,16 @@ export function createGateway(opts: GatewayOptions) {
     if (capable.length > 0 && allowed.length === 0) {
       return { ok: false, error: { code: "no_targets", message: `every target for tier ${tier} is avoided` } };
     }
-    let candidates = allowed.flatMap((target) => {
+    const live = allowed.filter((t) => providers.get(t.provider)?.available === true);
+    let candidates = live.flatMap((target) => {
       const provider = providers.get(target.provider);
-      return provider?.available && isHealthy(target) ? [{ target, provider }] : [];
+      return provider !== undefined && !coolingOff(target) && isHealthy(target) ? [{ target, provider }] : [];
     });
     if (candidates.length === 0) {
+      // Every keyed target is waiting out a quota or billing failure: say so, so the job waits instead of failing.
+      if (live.length > 0 && live.every(coolingOff)) {
+        return { ok: false, error: { code: "exhausted", message: `every target for tier ${tier} is out of quota or credit` } };
+      }
       return { ok: false, error: { code: "no_targets", message: `no available targets for tier ${tier}` } };
     }
     if (tierCfg.strategy === "rotate" && candidates.length > 1) {
@@ -218,7 +261,9 @@ export function createGateway(opts: GatewayOptions) {
       const start = n % candidates.length;
       candidates = [...candidates.slice(start), ...candidates.slice(0, start)];
     }
-    return { ok: true, candidates };
+    // A keyed target left out for a reason other than quota (an open circuit) means the tier is not simply out of quota.
+    const blocked = live.some((t) => !coolingOff(t) && !isHealthy(t));
+    return { ok: true, candidates, blocked };
   }
 
   function jsonSchemaOf(input: CallInput<z.ZodType>) {
@@ -227,20 +272,76 @@ export function createGateway(opts: GatewayOptions) {
     return { jsonSchema, schemaName };
   }
 
+  const isHigh = (c: number) => c >= 0xd800 && c <= 0xdbff;
+  const isLow = (c: number) => c >= 0xdc00 && c <= 0xdfff;
+
+  /** Keeps the head and the tail of `text` (a closing instruction often sits at the end) and marks the cut. */
+  function trimMaterials(text: string, room: number): string {
+    if (text.length <= room) return text;
+    const marker = "\n[... trimmed to fit the input limit ...]\n";
+    const keep = Math.max(0, room - marker.length);
+    const head = Math.floor(keep / 2);
+    const tail = keep - head;
+    // Move each cut off a surrogate pair so no half of an emoji is left behind.
+    let headEnd = head;
+    if (headEnd > 0 && isHigh(text.charCodeAt(headEnd - 1)) && isLow(text.charCodeAt(headEnd))) headEnd -= 1;
+    let tailStart = text.length - tail;
+    if (tail > 0 && isLow(text.charCodeAt(tailStart)) && isHigh(text.charCodeAt(tailStart - 1))) tailStart += 1;
+    return text.slice(0, headEnd) + marker + (tail > 0 ? text.slice(tailStart) : "");
+  }
+
+  interface Prepared {
+    system: string;
+    user: string;
+    /** Estimated input tokens of what will actually be sent. */
+    inputTokens: number;
+    roleCeiling: number;
+  }
+
+  /**
+   * Applies the role's input limit before anything is sent: the system text (the instructions) is kept whole and the
+   * user text (the materials) is trimmed to what is left. Attachments cannot be cut, so they only count against the limit.
+   */
+  function prepare(input: CallInput<z.ZodType>): Prepared {
+    const limits = roleLimits(input.role);
+    const attachmentTokens = (input.attachments?.length ?? 0) * ATTACHMENT_TOKENS;
+    const room = Math.max(0, (limits.maxInputTokens - attachmentTokens) * CHARS_PER_TOKEN - input.system.length);
+    const user = trimMaterials(input.user, room);
+    const inputTokens = Math.ceil((input.system.length + user.length) / CHARS_PER_TOKEN) + attachmentTokens;
+    return { system: input.system, user, inputTokens, roleCeiling: limits.maxOutputTokens };
+  }
+
+  /** Room left for a reply under the job budget, or undefined when no budget applies. */
+  const budgetRoom = (prep: Prepared, left: number | undefined): number | undefined =>
+    left === undefined ? undefined : left - prep.inputTokens;
+
+  /** The smallest of the role ceiling, the target limit and the job's remaining room. */
+  const replyCap = (prep: Prepared, target: Target, left: number | undefined): number =>
+    Math.min(prep.roleCeiling, target.maxOutputTokens, budgetRoom(prep, left) ?? Number.POSITIVE_INFINITY);
+
+  const overBudget = (prep: Prepared, left: number | undefined): GatewayError | undefined => {
+    const room = budgetRoom(prep, left);
+    return room !== undefined && room < MIN_REPLY_TOKENS
+      ? { code: "over_budget", message: "the job's remaining token budget cannot hold a reply" }
+      : undefined;
+  };
+
   function providerRequest(
     input: CallInput<z.ZodType>,
     target: Target,
     schema: ReturnType<typeof jsonSchemaOf>,
+    prep: Prepared,
+    left: number | undefined,
   ): ProviderRequest {
     return {
       model: target.model,
-      system: input.system,
-      user: input.user,
+      system: prep.system,
+      user: prep.user,
       ...(input.attachments && input.attachments.length > 0 && { attachments: input.attachments }),
       schemaName: schema.schemaName,
       jsonSchema: schema.jsonSchema,
       timeoutMs: target.timeoutMs ?? defaultTimeout,
-      maxOutputTokens: target.maxOutputTokens,
+      maxOutputTokens: replyCap(prep, target, left),
       fetch: opts.fetch,
     };
   }
@@ -273,18 +374,28 @@ export function createGateway(opts: GatewayOptions) {
         ? "invalid_output"
         : "failed";
 
+  const exhaustedError = (tier: Tier): GatewayError => ({
+    code: "exhausted",
+    message: `every target for tier ${tier} is out of quota or credit`,
+  });
+
   async function call<T extends z.ZodType>(input: CallInput<T>): Promise<CallResult<z.output<T>>> {
-    const sel = select(input.tier, needed(input, false), false, input.avoid);
+    const sel = select(input.tier, effectiveLevel(input.tier, input.role, input.thinkingLevel), needed(input, false), false, input.avoid);
     const runs: RunRecord[] = [];
     if (!sel.ok) return { ok: false, error: sel.error, runs };
+    const prep = prepare(input);
+    let left = input.budgetTokens;
     const schema = jsonSchemaOf(input);
     const meta = attachmentMeta(input.attachments);
+    let exhausted = 0; // targets whose last failure was quota or billing
 
     for (const { target, provider } of sel.candidates) {
       for (let attempt = 0; attempt <= retries; attempt++) {
+        const refused = overBudget(prep, left);
+        if (refused) return { ok: false, error: refused, runs };
         if (!tryAcquire(target)) break;
         const started = now();
-        const res = await provider.complete(providerRequest(input, target, schema));
+        const res = await provider.complete(providerRequest(input, target, schema, prep, left));
         const latencyMs = Math.max(0, now() - started);
         const base = {
           traceId: input.traceId,
@@ -304,12 +415,16 @@ export function createGateway(opts: GatewayOptions) {
         if (res.ok) {
           tokensIn = res.tokensIn;
           tokensOut = res.tokensOut;
+          if (left !== undefined) left -= tokensIn + tokensOut; // a retry must fit in what this attempt left
           const ev = evaluate(input.schema, res.content);
           if ("output" in ev) output = ev.output;
           else ({ failKind, detail } = ev);
         } else {
           failKind = res.kind;
           detail = res.status ? `:${String(res.status)}` : "";
+          // Providers report no usage on failure: charge the estimated input so retries and failover stay bounded
+          // (the total is bounded by estimates, not by billed tokens).
+          if (left !== undefined) left -= prep.inputTokens;
         }
 
         if (!failKind) {
@@ -325,7 +440,10 @@ export function createGateway(opts: GatewayOptions) {
           return { ok: true, output: output as z.output<T>, run };
         }
 
-        record(target, false);
+        if (failKind === "exhausted") {
+          recordExhausted(target);
+          exhausted += 1;
+        } else record(target, false);
         const wait = res.ok ? undefined : res.retryAfterMs;
         const run: RunRecord = {
           ...base,
@@ -341,6 +459,7 @@ export function createGateway(opts: GatewayOptions) {
         if (failKind !== "timeout" && failKind !== "http_5xx") break; // only these are retried
       }
     }
+    if (!sel.blocked && exhausted === sel.candidates.length) return { ok: false, error: exhaustedError(input.tier), runs };
     return { ok: false, error: { code: "all_failed", message: `all targets failed for tier ${input.tier}` }, runs };
   }
 
@@ -358,16 +477,24 @@ export function createGateway(opts: GatewayOptions) {
         settle(r);
       };
       try {
-        const sel = select(input.tier, needed(input, true), true, input.avoid);
+        const sel = select(input.tier, effectiveLevel(input.tier, input.role, input.thinkingLevel), needed(input, true), true, input.avoid);
         if (!sel.ok) {
           finish({ ok: false, error: sel.error, runs });
           return;
         }
+        const prep = prepare(input);
+        let left = input.budgetTokens;
         const schema = jsonSchemaOf(input);
         const meta = attachmentMeta(input.attachments);
+        let exhausted = 0;
 
         for (const { target, provider } of sel.candidates) {
           for (let attempt = 0; attempt <= retries; attempt++) {
+            const refused = overBudget(prep, left);
+            if (refused) {
+              finish({ ok: false, error: refused, runs });
+              return;
+            }
             if (!tryAcquire(target)) break;
             const started = now();
             let emitted = false;
@@ -379,7 +506,7 @@ export function createGateway(opts: GatewayOptions) {
             let wait: number | undefined;
             let completed = false;
             let drained = false;
-            const gen = (provider.stream as NonNullable<Provider["stream"]>)(providerRequest(input, target, schema));
+            const gen = (provider.stream as NonNullable<Provider["stream"]>)(providerRequest(input, target, schema, prep, left));
             try {
               for await (const ev of gen) {
                 if (ev.type === "delta") {
@@ -389,6 +516,7 @@ export function createGateway(opts: GatewayOptions) {
                 } else if (ev.type === "done") {
                   tokensIn = ev.tokensIn;
                   tokensOut = ev.tokensOut;
+                  if (left !== undefined) left -= tokensIn + tokensOut;
                   completed = true;
                 } else {
                   failKind = ev.kind;
@@ -422,6 +550,8 @@ export function createGateway(opts: GatewayOptions) {
               await gen.return();
             }
             if (!completed && failKind === undefined) failKind = "network";
+            // No usage on a failed stream: charge the estimated input (the total is bounded by estimates).
+            if (!completed && left !== undefined) left -= prep.inputTokens;
             const base = {
               traceId: input.traceId,
               role: input.role,
@@ -449,7 +579,10 @@ export function createGateway(opts: GatewayOptions) {
               failKind = ev.failKind;
               detail = ev.detail;
             }
-            record(target, false);
+            if (failKind === "exhausted") {
+              recordExhausted(target);
+              exhausted += 1;
+            } else record(target, false);
             const run: RunRecord = {
               ...base,
               status: statusOf(failKind as Failure),
@@ -472,7 +605,10 @@ export function createGateway(opts: GatewayOptions) {
         }
         finish({
           ok: false,
-          error: { code: "all_failed", message: `all targets failed for tier ${input.tier}` },
+          error:
+            !sel.blocked && exhausted === sel.candidates.length
+              ? exhaustedError(input.tier)
+              : { code: "all_failed", message: `all targets failed for tier ${input.tier}` },
           runs,
         });
       } finally {

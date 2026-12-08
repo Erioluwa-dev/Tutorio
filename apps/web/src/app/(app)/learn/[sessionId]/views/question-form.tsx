@@ -3,7 +3,7 @@
 import { useActionState, useState } from "react";
 import type { QuestionView } from "@tutorio/learning";
 import { requestHintAction, submitAnswerAction } from "@/app/actions";
-import { initialFormState } from "@/lib/learning-actions";
+import { initialFormState } from "@/lib/form-state";
 import { RichText } from "../../../_components/rich-text";
 import { VoiceInputButton } from "../../../_components/voice-input-button";
 import { CodeEditor } from "./code-editor";

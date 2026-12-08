@@ -1,10 +1,12 @@
 "use client";
 
-import { useActionState, useEffect, useRef, useState } from "react";
+import { useActionState, useEffect, useRef, useState, useTransition } from "react";
 import { DOMAIN_HINT_LABELS, DOMAIN_HINTS, normalizeTopic } from "@tutorio/core";
-import { startCourseAction } from "@/app/actions";
-import { GOAL_LABELS, initialFormState, LEVEL_LABELS, type CourseFailure } from "@/lib/learning-actions";
+import { finishCourseAction, startCourseAction } from "@/app/actions";
+import { GOAL_LABELS, initialFormState, LEVEL_LABELS, type CourseFailure, type FormState } from "@/lib/form-state";
+import type { Outline } from "@/lib/outline-parse";
 import { GeneratingScreen } from "./generating-screen";
+import { OutlinePaste } from "./outline-paste";
 
 const CONFIDENCE = [
   { value: "low", label: "Low", hint: "I'm new to this" },
@@ -63,22 +65,46 @@ export function FailurePanel({ failure, onPick, onRecursion }: { failure: Course
   );
 }
 
-export function StartCourseForm({ compact = false }: { compact?: boolean }) {
-  const [state, action, pending] = useActionState(startCourseAction, initialFormState);
+/** `initialState` is only for tests: it lets a render start from a form that already has a job. */
+export function StartCourseForm({ compact = false, initialState = initialFormState }: { compact?: boolean; initialState?: FormState }) {
+  const [state, action, pending] = useActionState(startCourseAction, initialState);
+  // How the build job went, once asked (only for the job on screen; a new job starts from the new `state`).
+  const [finished, setFinished] = useState<FormState | null>(null);
+  const [, startTransition] = useTransition();
+  const finishing = useRef<string | null>(null);
   const [topic, setTopic] = useState("");
   const [goal, setGoal] = useState("class");
   const [level, setLevel] = useState("beginner");
   const [confidence, setConfidence] = useState("");
   const [targetDate, setTargetDate] = useState("");
   const [domainHint, setDomainHint] = useState("");
+  const [outline, setOutline] = useState<Outline | null>(null);
   const today = new Date().toISOString().slice(0, 10);
-  const failure = state.failure ?? (state.error === null ? null : { kind: "generic" as const, message: state.error });
+  const jobId = state.jobId ?? null;
+  const shown = finished !== null && finished.jobId === jobId ? finished : state;
+  // A new topic's course is built by a job; the page follows its steps until it ends, then asks how it went.
+  const building = jobId !== null && shown.finished !== true;
+  const failure = shown.failure ?? (shown.error === null ? null : { kind: "generic" as const, message: shown.error });
   const authored = isAuthored(topic);
+
+  /** The stream ended: open the session (the action redirects) or learn why there is no course. Once per job. */
+  function onEnd(): void {
+    if (jobId === null || finishing.current === jobId) return;
+    finishing.current = jobId;
+    startTransition(async () => {
+      try {
+        setFinished(await finishCourseAction(jobId));
+      } catch {
+        // Not a redirect (Next handles those itself): the request itself failed, so say so and let the student retry.
+        setFinished({ error: "We couldn't open your course. Please check your connection and try again.", jobId, finished: true });
+      }
+    });
+  }
 
   return (
     <>
-      {pending && <GeneratingScreen topic={topic} authored={authored} />}
-      <form action={action} hidden={pending} aria-describedby={failure ? "failure-heading" : undefined} >
+      {(pending || building) && <GeneratingScreen topic={topic} authored={authored} {...(building && { jobId, onEnd })} />}
+      <form action={action} hidden={pending || building} aria-describedby={failure ? "failure-heading" : undefined} >
         {failure !== null && (
           <FailurePanel
             failure={failure}
@@ -133,6 +159,33 @@ export function StartCourseForm({ compact = false }: { compact?: boolean }) {
               : "Programming, maths, physics and chemistry for now. A topic we have not built before takes about a minute to prepare."}
           </p>
         </div>
+
+        <OutlinePaste onConfirm={setOutline} />
+        {/* Only the confirmed outline is sent. The server parses and checks it again; this field is not trusted. */}
+        {outline !== null && <input type="hidden" name="outline" value={JSON.stringify(outline)} />}
+        {outline !== null && (
+          <div className="field" role="group" aria-labelledby="outline-start-label">
+            <p id="outline-start-label">
+              <strong>Which module do you want to start with?</strong>
+            </p>
+            <ul className="chips">
+              {outline.modules.map((m, i) => (
+                <li key={`${String(i)}-${m.title}`}>
+                  <button
+                    type="button"
+                    className="secondary small"
+                    onClick={() => {
+                      setTopic(m.title);
+                      document.getElementById("topic")?.focus();
+                    }}
+                  >
+                    {m.title}
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
 
         <div className="field">
           <label htmlFor="domainHint">What kind of subject is it? (optional)</label>

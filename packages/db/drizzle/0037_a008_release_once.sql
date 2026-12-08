@@ -1,0 +1,1 @@
+CREATE UNIQUE INDEX "credit_event_release_once_idx" ON "credit_event" USING btree ("hold_id") WHERE "credit_event"."kind" = 'release';

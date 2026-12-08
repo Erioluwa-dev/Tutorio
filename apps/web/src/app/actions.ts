@@ -3,8 +3,10 @@
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
 import {
   askTutorFlow,
+  finishCourseFlow,
   formToObject,
   regenerateNotesFlow,
   reportContentFlow,
@@ -23,7 +25,8 @@ import {
   type SessionStep,
 } from "@/lib/learning-actions";
 import { enrolAllCompulsoryFlow, enrolFlow, unenrolFlow } from "@/lib/semester-actions";
-import { getAuth, getDb, getLearning } from "@/lib/server";
+import { setThinkingLevelFlow } from "@/lib/thinking-level-actions";
+import { getAuth, getCourseJobs, getDb, getJobRunner, getLearning } from "@/lib/server";
 
 async function authed<T>(run: (userId: string) => Promise<Outcome<T>>): Promise<Outcome<T>> {
   const result = await withUser(async () => getAuth().api.getSession({ headers: await headers() }), run);
@@ -37,10 +40,36 @@ function toState(outcome: Outcome<unknown>, sessionId?: string): FormState {
   return { error: outcome.ok ? null : outcome.message };
 }
 
+/** Runs due jobs right after the response, so a new course does not wait for the next cron tick. A failure here is the cron's to retry. */
+function kickJobs(): void {
+  try {
+    after(async () => {
+      await getJobRunner().tick({ limit: 5, budgetMs: 50_000 });
+    });
+  } catch (error) {
+    // Next throws a plain Error (no code) when `after` runs outside a request scope; there is nothing to defer to then and
+    // the cron picks the job up. Anything else is unexpected: log its name only (messages can carry request data).
+    if (error instanceof Error && error.message.includes("outside a request scope")) return;
+    console.error(JSON.stringify({ event: "jobs.kick_failed", error: error instanceof Error ? error.name : "unknown" }));
+  }
+}
+
+/** A hand-written course opens its session at once; any other topic returns the build job's id, which the page follows. */
 export async function startCourseAction(_prev: FormState, form: FormData): Promise<FormState> {
-  const outcome = await authed((userId) => startCourseFlow(getLearning(), userId, formToObject(form)));
-  if (outcome.ok) redirect(`/learn/${outcome.value}`);
+  const outcome = await authed((userId) => startCourseFlow(getLearning(), getCourseJobs(), userId, formToObject(form)));
+  if (outcome.ok) {
+    if ("sessionId" in outcome.value) redirect(`/learn/${outcome.value.sessionId}`);
+    kickJobs();
+    return { error: null, failure: null, jobId: outcome.value.jobId };
+  }
   return { ...toState(outcome), failure: outcome.failure ?? null };
+}
+
+/** Called once the page's stream says the build ended: opens the session on the new course, or says why there is none. */
+export async function finishCourseAction(jobId: string): Promise<FormState> {
+  const outcome = await authed((userId) => finishCourseFlow(getLearning(), getCourseJobs(), userId, { jobId }));
+  if (outcome.ok) redirect(`/learn/${outcome.value}`);
+  return { ...toState(outcome), failure: outcome.failure ?? null, jobId, finished: true };
 }
 
 export async function startReviewAction(_prev: FormState, form: FormData): Promise<FormState> {
@@ -166,3 +195,9 @@ export async function enrolAllCompulsoryAction(): Promise<FormState> {
   return toState(outcome);
 }
 
+
+/** The thinking-level setting (A-004). The Me screen that calls it comes with A-011. */
+export async function setThinkingLevelAction(_prev: FormState, form: FormData): Promise<FormState> {
+  const outcome = await authed((userId) => setThinkingLevelFlow(getDb(), userId, formToObject(form)));
+  return toState(outcome);
+}

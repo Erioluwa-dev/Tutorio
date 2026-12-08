@@ -239,6 +239,41 @@
       "when": 1795862720482,
       "tag": "0033_e015_mock_exams",
       "breakpoints": true
+    },
+    {
+      "idx": 34,
+      "version": "7",
+      "when": 1796632537301,
+      "tag": "0034_a001_job_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 35,
+      "version": "7",
+      "when": 1796635146760,
+      "tag": "0035_a004_thinking_level",
+      "breakpoints": true
+    },
+    {
+      "idx": 36,
+      "version": "7",
+      "when": 1796636046482,
+      "tag": "0036_a007_credit_events",
+      "breakpoints": true
+    },
+    {
+      "idx": 37,
+      "version": "7",
+      "when": 1796650570110,
+      "tag": "0037_a008_release_once",
+      "breakpoints": true
+    },
+    {
+      "idx": 38,
+      "version": "7",
+      "when": 1796652807990,
+      "tag": "0038_a009_provider_paused",
+      "breakpoints": true
     }
   ]
 }

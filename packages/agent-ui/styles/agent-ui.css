@@ -1,0 +1,39 @@
+/* Agent Elements base styles (compiled from @21st-sdk/react 0.2.3) plus Tutorio's components and fixes. */
+@import "./an-base.css";
+
+/* Agent Elements scopes its utilities under `.an-root `, so the root's own flex classes never match.
+   AgentChat also sets this inline; the rule covers consumers that wrap their own root. */
+.an-root { display: flex; flex-direction: column; }
+.an-root button { border: 0; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.an-root textarea { border: 0; outline: 0; background: transparent; font: inherit; color: inherit; resize: none; width: 100%; }
+.an-root textarea::placeholder { color: var(--an-input-placeholder, var(--an-foreground-subtle)); }
+
+.an-spin { animation: an-spin 1s linear infinite; }
+@keyframes an-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .an-spin { animation: none; } }
+
+/* Student step row */
+.an-student-step { display: grid; grid-template-columns: 32px 1fr auto; gap: 12px; align-items: center; margin: 8px 12px; padding: 12px 14px; border: 1px solid var(--an-tool-border-color); border-radius: var(--an-tool-border-radius, 12px); background: var(--an-tool-background); color: var(--an-tool-color); }
+.an-student-step-icon { width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center; background: var(--an-success-background); color: var(--an-success-color); }
+.an-student-step[data-an-state="running"] .an-student-step-icon { background: var(--an-warning-background); color: var(--an-warning-color); }
+.an-student-step[data-an-state="error"] .an-student-step-icon { background: var(--an-error-background); color: var(--an-error-color); }
+.an-student-step-text strong { display: block; font-size: 14px; font-weight: 600; }
+.an-student-step-text span { font-size: 13px; color: var(--an-foreground-muted); }
+.an-student-step-state { display: inline-flex; gap: 4px; align-items: center; font-size: 12px; font-weight: 600; color: var(--an-success-color); }
+.an-student-step[data-an-state="running"] .an-student-step-state { color: var(--an-warning-color); }
+.an-student-step[data-an-state="error"] .an-student-step-state { color: var(--an-error-color); }
+
+/* Nested tool row state marker: icon and word, so state never rests on colour alone. */
+.an-tool-state { display: inline-flex; gap: 4px; align-items: center; flex-shrink: 0; font-size: 12px; font-weight: 600; color: var(--an-success-color); white-space: nowrap; }
+.an-tool-state[data-an-state="running"], .an-tool-state[data-an-state="paused"] { color: var(--an-warning-color); }
+
+/* Approval card: inverted panel so it stands apart from the chat. */
+.an-approval-card { border-radius: var(--an-border-radius, 14px); padding: 14px; background: var(--an-primary-color); color: var(--an-send-button-color); }
+.an-approval-title { margin: 0 0 6px; font-size: 14px; font-weight: 600; line-height: 1.45; }
+.an-approval-body { margin: 0 0 12px; font-size: 13px; line-height: 1.45; opacity: .85; }
+.an-approval-actions { display: flex; gap: 8px; justify-content: flex-end; }
+.an-approval-actions button { min-height: 40px; padding: 0 14px; border-radius: 10px; font-weight: 600; font-size: 14px; }
+.an-approval-primary { background: var(--an-send-button-color) !important; color: var(--an-primary-color) !important; }
+.an-approval-secondary { border: 1px solid currentColor !important; }
+.an-approval-actions button:disabled { opacity: .5; cursor: not-allowed; }
+.an-approval-actions button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }

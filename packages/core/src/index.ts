@@ -27,3 +27,5 @@ export * from "./blueprint";
 export * from "./mock";
 export * from "./reviewer-scope";
 export * from "./semester-plan";
+export * from "./run-event";
+export * from "./credits";

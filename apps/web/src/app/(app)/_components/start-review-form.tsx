@@ -2,7 +2,7 @@
 
 import { useActionState, type ReactNode } from "react";
 import { startReviewAction } from "@/app/actions";
-import { initialFormState } from "@/lib/learning-actions";
+import { initialFormState } from "@/lib/form-state";
 
 /**
  * Opens the course's review session (or resumes the one already open). `className` replaces the button's classes, for

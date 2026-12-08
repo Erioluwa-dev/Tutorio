@@ -2,7 +2,7 @@
 
 import { useActionState } from "react";
 import { enrolAllCompulsoryAction, enrolModuleAction, unenrolModuleAction } from "@/app/actions";
-import { initialFormState } from "@/lib/learning-actions";
+import { initialFormState } from "@/lib/form-state";
 
 function FormError({ message }: { message: string | null }) {
   return (

@@ -2,12 +2,13 @@ use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{LazyLock, Mutex};
-use std::time::Duration;
 
 use serde_json::{Value, json};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::attachments::{self, ResolvedImage};
+use crate::levels::{self, LimitWatch, Level, Limits};
+use crate::run_events::{self, SessionObserver};
 
 pub const AGENTS: [(&str, &str); 6] = [
     ("claude", "Claude Code"),
@@ -228,6 +229,7 @@ pub async fn run(
     prompt: &str,
     tool: Option<&str>,
     images: &[ResolvedImage],
+    level: Level,
 ) -> Result<(String, Vec<Value>), String> {
     let map = probes();
     let probe = map
@@ -241,11 +243,11 @@ pub async fn run(
 
     match agent {
         "claude" => {
-            match run_claude(&primary.0, primary.1, prompt, tool, images).await {
+            match run_claude(&primary.0, primary.1, prompt, tool, images, level).await {
                 Ok(output) => Ok(output),
                 Err(primary_err) => {
                     if let Some(fallback) = probe.fallback.as_ref() {
-                        run_claude(&fallback.0, fallback.1, prompt, tool, images)
+                        run_claude(&fallback.0, fallback.1, prompt, tool, images, level)
                             .await
                             .map_err(|fallback_err| {
                                 format!(
@@ -254,7 +256,7 @@ pub async fn run(
                             })
                     } else if primary.1.is_none_or(|v| v >= (2, 1, 259)) {
                         // Retry once without `--permission-prompts` in case the installed binary is an older shim.
-                        run_claude(&primary.0, Some((2, 1, 112)), prompt, tool, images)
+                        run_claude(&primary.0, Some((2, 1, 112)), prompt, tool, images, level)
                             .await
                             .map_err(|_| primary_err)
                     } else {
@@ -263,9 +265,9 @@ pub async fn run(
                 }
             }
         }
-        "codex" => run_codex(&primary.0, prompt, tool, images).await,
-        "antigravity" => run_agy(&primary.0, prompt, tool, images).await,
-        "opencode" => run_opencode(&primary.0, prompt, tool, images).await,
+        "codex" => run_codex(&primary.0, prompt, tool, images, level).await,
+        "antigravity" => run_agy(&primary.0, prompt, tool, images, level).await,
+        "opencode" => run_opencode(&primary.0, prompt, tool, images, level).await,
         _ => Err("This tutor is not available for unattended study requests.".into()),
     }
 }
@@ -284,6 +286,7 @@ async fn run_claude(
     prompt: &str,
     tool: Option<&str>,
     images: &[ResolvedImage],
+    level: Level,
 ) -> Result<(String, Vec<Value>), String> {
     let authoring = tool.is_some();
     let directory = tempfile::tempdir().map_err(io_err)?;
@@ -299,6 +302,15 @@ async fn run_claude(
     {
         arguments.drain(idx..=(idx + 1).min(arguments.len() - 1));
     }
+    // Stream-json instead of one final object, so tool calls reach the Dev Mode trace as they happen.
+    if let Some(index) = arguments.iter().position(|argument| argument == "--output-format") {
+        if let Some(format) = arguments.get_mut(index + 1) {
+            *format = "stream-json".into();
+        }
+        arguments.push("--verbose".into());
+    }
+    let session = run_events::current();
+    let events_file = directory.path().join("tutorio-run-events.jsonl");
     let mut extra_env: Vec<(&str, std::ffi::OsString)> = Vec::new();
     if authoring || staged.is_some() {
         let current = std::env::current_exe().map_err(io_err)?;
@@ -317,6 +329,12 @@ async fn run_claude(
             mcp_args.push(receipts_str.clone());
             mcp_env.insert("TUTORIO_AUTHORING_RECEIPTS".into(), json!(receipts_str));
             extra_env.push(("TUTORIO_AUTHORING_RECEIPTS", receipts.as_os_str().to_owned()));
+            if let Some(scope) = &session {
+                // The authoring server reports each tools/call here; the desktop follows the file.
+                std::fs::File::create(&events_file).map_err(io_err)?;
+                mcp_env.insert("TUTORIO_RUN_EVENTS".into(), json!(events_file.to_string_lossy()));
+                mcp_env.insert("TUTORIO_RUN_PARENT".into(), json!(scope.parent));
+            }
             if let Some((_, _, manifest)) = &staged {
                 let manifest_str = manifest.to_string_lossy().into_owned();
                 mcp_args.push(manifest_str.clone());
@@ -343,23 +361,29 @@ async fn run_claude(
         .to_string();
         arguments.extend(["--allowedTools".into(), "mcp__tutorio__*".into()]);
     }
+    arguments.extend(levels::args("claude", level));
     arguments.extend([
         "--disallowedTools".into(),
         "Bash,Read,Write,Edit,MultiEdit,Glob,Grep,WebFetch,WebSearch,Task,Agent".into(),
     ]);
 
+    let mut observer = session.as_ref().map(|scope| {
+        SessionObserver::new(scope, &scope.parent, (authoring).then(|| events_file.clone()))
+    });
     let raw = spawn_and_collect(
         executable,
         &arguments,
         directory.path(),
         Some(prompt),
         &extra_env,
-        authoring,
+        &levels::limits(authoring),
         "Claude Code",
+        true,
+        observer.as_mut(),
     )
     .await?;
 
-    let reply = claude::parse_solver_output(&raw)
+    let reply = claude::parse_solver_output(run_events::claude_result_line(&raw).unwrap_or(&raw))
         .map_err(|_| "Claude Code did not return a usable answer.".to_owned())?;
     let artifacts = if authoring {
         crate::authoring::receipts(&receipts)?
@@ -374,6 +398,7 @@ async fn run_codex(
     prompt: &str,
     tool: Option<&str>,
     images: &[ResolvedImage],
+    level: Level,
 ) -> Result<(String, Vec<Value>), String> {
     let authoring = tool.is_some();
     let directory = tempfile::tempdir().map_err(io_err)?;
@@ -454,6 +479,7 @@ async fn run_codex(
             "mcp_servers.tutorio.default_tools_approval_mode=\"approve\"".into(),
         ]);
     }
+    arguments.extend(levels::args("codex", level));
     arguments.push("-".into());
 
     let stdout = spawn_and_collect(
@@ -462,8 +488,10 @@ async fn run_codex(
         directory.path(),
         Some(prompt),
         &extra_env,
-        authoring,
+        &levels::limits(authoring),
         "Codex",
+        false,
+        None,
     )
     .await?;
 
@@ -488,6 +516,7 @@ async fn run_agy(
     prompt: &str,
     tool: Option<&str>,
     images: &[ResolvedImage],
+    level: Level,
 ) -> Result<(String, Vec<Value>), String> {
     let authoring = tool.is_some();
     let directory = tempfile::tempdir().map_err(io_err)?;
@@ -566,7 +595,7 @@ async fn run_agy(
     });
 
     let timeout_flag = if authoring { "870s" } else { "110s" };
-    let arguments: Vec<String> = vec![
+    let mut arguments: Vec<String> = vec![
         "--mode".into(),
         "accept-edits".into(),
         "--sandbox".into(),
@@ -577,9 +606,9 @@ async fn run_agy(
         settings.to_string(),
         "--print-timeout".into(),
         timeout_flag.into(),
-        "-p".into(),
-        effective_prompt,
     ];
+    arguments.extend(levels::args("antigravity", level));
+    arguments.extend(["-p".into(), effective_prompt]);
 
     let raw = spawn_and_collect(
         executable,
@@ -587,8 +616,10 @@ async fn run_agy(
         &workdir,
         None,
         &extra_env,
-        authoring,
+        &levels::limits(authoring),
         "Antigravity",
+        false,
+        None,
     )
     .await?;
 
@@ -606,6 +637,7 @@ async fn run_opencode(
     prompt: &str,
     tool: Option<&str>,
     images: &[ResolvedImage],
+    level: Level,
 ) -> Result<(String, Vec<Value>), String> {
     let authoring = tool.is_some();
     let directory = tempfile::tempdir().map_err(io_err)?;
@@ -694,6 +726,7 @@ async fn run_opencode(
             arguments.push(image_path.to_string_lossy().into_owned());
         }
     }
+    arguments.extend(levels::args("opencode", level));
     arguments.push(prompt.into());
 
     let raw = spawn_and_collect(
@@ -702,8 +735,10 @@ async fn run_opencode(
         directory.path(),
         None,
         &extra_env,
-        authoring,
+        &levels::limits(authoring),
         "OpenCode",
+        false,
+        None,
     )
     .await?;
 
@@ -716,14 +751,85 @@ async fn run_opencode(
     Ok((reply, artifacts))
 }
 
+/// Reads the agent's stdout. Plain output is capped as a whole. A stream-json session is a long trace around a small
+/// answer, so only each line is capped, and only the result line is kept and returned: the cap guards the answer,
+/// not the length of the trace (the time limit bounds that).
+async fn read_capped<R: tokio::io::AsyncRead + Unpin>(
+    mut stream: R,
+    max_bytes: u64,
+    stream_json: bool,
+    mut observer: Option<&mut SessionObserver>,
+    mut watch: Option<&mut LimitWatch>,
+) -> Result<Vec<u8>, std::io::Error> {
+    let too_long = || std::io::Error::other("response too long");
+    // A single line past the cap is a size limit like the others, so the Run pane says why.
+    let line_too_long = || {
+        run_events::limit_step(&format!("Stopped because one line of the agent's output passed {max_bytes} bytes, the cap on a response."));
+        too_long()
+    };
+    let mut raw = Vec::new();
+    let mut line: Vec<u8> = Vec::new();
+    let mut result: Vec<u8> = Vec::new();
+    let mut chunk = [0u8; 8192];
+    // The last complete line that is a `result` message replaces any earlier one.
+    let keep_if_result = |line: &mut Vec<u8>, result: &mut Vec<u8>, watch: Option<&mut LimitWatch>| {
+        if let Ok(text) = std::str::from_utf8(line) {
+            if let Some(watcher) = watch {
+                watcher.line(text);
+            }
+            if run_events::claude_result_line(text).is_some() {
+                *result = std::mem::take(line);
+            }
+        }
+        line.clear();
+    };
+    loop {
+        let read = stream.read(&mut chunk).await?;
+        if read == 0 {
+            break;
+        }
+        if let Some(watcher) = observer.as_deref_mut() {
+            watcher.feed(&chunk[..read]);
+        }
+        if !stream_json {
+            raw.extend_from_slice(&chunk[..read]);
+            if raw.len() as u64 > max_bytes {
+                return Err(too_long());
+            }
+            continue;
+        }
+        for piece in chunk[..read].split_inclusive(|&byte| byte == b'\n') {
+            line.extend_from_slice(piece);
+            if line.len() as u64 > max_bytes + 1 {
+                return Err(line_too_long());
+            }
+            if piece.ends_with(b"\n") {
+                keep_if_result(&mut line, &mut result, watch.as_deref_mut());
+                // A limit stops the run now; the caller reads which one from the watch.
+                if watch.as_deref().is_some_and(|watcher| watcher.hit.is_some()) {
+                    return Err(std::io::Error::other("run limit reached"));
+                }
+            }
+        }
+    }
+    if stream_json {
+        keep_if_result(&mut line, &mut result, watch);
+        return Ok(result);
+    }
+    Ok(raw)
+}
+
+#[allow(clippy::too_many_arguments, reason = "one spawn path shared by every agent; the observer is the only optional part")]
 async fn spawn_and_collect(
     executable: &Path,
     arguments: &[String],
     workdir: &Path,
     stdin_prompt: Option<&str>,
     extra_env: &[(&str, std::ffi::OsString)],
-    authoring: bool,
+    limits: &Limits,
     display_name: &str,
+    stream_json: bool,
+    mut observer: Option<&mut SessionObserver>,
 ) -> Result<String, String> {
     let mut command = tokio::process::Command::new(executable);
     command
@@ -787,24 +893,32 @@ async fn spawn_and_collect(
         .take()
         .ok_or_else(|| format!("{display_name} output is unavailable."))?;
 
-    let limit_secs = if authoring { 900 } else { 130 };
-    // Authoring runs may write full study guides or checked assessments with diagrams.
-    let max_bytes: u64 = if authoring { 4_194_304 } else { 524_288 };
-    let result = tokio::time::timeout(Duration::from_secs(limit_secs), async {
+    // Turns and tool output are read from the stream, so only a stream-json session can be watched for them.
+    let mut watch = stream_json.then(|| LimitWatch::new(limits));
+    let result = tokio::time::timeout(limits.time, async {
         if let (Some(mut input), Some(text)) = (maybe_input, stdin_prompt) {
             input.write_all(text.as_bytes()).await?;
             drop(input);
         }
-        let mut raw = Vec::new();
-        stream.take(max_bytes + 1).read_to_end(&mut raw).await?;
-        if raw.len() as u64 > max_bytes {
-            return Err(std::io::Error::other("response too long"));
-        }
+        let raw = read_capped(stream, limits.max_response_bytes, stream_json, observer.as_deref_mut(), watch.as_mut()).await?;
         Ok::<_, std::io::Error>((child.wait().await?, raw))
     })
-    .await
-    .map_err(|_| format!("{display_name} did not answer before the time limit."))?
-    .map_err(|_| format!("{display_name} could not complete the request."))?;
+    .await;
+    // Close calls the session left open, whether it ended, failed or timed out.
+    if let Some(watcher) = observer {
+        watcher.finish();
+    }
+    // The child is dropped (and killed) with the future on a limit; the step records why it was stopped.
+    if let Some(hit) = watch.and_then(|watcher| watcher.hit) {
+        run_events::limit_step(&hit.reason());
+        return Err(format!("{display_name} was stopped. {}", hit.reason()));
+    }
+    if result.is_err() {
+        run_events::limit_step(&levels::LimitHit::Time(limits.time).reason());
+    }
+    let result = result
+        .map_err(|_| format!("{display_name} did not answer before the time limit."))?
+        .map_err(|_| format!("{display_name} could not complete the request."))?;
 
     if !result.0.success() {
         return Err(format!(
@@ -907,6 +1021,97 @@ fn io_err(_: impl std::fmt::Display) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    async fn capped(input: &[u8], max: u64, stream: bool) -> Result<Vec<u8>, std::io::Error> {
+        read_capped(input, max, stream, None, None).await
+    }
+
+    #[test]
+    fn stream_cap_counts_the_result_line_not_the_whole_trace() {
+        let runtime = tokio::runtime::Builder::new_current_thread().build().unwrap();
+        runtime.block_on(async {
+            let trace = r#"{"type":"assistant","message":{"content":[{"type":"text","text":"thinking"}]}}"#;
+            let result = r#"{"type":"result","is_error":false,"result":"Done."}"#;
+            // Far more trace than the cap, but each line and the result fit.
+            let long: String = (0..200).map(|_| format!("{trace}\n")).collect::<String>() + result;
+            assert!(long.len() > 4000);
+            assert_eq!(capped(long.as_bytes(), 200, true).await.unwrap(), result.as_bytes());
+            // The same bytes as plain output are over the whole-output cap.
+            assert!(capped(long.as_bytes(), 200, false).await.is_err());
+            // An oversized result still fails, and so does one oversized trace line.
+            let big = format!(r#"{{"type":"result","result":"{}"}}"#, "x".repeat(400));
+            assert!(capped(format!("{trace}\n{big}\n").as_bytes(), 200, true).await.is_err());
+            assert!(capped(format!("{big}\n{result}\n").as_bytes(), 200, true).await.is_err());
+        });
+    }
+
+    /// Runs `script` under `sh` as the agent, with the given limits, and returns what the run gave back.
+    #[cfg(unix)]
+    fn run_script(script: &str, limits: &Limits) -> Result<String, String> {
+        let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let arguments = vec!["-c".to_owned(), script.to_owned()];
+        runtime.block_on(spawn_and_collect(
+            Path::new("/bin/sh"),
+            &arguments,
+            directory.path(),
+            None,
+            &[],
+            limits,
+            "Test agent",
+            true,
+            None,
+        ))
+    }
+
+    #[cfg(unix)]
+    const TURN: &str = r#"echo '{"type":"assistant","message":{"id":"m'$i'","content":[]}}'"#;
+
+    #[test]
+    #[cfg(unix)]
+    fn a_run_past_the_turn_limit_is_stopped_with_the_reason() {
+        let limits = Limits { max_turns: 2, ..levels::limits(false) };
+        // Sleeps after the turns: only a stop on the limit finishes this quickly.
+        let script = format!("for i in 1 2 3; do {TURN}; done; sleep 30");
+        let started = std::time::Instant::now();
+        let error = run_script(&script, &limits).unwrap_err();
+        assert!(error.contains("2 turns"), "{error}");
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
+        // Within the limit, the same shape of run completes.
+        let result = r#"echo '{"type":"result","result":"ok"}'"#;
+        assert!(run_script(&format!("for i in 1 2; do {TURN}; done; {result}"), &limits).is_ok());
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_run_past_the_time_limit_is_stopped_with_the_reason() {
+        let limits = Limits { time: std::time::Duration::from_millis(300), ..levels::limits(false) };
+        let started = std::time::Instant::now();
+        let error = run_script("sleep 30", &limits).unwrap_err();
+        assert!(error.contains("time limit"), "{error}");
+        assert!(started.elapsed() < std::time::Duration::from_secs(10));
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_tool_output_over_the_cap_stops_the_run() {
+        let limits = Limits { max_tool_output_bytes: 50, ..levels::limits(false) };
+        let big = "x".repeat(80);
+        let script = format!(
+            r#"echo '{{"type":"user","message":{{"content":[{{"type":"tool_result","tool_use_id":"t","content":"{big}"}}]}}}}'; sleep 30"#
+        );
+        let error = run_script(&script, &limits).unwrap_err();
+        assert!(error.contains("50 bytes"), "{error}");
+    }
+
+    #[test]
+    fn the_level_reaches_the_claude_command_line() {
+        for (level, expected) in [(Level::Low, Some("low")), (Level::Auto, None), (Level::High, Some("high"))] {
+            let arguments = levels::args("claude", level);
+            assert_eq!(arguments.get(1).map(String::as_str), expected);
+            assert_eq!(arguments.first().map(String::as_str), expected.map(|_| "--effort"));
+        }
+    }
 
     #[test]
     fn parses_agent_versions_and_outputs() {

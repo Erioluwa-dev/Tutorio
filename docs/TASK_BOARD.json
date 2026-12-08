@@ -1366,6 +1366,169 @@
       ],
       "status": "todo",
       "title": "Shell review and acceptance"
+    },
+    {
+      "id": "A-001",
+      "owner": "builder",
+      "phase": 8,
+      "depends_on": [],
+      "status": "done",
+      "title": "Run event contract, job_event table and SSE route"
+    },
+    {
+      "id": "A-002",
+      "owner": "builder",
+      "phase": 8,
+      "depends_on": [],
+      "status": "done",
+      "title": "packages/agent-ui: Agent Elements source with Tutorio theme and gap fixes"
+    },
+    {
+      "id": "A-003",
+      "owner": "builder",
+      "phase": 8,
+      "depends_on": [
+        "A-002"
+      ],
+      "status": "done",
+      "title": "Paste outlines and pictures on the web"
+    },
+    {
+      "id": "A-004",
+      "owner": "builder",
+      "phase": 8,
+      "depends_on": [],
+      "status": "done",
+      "title": "Thinking level (Low, Auto, High) with verifier exempt"
+    },
+    {
+      "id": "A-005",
+      "owner": "builder",
+      "phase": 8,
+      "depends_on": [
+        "A-004"
+      ],
+      "status": "done",
+      "title": "Complexity routing from planner labels to tiers"
+    },
+    {
+      "id": "A-006",
+      "owner": "builder",
+      "phase": 8,
+      "depends_on": [],
+      "status": "done",
+      "title": "Hard per-reply output and input caps"
+    },
+    {
+      "id": "A-007",
+      "owner": "builder",
+      "phase": 8,
+      "depends_on": [],
+      "status": "done",
+      "title": "Credit ledger with rolling 5-hour, 24-hour and 7-day windows"
+    },
+    {
+      "id": "A-008",
+      "owner": "builder",
+      "phase": 8,
+      "depends_on": [
+        "A-006",
+        "A-007"
+      ],
+      "status": "done",
+      "title": "Credit hold, charge and release per job"
+    },
+    {
+      "id": "A-009",
+      "owner": "builder",
+      "phase": 8,
+      "depends_on": [
+        "A-001"
+      ],
+      "status": "done",
+      "title": "Pause jobs when providers run out"
+    },
+    {
+      "id": "A-010",
+      "owner": "builder",
+      "phase": 8,
+      "depends_on": [
+        "A-001",
+        "A-005",
+        "A-008"
+      ],
+      "status": "done",
+      "title": "Notes sub-agents: planner, parallel writers, editor"
+    },
+    {
+      "id": "A-011",
+      "owner": "builder",
+      "phase": 8,
+      "depends_on": [
+        "A-001",
+        "A-002",
+        "A-003",
+        "A-004",
+        "A-008",
+        "A-010"
+      ],
+      "status": "done",
+      "title": "Web run surfaces: building screen, tutor sheet, credits, admin trace"
+    },
+    {
+      "id": "A-012",
+      "owner": "builder",
+      "phase": 8,
+      "depends_on": [
+        "A-001"
+      ],
+      "status": "done",
+      "title": "Dev Mode run events and SQLite run log"
+    },
+    {
+      "id": "A-013",
+      "owner": "builder",
+      "phase": 8,
+      "depends_on": [
+        "A-002",
+        "A-012"
+      ],
+      "status": "done",
+      "title": "Dev Mode Run pane React island with approval card"
+    },
+    {
+      "id": "A-014",
+      "owner": "scout",
+      "phase": 8,
+      "depends_on": [
+        "A-013"
+      ],
+      "status": "done",
+      "title": "Dev Mode paste for pictures and outlines"
+    },
+    {
+      "id": "A-015",
+      "owner": "builder",
+      "phase": 8,
+      "depends_on": [
+        "A-012"
+      ],
+      "status": "done",
+      "title": "Dev Mode thinking level and run limits"
+    },
+    {
+      "id": "A-016",
+      "owner": "architect",
+      "phase": 8,
+      "depends_on": [
+        "A-009",
+        "A-011",
+        "A-013",
+        "A-014",
+        "A-015"
+      ],
+      "status": "done",
+      "title": "Review Phase 8 against D-39 with end-to-end runs"
     }
   ]
 }

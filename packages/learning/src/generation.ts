@@ -8,6 +8,8 @@ import {
   gradeDeterministic,
   isFactual,
   isQuantitative,
+  MAX_OUTLINE_MODULES,
+  outlineKept,
   questionFromDraft,
   topicKey,
   SANDBOX_UNAVAILABLE_ERROR,
@@ -31,15 +33,19 @@ import {
   reserveCourseGeneration,
   createCurriculumIfAbsent,
   findCurriculumSlugByAlias,
+  getThinkingLevel,
   isUsableTemplateStatus,
   upsertTemplate,
 } from "@tutorio/db";
+import { tierForRole } from "./tier-routing";
+import { capHardLabels, type PlannedTask } from "./complexity";
 import { ExaminerSchema, PlannerSchema, ROLES, SolverSchema, TemplateAuthorSchema, type ExaminerOutput, type PlannerOutput } from "./agents";
 import { leaksAnswer } from "./checks";
 import { fail, ok, runAgent, type Env, type Scope } from "./env";
 import { groundedQuestions } from "./grounded";
 import type { CodeRunner, RunResult } from "./sandbox";
 import { examinerPrompt, plannerPrompt, solverPrompt, templateAuthorPrompt } from "./prompts";
+import { emitStage, type RunTrace } from "./run-trace";
 import { templatedDrafts } from "./templates";
 import type { Result } from "./types";
 
@@ -157,9 +163,11 @@ export async function courseForTopic(
   request: TopicRequest,
   limits: GenerationLimits,
   onStats?: (stats: GenerationStats) => void,
+  trace?: RunTrace,
+  reservationKey?: string,
 ): Promise<Result<string>> {
   const stats = emptyStats();
-  const result = await buildCourse(env, userId, request, limits, stats);
+  const result = await buildCourse(env, userId, request, limits, stats, trace, reservationKey);
   if (result.ok) {
     if (stats.outcome === "failed") stats.outcome = "reused";
   } else if (result.error.code === "topic_not_supported") stats.outcome = "refused";
@@ -168,14 +176,31 @@ export async function courseForTopic(
   return result;
 }
 
-async function buildCourse(env: Env, userId: string, request: TopicRequest, limits: GenerationLimits, stats: GenerationStats): Promise<Result<string>> {
-  const requestKey = topicKey(request.topic, request.goal, request.level);
+/**
+ * The most concepts a plan may have. An outline asks for one concept per module, so the usual ceiling would refuse a
+ * longer outline; but it is bounded by MAX_OUTLINE_MODULES so one outline cannot fan out into unbounded question writing.
+ */
+export function conceptCeiling(outline: TopicRequest["outline"]): number {
+  return Math.max(MAX_CONCEPTS, Math.min(outline?.modules.length ?? 0, MAX_OUTLINE_MODULES));
+}
+
+/**
+ * The text a course is keyed and slugged by. A course shaped by a student's outline is a different course from the
+ * plain one for the same topic, so the outline's titles are part of the key; the same outline still finds its own course.
+ */
+function keyedTopic(topic: string, outline: TopicRequest["outline"]): string {
+  if (outline === undefined) return topic;
+  return `${topic}\n${outline.modules.map((m) => [m.title, ...m.topics].join("|")).join("\n")}`;
+}
+
+async function buildCourse(env: Env, userId: string, request: TopicRequest, limits: GenerationLimits, stats: GenerationStats, trace?: RunTrace, reservationKey?: string): Promise<Result<string>> {
+  const requestKey = topicKey(keyedTopic(request.topic, request.outline), request.goal, request.level);
   const known = await findCurriculumSlugByAlias(env.db, requestKey);
   if (known !== null) return ok(known);
 
   const now = env.now();
   const since = new Date(now.getTime() - DAY_MS);
-  if (!(await reserveCourseGeneration(env.db, userId, since, limits.perUserPerDay, now))) {
+  if (!(await reserveCourseGeneration(env.db, userId, since, limits.perUserPerDay, now, reservationKey))) {
     const oldest = await oldestCourseGenerationSince(env.db, userId, since);
     return fail(
       "generation_limit",
@@ -185,7 +210,7 @@ async function buildCourse(env: Env, userId: string, request: TopicRequest, limi
   }
 
   const spend = { tokens: 0, calls: 0, maxTokens: limits.budget.maxTokensPerCourse, maxCalls: limits.budget.maxCallsPerCourse };
-  const scope: Scope = { userId, sessionId: null, budgetExceeded: false, spend };
+  const scope: Scope = { userId, sessionId: null, budgetExceeded: false, spend, thinkingLevel: await getThinkingLevel(env.db, userId), ...(trace !== undefined && { trace }) };
   const planned = await runAgent(env, scope, {
     tier: "reasoning",
     role: ROLES.planner,
@@ -203,10 +228,15 @@ async function buildCourse(env: Env, userId: string, request: TopicRequest, limi
   }
   const concepts = cleanConcepts(plan);
   stats.concepts = concepts.length;
-  if (concepts.length < MIN_CONCEPTS || concepts.length > MAX_CONCEPTS) return fail("generation_failed", "the course plan was not usable");
+  const ceiling = conceptCeiling(request.outline);
+  if (concepts.length < MIN_CONCEPTS || concepts.length > ceiling) return fail("generation_failed", "the course plan was not usable");
+  // Checked before any question is written: a plan that dropped the student's structure is not worth building.
+  if (request.outline !== undefined && !outlineKept(request.outline, concepts.map((c) => c.name))) {
+    return fail("outline_not_kept", "the course plan did not keep the student's outline");
+  }
 
   const canonical = plan.canonical_topic.trim() === "" ? request.topic : plan.canonical_topic;
-  const canonicalKey = topicKey(canonical, request.goal, request.level);
+  const canonicalKey = topicKey(keyedTopic(canonical, request.outline), request.goal, request.level);
   const existing = await findCurriculumSlugByAlias(env.db, canonicalKey);
   if (existing !== null) {
     const course = await env.curriculum(existing);
@@ -222,7 +252,7 @@ async function buildCourse(env: Env, userId: string, request: TopicRequest, limi
   stats.conceptsFailed = perConcept.filter((qs) => qs === null).length;
   if (stats.conceptsFailed > 0) return fail("generation_failed", "not enough questions could be verified");
 
-  const slug = generatedSlug(canonical, request.goal, request.level);
+  const slug = generatedSlug(keyedTopic(canonical, request.outline), request.goal, request.level);
   const curriculum = assembleCurriculum({
     slug,
     title: plan.title.trim() === "" ? canonical : plan.title.trim(),
@@ -240,7 +270,7 @@ async function buildCourse(env: Env, userId: string, request: TopicRequest, limi
 }
 
 /** Planner keys made safe and unique; empty or duplicate concepts dropped. */
-function cleanConcepts(plan: PlannerOutput["result"]): PlannedConcept[] {
+function cleanConcepts(plan: PlannerOutput["result"]): PlannedTask[] {
   const kebab = (s: string): string =>
     s
       .toLowerCase()
@@ -249,7 +279,7 @@ function cleanConcepts(plan: PlannerOutput["result"]): PlannedConcept[] {
       .slice(0, 40);
   const seen = new Set<string>();
   const renamed = new Map<string, string>();
-  const out: PlannedConcept[] = [];
+  const out: PlannedTask[] = [];
   for (const c of plan.concepts) {
     const key = kebab(c.key) || kebab(c.name);
     if (key === "" || seen.has(key) || c.name.trim() === "" || c.description.trim() === "") continue;
@@ -262,6 +292,7 @@ function cleanConcepts(plan: PlannerOutput["result"]): PlannedConcept[] {
       description: c.description.trim(),
       prerequisite_keys: c.prerequisite_keys,
       difficulty: c.difficulty,
+      complexity: c.complexity,
       misconceptions: c.misconceptions.flatMap((m) => {
         const mk = kebab(m.key);
         if (mk === "" || misKeys.has(mk) || m.description.trim() === "") return [];
@@ -270,7 +301,7 @@ function cleanConcepts(plan: PlannerOutput["result"]): PlannedConcept[] {
       }),
     });
   }
-  return out.map((c) => ({ ...c, prerequisite_keys: c.prerequisite_keys.map((k) => renamed.get(k) ?? kebab(k)) }));
+  return capHardLabels(out).map((c) => ({ ...c, prerequisite_keys: c.prerequisite_keys.map((k) => renamed.get(k) ?? kebab(k)) }));
 }
 
 export interface CourseContext {
@@ -337,7 +368,7 @@ async function verifiedQuestions(
   scope: Scope,
   ctx: CourseContext,
   all: readonly PlannedConcept[],
-  concept: PlannedConcept,
+  concept: PlannedTask,
   plan: Rounds,
   stats: GenerationStats = emptyStats(),
   factCards: readonly FactCard[] = [],
@@ -353,20 +384,28 @@ async function verifiedQuestions(
   if (isFactual(ctx.domain)) kept.push(...(await groundedPractice(env, scope, ctx, concept, plan, stats, factCards)));
 
   for (let round = 0; round < plan.rounds && !enough(); round++) {
-    const out = await runAgent(env, scope, {
-      tier: "standard",
-      role: ROLES.examiner,
-      ...examinerPrompt({
-        ...ctx,
-        concept,
-        prerequisites: concept.prerequisite_keys.flatMap((k) => all.filter((c) => c.key === k).map((c) => `${c.name}: ${c.description}`)),
-        misconceptions: concept.misconceptions,
-        avoid: [...plan.existing, ...kept.map((q) => q.prompt)],
-        ...(language === undefined ? {} : { language }),
-      }),
-      schema: ExaminerSchema,
-      inputReference: `course-concept:${concept.key}`,
-    });
+    const out = await emitStage(
+      scope.trace,
+      "write_questions",
+      0,
+      () =>
+        runAgent(env, scope, {
+          tier: tierForRole(ROLES.examiner, concept.complexity) ?? "standard",
+          role: ROLES.examiner,
+          ...examinerPrompt({
+            ...ctx,
+            concept,
+            prerequisites: concept.prerequisite_keys.flatMap((k) => all.filter((c) => c.key === k).map((c) => `${c.name}: ${c.description}`)),
+            misconceptions: concept.misconceptions,
+            avoid: [...plan.existing, ...kept.map((q) => q.prompt)],
+            ...(language === undefined ? {} : { language }),
+          }),
+          schema: ExaminerSchema,
+          inputReference: `course-concept:${concept.key}`,
+        }),
+      // Written, not yet checked: the later stages count what survives.
+      (r) => ({ total: r?.result.questions.length ?? 0, passed: r?.result.questions.length ?? 0, ok: r !== null }),
+    );
     stats.examinerRounds++;
     if (out === null) continue;
     stats.drafts += out.result.questions.length;
@@ -398,7 +437,13 @@ async function verifiedQuestions(
     // their own programs confirmed): maths answers must also survive an independent solve by another model.
     // A language the runner cannot run (no C toolchain here) is not run at all: its keys fall back to the solve.
     const runnable = keyed.filter((d) => d.run_code.trim() !== "" && canRun(env.codeRunner, runLanguage(d)));
-    const run = await confirmedByRunning(env.codeRunner, runnable);
+    const run = await emitStage(
+      runnable.length === 0 ? undefined : scope.trace,
+      "sandbox_run",
+      runnable.length,
+      () => confirmedByRunning(env.codeRunner, runnable),
+      (r) => ({ passed: r.confirmed.length }),
+    );
     const executed = run.confirmed;
     // The sandbox failing to start says nothing about the program, so those drafts fall back to the solve too.
     const needsSolve = (d: QuestionDraft): boolean => isQuantitative(ctx.domain) || !runnable.includes(d) || run.unavailable.includes(d);
@@ -465,19 +510,26 @@ async function templatedQuestions(
   scope: Scope,
   ctx: CourseContext,
   domain: "math" | "physics" | "chemistry",
-  concept: PlannedConcept,
+  concept: PlannedTask,
   plan: Rounds,
   stats: GenerationStats,
 ): Promise<QuestionDraft[]> {
   const out = await runAgent(env, scope, {
-    tier: "standard",
+    tier: tierForRole(ROLES.templateAuthor, concept.complexity) ?? "standard",
     role: ROLES.templateAuthor,
     ...templateAuthorPrompt({ ...ctx, domain, concept, misconceptions: concept.misconceptions }),
     schema: TemplateAuthorSchema,
     inputReference: `course-concept:${concept.key}`,
   });
   if (out === null) return [];
-  const batch = templatedDrafts(out.result, new Set(concept.misconceptions.map((m) => m.key)), plan.existing.length, domain);
+  // The code recomputes every key from the template, so this stage counts templates whose recomputed keys held.
+  const batch = await emitStage(
+    scope.trace,
+    "recompute",
+    out.result.templates.length,
+    () => Promise.resolve(templatedDrafts(out.result, new Set(concept.misconceptions.map((m) => m.key)), plan.existing.length, domain)),
+    (b) => ({ passed: b.approved, total: b.authored }),
+  );
   stats.templatesAuthored += batch.authored;
   stats.templatesApproved += batch.approved;
 
@@ -626,21 +678,29 @@ async function confirmedByRunning(runner: CodeRunner | null, drafts: QuestionDra
 /** Keeps only drafts whose key matches an answer worked out by a separate call that never saw the keys. */
 async function independentlySolved(env: Env, scope: Scope, conceptKey: string, drafts: QuestionDraft[]): Promise<QuestionDraft[]> {
   if (drafts.length === 0) return [];
-  const out = await runAgent(env, scope, {
-    tier: "verifier",
-    role: ROLES.solver,
-    ...solverPrompt(drafts.map((d, i) => ({ number: i + 1, prompt: d.prompt, options: d.options }))),
-    schema: SolverSchema,
-    inputReference: `course-concept:${conceptKey}`,
-  });
-  if (out === null) return [];
-  const answers = new Map(out.result.answers.map((a) => [a.number, a.answer]));
-  return drafts.filter((d, i) => {
-    const answer = answers.get(i + 1);
-    if (answer === undefined || answer.trim().toUpperCase() === "UNSURE") return false;
-    const graded = gradeDeterministic(asQuestion(d), answer);
-    return graded.kind === "graded" && graded.outcome === "correct";
-  });
+  return emitStage(
+    scope.trace,
+    "independent_solve",
+    drafts.length,
+    async () => {
+      const out = await runAgent(env, scope, {
+        tier: "verifier",
+        role: ROLES.solver,
+        ...solverPrompt(drafts.map((d, i) => ({ number: i + 1, prompt: d.prompt, options: d.options }))),
+        schema: SolverSchema,
+        inputReference: `course-concept:${conceptKey}`,
+      });
+      if (out === null) return null;
+      const answers = new Map(out.result.answers.map((a) => [a.number, a.answer]));
+      return drafts.filter((d, i) => {
+        const answer = answers.get(i + 1);
+        if (answer === undefined || answer.trim().toUpperCase() === "UNSURE") return false;
+        const graded = gradeDeterministic(asQuestion(d), answer);
+        return graded.kind === "graded" && graded.outcome === "correct";
+      });
+    },
+    (agreed) => ({ passed: agreed?.length ?? 0, ok: agreed !== null }),
+  ).then((agreed) => agreed ?? []);
 }
 
 /** Questions one generated concept may grow to through top-ups, so a concept that keeps running dry has a bounded cost. */

@@ -1,3 +1,4 @@
+import { parseThinkingLevel } from "@tutorio/ai";
 import {
   assembleCurriculum,
   isFactual,
@@ -16,6 +17,7 @@ import {
   getConceptGeneration,
   getModule,
   getModuleCurriculum,
+  appendJobEvent,
   listEnrolledUploaders,
   listFactCardsBySyllabus,
   listModuleLanguages,
@@ -106,6 +108,7 @@ export function createModuleJobHandlers(opts: ModuleServiceOptions & { materials
       userId,
       sessionId: null,
       budgetExceeded: false,
+      thinkingLevel: parseThinkingLevel(job.payload["thinkingLevel"]),
       spend: { tokens: 0, calls: 0, maxTokens: PLANNER_BUDGET.maxTokens, maxCalls: PLANNER_BUDGET.maxCalls },
     };
     let plan: ModulePlan = { ok: false, code: "too_few_concepts" };
@@ -173,7 +176,20 @@ export function createModuleJobHandlers(opts: ModuleServiceOptions & { materials
       userId,
       sessionId: null,
       budgetExceeded: false,
+      thinkingLevel: parseThinkingLevel(job.payload["thinkingLevel"]),
       spend: { tokens: 0, calls: 0, maxTokens: CONCEPT_BUDGET.maxTokens, maxCalls: CONCEPT_BUDGET.maxCalls },
+      // Counts only, written for the job's owner so the page can show each step (A-001).
+      trace: {
+        emit: async (event) => {
+          await appendJobEvent(db, userId, job.id, event);
+        },
+        now: opts.now,
+        newId: env.newId,
+        // A lost progress row never fails generation, but it is reported (ids and the error's name only).
+        onError: (error) => {
+          env.onTelemetryError?.({ role: "job_event", traceId: job.id, error: error instanceof Error ? error.name : "unknown" });
+        },
+      },
     };
     const planned = curriculum.concepts.map((c) => plannedFromCurriculum(curriculum, c));
     // Factual domains are written from the module's fact cards when it has any (D-25); others use examiner plus solve.

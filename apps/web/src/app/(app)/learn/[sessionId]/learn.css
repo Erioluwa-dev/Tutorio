@@ -136,6 +136,10 @@
 .tutor-reply { justify-items: start; }
 .tutor-reply .bubble { max-width: 92%; background: var(--surface-2); border: 1px solid var(--line); border-radius: 18px 18px 18px 4px; }
 .session-shell .tutor-reply .ai-notice { margin: 0; font-size: 0.8rem; color: var(--ink-2); }
+/* The tutor as a sheet (A-011): the log scrolls inside the sheet, and the one step row per answer spans the reply. */
+.tutor-sheet .tutor-log { max-height: 42dvh; overflow-y: auto; overscroll-behavior: contain; }
+.tutor-reply .an-student-step { justify-self: stretch; }
+.tutor-sheet .tutor-composer textarea { min-width: 0; }
 .tutor-suggestions { display: flex; flex-wrap: wrap; gap: var(--s-2); list-style: none; padding: 0; }
 .tutor-suggestions li { max-width: none; }
 .tutor-composer { display: flex; align-items: flex-end; gap: var(--s-2); }

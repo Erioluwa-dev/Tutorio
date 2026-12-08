@@ -1,47 +1,19 @@
-import { DOMAIN_HINTS, LEARNING_GOALS, LEVELS, normalizeTopic, suggestSupportedTopics } from "@tutorio/core";
-import type { DomainHint } from "@tutorio/core";
-import type { LearningError, LearningErrorCode, LearningService, Result } from "@tutorio/learning";
+import { DOMAIN_HINTS, LEARNING_GOALS, LEVELS, MAX_OUTLINE_MODULES, normalizeTopic, OUTLINE_TOO_LONG_MESSAGE, OutlineSchema, outlineFingerprint, type CourseOutline } from "@tutorio/core";
+import type { NewJob } from "@tutorio/db";
+import { JOB_BUILD_COURSE, parseBuildCourseResult, type LearningError, type LearningErrorCode, type LearningService, type Result } from "@tutorio/learning";
 import { z } from "zod";
+import type { CourseFailure } from "./form-state";
+
+// Re-exported so server code keeps one import site; client components import "./form-state" directly.
+export { GOAL_LABELS, initialFormState, LEVEL_LABELS, type CourseFailure, type FormState } from "./form-state";
 
 /** What the UI sees from a mutation; never carries raw service messages. */
 export type ActionResult<T> = { ok: true; value: T } | { ok: false; message: string };
 
-/**
- * Why starting a course failed, in the terms the start-course screen designs for (U-001). Built on the server from
- * a service error code, so no provider or planner text ever reaches the screen.
- */
-export interface CourseFailure {
-  kind: "refused" | "limited" | "failed" | "generic";
-  message: string;
-  /** `refused`: supported topics closest to what was typed. */
-  suggestions?: string[];
-  /** `limited`: ISO time when another attempt becomes possible. */
-  resetsAt?: string;
-}
-
-export interface FormState {
-  error: string | null;
-  /** Set only by the start-course form. */
-  failure?: CourseFailure | null;
-}
-
-export const initialFormState: FormState = { error: null };
 
 /** Topics with a hand-written course; typing one of these uses it instead of generating a course. */
 export const AUTHORED_TOPICS: Readonly<Record<string, string>> = { recursion: "recursion" };
 
-export const GOAL_LABELS: Record<(typeof LEARNING_GOALS)[number], string> = {
-  exam: "Preparing for an exam",
-  class: "Keeping up with a class",
-  work: "For work or a project",
-  curiosity: "Just curious",
-};
-
-export const LEVEL_LABELS: Record<(typeof LEVELS)[number], string> = {
-  beginner: "Beginner",
-  intermediate: "Intermediate",
-  advanced: "Advanced",
-};
 
 const FRIENDLY: Record<LearningErrorCode, string> = {
   not_found: "We could not find that. It may have been removed.",
@@ -56,6 +28,7 @@ const FRIENDLY: Record<LearningErrorCode, string> = {
   conflict: "This screen was out of date, so we refreshed it. Please try again.",
   topic_not_supported: "We can't build a course on that one yet. For now Tutorio covers programming, maths, physics and chemistry.",
   generation_failed: "We couldn't build a reliable course for that topic. Try rephrasing it, or try again later.",
+  outline_not_kept: "The course plan didn't keep your outline, so we didn't save it. Nothing was lost. Try again, or leave the outline out.",
   generation_limit: "You've reached the limit for course creation attempts in the last 24 hours. Previously created topics still work.",
   notes_locked: "Study notes unlock once you've started developing this concept. Keep practicing.",
   notes_limit: "You've reached today's limit for study notes. Try again tomorrow.",
@@ -85,22 +58,30 @@ function failure(error: LearningError): Outcome<never> {
   return { ok: false, message: friendlyMessage(error.code), refresh: shouldRefresh(error.code) };
 }
 
+/** The details a finished course job keeps about why it built nothing: a code, and only the data that code needs. */
+export interface StoredFailure {
+  code: string;
+  resetsAt?: string | undefined;
+  suggestions?: string[] | undefined;
+}
+
 /** The start-course failure states: refused, daily limit, generation failed. Anything else stays a plain message. */
-export function courseFailure(error: LearningError, topic: string, hint: DomainHint | null): CourseFailure {
-  const message = friendlyMessage(error.code);
-  switch (error.code) {
-    case "topic_not_supported": {
-      const suggestions = suggestSupportedTopics(topic, hint);
-      return { kind: "refused", message, suggestions };
-    }
+export function courseFailure({ code, resetsAt, suggestions }: StoredFailure): CourseFailure {
+  const message = friendlyMessage(code as LearningErrorCode);
+  switch (code) {
+    case "topic_not_supported":
+      return { kind: "refused", message, suggestions: suggestions ?? [] };
     case "generation_limit":
-      return { kind: "limited", message, ...(error.details?.resetsAt !== undefined && { resetsAt: error.details.resetsAt }) };
+      return { kind: "limited", message, ...(resetsAt !== undefined && { resetsAt }) };
     case "generation_failed":
+    case "outline_not_kept":
       return { kind: "failed", message };
     default:
       return { kind: "generic", message };
   }
 }
+
+const CREDITS_LIMITED = "You don't have enough credits to build a new course right now. Courses you already built keep working.";
 
 function fromResult<T, U>(result: Result<T>, map: (value: T) => U): Outcome<U> {
   return result.ok ? { ok: true, value: map(result.value) } : failure(result.error);
@@ -131,6 +112,9 @@ export const signedOutMessage = SIGNED_OUT;
 // --- Input schemas (unknown keys, such as a client-supplied userId, are stripped) ---
 
 const confidence = z.enum(["low", "medium", "high"]);
+
+/** The most JSON the outline caps allow (50 modules, 100 topics each, 120 characters per title), with room for quoting. */
+const MAX_OUTLINE_JSON = 800_000;
 const id = z.string().trim().min(1).max(200);
 
 const startCourseSchema = z.object({
@@ -145,7 +129,27 @@ const startCourseSchema = z.object({
     .trim()
     .regex(/^\d{4}-\d{2}-\d{2}$/)
     .optional(),
+  /** The confirmed outline as JSON text from a hidden field. It is parsed and checked again on the server, never trusted. */
+  outline: z.string().optional(),
 });
+
+const BAD_OUTLINE = "We couldn't use that outline. Paste it again and press \u201CUse this outline\u201D, or leave it out.";
+
+/** Reads the form's outline field; "none" when it was not sent, "bad" when it is not valid JSON or breaks the caps. */
+function readOutline(text: string | undefined): CourseOutline | "none" | "bad" {
+  if (text === undefined) return "none";
+  // Checked before parsing so a huge body is never parsed; the caps below still bound what a small one can hold.
+  if (text.length > MAX_OUTLINE_JSON) return "bad";
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    // Not JSON at all: a hand-made request, not something the form sends. The caller shows a plain message.
+    return "bad";
+  }
+  const parsed = OutlineSchema.safeParse(json);
+  return parsed.success ? parsed.data : "bad";
+}
 
 const MAX_TARGET_YEARS = 5;
 
@@ -204,15 +208,38 @@ export function formToObject(form: FormData): Record<string, unknown> {
 
 // --- Testable operations: userId + untrusted input ---------------------------
 
+/** What the start-course flows need of the job queue; the web wiring backs it with the database. */
+export interface CourseJobRow {
+  kind: string;
+  status: string;
+  lastError: string | null;
+  result: Record<string, unknown> | null;
+}
+
+export interface CourseJobs {
+  enqueue(input: NewJob): Promise<{ id: string; created: boolean }>;
+  /** Only the owner's own job; null for anyone else's, so a job id guessed by another student reads as missing. */
+  get(userId: string, jobId: string): Promise<CourseJobRow | null>;
+}
+
+/** A hand-written course opens a session at once; any other topic is built by a job the page then follows. */
+export type StartCourseResult = { sessionId: string } | { jobId: string };
+
 export async function startCourseFlow(
   learning: LearningService,
+  jobs: Pick<CourseJobs, "enqueue">,
   userId: string,
   raw: unknown,
   now: () => Date = () => new Date(),
-): Promise<Outcome<string>> {
+): Promise<Outcome<StartCourseResult>> {
   const parsed = startCourseSchema.safeParse(raw);
   if (!parsed.success) return invalid();
   const { topic, goal, level, selfReportedConfidence, targetDate, domainHint } = parsed.data;
+  const read = readOutline(parsed.data.outline);
+  if (read === "bad") return { ok: false, message: BAD_OUTLINE };
+  const outline = read === "none" ? undefined : read;
+  // Refused before anything is queued: each module costs question writing on one job's credit hold.
+  if (outline !== undefined && outline.modules.length > MAX_OUTLINE_MODULES) return { ok: false, message: OUTLINE_TOO_LONG_MESSAGE };
   const date = targetDate === undefined ? undefined : new Date(`${targetDate}T00:00:00.000Z`);
   if (date !== undefined && (Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== targetDate)) return invalid();
   if (date !== undefined) {
@@ -228,13 +255,50 @@ export async function startCourseFlow(
   if (authored !== undefined) {
     const course = await learning.startCourse(userId, { curriculumSlug: authored, selfReportedConfidence, level, ...dated });
     if (!course.ok) return failure(course.error);
-    return fromResult(await learning.startSession(userId, { courseId: course.value }), (v) => v);
+    return fromResult(await learning.startSession(userId, { courseId: course.value }), (sessionId) => ({ sessionId }));
   }
-  const course = await learning.startTopicCourse(userId, { topic, goal, level, selfReportedConfidence, ...dated });
-  if (!course.ok) {
-    return { ...failure(course.error), failure: courseFailure(course.error, topic, domainHint ?? null) };
+  try {
+    // One live build per student and topic: a double click gets the job already running. The owner is the signed-in
+    // user, never a form field. One attempt only: a retry would use another of the student's daily course attempts.
+    const queued = await jobs.enqueue({
+      kind: JOB_BUILD_COURSE,
+      // A different outline for the same topic is a different build, so it gets its own key.
+      dedupeKey: `${userId}:${normalizeTopic(topic)}${outline === undefined ? "" : `:${outlineFingerprint(outline)}`}`,
+      userId,
+      maxAttempts: 1,
+      payload: { topic, goal, level, selfReportedConfidence, ...(domainHint !== undefined && { domainHint }), ...(date !== undefined && { targetDate: date.toISOString() }), ...(outline !== undefined && { outline }) },
+    });
+    return { ok: true, value: { jobId: queued.id } };
+  } catch (error) {
+    // The queue could not be written; the student can try again. Only the error's name is logged: its message may carry connection details.
+    console.error(JSON.stringify({ event: "course.enqueue_failed", error: error instanceof Error ? error.name : "unknown" }));
+    return { ok: false, message: GENERIC };
   }
-  return fromResult(await learning.startSession(userId, course.value), (v) => v);
+}
+
+const jobIdSchema = z.object({ jobId: id });
+
+const failed = (details: CourseFailure): Outcome<never> => ({ ok: false, message: details.message, failure: details });
+
+/**
+ * Called when the page's stream says the build job ended: starts the session on the course it made, or returns why it
+ * made none. Reads only the signed-in student's own job, and only what the job stored (codes, ids and topic names).
+ */
+export async function finishCourseFlow(learning: LearningService, jobs: Pick<CourseJobs, "get">, userId: string, raw: unknown): Promise<Outcome<string>> {
+  const parsed = jobIdSchema.safeParse(raw);
+  if (!parsed.success) return invalid();
+  const row = await jobs.get(userId, parsed.data.jobId);
+  // The same answer for another student's job and a missing one, so job ids cannot be probed.
+  if (row === null || row.kind !== JOB_BUILD_COURSE) return { ok: false, message: friendlyMessage("not_found") };
+  if (row.status === "queued" || row.status === "running") return { ok: false, message: "Your course is still being prepared. Please wait a moment." };
+  if (row.status !== "succeeded") {
+    if (row.lastError === "credits_limited") return failed({ kind: "limited", message: CREDITS_LIMITED });
+    return failed(courseFailure({ code: row.status === "failed" ? "generation_failed" : "cancelled" }));
+  }
+  const stored = parseBuildCourseResult(row.result);
+  if (stored === null) return failed(courseFailure({ code: "unknown" }));
+  if (!stored.ok) return failed(courseFailure(stored));
+  return fromResult(await learning.startSession(userId, { courseId: stored.courseId, targetConceptId: stored.targetConceptId }), (sessionId) => sessionId);
 }
 
 export async function startSessionFlow(

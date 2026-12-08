@@ -6,7 +6,10 @@
     <meta name="color-scheme" content="light">
     <title>Tutorio Dev Mode</title>
     <link rel="stylesheet" href="styles.css">
+    <link rel="stylesheet" href="run-pane/run-pane.css">
+    <script src="run-pane/run-pane.js" defer></script>
     <script src="app.js" defer></script>
+    <script src="outline-parse.js" defer></script>
     <script src="study.js" defer></script>
     <script src="council.js" defer></script>
   </head>
@@ -187,8 +190,20 @@
                     </label>
                   </div>
                   <label class="learning-field">Syllabus
-                    <textarea id="study-syllabus" rows="5" placeholder="Paste the topics and learning objectives for this course"></textarea>
+                    <textarea id="study-syllabus" rows="5" aria-describedby="study-paste-hint" placeholder="Paste the topics and learning objectives for this course"></textarea>
                   </label>
+                  <p id="study-paste-hint" class="learning-meta"><strong>Paste:</strong> press Ctrl+V (Cmd+V on a Mac) here to add a copied picture or an outline. Headings, numbered lines and bullets become modules and topics.</p>
+                  <section id="study-outline-check" class="learning-card outline-check" aria-labelledby="study-outline-title" hidden>
+                    <h4 id="study-outline-title" tabindex="-1">Check your outline</h4>
+                    <p id="study-outline-summary" class="learning-meta" role="status" aria-live="polite"></p>
+                    <label class="learning-field">Edit if needed: one line per module or topic, topics indented
+                      <textarea id="study-outline-text" rows="8" aria-describedby="study-outline-summary"></textarea>
+                    </label>
+                    <div class="learning-actions">
+                      <button type="button" id="study-outline-use" class="button button-primary">Use this outline</button>
+                      <button type="button" id="study-outline-cancel" class="button button-secondary">Keep what I typed</button>
+                    </div>
+                  </section>
                   <label class="learning-field">Or choose a plain-text syllabus
                     <input id="study-syllabus-file" type="file" accept=".txt,text/plain">
                   </label>
@@ -277,6 +292,10 @@
               <button type="button" id="retry-council" class="button button-secondary" hidden>Try again</button>
             </div>
             <div id="council-content" class="learning-stack"></div>
+            <section class="learning-card" aria-labelledby="run-pane-title">
+              <h3 id="run-pane-title">Run</h3>
+              <div id="run-pane-root"></div>
+            </section>
           </section>
         </main>
       </div>

@@ -48,7 +48,7 @@ const PAST_PAPER_PRACTICE_ROUTE = "/semester/\\[moduleId\\]/papers/practice/\\[q
 
 const config: NextConfig = {
   // The workspace db package ships TypeScript sources.
-  transpilePackages: ["@tutorio/db", "@tutorio/core", "@tutorio/ai", "@tutorio/learning"],
+  transpilePackages: ["@tutorio/agent-ui", "@tutorio/db", "@tutorio/core", "@tutorio/ai", "@tutorio/learning"],
   // A production build swaps the run-through bootstrap (PGlite, fake providers) for a stub, so none of it ships.
   turbopack: process.env.NODE_ENV === "production" ? { resolveAlias: { "@/lib/e2e": "./src/lib/e2e-stub.ts" } } : {},
   // postgres.js and pglite must stay external to the server bundle.
