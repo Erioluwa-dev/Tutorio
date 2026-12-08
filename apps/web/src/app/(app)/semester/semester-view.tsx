@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { ModuleRow } from "@tutorio/db";
 import type { SemesterSummary } from "@/lib/semester-actions";
 import { Icon } from "../_components/row-icons";
+import "../_components/custom-module.css";
 import { EnrolAllForm, EnrolToggleForm } from "../_components/semester-forms";
 
 const unitsShort = (units: number | null): string => (units === null ? "units to be confirmed" : `${String(units)} ${units === 1 ? "unit" : "units"}`);
@@ -32,15 +33,16 @@ export function SemesterSummaryCard({ summary }: { summary: SemesterSummary }) {
  * Enrol / Enrolled toggle beside it. A course page exists for an enrolled student, or for one who left but still has
  * files there; for anyone else the row is not a link, since the page would be not-found.
  */
-export function SemesterCourseRow({ m, enrolled, files }: { m: ModuleRow; enrolled: boolean; files: number }) {
+export function SemesterCourseRow({ m, enrolled, files, custom = false }: { m: ModuleRow; enrolled: boolean; files: number; custom?: boolean }) {
   const kind = kindLabel(m.kind);
-  const linked = enrolled || files > 0;
+  // A course the student made is always theirs to open, enrolled or not (its page also holds the delete).
+  const linked = custom || enrolled || files > 0;
   const filesText = `${String(files)} ${files === 1 ? "file" : "files"} saved`;
   const body = (
     <>
       <span className="row-link-body">
         <span className="sem-course-code">
-          {m.code} <span className="sem-course-facts">· {unitsShort(m.units)}{kind !== null ? ` · ${kind}` : ""}</span>
+          {m.code}{custom && <span className="custom-course-badge">Your course</span>} <span className="sem-course-facts">· {unitsShort(m.units)}{kind !== null ? ` · ${kind}` : ""}</span>
         </span>
         <span className="row-link-title">{m.title}</span>
         {!enrolled && files > 0 ? (

@@ -182,6 +182,11 @@ export async function insertCustomModule(db: Db, userId: string, input: NewCusto
   });
 }
 
+/** Every custom module the student made, by code: the "Your course" rows of My semester (they are not in the catalogue list). */
+export async function listOwnedCustomModules(db: Db, userId: string): Promise<ModuleRow[]> {
+  return db.select().from(module).where(eq(module.ownerUserId, userId)).orderBy(asc(module.code));
+}
+
 /** The student's own custom module, or null (also for a catalogue module or someone else's). */
 export async function getOwnedCustomModule(db: Db, userId: string, moduleId: string): Promise<ModuleRow | null> {
   const [row] = await db.select().from(module).where(and(eq(module.id, moduleId), eq(module.ownerUserId, userId)));

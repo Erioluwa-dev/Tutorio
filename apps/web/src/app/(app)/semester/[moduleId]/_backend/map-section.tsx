@@ -1,4 +1,4 @@
-import { getModule } from "@tutorio/db";
+import { getModuleForUser } from "@tutorio/db";
 import { getDb, getModules } from "@/lib/server";
 import { MasteryBadge } from "../../../_components/mastery-badge";
 import { BuildMapButton, StudyButton } from "./map-controls";
@@ -13,7 +13,7 @@ export async function ModuleMapSection({ moduleId, userId }: { moduleId: string;
   const result = await getModules().getModuleMap(userId, moduleId);
   if (!result.ok) return null;
   const map = result.value;
-  const mod = await getModule(getDb(), moduleId);
+  const mod = await getModuleForUser(getDb(), userId, moduleId);
   const title = mod === null ? "this course" : `${mod.code} ${mod.title}`;
 
   return (

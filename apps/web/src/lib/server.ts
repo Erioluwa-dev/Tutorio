@@ -23,7 +23,9 @@ import {
   type MaterialKindHandler,
   createModuleService,
   createDropNotesService,
+  createCustomModuleService,
   createModuleSheetService,
+  type CustomModuleService,
   type DropNotesService,
   type ModuleSheetService,
   createPastPaperJobHandlers,
@@ -233,6 +235,13 @@ export function getModuleSheets(): ModuleSheetService {
 
 export function getModules(): ModuleService {
   return getModuleParts().service;
+}
+
+let customModules: CustomModuleService | undefined;
+
+export function getCustomModules(): CustomModuleService {
+  customModules ??= createCustomModuleService({ db: getDb(), materials: getMaterials(), now: () => new Date() });
+  return customModules;
 }
 
 let dropNotes: DropNotesService | undefined;

@@ -612,6 +612,8 @@ Done: the class page has a "Class notes" section (disabled with a reason until t
 ### CD-008
 "Add my own course": institution, code, title, level and semester. The module is owned by, and private to, the student (owner column and catalogue picker change). Extend-the-map mode: each drop adds concepts, and code checks for cycles and duplicates; the 6-concept minimum does not apply to growing a custom module. Record the decision in `02_SYSTEM_ARCHITECTURE.md`.
 
+Done: My semester has an "Add my own course" form (school, code, title, level 100 to 600, semester, optional units) that creates the course and opens its page; refusals (a bad field, a duplicate code, the daily limit of 3) show as one friendly sentence. Own courses are listed under "Your own courses" with a "Your course" label. A custom course page offers "Delete this course" after a confirmation, shows "Add a class to build this course's topics" while it is empty, and every web read of a module goes through the owner-aware `getModuleForUser`, so another student's course id is not-found.
+
 ### CD-009
 Privacy (drops are private, no content in job events), injection (pasted text is fenced), cost per drop, and a Playwright run with the fake provider: paste 5 screenshots and a Granola note, analyse, use both learning modes, on a seeded module and a custom one, with phone screenshots.
 

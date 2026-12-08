@@ -1,9 +1,10 @@
 import Link from "next/link";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
-import { listEnrolments, listModules } from "@tutorio/db";
+import { listEnrolments, listModules, listOwnedCustomModules } from "@tutorio/db";
 import { CURRENT_SEMESTER, semesterFilter, summariseSemester } from "@/lib/semester-actions";
 import { getAuth, getDb, getMaterials } from "@/lib/server";
+import { AddCustomCourseForm } from "../_components/custom-module-forms";
 import { SemesterSetup } from "./semester-setup";
 import { SemesterCourseRow, SemesterSummaryCard } from "./semester-view";
 import "./semester.css";
@@ -18,10 +19,11 @@ export default async function SemesterPage({ searchParams }: { searchParams: Pro
   if (!session) redirect("/sign-in");
   const db = getDb();
   const params = await searchParams;
-  const [modules, enrolments, fileCounts] = await Promise.all([
+  const [modules, enrolments, fileCounts, ownCourses] = await Promise.all([
     listModules(db, semesterFilter),
     listEnrolments(db, session.user.id),
     getMaterials().moduleFileCounts(session.user.id),
+    listOwnedCustomModules(db, session.user.id),
   ]);
   const enrolledIds = new Set(enrolments.map((e) => e.module.id));
   const summary = summariseSemester(modules, enrolledIds);
@@ -64,6 +66,18 @@ export default async function SemesterPage({ searchParams }: { searchParams: Pro
             )}
           </>
         )}
+
+        {ownCourses.length > 0 && (
+          <section aria-labelledby="own-courses-heading">
+            <h2 id="own-courses-heading">Your own courses</h2>
+            <ul className="sem-courses" aria-label="Your own courses">
+              {ownCourses.map((m) => (
+                <SemesterCourseRow key={m.id} m={m} custom enrolled={enrolledIds.has(m.id)} files={fileCounts.get(m.id) ?? 0} />
+              ))}
+            </ul>
+          </section>
+        )}
+        <AddCustomCourseForm defaultInstitution={CURRENT_SEMESTER.institution} />
       </SemesterSetup>
     </div>
   );

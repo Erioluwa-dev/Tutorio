@@ -1,11 +1,12 @@
 import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 import { MATERIAL_KINDS, MATERIAL_KIND_LABELS } from "@tutorio/core";
-import { getModule, listOverlayConcepts } from "@tutorio/db";
+import { getModuleForUser, listOverlayConcepts } from "@tutorio/db";
 import { ALLOWED_MIME_TYPES, MAX_DROP_FILES, UPLOAD_NOTICE, type MaterialView } from "@tutorio/learning";
 import { unitsLabel } from "@/lib/semester-actions";
 import { getAuth, getDb, getMaterials } from "@/lib/server";
 import { AddClassSheet } from "../../_components/add-class-sheet";
+import { DeleteCourseControl } from "../../_components/custom-module-forms";
 import { DropItem } from "../../_components/drop-item";
 import { UploadForm } from "../../_components/material-forms";
 import { MaterialItem } from "../../_components/material-item";
@@ -18,6 +19,7 @@ import { MostTestedSection } from "./_backend/most-tested";
 import { addDropFileAction, addDropTextAction, createDropAction, deleteDropAction, deleteModuleMaterialAction, rereadModuleMaterialAction, uploadModuleMaterialAction } from "./actions";
 import { renderModuleSections } from "./module-sections";
 import "./module.css";
+import "../../_components/custom-module.css";
 
 export const dynamic = "force-dynamic";
 // Uploads are read inside the request (extraction, then model calls for scans and photos).
@@ -34,7 +36,7 @@ export default async function ModuleMaterialsPage({ params }: { params: Promise<
   const session = await getAuth().api.getSession({ headers: await headers() });
   if (!session) redirect("/sign-in");
   const uploads = await getMaterials().listModuleMaterials(session.user.id, moduleId);
-  const mod = uploads === null ? null : await getModule(getDb(), moduleId);
+  const mod = uploads === null ? null : await getModuleForUser(getDb(), session.user.id, moduleId);
   if (uploads === null || mod === null) notFound();
   const drops = (await getMaterials().listDrops(session.user.id, moduleId)) ?? [];
   const extraTopics = await listOverlayConcepts(getDb(), session.user.id, moduleId);
@@ -42,6 +44,20 @@ export default async function ModuleMaterialsPage({ params }: { params: Promise<
   const backend = await renderModuleSections(moduleSections, moduleId, session.user.id);
 
   const groups = MATERIAL_KINDS.map((kind) => ({ kind, items: uploads.filter((u: MaterialView) => u.kind === kind) })).filter((g) => g.items.length > 0);
+  // A course the student made: it starts with no topics, which come from the classes they add.
+  const custom = mod.ownerUserId !== null;
+  const emptyCustom = custom && mod.topics.length === 0 && drops.length === 0 && extraTopics.length === 0;
+  const addClass = (
+    <AddClassSheet
+      today={new Date().toISOString().slice(0, 10)}
+      maxFiles={MAX_DROP_FILES}
+      actions={{
+        create: createDropAction.bind(null, moduleId),
+        addFile: addDropFileAction.bind(null, moduleId),
+        addText: addDropTextAction.bind(null, moduleId),
+      }}
+    />
+  );
   const facts = [mod.code, unitsLabel(mod.units), ...(mod.kind === null ? [] : [mod.kind === "compulsory" ? "Compulsory" : "Elective"])].join(" · ");
 
   return (
@@ -56,7 +72,18 @@ export default async function ModuleMaterialsPage({ params }: { params: Promise<
           </a>
         )}
       </header>
-      <h1>{mod.title}</h1>
+      <h1>
+        {mod.title}
+        {custom && <span className="custom-course-badge">Your course</span>}
+      </h1>
+
+      {emptyCustom && enrolled && (
+        <section className="panel custom-course-empty" aria-labelledby="empty-custom-heading">
+          <h2 id="empty-custom-heading">No topics yet</h2>
+          <p>Add a class to build this course&apos;s topics. Add pictures or notes from a lecture and we will turn them into a map you can study.</p>
+          {addClass}
+        </section>
+      )}
 
       {!enrolled && (
         <section className="panel module-left" aria-labelledby="not-enrolled">
@@ -87,17 +114,7 @@ export default async function ModuleMaterialsPage({ params }: { params: Promise<
         <h2 id="classes-heading">
           Your classes{drops.length > 0 && <span className="module-count"> ({String(drops.length)})</span>}
         </h2>
-        {enrolled && (
-          <AddClassSheet
-            today={new Date().toISOString().slice(0, 10)}
-            maxFiles={MAX_DROP_FILES}
-            actions={{
-              create: createDropAction.bind(null, moduleId),
-              addFile: addDropFileAction.bind(null, moduleId),
-              addText: addDropTextAction.bind(null, moduleId),
-            }}
-          />
-        )}
+        {enrolled && !emptyCustom && addClass}
         {drops.length === 0 ? (
           <p className="muted">{enrolled ? `Add pictures or notes from a class in ${mod.code} and we will read them.` : "No classes added."}</p>
         ) : (
@@ -176,6 +193,8 @@ export default async function ModuleMaterialsPage({ params }: { params: Promise<
       </section>
 
       {backend}
+
+      {custom && <DeleteCourseControl moduleId={moduleId} code={mod.code} />}
     </div>
   );
 }
