@@ -38,10 +38,49 @@ export function courseIsC(topic: string): boolean {
   return /\(C\)|\bC programming\b|\bin C\b|\bCSC103\b/i.test(topic);
 }
 
+const OUTLINE_TITLE = z.string().trim().min(1).max(120);
+
+/**
+ * A course outline the student pasted and confirmed (A-003b). The caps match the web parser's, so a client that skips the
+ * parser still cannot send more than the parser would produce.
+ */
+/**
+ * The most modules an outline may have to build a course from. Each module becomes a concept with its own question
+ * writing, all on one job's credit hold, so the parse cap below (50, for materials) is too high for a build.
+ */
+export const MAX_OUTLINE_MODULES = 12;
+/** The plain refusal for a longer outline, shared by the server check and the paste screen so they never disagree. */
+export const OUTLINE_TOO_LONG_MESSAGE = `A new course can follow up to ${String(MAX_OUTLINE_MODULES)} modules. Trim your outline or split it into two courses.`;
+
+export const OutlineSchema = z.object({
+  modules: z.array(z.object({ title: OUTLINE_TITLE, topics: z.array(OUTLINE_TITLE).max(100) })).min(1).max(50),
+});
+export type CourseOutline = z.infer<typeof OutlineSchema>;
+
+/** A short stable id for an outline's text, for keys that must differ per outline (for example a job's dedupe key). */
+export function outlineFingerprint(outline: CourseOutline): string {
+  return fnv1a(outline.modules.map((m) => [m.title, ...m.topics].join("|")).join("\n"));
+}
+
+const sameTitle = (a: string, b: string): boolean => a.trim().toLowerCase() === b.trim().toLowerCase();
+
+/** Whether every outline module title appears among the planned concept names, in the outline's order (extra concepts may sit between). */
+export function outlineKept(outline: CourseOutline, conceptNames: readonly string[]): boolean {
+  let from = 0;
+  for (const m of outline.modules) {
+    const at = conceptNames.findIndex((name, i) => i >= from && sameTitle(name, m.title));
+    if (at < 0) return false;
+    from = at + 1;
+  }
+  return true;
+}
+
 export const TopicRequestSchema = z.object({
   topic: z.string().trim().min(2).max(200),
   goal: z.enum(LEARNING_GOALS),
   level: z.enum(LEVELS),
+  /** Fixed planner input: the student's own modules and topics, kept in order. */
+  outline: OutlineSchema.optional(),
 });
 export type TopicRequest = z.infer<typeof TopicRequestSchema>;
 

@@ -83,6 +83,35 @@ describe("course.build handler", () => {
     expect(seen?.input.targetDate?.toISOString()).toBe("2026-06-01T00:00:00.000Z");
   });
 
+  test("a payload outline reaches the service; a bad or oversized one fails the job without a call", async () => {
+    let seen: StartTopicCourseInput | undefined;
+    const t = setup((_u, input) => {
+      seen = input;
+      return Promise.resolve({ ok: true, value: { courseId: "c", targetConceptId: "k" } });
+    });
+    const outline = { modules: [{ title: "Forces", topics: ["Newton's second law"] }] };
+    await t.run(row({ payload: { ...payload, outline } }));
+    expect(seen?.outline).toEqual(outline);
+    seen = undefined;
+    const tooMany = { modules: Array.from({ length: 51 }, () => ({ title: "m", topics: [] })) };
+    expect(await t.run(row({ payload: { ...payload, outline: tooMany } }))).toEqual({ ok: false, code: "invalid_input", retry: false });
+    expect(seen).toBeUndefined();
+  });
+
+  test("outline_not_kept is stored as an answer, so the job is not retried", async () => {
+    const t = setup(fails({ code: "outline_not_kept", message: "raw planner titles" }));
+    expect(await t.run()).toEqual({ ok: true, result: { ok: false, code: "outline_not_kept" } });
+  });
+
+  test("the outline is never written to a run event", async () => {
+    const t = setup(async (_u, input) => {
+      await input.trace?.emit({ runId: "r", parentId: null, kind: "stage", stage: "plan", state: "running", counts: { done: 0, total: 1 }, startedAt: at, finishedAt: null });
+      return { ok: true, value: { courseId: "c", targetConceptId: "k" } };
+    });
+    await t.run(row({ payload: { ...payload, outline: { modules: [{ title: "SECRET-TITLE", topics: [] }] } } }));
+    expect(JSON.stringify(t.events)).not.toContain("SECRET-TITLE");
+  });
+
   test("run events go to the job's owner through the trace, and a lost row never fails the work", async () => {
     const t = setup(async (_u, input) => {
       await input.trace?.emit({ runId: "r", parentId: null, kind: "stage", stage: "write_questions", state: "running", counts: { done: 0, total: 3 }, startedAt: at, finishedAt: null });

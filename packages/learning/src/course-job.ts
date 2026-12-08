@@ -1,4 +1,4 @@
-import { DOMAIN_HINTS, LEARNING_GOALS, LEVELS, suggestSupportedTopics, type RunEvent } from "@tutorio/core";
+import { DOMAIN_HINTS, LEARNING_GOALS, LEVELS, OutlineSchema, suggestSupportedTopics, type RunEvent } from "@tutorio/core";
 import { z } from "zod";
 import type { JobHandler } from "./jobs/runner";
 import type { TelemetryErrorHandler } from "./run-telemetry";
@@ -40,6 +40,8 @@ export const buildCoursePayload = z.object({
   domainHint: z.enum(DOMAIN_HINTS).optional(),
   /** ISO date-time. */
   targetDate: z.string().optional(),
+  /** The student's confirmed outline, with the same caps as the web form. It rides in the payload only, never in a run event. */
+  outline: OutlineSchema.optional(),
 });
 
 export interface CourseJobDeps {
@@ -65,7 +67,7 @@ export function createCourseJobHandlers(deps: CourseJobDeps): Record<string, Job
     if (userId === null) return { ok: false, code: "not_found", retry: false };
     const request = buildCoursePayload.safeParse(job.payload);
     if (!request.success) return { ok: false, code: "invalid_input", retry: false };
-    const { topic, goal, level, selfReportedConfidence, domainHint, targetDate } = request.data;
+    const { topic, goal, level, selfReportedConfidence, domainHint, targetDate, outline } = request.data;
     const date = targetDate === undefined ? undefined : new Date(targetDate);
     if (date !== undefined && Number.isNaN(date.getTime())) return { ok: false, code: "invalid_input", retry: false };
 
@@ -77,6 +79,7 @@ export function createCourseJobHandlers(deps: CourseJobDeps): Record<string, Job
       ...(date !== undefined && { targetDate: date }),
       // One job, one daily attempt: a job resumed after a provider pause reserves under the same key.
       reservationKey: job.id,
+      ...(outline !== undefined && { outline }),
       // Counts only, written for the job's owner so the page can show each step.
       trace: {
         emit: (event) => deps.appendEvent(userId, job.id, event),

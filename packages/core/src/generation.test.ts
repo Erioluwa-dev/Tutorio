@@ -5,6 +5,8 @@ import {
   draftProblems,
   generatedSlug,
   normalizeTopic,
+  OutlineSchema,
+  outlineKept,
   topicKey,
   type PlannedConcept,
   type QuestionDraft,
@@ -127,5 +129,26 @@ describe("assembleCurriculum", () => {
     expect(c.misconceptions).toEqual([
       { id: `${slug}--target--mis-mix`, concept_id: `${slug}--target`, description: "Mixes things up.", indicators: [`${slug}--target--q1: a`] },
     ]);
+  });
+});
+
+describe("course outline (A-003b)", () => {
+  const outline = { modules: [{ title: "Loops", topics: ["for", "while"] }, { title: "Functions", topics: [] }] };
+
+  test("accepts the caps and refuses anything over them or empty", () => {
+    expect(OutlineSchema.safeParse(outline).success).toBe(true);
+    const modules = (n: number) => Array.from({ length: n }, (_, i) => ({ title: `M${String(i)}`, topics: [] }));
+    expect(OutlineSchema.safeParse({ modules: modules(50) }).success).toBe(true);
+    expect(OutlineSchema.safeParse({ modules: modules(51) }).success).toBe(false);
+    expect(OutlineSchema.safeParse({ modules: [] }).success).toBe(false);
+    expect(OutlineSchema.safeParse({ modules: [{ title: "x".repeat(121), topics: [] }] }).success).toBe(false);
+    expect(OutlineSchema.safeParse({ modules: [{ title: "ok", topics: Array.from({ length: 101 }, () => "t") }] }).success).toBe(false);
+    expect(OutlineSchema.safeParse({ modules: [{ title: "ok", topics: ["y".repeat(121)] }] }).success).toBe(false);
+  });
+
+  test("a plan keeps the outline when every module title appears in order, ignoring case and spacing", () => {
+    expect(outlineKept(outline, ["Intro", " LOOPS ", "Recursion", "functions"])).toBe(true);
+    expect(outlineKept(outline, ["Functions", "Loops"])).toBe(false);
+    expect(outlineKept(outline, ["Loops"])).toBe(false);
   });
 });
