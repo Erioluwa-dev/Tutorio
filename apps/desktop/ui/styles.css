@@ -981,3 +981,9 @@ input { width: 100%; min-height: 43px; padding: 8px 11px; border: 1px solid var(
 }
 .outline-check { border-style: dashed; }
 .outline-check textarea { font-family: Consolas, 'Courier New', monospace; font-size: 13px; }
+
+/* Formula pictures are SVGs in an <img>, drawn in black ink that can't follow the theme, so in dark mode they
+   sit on the same light paper as figures. */
+@media (prefers-color-scheme: dark) {
+  .formula-svg { background: var(--figure-paper); border-radius: 6px; padding: 4px 8px; box-sizing: content-box; }
+}
