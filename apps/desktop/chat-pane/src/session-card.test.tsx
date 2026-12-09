@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { renderToStaticMarkup } from "react-dom/server"
 import { ChatColumn, type ColumnState } from "./chat-pane"
-import { advance, checkAnswer, sessionFor, startDiagnostic, type DiagnosticSession } from "./diagnostic-card"
+import { advance, checkAndReload, checkAnswer, sessionFor, startDiagnostic, type DiagnosticSession } from "./diagnostic-card"
 import { loadChat, loadQuestion, toDeadline, type ChatMessage, type DiagnosticQuestion, type Invoke, type SessionCard, type SessionKind } from "./host"
 import { PlanCanvas } from "./plan-card"
 import { SessionCanvas, countdownText, isTimeUp, openToday, sessionSummaryText } from "./session-card"
@@ -165,6 +165,33 @@ describe("thread rows", () => {
     expect(html).toContain("Waiting for you to start")
     expect(html).toContain("Mock · Regression")
     expect(html).toContain("0 of 2 answered")
+  })
+
+  test("after an answer the thread is re-read, so the row counts it (no message event follows a session answer)", async () => {
+    const card = activeOf("today")
+    const after: SessionCard = { ...card, payload: { ...card.payload, answered: 1 } }
+    const { invoke, calls } = fakeInvoke((command) => command === "diagnostic_answer"
+      ? Promise.resolve({ correct: true, expected: "2", explanation: "", next: q1 })
+      : Promise.resolve({ messages: [{ id: 1, role: "agent", text: "Here.", created: T, card: after, steps: [] }], notice: null }))
+    const outcome = await checkAndReload(invoke, { ...sessionFor(card.id, q0), answer: "2" }, "c1")
+    expect(calls.map((c) => c.command)).toEqual(["diagnostic_answer", "chat_view"])
+    expect(calls[1]?.args).toEqual({ courseId: "c1" })
+    expect(outcome.ok).toBe(true)
+    const messages = outcome.messages ?? []
+    expect(column(messages.flatMap((m) => (m.card?.kind === "session" ? [m.card] : [])))).toContain("1 of 2 answered")
+  })
+
+  test("a refused answer re-reads nothing; a failed re-read keeps the marked answer", async () => {
+    const refused = fakeInvoke(() => Promise.reject(new Error("Answer the current question first.")))
+    const r = await checkAndReload(refused.invoke, { ...sessionFor(21, q0), answer: "2" }, "c1")
+    expect(r).toEqual({ ok: false, notice: "Answer the current question first.", messages: null })
+    expect(refused.calls.map((c) => c.command)).toEqual(["diagnostic_answer"])
+    const flaky = fakeInvoke((command) => command === "diagnostic_answer"
+      ? Promise.resolve({ correct: true, expected: "2", explanation: "", next: q1 })
+      : Promise.reject(new Error("storage")))
+    const f = await checkAndReload(flaky.invoke, { ...sessionFor(21, q0), answer: "2" }, "c1")
+    expect(f.ok && f.session.feedback?.correct).toBe(true)
+    expect(f.messages).toBeNull()
   })
 
   test("complete sessions read N of M correct; mocks read N of M", () => {

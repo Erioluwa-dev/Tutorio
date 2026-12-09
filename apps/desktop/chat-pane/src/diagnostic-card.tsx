@@ -1,6 +1,6 @@
 import { useId, type SyntheticEvent } from "react"
 import { ArrowRight, CircleCheck, CircleX, Code, ListChecks, Play } from "lucide-react"
-import { answerQuestion, confirmDiagnostic, errorText, loadQuestion, type AnswerFeedback, type CardResult, type DiagnosticCard, type DiagnosticQuestion, type Invoke } from "./host"
+import { answerQuestion, confirmDiagnostic, errorText, loadChat, loadQuestion, type AnswerFeedback, type CardResult, type ChatMessage, type DiagnosticCard, type DiagnosticQuestion, type Invoke } from "./host"
 import { CANVAS_TITLE_ID, type Measuring } from "./setup-card"
 
 // K-005: the diagnostic the agent proposes opens in the canvas. The learner starts or dismisses it, then answers one
@@ -71,6 +71,23 @@ export async function checkAnswer(invoke: Invoke, session: DiagnosticSession): P
     return { ok: true, session: { ...session, feedback: await answerQuestion(invoke, session.cardId, question.index, answer) } }
   } catch (error: unknown) {
     return { ok: false, notice: errorText(error) }
+  }
+}
+
+/** A checked answer and, when it was marked, the thread re-read after it (null if that read failed). */
+export type CheckReload = CheckOutcome & { messages: ChatMessage[] | null }
+
+/**
+ * Checks the answer, then re-reads the thread so its copy of the card counts the answer. A session or mock gets no
+ * message event after an answer, and a diagnostic gets one only when a comment run stores something. Never rejects.
+ */
+export async function checkAndReload(invoke: Invoke, session: DiagnosticSession, courseId: string | null): Promise<CheckReload> {
+  const outcome = await checkAnswer(invoke, session)
+  if (!outcome.ok) return { ...outcome, messages: null }
+  try {
+    return { ...outcome, messages: (await loadChat(invoke, courseId)).messages }
+  } catch {
+    return { ...outcome, messages: null }
   }
 }
 

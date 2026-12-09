@@ -4,7 +4,7 @@ import { StudentStep, type StudentStepStatus } from "@tutorio/agent-ui/tutorio"
 import { errorText, followMessages, followSteps, loadChat, loadCourses, loadGoal, loadPlan, sendChat, type ChatCard, type ChatMessage, type SessionCard, type ChatStep, type ChatView, type Course, type Goal, type Invoke, type Listen, type PlanView, type StepState } from "./host"
 import { PlanCanvas, PlanRef, readinessText } from "./plan-card"
 import { CANVAS_TITLE_ID, CardRef, CardSummary, GoalHeader, SetupCanvas, confirmSetup, dismissSetup, draftFrom, type SetupDraft, type SetupOutcome } from "./setup-card"
-import { DiagnosticCanvas, DiagnosticRef, DiagnosticSummary, advance, checkAnswer, diagnosticOpen, measuringFor, openQuestion, sessionFor, startDiagnostic, type DiagnosticSession } from "./diagnostic-card"
+import { DiagnosticCanvas, DiagnosticRef, DiagnosticSummary, advance, checkAndReload, diagnosticOpen, measuringFor, openQuestion, sessionFor, startDiagnostic, type DiagnosticSession } from "./diagnostic-card"
 import { SessionCanvas, SessionRef, SessionSummary, isTimeUp, openToday, sessionOpen } from "./session-card"
 
 /** Mirrors chat.rs MAX_MESSAGE_CHARS so the textarea stops where the backend would refuse. */
@@ -393,6 +393,8 @@ export function ChatPane({ invoke, listen = null }: { invoke: Invoke; listen?: L
     })
     return () => { live = false }
   }, [invoke, resumeId])
+  // The thread's copy of a card after an answer, so its row says how many are answered.
+  const showThread = (messages: ChatMessage[]) => { setState((s) => ({ ...s, messages })) }
   const reloadThread = (then: (view: ChatView) => void = noop) => {
     const forScope = scope
     loadChat(invoke, forScope).then(
@@ -458,9 +460,10 @@ export function ChatPane({ invoke, listen = null }: { invoke: Invoke; listen?: L
         onAnswer={(answer) => { setSession((s) => (s ? { ...s, answer } : s)) }}
         onCheck={() => {
           if (!session || cardBusy) return
-          runCard(checkAnswer(invoke, session), (outcome) => {
+          runCard(checkAndReload(invoke, session, scope), (outcome) => {
             if (!outcome.ok) { setCardNotice(outcome.notice); return }
             setSession(outcome.session)
+            if (outcome.messages) showThread(outcome.messages)
           })
         }}
         onNext={() => {
@@ -497,8 +500,12 @@ export function ChatPane({ invoke, listen = null }: { invoke: Invoke; listen?: L
         onAnswer={(answer) => { setSession((s) => (s ? { ...s, answer } : s)) }}
         onCheck={() => {
           if (!session || cardBusy) return
-          runCard(checkAnswer(invoke, session), (outcome) => {
-            if (outcome.ok) { setSession(outcome.session); return }
+          runCard(checkAndReload(invoke, session, scope), (outcome) => {
+            if (outcome.ok) {
+              setSession(outcome.session)
+              if (outcome.messages) showThread(outcome.messages)
+              return
+            }
             setCardNotice(outcome.notice)
             // The mock's deadline passed: the backend has marked it, so re-read the card and show the results.
             if (isTimeUp(outcome.notice)) {
