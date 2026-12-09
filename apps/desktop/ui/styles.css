@@ -95,6 +95,97 @@
   --scrim: #172d2361;
 }
 
+/* Dark: the chat pane's palette (chat-pane.css), so the shell and the pane read as one window. Surfaces are the warm
+   near-blacks (#121110 page, #1b1a17 surface, #181715 sidebar), ink #f1ede3, muted #c4beb0, accent lime #c8f169 with
+   #12291c on it, forest tiles #23402c. Headings take the ink, as the pane's serif headings do.
+   Contrast: ink on #121110 16.1:1, on #1b1a17 14.9:1; muted on #121110 10.2:1, on #1b1a17 9.4:1, on #181715 9.7:1;
+   placeholder #a39d90 on #1b1a17 6.4:1; lime on #23402c 8.8:1; #12291c on lime 11.9:1; hero copy #d3e0cc on #1f3526 9.6:1.
+   Figure images keep a light paper card: they are drawn in dark ink. */
+@media (prefers-color-scheme: dark) {
+  :root {
+    --ink: #f1ede3;
+    --forest: #c8f169;
+    --forest-hover: #d6f68a;
+    --muted: #c4beb0;
+    --line: #2c2a25;
+    --paper: #121110;
+    --white: #1b1a17;
+    --sidebar: #181715;
+    --focus: #c8f169;
+    --pen: #a9c1ff;
+    --grid: #2a3140;
+    --margin-red: #b85a5b;
+    --heading: #f1ede3;
+    --on-forest: #12291c;
+    --brand-mark-ink: #12291c;
+    --badge-line: #355a40;
+    --badge-bg: #23402c;
+    --hover-tint: #2a2823;
+    --hover-soft: #2a2823;
+    --hover-button: #2a2823;
+    --current-line: #355a40;
+    --current-bg: #23402c;
+    --storage-bg: #23402c;
+    --mark-line: #355a40;
+    --mark-bg: #23402c;
+    --topbar: #151412;
+    --button-line: #4a463e;
+    --disabled-line: #2c2a25;
+    --disabled-ink: #8f897c;
+    --disabled-bg: #23221e;
+    --danger-ink: #ffc9c9;
+    --danger-bg: #3a1414;
+    --danger-hover: #4a1a1a;
+    --error-ink: #ffc9c9;
+    --error-line: #6b2a2a;
+    --error-bg: #3a1414;
+    --warn-ink: #f3d27a;
+    --warn-bg: #3a2f10;
+    --saved-ink: #a9dc8c;
+    --hero-line: #2f4a36;
+    --hero-from: #1f3526;
+    --hero-to: #1b2f22;
+    --hero-label: #a9dc8c;
+    --hero-copy: #d3e0cc;
+    --orbit-line: #3d6347;
+    --orbit: #2a4a33;
+    --orbit-clear: #2a4a3300;
+    --tile-hover-line: #4a463e;
+    --tile-hover-bg: #23221e;
+    --placeholder: #a39d90;
+    --field-line: #4a463e;
+    --field-bg: #1b1a17;
+    --kbd-line: #4a463e;
+    --kbd-bg: #2a2823;
+    --track: #2c2a25;
+    --rule: #2c2a25;
+    --summary-bg: #1f3526;
+    --toc-line: #2c2a25;
+    --toc-bg: #181715;
+    --chip-line: #4a463e;
+    --code-line: #3a3832;
+    --code-ink: #d3e0cc;
+    --code-bg: #23221e;
+    --table-rule: #2c2a25;
+    --table-head: #1f1e1b;
+    --callout-line: #6f9a6c;
+    --callout-bg: #181715;
+    --callout-warn-line: #c48a4a;
+    --callout-warn-bg: #2a2210;
+    --callout-important-bg: #1f3526;
+    --roadmap-line: #4a463e;
+    --roadmap-done-bg: #171c14;
+    --notebook: #1b1a17;
+    --notebook-shadow: rgba(0, 0, 0, 0.35);
+    --diagram-wash: rgba(255, 255, 255, 0.04);
+    --highlight: #5a4a12;
+    --calc-bg: #1f1e1b;
+    --dialog-line: #4a463e;
+    --dialog-shadow: #00000080;
+    --scrim: rgb(0 0 0 / 0.5);
+  }
+}
+
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
 [inert] { pointer-events: none; user-select: none; -webkit-user-select: none; }
