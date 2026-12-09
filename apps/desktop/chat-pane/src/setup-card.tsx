@@ -90,14 +90,14 @@ export interface Measuring {
 }
 
 /** Pinned above chat and canvas for a course conversation. Readiness is measured from K-006 on. */
-export function GoalHeader({ goal, today, measuring = null }: { goal: Goal; today: Date; measuring?: Measuring | null }) {
+export function GoalHeader({ goal, today, measuring = null, readiness = null }: { goal: Goal; today: Date; measuring?: Measuring | null; readiness?: string | null }) {
   return (
     <header className="chat-goal" aria-label="Your goal">
       <strong className="chat-goal-course">{goal.title}</strong>
       <span className="chat-goal-days">{daysText(goal.examDate, today)}</span>
       <span className="chat-goal-target">{`Target ${String(goal.targetPercent)}% · ${goal.targetGrade}`}</span>
       <span className="chat-goal-readiness" data-measuring={measuring ? true : undefined}>
-        {measuring ? `Measuring · ${String(measuring.answered)} of ${String(measuring.total)}` : "Readiness: Not measured yet"}
+        {measuring ? `Measuring · ${String(measuring.answered)} of ${String(measuring.total)}` : `Readiness: ${readiness ?? "Not measured yet"}`}
       </span>
     </header>
   )

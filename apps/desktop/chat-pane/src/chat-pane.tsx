@@ -1,7 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type SyntheticEvent, type KeyboardEvent, type ReactNode } from "react"
 import { AgentChat, tutorioTheme, type CustomToolRendererProps, type UIMessage } from "@tutorio/agent-ui"
 import { StudentStep, type StudentStepStatus } from "@tutorio/agent-ui/tutorio"
-import { errorText, followMessages, followSteps, loadChat, loadCourses, loadGoal, sendChat, type ChatCard, type ChatMessage, type ChatStep, type ChatView, type Course, type Goal, type Invoke, type Listen, type StepState } from "./host"
+import { errorText, followMessages, followSteps, loadChat, loadCourses, loadGoal, loadPlan, sendChat, type ChatCard, type ChatMessage, type ChatStep, type ChatView, type Course, type Goal, type Invoke, type Listen, type PlanView, type StepState } from "./host"
+import { PlanCanvas, PlanRef, readinessText } from "./plan-card"
 import { CANVAS_TITLE_ID, CardRef, CardSummary, GoalHeader, SetupCanvas, confirmSetup, dismissSetup, draftFrom, type SetupDraft, type SetupOutcome } from "./setup-card"
 import { DiagnosticCanvas, DiagnosticRef, DiagnosticSummary, advance, checkAnswer, diagnosticOpen, measuringFor, openQuestion, sessionFor, startDiagnostic, type DiagnosticSession } from "./diagnostic-card"
 
@@ -131,15 +132,18 @@ interface ColumnProps {
   /** Narrow windows: the canvas is a bottom sheet, so the chat keeps room for its minimised header. */
   sheet?: boolean
   onOpenCard?: (cardId: number) => void
+  /** plan_view for this course, for the plan card's thread row; null while it loads or in the general conversation. */
+  plan?: PlanView | null
 }
 
 interface CardThread {
   cards: ReadonlyMap<number, ChatCard>
   scopeLabel: string
+  plan: PlanView | null
   onOpen: (cardId: number) => void
 }
 
-const CardThreadContext = createContext<CardThread>({ cards: new Map(), scopeLabel: "", onOpen: noop })
+const CardThreadContext = createContext<CardThread>({ cards: new Map(), scopeLabel: "", plan: null, onOpen: noop })
 
 /** Steps by message key (`m<id>`, or PENDING_KEY for the run still working). */
 const StepsContext = createContext<ReadonlyMap<string, readonly ChatStep[]>>(new Map())
@@ -171,9 +175,10 @@ function StepsPart({ input }: CustomToolRendererProps) {
 }
 
 function CardPart({ input }: CustomToolRendererProps) {
-  const { cards, scopeLabel, onOpen } = useContext(CardThreadContext)
+  const { cards, scopeLabel, plan, onOpen } = useContext(CardThreadContext)
   const card = typeof input.cardId === "number" ? cards.get(input.cardId) : undefined
   if (!card) return null
+  if (card.kind === "plan") return <PlanRef view={plan} onOpen={() => { onOpen(card.id) }} />
   if (card.kind === "diagnostic") {
     return diagnosticOpen(card) ? <DiagnosticRef card={card} courseTitle={scopeLabel} onOpen={() => { onOpen(card.id) }} /> : <DiagnosticSummary card={card} />
   }
@@ -184,14 +189,15 @@ function CardPart({ input }: CustomToolRendererProps) {
 const toolRenderers = { [CARD_TOOL]: CardPart, [STEPS_TOOL]: StepsPart }
 
 /** The chat column and the canvas beside it. Stateless so every state renders in tests. */
-export function ChatColumn({ state, scopeLabel, general = false, draft, onDraft, onSend, picker, goal, canvas, sheet = false, onOpenCard = noop }: ColumnProps) {
+export function ChatColumn({ state, scopeLabel, general = false, draft, onDraft, onSend, picker, goal, canvas, sheet = false, onOpenCard = noop, plan = null }: ColumnProps) {
   const pending = state.pending !== null
   const alert = state.error ?? state.notice
   const thread = useMemo<CardThread>(() => ({
     cards: new Map(state.messages.flatMap((m) => (m.card ? [[m.card.id, m.card] as const] : []))),
     scopeLabel,
+    plan,
     onOpen: onOpenCard,
-  }), [state.messages, scopeLabel, onOpenCard])
+  }), [state.messages, scopeLabel, plan, onOpenCard])
   const steps = useMemo(() => new Map<string, readonly ChatStep[]>([
     ...state.messages.flatMap((m) => (m.steps.length > 0 ? [[messageKey(m), m.steps] as const] : [])),
     [PENDING_KEY, state.live],
@@ -245,6 +251,12 @@ export function followThread(listen: Listen, invoke: Invoke, courseId: string | 
   return followMessages(listen, courseId, () => { loadChat(invoke, courseId).then(onView, noop) })
 }
 
+/** The newest plan card that came after the given card (a finished diagnostic's plan), or null. */
+export function planAfter(messages: readonly ChatMessage[], cardId: number): number | null {
+  const plans = messages.flatMap((m) => (m.card?.kind === "plan" && m.card.id > cardId ? [m.card.id] : []))
+  return plans.at(-1) ?? null
+}
+
 /** `listen` is window.__TAURI__.event.listen; without it the steps still arrive with the reply. */
 export function ChatPane({ invoke, listen = null }: { invoke: Invoke; listen?: Listen | null }) {
   const pickerId = useId()
@@ -260,6 +272,9 @@ export function ChatPane({ invoke, listen = null }: { invoke: Invoke; listen?: L
   const [cardNotice, setCardNotice] = useState<string | null>(null)
   const [collapsed, setCollapsed] = useState(false)
   const [session, setSession] = useState<DiagnosticSession | null>(null)
+  const [plan, setPlan] = useState<PlanView | null>(null)
+  // The plan card the learner opened; plan cards are only shown, so the canvas holds one only on request.
+  const [openPlan, setOpenPlan] = useState<number | null>(null)
 
   useEffect(() => {
     const refresh = () => { loadCourses(invoke).then(setCourses, () => { setCourses([]) }) }
@@ -275,6 +290,8 @@ export function ChatPane({ invoke, listen = null }: { invoke: Invoke; listen?: L
     setCardNotice(null)
     setCardBusy(false)
     setSession(null)
+    setPlan(null)
+    setOpenPlan(null)
     if (scope !== null) loadGoal(invoke, scope).then((g) => { if (scopeRef.current === scope) setGoal(g) }, () => { setGoal(null) })
     loadChat(invoke, scope).then(
       (view) => { if (scopeRef.current === scope) setState({ ...EMPTY, loading: false, messages: view.messages }) },
@@ -324,9 +341,19 @@ export function ChatPane({ invoke, listen = null }: { invoke: Invoke; listen?: L
       </select>
     </div>
   )
-  // The canvas holds the newest card that still needs the learner: a proposal, a diagnostic under way, or the one whose
-  // results they are looking at.
-  const active = [...state.messages].reverse().flatMap((m) => (m.card ? [m.card] : [])).find((c) =>
+  // Readiness for the header and the plan card: read again whenever a plan card arrives, as each one follows new results.
+  const planKey = state.messages.flatMap((m) => (m.card?.kind === "plan" ? [String(m.card.id)] : [])).join(",")
+  useEffect(() => {
+    if (scope === null) return undefined
+    let live = true
+    loadPlan(invoke, scope).then((view) => { if (live) setPlan(view) }, () => { if (live) setPlan(null) })
+    return () => { live = false }
+  }, [invoke, scope, planKey])
+  const cards = [...state.messages].reverse().flatMap((m) => (m.card ? [m.card] : []))
+  // The canvas holds the plan card the learner opened, else the newest card that still needs the learner: a proposal, a
+  // diagnostic under way, or the one whose results they are looking at.
+  const opened = openPlan === null ? undefined : cards.find((c) => c.kind === "plan" && c.id === openPlan)
+  const active = opened ?? cards.find((c) =>
     c.state === "proposed" || (c.kind === "diagnostic" && c.state === "confirmed" && (c.payload.status === "active" || session?.cardId === c.id))) ?? null
   const setupDraft = active?.kind === "setup" ? (cardDraft?.cardId === active.id ? cardDraft.draft : draftFrom(active.payload)) : null
   const runCard = <O extends { ok: boolean }>(run: Promise<O>, apply: (outcome: O) => void) => {
@@ -358,19 +385,36 @@ export function ChatPane({ invoke, listen = null }: { invoke: Invoke; listen?: L
     })
     return () => { live = false }
   }, [invoke, resumeId])
-  const reloadThread = () => {
+  const reloadThread = (then: (view: ChatView) => void = noop) => {
     const forScope = scope
     loadChat(invoke, forScope).then(
-      (view) => { if (scopeRef.current === forScope) setState((s) => ({ ...s, messages: view.messages })) },
+      (view) => {
+        if (scopeRef.current !== forScope) return
+        setState((s) => ({ ...s, messages: view.messages }))
+        then(view)
+      },
       (error: unknown) => { if (scopeRef.current === forScope) setCardNotice(errorText(error)) },
     )
   }
-  const openCard = useCallback(() => {
+  const messages = state.messages
+  const openCard = useCallback((cardId: number) => {
+    const plans = messages.some((m) => m.card?.kind === "plan" && m.card.id === cardId)
+    setOpenPlan(plans ? cardId : null)
     setCollapsed(false)
     document.getElementById(CANVAS_TITLE_ID)?.focus()
-  }, [])
+  }, [messages])
+  // A plan opened from the thread replaces what the canvas held, so its title takes focus once drawn.
+  useEffect(() => {
+    if (openPlan !== null) document.getElementById(CANVAS_TITLE_ID)?.focus()
+  }, [openPlan])
   let canvas: ReactNode = null
-  if (active?.kind === "setup" && setupDraft) {
+  if (active?.kind === "plan") {
+    canvas = (
+      <PlanCanvas card={active} courseTitle={scopeLabel} view={plan} notice={cardNotice}
+        onClose={() => { setOpenPlan(null) }}
+        collapsed={collapsed} onToggle={() => { setCollapsed((c) => !c) }} />
+    )
+  } else if (active?.kind === "setup" && setupDraft) {
     canvas = (
       <SetupCanvas card={active} courseTitle={scopeLabel} draft={setupDraft} busy={cardBusy} notice={cardNotice}
         examFromCourse={goal !== null && goal.examDate !== null && goal.examDate === active.payload.examDate}
@@ -404,14 +448,23 @@ export function ChatPane({ invoke, listen = null }: { invoke: Invoke; listen?: L
           setSession(next)
           setCardNotice(null)
           // The last answer completed the card on the backend; re-read it for the results and the thread's summary.
-          if (next.finished) reloadThread()
+          // A finished diagnostic adds a plan card: See results then opens that instead of the bare score.
+          if (next.finished) {
+            const diagnosticId = active.id
+            reloadThread((view) => {
+              const planId = planAfter(view.messages, diagnosticId)
+              if (planId === null) return
+              setOpenPlan(planId)
+              setSession(null)
+            })
+          }
         }}
         onClose={() => { setSession(null) }}
         collapsed={collapsed} onToggle={() => { setCollapsed((c) => !c) }} />
     )
   }
   const measuring = active?.kind === "diagnostic" ? measuringFor(active, session) : null
-  const header = goal && scope !== null ? <GoalHeader goal={goal} today={new Date()} measuring={measuring} /> : null
+  const header = goal && scope !== null ? <GoalHeader goal={goal} today={new Date()} measuring={measuring} readiness={readinessText(plan)} /> : null
   return <ChatColumn state={state} scopeLabel={scopeLabel} general={scope === null} draft={draft} onDraft={setDraft} onSend={send} picker={picker}
-    goal={header} canvas={canvas} sheet={canvas !== null} onOpenCard={openCard} />
+    goal={header} canvas={canvas} sheet={canvas !== null} onOpenCard={openCard} plan={plan} />
 }

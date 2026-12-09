@@ -2,7 +2,8 @@
 // D-40), study_view for the goal header, and list_courses. Tauri maps camelCase args (`courseId`, `cardId`) onto the
 // commands' snake_case parameters; a null course id means the general conversation. While a run works, the app emits
 // STEPS_EVENT with the run's steps so far (K-003), and MESSAGE_EVENT when an agent comment arrives outside a send. A
-// confirmed diagnostic is answered through diagnostic_current / diagnostic_answer (K-005).
+// confirmed diagnostic is answered through diagnostic_current / diagnostic_answer (K-005). A shown plan card opens the
+// readiness and week plan read from plan_view (K-006).
 
 export type Invoke = (command: string, args?: Record<string, unknown>) => Promise<unknown>
 
@@ -72,22 +73,64 @@ export interface DiagnosticPayload {
 
 interface CardBase {
   id: number
-  state: CardState
   created: string
 }
 
 export interface SetupCard extends CardBase {
   kind: "setup"
+  state: CardState
   payload: SetupPayload
 }
 
 export interface DiagnosticCard extends CardBase {
   kind: "diagnostic"
+  state: CardState
   payload: DiagnosticPayload
 }
 
-/** A change the agent proposed in chat (K-004/K-005). Nothing changes until the learner confirms it. */
-export type ChatCard = SetupCard | DiagnosticCard
+/** Readiness and the week plan (K-006): only shown, never confirmed or dismissed. Its numbers come from plan_view. */
+export interface PlanCard extends CardBase {
+  kind: "plan"
+  state: "shown"
+}
+
+/** A change the agent proposed in chat (K-004/K-005), or a plan it showed (K-006). Nothing changes until the learner confirms a proposal. */
+export type ChatCard = SetupCard | DiagnosticCard | PlanCard
+
+export interface PlanItem {
+  dayLabel: string
+  topic: string
+  task: string
+  minutes: number
+}
+
+export interface PlanTopic {
+  name: string
+  /** A mastery label from the learner model, e.g. unknown, introduced, developing, proficient, mastered. */
+  mastery: string
+  weightPercent: number
+}
+
+/** plan_view: where the learner stands against the target, mastery per topic, and this week's plan. */
+export interface PlanView {
+  courseId: string
+  measuredPercent: number | null
+  /** "48%", or "Not measured yet". */
+  measuredLabel: string
+  selfRated: { value: number; label: string } | null
+  targetPercent: number
+  targetGrade: string
+  grade: string | null
+  /** Points below the target; 0 on target, null when not measured. */
+  gapPoints: number | null
+  verdict: string
+  selfRatingNote: string | null
+  topics: PlanTopic[]
+  hoursPerWeek: number | null
+  daysLeft: number | null
+  plan: PlanItem[]
+  totalMinutes: number
+}
 
 export interface ChatMessage {
   id: number
@@ -162,6 +205,7 @@ function toDiagnosticPayload(value: unknown): DiagnosticPayload | null {
 function toCard(value: unknown): ChatCard | null {
   if (!isRecord(value) || typeof value.id !== "number" || typeof value.created !== "string") return null
   const { id, state, created } = value
+  if (value.kind === "plan") return state === "shown" ? { id, kind: "plan", state, created } : null
   if (state !== "proposed" && state !== "confirmed" && state !== "dismissed") return null
   if (value.kind === "setup") {
     const payload = toPayload(value.payload)
@@ -295,6 +339,51 @@ export async function dismissCard(invoke: Invoke, cardId: number): Promise<CardR
 
 export async function loadGoal(invoke: Invoke, courseId: string): Promise<Goal | null> {
   return toGoal(await invoke("study_view", { courseId }))
+}
+
+const isNumber = (value: unknown): value is number => typeof value === "number" && Number.isFinite(value)
+const numberOrNull = (value: unknown): number | null => (isNumber(value) ? value : null)
+const textOrNull = (value: unknown): string | null => (isText(value) ? value : null)
+
+function toPlanItem(value: unknown): PlanItem | null {
+  if (!isRecord(value)) return null
+  const { dayLabel, topic, task, minutes } = value
+  return isText(dayLabel) && isText(topic) && isText(task) && isNumber(minutes) ? { dayLabel, topic, task, minutes } : null
+}
+
+function toPlanTopic(value: unknown): PlanTopic | null {
+  if (!isRecord(value)) return null
+  const { name, mastery, weightPercent } = value
+  return isText(name) && isText(mastery) && isNumber(weightPercent) ? { name, mastery, weightPercent } : null
+}
+
+export function toPlanView(value: unknown): PlanView | null {
+  if (!isRecord(value)) return null
+  const { courseId, measuredLabel, targetPercent, targetGrade, verdict, selfRated } = value
+  if (!isText(courseId) || !isText(measuredLabel) || !isNumber(targetPercent) || !isText(targetGrade) || !isText(verdict)) return null
+  const plan = Array.isArray(value.plan) ? value.plan.flatMap((p: unknown) => toPlanItem(p) ?? []) : []
+  return {
+    courseId,
+    measuredPercent: numberOrNull(value.measuredPercent),
+    measuredLabel,
+    selfRated: isRecord(selfRated) && isNumber(selfRated.value) && isText(selfRated.label) ? { value: selfRated.value, label: selfRated.label } : null,
+    targetPercent,
+    targetGrade,
+    grade: textOrNull(value.grade),
+    gapPoints: numberOrNull(value.gapPoints),
+    verdict,
+    selfRatingNote: textOrNull(value.selfRatingNote),
+    topics: Array.isArray(value.topics) ? value.topics.flatMap((t: unknown) => toPlanTopic(t) ?? []) : [],
+    hoursPerWeek: numberOrNull(value.hoursPerWeek),
+    daysLeft: numberOrNull(value.daysLeft),
+    plan,
+    totalMinutes: isNumber(value.totalMinutes) ? value.totalMinutes : plan.reduce((sum, p) => sum + p.minutes, 0),
+  }
+}
+
+/** Readiness and the week plan for a course. Rejects with the backend's text; a malformed reply reads as null. */
+export async function loadPlan(invoke: Invoke, courseId: string): Promise<PlanView | null> {
+  return toPlanView(await invoke("plan_view", { courseId }))
 }
 
 export async function loadCourses(invoke: Invoke): Promise<Course[]> {
