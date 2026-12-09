@@ -4,6 +4,7 @@ import { seedCurriculum, seedModulePrerequisites, seedModules } from "@tutorio/d
 import { createTestDb } from "@tutorio/db/testing";
 import type { Provider, ProviderRequest } from "@tutorio/ai";
 import { createFakeProviders } from "@tutorio/learning/testing";
+import { dropReply } from "./e2e-drops";
 import { setE2EState } from "./e2e-mode";
 
 /**
@@ -128,7 +129,7 @@ function e2eProviders(): Provider[] {
           visual: { kind: "none", title: "", source_question_id: "", nodes: [], edges: [], columns: [], rows: [], steps: [] },
         });
       }
-      return moduleRoutingReply(req);
+      return dropReply(req) ?? moduleRoutingReply(req);
     },
   }).map(wrap);
 }

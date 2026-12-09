@@ -3,6 +3,7 @@
 export interface Locator {
   click(opts?: { timeout?: number }): Promise<void>;
   fill(value: string): Promise<void>;
+  setInputFiles(files: { name: string; mimeType: string; buffer: Buffer }[]): Promise<void>;
   check(): Promise<void>;
   first(): Locator;
   count(): Promise<number>;
