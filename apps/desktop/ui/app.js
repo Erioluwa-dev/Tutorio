@@ -21,7 +21,7 @@ const iconPaths = {
 const state = {
   courses: [],
   currentCourse: null,
-  location: 'today',
+  location: 'chat',
   coursesLoaded: false,
   listRequest: 0,
   todayRequest: 0,
@@ -536,4 +536,8 @@ createDialog.addEventListener('cancel', (event) => {
   if (state.createPromise || state.transitioning) event.preventDefault();
 });
 const closeConfirmationReady = registerCloseConfirmation();
-document.addEventListener('DOMContentLoaded', () => void loadCourses(), { once: true });
+// Dev Mode opens on Chat (D-40). Deferred scripts have all run by now, so the pane bundle and study.js are ready.
+document.addEventListener('DOMContentLoaded', () => {
+  showChat();
+  void loadCourses();
+}, { once: true });

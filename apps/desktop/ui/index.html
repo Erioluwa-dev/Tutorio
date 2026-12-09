@@ -26,11 +26,11 @@
         </div>
 
         <nav class="navigation" aria-label="Workspace">
-          <button type="button" id="nav-today" class="nav-item" aria-current="page">
-            <span data-icon="today"></span>Today
-          </button>
-          <button type="button" id="nav-chat" class="nav-item">
+          <button type="button" id="nav-chat" class="nav-item" aria-current="page">
             <span data-icon="chat"></span>Chat
+          </button>
+          <button type="button" id="nav-today" class="nav-item">
+            <span data-icon="today"></span>Today
           </button>
           <button type="button" id="nav-council" class="nav-item">
             <span data-icon="council"></span>Council
@@ -57,7 +57,7 @@
           <div class="breadcrumb" aria-label="Current location">
             <span class="breadcrumb-root">Workspace</span>
             <span class="breadcrumb-divider" data-icon="chevron"></span>
-            <span id="breadcrumb-current">Today</span>
+            <span id="breadcrumb-current">Chat</span>
           </div>
           <div class="topbar-actions">
             <button type="button" id="open-approval" class="button button-secondary" hidden>Approval requested</button>
@@ -69,7 +69,7 @@
         </header>
 
         <main id="content" class="content" tabindex="-1">
-          <section id="today-view" aria-labelledby="today-title">
+          <section id="today-view" aria-labelledby="today-title" hidden>
             <div class="today-heading">
               <p class="date" id="today-date"></p>
               <h1 id="today-title" tabindex="-1">Today</h1>
@@ -303,7 +303,7 @@
             </section>
           </section>
 
-          <section id="chat-view" class="learning-stack" aria-labelledby="chat-title" hidden>
+          <section id="chat-view" class="learning-stack" aria-labelledby="chat-title">
             <div class="course-heading">
               <span class="course-mark" data-icon="chat"></span>
               <div>

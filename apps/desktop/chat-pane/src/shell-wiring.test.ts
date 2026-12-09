@@ -19,19 +19,27 @@ function body(source: string, name: string): string {
 }
 
 describe("Chat view wiring in the Dev Mode shell", () => {
-  test("the sidebar has a Chat button next to Today and Council", () => {
-    const today = html.indexOf('id="nav-today"')
+  test("the sidebar lists Chat first, then Today, then Council", () => {
     const chat = html.indexOf('id="nav-chat"')
+    const today = html.indexOf('id="nav-today"')
     const council = html.indexOf('id="nav-council"')
-    expect(today).toBeGreaterThan(0)
-    expect(chat).toBeGreaterThan(today)
-    expect(council).toBeGreaterThan(chat)
+    expect(chat).toBeGreaterThan(0)
+    expect(today).toBeGreaterThan(chat)
+    expect(council).toBeGreaterThan(today)
   })
 
-  test("the chat view starts hidden and holds the pane root", () => {
-    const section = html.match(/<section id="chat-view"[^>]*>/)?.[0] ?? ""
-    expect(section).toContain(" hidden")
+  test("Chat is the default view: its nav is current and its view shows at load", () => {
+    const tag = (pattern: RegExp) => html.match(pattern)?.[0] ?? ""
+    expect(tag(/<button[^>]*id="nav-chat"[^>]*>/)).toContain('aria-current="page"')
+    expect(tag(/<button[^>]*id="nav-today"[^>]*>/)).not.toContain("aria-current")
+    expect(tag(/<section id="chat-view"[^>]*>/)).not.toContain(" hidden")
+    expect(tag(/<section id="today-view"[^>]*>/)).toContain(" hidden")
     expect(html.indexOf('id="chat-pane-root"')).toBeGreaterThan(html.indexOf('id="chat-view"'))
+  })
+
+  test("the app starts in Chat and mounts the pane on load", () => {
+    expect(app).toMatch(/const state = \{[^}]*location: 'chat',/)
+    expect(app).toMatch(/addEventListener\('DOMContentLoaded', \(\) => \{[^}]*showChat\(/)
   })
 
   test("the pane's built css and js are linked by tag, not inlined", () => {
