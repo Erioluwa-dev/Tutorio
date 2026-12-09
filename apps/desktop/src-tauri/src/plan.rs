@@ -140,7 +140,10 @@ pub fn compose(source: &crate::study::PlanSource, today: Date) -> Value {
     let self_rated = source.preparedness.filter(|p| (1..=5).contains(p));
     let gap = measured.map(|m| i32::from(source.target_percent) - i32::from(m));
     let verdict = match (measured, gap) {
-        (Some(m), Some(gap)) if gap > 0 => format!("You're at {m}%, {gap} points short of your target"),
+        (Some(m), Some(gap)) if gap > 0 => {
+            let unit = if gap == 1 { "point" } else { "points" };
+            format!("You're at {m}%, {gap} {unit} short of your target")
+        }
         (Some(m), _) => format!("You're at {m}%: on target"),
         _ => "Not measured yet. Take a diagnostic to see where you stand.".to_owned(),
     };
@@ -304,6 +307,12 @@ mod tests {
 
         let met = compose(&source(true, 75, Some(4)), date!(2026 - 12 - 09));
         assert_eq!((met["verdict"].as_str(), met["gapPoints"].as_u64()), (Some("You're at 75%: on target"), Some(0)));
+    }
+
+    #[test]
+    fn compose_says_point_for_a_one_point_gap() {
+        let view = compose(&source(true, 69, None), date!(2026 - 12 - 09));
+        assert_eq!(view["verdict"], "You're at 69%, 1 point short of your target");
     }
 
     #[test]
