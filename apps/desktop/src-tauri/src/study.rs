@@ -1467,6 +1467,63 @@ pub fn chat_snapshot(workspace: &Workspace, course_id: CourseId) -> StudyResult<
     }))
 }
 
+/// What the week plan reads about a course (K-006): the goal, the readiness percent the study view already shows,
+/// whether any graded work exists, and each topic with its mastery and weight. Reads only.
+pub struct PlanSource {
+    pub exam_date: Option<String>,
+    pub target_percent: u8,
+    pub preparedness: Option<u8>,
+    pub hours_per_week: Option<u8>,
+    pub readiness_percent: u8,
+    pub graded: bool,
+    /// (title, mastery, weight). Roadmap items in order, weighted 1 + their subtopic count, then concepts the roadmap
+    /// does not name, weighted 1. A roadmap item with no concept yet is `Unknown`.
+    pub topics: Vec<(String, MasteryState, u32)>,
+}
+
+pub fn plan_source(workspace: &Workspace, course_id: CourseId) -> StudyResult<PlanSource> {
+    let course = workspace.course(course_id)?;
+    let mut study = read(&workspace.connection()?, course_id, course.title.clone())?;
+    let now = OffsetDateTime::now_utc();
+    study.expire(now);
+    let view = study.view(course_id, course.title, now);
+    let concepts: Vec<(String, MasteryState, u64)> = view["concepts"]
+        .as_array()
+        .map(Vec::as_slice)
+        .unwrap_or_default()
+        .iter()
+        .map(|concept| {
+            let state = serde_json::from_value(concept["mastery"].clone()).unwrap_or(MasteryState::Unknown);
+            (concept["title"].as_str().unwrap_or_default().to_owned(), state, concept["attemptCount"].as_u64().unwrap_or(0))
+        })
+        .collect();
+    let mut topics: Vec<(String, MasteryState, u32)> = study
+        .roadmap
+        .iter()
+        .map(|item| {
+            let state = concepts
+                .iter()
+                .find(|(title, _, _)| normalized(title) == normalized(&item.title))
+                .map_or(MasteryState::Unknown, |(_, state, _)| *state);
+            (item.title.clone(), state, 1 + u32::try_from(item.subtopics.len()).unwrap_or(u32::MAX - 1))
+        })
+        .collect();
+    for (title, state, _) in &concepts {
+        if !study.roadmap.iter().any(|item| normalized(&item.title) == normalized(title)) {
+            topics.push((title.clone(), *state, 1));
+        }
+    }
+    Ok(PlanSource {
+        exam_date: study.exam_date.clone(),
+        target_percent: study.target_percent,
+        preparedness: study.preparedness,
+        hours_per_week: study.hours_per_week,
+        readiness_percent: u8::try_from(view["readiness"]["percent"].as_u64().unwrap_or(0).min(100)).unwrap_or(100),
+        graded: concepts.iter().any(|(_, _, attempts)| *attempts > 0),
+        topics,
+    })
+}
+
 /// One question of a chat diagnostic (K-005): where it lives in the study record, never its content.
 #[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
 #[serde(rename_all = "camelCase")]

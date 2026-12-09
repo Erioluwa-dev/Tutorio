@@ -8,6 +8,7 @@ mod council;
 mod diagram;
 mod levels;
 mod notes_pdf;
+mod plan;
 mod run_events;
 mod study;
 mod study_tools;
