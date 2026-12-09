@@ -65,12 +65,13 @@
   }
 }
 .chat-column { grid-area: main; position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.chat-head { padding: 10px 16px; border-bottom: 1px solid var(--chat-line); }
-.chat-picker { display: flex; align-items: center; gap: 10px; }
-.chat-picker label { font-size: 13px; font-weight: 600; color: var(--chat-muted); }
+/* One slim row (under 40px) so the thread keeps the height: a small label, then a select only as wide as its course. */
+.chat-head { padding: 4px 16px; border-bottom: 1px solid var(--chat-line); }
+.chat-picker { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.chat-picker label { flex: none; font-size: 12px; font-weight: 600; color: var(--chat-muted); }
 .chat-picker select {
-  flex: 1 1 auto; min-width: 0; min-height: 44px; padding: 0 12px; border: 1px solid var(--chat-line-strong); border-radius: 10px;
-  background: var(--chat-surface); color: var(--chat-ink); font: inherit; font-weight: 600;
+  flex: 0 1 auto; min-width: 0; max-width: 100%; height: 30px; padding: 0 8px; border: 1px solid var(--chat-line-strong); border-radius: 8px;
+  background: var(--chat-surface); color: var(--chat-ink); font: inherit; font-size: 13px; font-weight: 600; text-overflow: ellipsis;
 }
 .chat-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
 .chat-body .an-root { flex: 1 1 auto; height: auto; }
