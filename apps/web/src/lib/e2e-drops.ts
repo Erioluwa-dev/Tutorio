@@ -64,12 +64,35 @@ export function dropReply(req: ProviderRequest): unknown {
     case "notes_writer":
       return contract({ explanation: "The class built each idea from a small example, then named it.", key_ideas: ["Start from an example.", "Then give the idea a name."] });
     case "notes_editor":
-      return contract({
+      // The sheet schema takes an empty string where the agent contract takes null.
+      return { ...(contract({
         title: "Your class in one page",
         sections: [{ heading: "The main ideas", points: [{ text: "The class built each idea from a small example, then named it.", cite: [1] }] }, { heading: "Quicksort in brief", points: [{ text: "A pivot splits a list so smaller items go left and larger go right.", cite: [1] }] }],
         self_check: ["Explain the main idea of this class in your own words."],
-      });
+      }) as object), recommended_next_action: "" };
     default:
       return undefined;
   }
+}
+
+/**
+ * Question writing for any concept the drop flow grows or adds (the routing replies only know the catalogue topics).
+ * The sums are the same for the examiner and the independent solver, so the two always agree.
+ */
+export function dropQuestionReply(req: ProviderRequest): unknown {
+  if (req.schemaName === "examiner") {
+    return contract({
+      questions: [1, 2, 3, 4, 5].map((n) => ({
+        kind: "exact_value", prompt: `Class practice ${String(n)}: what is ${String(n + 2)} plus ${String(n + 3)}? Enter a whole number.`, options: [], answer: String(2 * n + 5),
+        hints: ["Add the two numbers.", "Count up from the larger one.", "Check by subtracting one back."],
+        difficulty: 2, is_transfer: n === 5, wrong_answer_misconceptions: [],
+        rubric_criteria: [], rubric_mistakes: [], rubric_no_credit: [], rubric_partial_min: 0, run_code: "", run_language: "python",
+      })),
+    });
+  }
+  if (req.schemaName === "solver") {
+    const answers = [...req.user.matchAll(/^Question (\d+):\nClass practice (\d+): what is (\d+) plus (\d+)\?/gm)].map(([, number, , a, b]) => ({ number: Number(number), answer: String(Number(a) + Number(b)) }));
+    if (answers.length > 0) return contract({ answers });
+  }
+  return undefined;
 }

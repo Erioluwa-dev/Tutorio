@@ -226,7 +226,12 @@ async function run(): Promise<{ steps: StepRecord[]; consoleErrors: string[]; wi
       });
       await step("Make class notes and open them", "class-notes", async () => {
         await page.goto(`${base}${classPath}`, { waitUntil: "networkidle" });
-        await page.getByRole("button", { name: "Make class notes", exact: true }).click();
+        // A click before the page has hydrated does nothing, so click again until the button shows it is working.
+        for (let tries = 0; tries < 6; tries += 1) {
+          await page.getByRole("button", { name: "Make class notes", exact: true }).click();
+          await page.waitForFunction((t) => document.body.innerText.includes(t), "This takes a minute", { timeout: 4_000 }).then(() => true, () => false).then((started) => { if (started) tries = 99; });
+        }
+        if (!(await page.locator("body").innerText()).includes("This takes a minute")) throw new Error(`class notes did not start: ${(await page.locator("body").innerText()).slice(-400)}`);
         await settle("Your class notes are ready", "class notes", 120_000).catch(async () => {
           // The ready line is only shown right after the job; the page then offers the link instead.
           await page.goto(`${base}${classPath}`, { waitUntil: "networkidle" });
@@ -244,13 +249,13 @@ async function run(): Promise<{ steps: StepRecord[]; consoleErrors: string[]; wi
         await page.getByLabel("Course code").fill("CSC201");
         await page.getByLabel("Course title").fill("Algorithms and sorting");
         await page.getByRole("button", { name: "Add course", exact: true }).click();
-        await page.getByRole("link", { name: /CSC201/ }).first().waitFor({ timeout: 30_000 });
+        // Adding a course opens its page straight away.
+        await page.waitForURL(/\/semester\/[^/]+$/, { timeout: 30_000 });
+        await page.getByText("No topics yet", { exact: false }).first().waitFor({ timeout: 30_000 });
       });
       let before = 0;
       const topicCount = async (): Promise<number> => page.locator(".topic-list li, .module-topics li, main ul li").count();
       await step("Custom course: first class builds the map", "custom-first-class", async () => {
-        await page.getByRole("link", { name: /CSC201/ }).first().click();
-        await page.waitForURL(/\/semester\/[^/]+$/, { timeout: 30_000 });
         await addClass("Sorting, part 1", [], "Novel: a pivot splits a list so that smaller items go left and larger items go right.\n\nNovel: merge sort halves a list, sorts each half and merges them.");
         await submitClass();
         await page.getByRole("button", { name: "Done", exact: true }).click();
