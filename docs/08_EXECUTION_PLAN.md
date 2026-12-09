@@ -617,6 +617,26 @@ Done: My semester has an "Add my own course" form (school, code, title, level 10
 ### CD-009
 Privacy (drops are private, no content in job events), injection (pasted text is fenced), cost per drop, and a Playwright run with the fake provider: paste 5 screenshots and a Granola note, analyse, use both learning modes, on a seeded module and a custom one, with phone screenshots.
 
+Review (part A, done): every repo read of a drop, its analysis, topics, overlay concepts, class notes and custom modules filters by the student's id (the one deliberately shared read is `listPrerequisitesOf`, which reads the shared concept map). Job events for `drop.analyse`, `drop.notes` and growth carry stage names and counts only (`assertCountsOnly` on write); the growth call runs inside `drop.analyse` and emits nothing of its own. Every prompt that includes student material (transcribe, `drop.cluster`, growth planner, class notes planner, writer and editor) wraps it in `fence()` and carries the data rule in its system prompt. Tests added: a pasted "ignore all previous instructions" note that also tries to close its own fence stays inside one `<<<DATA>>>` block and never reaches a system prompt, for the cluster call, the three class-notes calls and the growth planner; growth events and results carry no class text.
+
+Cost of a typical drop (10 pictures and 1 pasted note). Credits = ceil(tokens / 1000 x weight), weights from A-007 (`fast` 1, `standard` 4, `reasoning` 12). Token counts are assumed typical sizes, not measurements (the fake provider reports none); "cap" is the most one call can cost: (role input cap + output cap) x weight.
+
+| Step | Calls | Tier | Typical tokens per call | Typical credits | Cap per call |
+|---|---|---|---|---|---|
+| Transcribe a picture (`material.transcribe`) | 10 | fast | 2,800 | 30 | 40 |
+| Pasted note | 0 | none | none | 0 | none |
+| Map passages to concepts (`material.map`, 12 passages per call, about 46 passages) | 4 | fast | 4,600 | 20 | 36 |
+| Cluster unmatched passages (`drop.cluster`, one call per analysis) | 1 | fast | 3,300 | 4 | 14 |
+| Growth, custom module only (`module.planner`, at most 2 calls) | 1 | reasoning | 6,500 | 78 | 336 |
+| Re-map after growth, custom module only | 4 | fast | 4,600 | 20 | 36 |
+| Class notes: planner (`notes.planner`) | 1 | reasoning | 3,400 | 41 | 162 |
+| Class notes: section writers (`notes.writer`, about 4 sections) | 4 | standard | 3,300 | 53 | 56 |
+| Class notes: editor (`notes.editor`) | 1 | reasoning | 8,500 | 102 | 360 |
+
+Totals: a shared-module drop costs about 54 credits to read and analyse and about 196 more for class notes (250 together). A custom-module drop adds about 98 for growth and re-mapping (roughly 150 to analyse, 350 with notes).
+
+Holds taken at start (`JOB_CREDIT_ESTIMATE`): `drop.analyse` 40, `module.map_chunks` 60, `drop.notes` 120. A job is charged what it really used, so these only decide how much room a student needs to start. Two are below the typical figures above: `drop.notes` (120 held, about 196 typical) and `drop.analyse` on a custom module (40 held, growth alone about 78). Both fit under the smallest window (600), so nothing is refused wrongly; raise them to roughly 200 and 80 once real token counts exist (Q-002).
+
 ---
 
 ## Parallelization rules
