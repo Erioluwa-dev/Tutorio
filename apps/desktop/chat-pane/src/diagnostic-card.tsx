@@ -157,7 +157,8 @@ export function QuestionBody({ question, session, busy, onAnswer, onCheck }: { q
   const id = useId()
   const feedback = session.feedback
   const locked = busy || feedback !== null
-  const keyIndex = feedback && question.options ? expectedOption(question.options, feedback.expected) : -1
+  const marked = feedback !== null && feedback.correct !== null
+  const keyIndex = marked && question.options ? expectedOption(question.options, feedback.expected) : -1
   const submit = (event: SyntheticEvent) => {
     event.preventDefault()
     if (!locked) onCheck()
@@ -169,12 +170,12 @@ export function QuestionBody({ question, session, busy, onAnswer, onCheck }: { q
         {question.options.map((option, i) => {
           const chosen = session.answer === option
           return (
-            <button key={option} type="button" role="radio" aria-checked={chosen} className="setup-scale-opt diag-option" disabled={locked}
-              data-correct={feedback && i === keyIndex ? true : undefined} onClick={() => { onAnswer(option) }}>
+            <button key={`${String(i)}-${option}`} type="button" role="radio" aria-checked={chosen} className="setup-scale-opt diag-option" disabled={locked}
+              data-correct={marked && i === keyIndex ? true : undefined} onClick={() => { onAnswer(option) }}>
               <span className="setup-scale-n">{letter(i)}</span>
               <span className="diag-option-text">{option}</span>
               {feedback && feedback.correct !== null && chosen ? <MarkedTag label="Your answer" tone="mine" /> : null}
-              {feedback && i === keyIndex ? <MarkedTag label="Correct answer" tone="key" /> : null}
+              {marked && i === keyIndex ? <MarkedTag label="Correct answer" tone="key" /> : null}
             </button>
           )
         })}
@@ -188,7 +189,7 @@ export function QuestionBody({ question, session, busy, onAnswer, onCheck }: { q
         {long
           ? <textarea id={`${id}-answer`} className="setup-control" rows={question.kind === "sql" ? 6 : 4} value={session.answer} readOnly={locked} spellCheck={question.kind !== "sql"} onChange={(event) => { onAnswer(event.target.value) }} />
           : <input id={`${id}-answer`} className="setup-control" inputMode={question.kind === "number" ? "decimal" : "text"} autoComplete="off" value={session.answer} readOnly={locked} onChange={(event) => { onAnswer(event.target.value) }} />}
-        {feedback && !feedback.correct && feedback.expected !== null
+        {feedback?.correct === false && feedback.expected !== null
           ? <p className="diag-key"><MarkedTag label="Correct answer" tone="key" />{String(feedback.expected)}</p>
           : null}
       </div>

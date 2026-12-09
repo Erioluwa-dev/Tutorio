@@ -108,6 +108,17 @@ describe("diagnostic canvas", () => {
     expect(html).toContain("See results")
   })
 
+  test("an unmarked (mock) answer shows no Correct answer tag or key line, only Saved", () => {
+    const choice = marked({ correct: null, expected: "3", explanation: "", next: q2 }, "9")
+    expect(choice).toContain("Saved")
+    expect(choice).not.toContain("Correct answer")
+    expect(choice).not.toContain("data-correct")
+    const typed = canvas(activeCard, { ...sessionFor(activeCard.id, q2), answer: "5", feedback: { correct: null, expected: 3, explanation: "", next: null } })
+    expect(typed).toContain("Saved")
+    expect(typed).not.toContain("Correct answer")
+    expect(typed).not.toContain("diag-key")
+  })
+
   test("expected may name the option by text, letter or position", () => {
     expect(expectedOption(["1", "3", "9"], "3")).toBe(1)
     expect(expectedOption(["1", "3", "9"], "c")).toBe(2)
