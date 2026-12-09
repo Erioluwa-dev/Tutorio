@@ -43,11 +43,14 @@ export interface DiagnosticQuestion {
   /** The choices for a multiple-choice question; null means a typed answer. */
   options: string[] | null
   kind: QuestionKind
+  /** A mock's deadline in epoch milliseconds (normalised from seconds); null for anything untimed. */
+  deadline?: number | null
 }
 
 /** diagnostic_answer: how the code marked one answer, and the question after it (null when that was the last). */
 export interface AnswerFeedback {
-  correct: boolean
+  /** Null while a mock holds back its marks: the answer is only saved. */
+  correct: boolean | null
   expected: string | number | null
   explanation: string
   next: DiagnosticQuestion | null
@@ -88,6 +91,31 @@ export interface DiagnosticCard extends CardBase {
   payload: DiagnosticPayload
 }
 
+export type SessionKind = "today" | "practice" | "mock"
+
+/** A proposed session carries what it is; a confirmed one adds its progress like a diagnostic (status null until confirmed). */
+export interface SessionPayload {
+  sessionKind: SessionKind
+  topic: string
+  title: string
+  minutes: number
+  activityId: string | null
+  status: "active" | "complete" | null
+  total: number
+  answered: number
+  /** Marked results only: a mock's unmarked answers are not kept. */
+  results: DiagnosticResult[]
+  /** A mock's deadline in epoch milliseconds; null for untimed sessions. */
+  deadline: number | null
+}
+
+/** Today's session, a practice set or a mock exam (K-007), answered question by question like a diagnostic. */
+export interface SessionCard extends CardBase {
+  kind: "session"
+  state: CardState
+  payload: SessionPayload
+}
+
 /** Readiness and the week plan (K-006): only shown, never confirmed or dismissed. Its numbers come from plan_view. */
 export interface PlanCard extends CardBase {
   kind: "plan"
@@ -95,7 +123,7 @@ export interface PlanCard extends CardBase {
 }
 
 /** A change the agent proposed in chat (K-004/K-005), or a plan it showed (K-006). Nothing changes until the learner confirms a proposal. */
-export type ChatCard = SetupCard | DiagnosticCard | PlanCard
+export type ChatCard = SetupCard | DiagnosticCard | PlanCard | SessionCard
 
 export interface PlanItem {
   dayLabel: string
@@ -202,6 +230,36 @@ function toDiagnosticPayload(value: unknown): DiagnosticPayload | null {
   return { concepts, status, total: isCount(value.total) ? value.total : 0, answered: isCount(value.answered) ? value.answered : 0, results }
 }
 
+/** Epoch seconds read as milliseconds; anything below 1e12 cannot be a millisecond time after 2001. */
+export function toDeadline(value: unknown): number | null {
+  if (typeof value !== "number" || !Number.isFinite(value) || value <= 0) return null
+  return value < 1e12 ? value * 1000 : value
+}
+
+const SESSION_KINDS: readonly SessionKind[] = ["today", "practice", "mock"]
+const isSessionKind = (value: unknown): value is SessionKind => SESSION_KINDS.some((k) => k === value)
+
+/** `items` is not read here either: the pane never holds an unanswered key. */
+function toSessionPayload(value: unknown): SessionPayload | null {
+  if (!isRecord(value) || !isSessionKind(value.sessionKind)) return null
+  const { topic, title, minutes } = value
+  if (!isText(topic) || !isText(title)) return null
+  const status = value.status === "active" || value.status === "complete" ? value.status : null
+  const results = Array.isArray(value.results) ? value.results.flatMap((r: unknown) => toResult(r) ?? []) : []
+  return {
+    sessionKind: value.sessionKind,
+    topic,
+    title,
+    minutes: typeof minutes === "number" && Number.isFinite(minutes) ? minutes : 0,
+    activityId: isText(value.activityId) ? value.activityId : typeof value.activityId === "number" ? String(value.activityId) : null,
+    status,
+    total: isCount(value.total) ? value.total : 0,
+    answered: isCount(value.answered) ? value.answered : 0,
+    results,
+    deadline: toDeadline(value.deadline),
+  }
+}
+
 function toCard(value: unknown): ChatCard | null {
   if (!isRecord(value) || typeof value.id !== "number" || typeof value.created !== "string") return null
   const { id, state, created } = value
@@ -215,6 +273,10 @@ function toCard(value: unknown): ChatCard | null {
     const payload = toDiagnosticPayload(value.payload)
     return payload ? { id, kind: "diagnostic", payload, state, created } : null
   }
+  if (value.kind === "session") {
+    const payload = toSessionPayload(value.payload)
+    return payload ? { id, kind: "session", payload, state, created } : null
+  }
   return null
 }
 
@@ -226,11 +288,11 @@ export function toQuestion(value: unknown): DiagnosticQuestion | null {
   const { index, total, concept, prompt, kind } = value
   if (!isCount(index) || !isCount(total) || !isText(concept) || !isText(prompt) || !isKind(kind)) return null
   const options = Array.isArray(value.options) ? value.options.filter(isText) : null
-  return { index, total, concept, prompt, options: options && options.length > 0 ? options : null, kind }
+  return { index, total, concept, prompt, options: options && options.length > 0 ? options : null, kind, deadline: toDeadline(value.deadline) }
 }
 
 function toFeedback(value: unknown): AnswerFeedback {
-  if (!isRecord(value) || typeof value.correct !== "boolean") throw new Error("The answer could not be marked. Try again.")
+  if (!isRecord(value) || !(typeof value.correct === "boolean" || value.correct === null)) throw new Error("The answer could not be marked. Try again.")
   return { correct: value.correct, expected: toExpected(value.expected), explanation: isText(value.explanation) ? value.explanation : "", next: toQuestion(value.next) }
 }
 
@@ -335,6 +397,13 @@ export async function answerQuestion(invoke: Invoke, cardId: number, index: numb
 
 export async function dismissCard(invoke: Invoke, cardId: number): Promise<CardResult> {
   return { ...toView(await invoke("chat_card_dismiss", { cardId })), goal: null }
+}
+
+/** Opens today's planned session: resolves to the confirmed session card, or rejects with the backend's text (no plan yet). */
+export async function startToday(invoke: Invoke, courseId: string): Promise<SessionCard> {
+  const card = toCard(await invoke("start_today", { courseId }))
+  if (card?.kind !== "session") throw new Error("Today's session could not be opened. Try again.")
+  return card
 }
 
 export async function loadGoal(invoke: Invoke, courseId: string): Promise<Goal | null> {

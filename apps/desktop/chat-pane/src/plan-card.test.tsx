@@ -95,9 +95,10 @@ describe("plan canvas", () => {
     expect(canvas({ ...view, gapPoints: 0 })).toContain("On target")
     expect(canvas(unmeasured)).toMatch(/data-tone="unmeasured"[^>]*>.*Not measured yet/)
   })
-  test("start today's session is shown but disabled until K-007", () => {
+  test("start today's session is disabled when start_today is not wired", () => {
     const html = canvas(view)
-    expect(html).toMatch(/<button[^>]*disabled[^>]*>.*Start today&#x27;s session.*Coming next/)
+    expect(html).toMatch(/<button[^>]*disabled[^>]*>.*Start today&#x27;s session/)
+    expect(html).not.toContain("Coming next")
   })
   test("loading: says so while plan_view is read", () => {
     expect(canvas(null)).toContain("Loading your plan")

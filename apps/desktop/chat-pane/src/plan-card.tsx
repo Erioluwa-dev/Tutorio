@@ -158,12 +158,15 @@ interface PlanCanvasProps {
   view: PlanView | null
   notice: string | null
   onClose: () => void
+  /** Calls start_today; the button is disabled without it. */
+  onStartToday?: (() => void) | undefined
+  busy?: boolean
   collapsed?: boolean
   onToggle?: () => void
 }
 
 /** Stateless so every state renders in tests; ChatPane loads plan_view. Reuses the setup canvas shell. */
-export function PlanCanvas({ card, courseTitle, view, notice, onClose, collapsed = false, onToggle }: PlanCanvasProps) {
+export function PlanCanvas({ card, courseTitle, view, notice, onClose, onStartToday, busy = false, collapsed = false, onToggle }: PlanCanvasProps) {
   const pill = gapPill(view ? view.gapPoints : null)
   const toggleLabel = collapsed ? "Expand plan" : "Minimise plan"
   return (
@@ -201,9 +204,9 @@ export function PlanCanvas({ card, courseTitle, view, notice, onClose, collapsed
       {notice ? <p className="setup-notice" role="alert">{notice}</p> : null}
       <footer className="setup-actions">
         <button type="button" className="setup-secondary" onClick={onClose}>Close</button>
-        {/* K-007 wires the session; until then the button says what is coming. */}
-        <button type="button" className="setup-primary plan-start" disabled>
-          <Play aria-hidden="true" size={16} />Start today's session<span className="plan-soon">Coming next</span>
+        {/* K-007: start_today opens the next planned session in the canvas. */}
+        <button type="button" className="setup-primary plan-start" disabled={busy || !onStartToday} onClick={onStartToday}>
+          <Play aria-hidden="true" size={16} />Start today's session
         </button>
       </footer>
     </section>

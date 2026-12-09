@@ -90,6 +90,7 @@ export function expectedOption(options: readonly string[], expected: string | nu
 
 /** The one line of feedback under a marked answer. */
 export function verdictText(question: DiagnosticQuestion, feedback: AnswerFeedback): string {
+  if (feedback.correct === null) return "Saved"
   if (feedback.correct) return "Correct."
   if (feedback.expected === null) return "Not quite."
   const i = question.options ? expectedOption(question.options, feedback.expected) : -1
@@ -151,7 +152,8 @@ function MarkedTag({ label, tone }: { label: string; tone: "mine" | "key" }) {
   )
 }
 
-function QuestionBody({ question, session, busy, onAnswer, onCheck }: { question: DiagnosticQuestion; session: DiagnosticSession; busy: boolean; onAnswer: (answer: string) => void; onCheck: () => void }) {
+/** The question form, shared with sessions (session-card.tsx). An unmarked answer (a mock's) only says Saved. */
+export function QuestionBody({ question, session, busy, onAnswer, onCheck }: { question: DiagnosticQuestion; session: DiagnosticSession; busy: boolean; onAnswer: (answer: string) => void; onCheck: () => void }) {
   const id = useId()
   const feedback = session.feedback
   const locked = busy || feedback !== null
@@ -171,7 +173,7 @@ function QuestionBody({ question, session, busy, onAnswer, onCheck }: { question
               data-correct={feedback && i === keyIndex ? true : undefined} onClick={() => { onAnswer(option) }}>
               <span className="setup-scale-n">{letter(i)}</span>
               <span className="diag-option-text">{option}</span>
-              {feedback && chosen ? <MarkedTag label="Your answer" tone="mine" /> : null}
+              {feedback && feedback.correct !== null && chosen ? <MarkedTag label="Your answer" tone="mine" /> : null}
               {feedback && i === keyIndex ? <MarkedTag label="Correct answer" tone="key" /> : null}
             </button>
           )
@@ -205,7 +207,8 @@ function QuestionBody({ question, session, busy, onAnswer, onCheck }: { question
       </div>
       <p className="diag-prompt" id={`${id}-prompt`}>{question.prompt}</p>
       {field}
-      {feedback ? (
+      {feedback?.correct === null ? <p className="diag-saved" role="status">Saved</p> : null}
+      {feedback && feedback.correct !== null ? (
         <div className="diag-feedback" role="status" data-correct={feedback.correct}>
           <p className="diag-verdict">
             {feedback.correct ? <CircleCheck aria-hidden="true" size={18} /> : <CircleX aria-hidden="true" size={18} />}

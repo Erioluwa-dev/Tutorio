@@ -1,10 +1,11 @@
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type SyntheticEvent, type KeyboardEvent, type ReactNode } from "react"
 import { AgentChat, tutorioTheme, type CustomToolRendererProps, type UIMessage } from "@tutorio/agent-ui"
 import { StudentStep, type StudentStepStatus } from "@tutorio/agent-ui/tutorio"
-import { errorText, followMessages, followSteps, loadChat, loadCourses, loadGoal, loadPlan, sendChat, type ChatCard, type ChatMessage, type ChatStep, type ChatView, type Course, type Goal, type Invoke, type Listen, type PlanView, type StepState } from "./host"
+import { errorText, followMessages, followSteps, loadChat, loadCourses, loadGoal, loadPlan, sendChat, type ChatCard, type ChatMessage, type SessionCard, type ChatStep, type ChatView, type Course, type Goal, type Invoke, type Listen, type PlanView, type StepState } from "./host"
 import { PlanCanvas, PlanRef, readinessText } from "./plan-card"
 import { CANVAS_TITLE_ID, CardRef, CardSummary, GoalHeader, SetupCanvas, confirmSetup, dismissSetup, draftFrom, type SetupDraft, type SetupOutcome } from "./setup-card"
 import { DiagnosticCanvas, DiagnosticRef, DiagnosticSummary, advance, checkAnswer, diagnosticOpen, measuringFor, openQuestion, sessionFor, startDiagnostic, type DiagnosticSession } from "./diagnostic-card"
+import { SessionCanvas, SessionRef, SessionSummary, isTimeUp, openToday, sessionOpen } from "./session-card"
 
 /** Mirrors chat.rs MAX_MESSAGE_CHARS so the textarea stops where the backend would refuse. */
 const MAX_MESSAGE_CHARS = 4000
@@ -179,6 +180,9 @@ function CardPart({ input }: CustomToolRendererProps) {
   const card = typeof input.cardId === "number" ? cards.get(input.cardId) : undefined
   if (!card) return null
   if (card.kind === "plan") return <PlanRef view={plan} onOpen={() => { onOpen(card.id) }} />
+  if (card.kind === "session") {
+    return sessionOpen(card) ? <SessionRef card={card} onOpen={() => { onOpen(card.id) }} /> : <SessionSummary card={card} />
+  }
   if (card.kind === "diagnostic") {
     return diagnosticOpen(card) ? <DiagnosticRef card={card} courseTitle={scopeLabel} onOpen={() => { onOpen(card.id) }} /> : <DiagnosticSummary card={card} />
   }
@@ -275,6 +279,8 @@ export function ChatPane({ invoke, listen = null }: { invoke: Invoke; listen?: L
   const [plan, setPlan] = useState<PlanView | null>(null)
   // The plan card the learner opened; plan cards are only shown, so the canvas holds one only on request.
   const [openPlan, setOpenPlan] = useState<number | null>(null)
+  // The session start_today returned (K-007): opened on request, and drawn from this copy until the thread has it.
+  const [started, setStarted] = useState<SessionCard | null>(null)
 
   useEffect(() => {
     const refresh = () => { loadCourses(invoke).then(setCourses, () => { setCourses([]) }) }
@@ -292,6 +298,7 @@ export function ChatPane({ invoke, listen = null }: { invoke: Invoke; listen?: L
     setSession(null)
     setPlan(null)
     setOpenPlan(null)
+    setStarted(null)
     if (scope !== null) loadGoal(invoke, scope).then((g) => { if (scopeRef.current === scope) setGoal(g) }, () => { setGoal(null) })
     loadChat(invoke, scope).then(
       (view) => { if (scopeRef.current === scope) setState({ ...EMPTY, loading: false, messages: view.messages }) },
@@ -353,8 +360,9 @@ export function ChatPane({ invoke, listen = null }: { invoke: Invoke; listen?: L
   // The canvas holds the plan card the learner opened, else the newest card that still needs the learner: a proposal, a
   // diagnostic under way, or the one whose results they are looking at.
   const opened = openPlan === null ? undefined : cards.find((c) => c.kind === "plan" && c.id === openPlan)
-  const active = opened ?? cards.find((c) =>
-    c.state === "proposed" || (c.kind === "diagnostic" && c.state === "confirmed" && (c.payload.status === "active" || session?.cardId === c.id))) ?? null
+  const startedCard = started === null ? undefined : (cards.find((c) => c.id === started.id) ?? started)
+  const active = opened ?? startedCard ?? cards.find((c) =>
+    c.state === "proposed" || ((c.kind === "diagnostic" || c.kind === "session") && c.state === "confirmed" && (c.payload.status === "active" || session?.cardId === c.id))) ?? null
   const setupDraft = active?.kind === "setup" ? (cardDraft?.cardId === active.id ? cardDraft.draft : draftFrom(active.payload)) : null
   const runCard = <O extends { ok: boolean }>(run: Promise<O>, apply: (outcome: O) => void) => {
     const sentFor = scope
@@ -374,7 +382,7 @@ export function ChatPane({ invoke, listen = null }: { invoke: Invoke; listen?: L
     })
   }
   // A diagnostic already under way when the pane opens: fetch the question to answer now.
-  const resumeId = active?.kind === "diagnostic" && active.state === "confirmed" && active.payload.status === "active" && session?.cardId !== active.id ? active.id : null
+  const resumeId = (active?.kind === "diagnostic" || active?.kind === "session") && active.state === "confirmed" && active.payload.status === "active" && session?.cardId !== active.id ? active.id : null
   useEffect(() => {
     if (resumeId === null) return undefined
     let live = true
@@ -400,6 +408,9 @@ export function ChatPane({ invoke, listen = null }: { invoke: Invoke; listen?: L
   const openCard = useCallback((cardId: number) => {
     const plans = messages.some((m) => m.card?.kind === "plan" && m.card.id === cardId)
     setOpenPlan(plans ? cardId : null)
+    // A session row opens that session, even when a newer card also waits.
+    const picked = messages.find((m) => m.card?.kind === "session" && m.card.id === cardId)?.card
+    setStarted(picked?.kind === "session" ? picked : null)
     setCollapsed(false)
     document.getElementById(CANVAS_TITLE_ID)?.focus()
   }, [messages])
@@ -412,6 +423,16 @@ export function ChatPane({ invoke, listen = null }: { invoke: Invoke; listen?: L
     canvas = (
       <PlanCanvas card={active} courseTitle={scopeLabel} view={plan} notice={cardNotice}
         onClose={() => { setOpenPlan(null) }}
+        busy={cardBusy}
+        onStartToday={scope === null ? undefined : () => {
+          runCard(openToday(invoke, scope), (outcome) => {
+            if (!outcome.ok) { setCardNotice(outcome.notice); return }
+            setOpenPlan(null)
+            setSession(null)
+            setStarted(outcome.card)
+            reloadThread()
+          })
+        }}
         collapsed={collapsed} onToggle={() => { setCollapsed((c) => !c) }} />
     )
   } else if (active?.kind === "setup" && setupDraft) {
@@ -460,6 +481,40 @@ export function ChatPane({ invoke, listen = null }: { invoke: Invoke; listen?: L
           }
         }}
         onClose={() => { setSession(null) }}
+        collapsed={collapsed} onToggle={() => { setCollapsed((c) => !c) }} />
+    )
+  } else if (active?.kind === "session") {
+    canvas = (
+      <SessionCanvas card={active} session={session} busy={cardBusy} notice={cardNotice}
+        onStart={() => {
+          runCard(startDiagnostic(invoke, active.id), (outcome) => {
+            if (!outcome.ok) { setCardNotice(outcome.notice); return }
+            setState((s) => ({ ...s, messages: outcome.result.messages }))
+            setSession(sessionFor(active.id, outcome.question))
+          })
+        }}
+        onDismiss={() => { settleCard(dismissSetup(invoke, active.id)) }}
+        onAnswer={(answer) => { setSession((s) => (s ? { ...s, answer } : s)) }}
+        onCheck={() => {
+          if (!session || cardBusy) return
+          runCard(checkAnswer(invoke, session), (outcome) => {
+            if (outcome.ok) { setSession(outcome.session); return }
+            setCardNotice(outcome.notice)
+            // The mock's deadline passed: the backend has marked it, so re-read the card and show the results.
+            if (isTimeUp(outcome.notice)) {
+              setSession((s) => (s ? { ...s, feedback: null, finished: true } : s))
+              reloadThread()
+            }
+          })
+        }}
+        onNext={() => {
+          if (!session) return
+          const next = advance(session)
+          setSession(next)
+          setCardNotice(null)
+          if (next.finished) reloadThread()
+        }}
+        onClose={() => { setSession(null); setStarted(null) }}
         collapsed={collapsed} onToggle={() => { setCollapsed((c) => !c) }} />
     )
   }
