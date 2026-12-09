@@ -403,7 +403,10 @@ input.setup-control:focus-visible, .setup-target:focus-within { outline: 2px sol
   .setup-scale-opt.diag-option { min-height: 56px; padding: 8px 12px; }
   .diag-option-text { font-size: 16px; }
   .setup-scale-opt.diag-option { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: center; column-gap: 12px; row-gap: 2px; }
-  .diag-option .setup-scale-n { grid-row: 1 / span 3; }
+  /* The chip spans only the rows that exist, so it centres on the answer when there is no tag under it. */
+  .diag-option .setup-scale-n { grid-row: 1; }
+  .diag-option:has(.diag-tag) .setup-scale-n { grid-row: 1 / span 2; }
+  .diag-option:has(.diag-tag + .diag-tag) .setup-scale-n { grid-row: 1 / span 3; }
   .diag-option .diag-tag { grid-column: 2; font-size: 12.5px; }
   .diag-feedback { margin-top: 14px; padding: 14px; }
   .diag-explanation, .diag-marked { padding-left: 0; }
