@@ -1593,7 +1593,7 @@
       "depends_on": [
         "K-005"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Practice and mock from the chat"
     },
     {
