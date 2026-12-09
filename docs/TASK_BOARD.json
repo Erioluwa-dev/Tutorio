@@ -1573,7 +1573,7 @@
       "depends_on": [
         "K-004"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Diagnostic in the canvas with agent commentary"
     },
     {
