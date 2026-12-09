@@ -105,7 +105,13 @@ const steps = [
     await canvas.waitFor({ timeout: STEP_MS })
     await canvas.locator(".diag-option").first().waitFor({ timeout: STEP_MS })
     const title = ((await canvas.locator(".setup-title").textContent()) ?? "").trim()
-    return `started today's session; the canvas shows "${title}" with its first question`
+    // Answer once so the shot shows a chosen option and its feedback, not only an untouched question.
+    const option = canvas.locator(".diag-option").first()
+    await option.click()
+    await expect((await option.getAttribute("aria-checked")) === "true", "the chosen option is not marked as chosen")
+    await canvas.getByRole("button", { name: "Check" }).click()
+    await canvas.locator(".diag-feedback").waitFor({ timeout: STEP_MS })
+    return `started today's session ("${title}"), answered the first question and saw its feedback`
   }],
 ]
 
