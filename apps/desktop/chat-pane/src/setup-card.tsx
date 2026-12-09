@@ -1,3 +1,4 @@
+import { Calendar, Target } from "lucide-react"
 import { useId, type KeyboardEvent, type SyntheticEvent } from "react"
 import { confirmCard, dismissCard, errorText, type CardResult, type Goal, type Invoke, type SetupCard, type SetupPayload } from "./host"
 
@@ -94,7 +95,7 @@ export function GoalHeader({ goal, today, measuring = null, readiness = null }: 
   return (
     <header className="chat-goal" aria-label="Your goal">
       <strong className="chat-goal-course">{goal.title}</strong>
-      <span className="chat-goal-days">{daysText(goal.examDate, today)}</span>
+      <span className="chat-goal-days"><Calendar aria-hidden="true" size={14} />{daysText(goal.examDate, today)}</span>
       <span className="chat-goal-target">{`Target ${String(goal.targetPercent)}% · ${goal.targetGrade}`}</span>
       <span className="chat-goal-readiness" data-measuring={measuring ? true : undefined}>
         {measuring ? `Measuring · ${String(measuring.answered)} of ${String(measuring.total)}` : `Readiness: ${readiness ?? "Not measured yet"}`}
@@ -116,6 +117,7 @@ export function CardSummary({ card }: { card: SetupCard }) {
 export function CardRef({ courseTitle, onOpen }: { courseTitle: string; onOpen: () => void }) {
   return (
     <button type="button" className="chat-card-ref" onClick={onOpen}>
+      <span className="chat-card-ref-icon" aria-hidden="true"><Target size={18} /></span>
       <span className="chat-card-ref-kicker">Opened in canvas</span>
       <span className="chat-card-ref-title">{`Exam setup · ${courseTitle}`}</span>
       <span className="chat-card-ref-meta">Waiting for your OK</span>
@@ -170,6 +172,7 @@ export function SetupCanvas({ card, courseTitle, draft, busy, notice, examFromCo
         </button>
       ) : null}
       <header className="setup-head">
+        <span className="setup-tile" aria-hidden="true"><Target size={20} /></span>
         <div className="setup-titles">
           <p className="setup-kicker">Exam setup</p>
           <h2 id={CANVAS_TITLE_ID} className="setup-title" tabIndex={-1}>{`Set up ${courseTitle}`}</h2>

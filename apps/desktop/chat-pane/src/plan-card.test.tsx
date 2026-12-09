@@ -116,6 +116,12 @@ describe("plan in the thread and header", () => {
     expect(planRefMeta(unmeasured)).toBe("Readiness and plan · Not measured yet · target 70%")
     expect(renderToStaticMarkup(<PlanRef view={view} onOpen={noop} />)).toContain("Measured 48% · target 70%")
   })
+  test("the thread row carries the plan's gauge icon", () => {
+    expect(renderToStaticMarkup(<PlanRef view={view} onOpen={noop} />)).toMatch(/<span class="chat-card-ref-icon" aria-hidden="true"><svg[^>]*lucide-gauge/)
+  })
+  test("the mastery legend runs to Mastered", () => {
+    expect(canvas(view)).toContain("Not tested → Introduced → Developing → Proficient → Mastered")
+  })
   test("clicking the thread row opens the canvas for that card", () => {
     const opened: number[] = []
     const element = PlanRef({ view, onOpen: () => { opened.push(card.id) } })

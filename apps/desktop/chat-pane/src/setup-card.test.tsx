@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { renderToStaticMarkup } from "react-dom/server"
 import { ChatColumn, type ColumnState } from "./chat-pane"
 import type { ChatCard, ChatMessage, Invoke } from "./host"
-import { CardSummary, GoalHeader, SetupCanvas, confirmSetup, daysLeft, dismissSetup, draftFrom, gradeFor, payloadFrom, type SetupDraft } from "./setup-card"
+import { CardRef, CardSummary, GoalHeader, SetupCanvas, confirmSetup, daysLeft, dismissSetup, draftFrom, gradeFor, payloadFrom, type SetupDraft } from "./setup-card"
 
 const T = "2026-12-09T10:00:00Z"
 const proposed: ChatCard = { id: 7, kind: "setup", payload: { examDate: "2027-01-14", targetPercent: 65, preparedness: 2, hoursPerWeek: 9 }, state: "proposed", created: T }
@@ -104,6 +104,20 @@ describe("cards in the thread", () => {
     expect(renderToStaticMarkup(<CardSummary card={{ ...proposed, state: "dismissed" }} />)).toContain("Setup dismissed")
     expect(thread({ ...proposed, state: "confirmed" })).toContain("Setup confirmed")
     expect(thread({ ...proposed, state: "confirmed" })).not.toContain("Opened in canvas")
+  })
+})
+
+describe("setup semantics and icons", () => {
+  test("the read-only course is a labelled group, not a labelled paragraph", () => {
+    const html = canvas(draftFrom(proposed.payload))
+    expect(html).toMatch(/<div class="setup-field" role="group" aria-labelledby="([^"]+)-course-l">/)
+    expect(html).not.toMatch(/<p class="setup-static" aria-labelledby/)
+  })
+  test("the canvas tile, the thread row and the days-left mark are lucide icons", () => {
+    expect(canvas(draftFrom(proposed.payload))).toMatch(/<span class="setup-tile" aria-hidden="true"><svg[^>]*lucide-target/)
+    expect(renderToStaticMarkup(<CardRef courseTitle="STA111" onOpen={noop} />)).toMatch(/<span class="chat-card-ref-icon" aria-hidden="true"><svg[^>]*lucide-target/)
+    const header = renderToStaticMarkup(<GoalHeader goal={{ title: "STA111", examDate: "2027-01-14", targetPercent: 70, targetGrade: "A", preparedness: 3, hoursPerWeek: 9 }} today={new Date(T)} />)
+    expect(header).toMatch(/<span class="chat-goal-days"><svg(?=[^>]*aria-hidden="true")[^>]*lucide-calendar/)
   })
 })
 

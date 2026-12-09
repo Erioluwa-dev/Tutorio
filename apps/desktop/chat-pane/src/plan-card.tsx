@@ -56,6 +56,7 @@ export function minutesText(minutes: number): string {
 export function PlanRef({ view, onOpen }: { view: PlanView | null; onOpen: () => void }) {
   return (
     <button type="button" className="chat-card-ref plan-ref" onClick={onOpen}>
+      <span className="chat-card-ref-icon" aria-hidden="true"><Gauge size={18} /></span>
       <span className="chat-card-ref-kicker">Opened in canvas</span>
       <span className="chat-card-ref-title">{planRefMeta(view)}</span>
     </button>
@@ -192,7 +193,7 @@ export function PlanCanvas({ card, courseTitle, view, notice, onClose, onStartTo
             <section className="setup-form plan-section plan-topics-section" aria-label="By topic">
               <div className="plan-section-head">
                 <p className="setup-label plan-section-title">By topic</p>
-                <p className="plan-scale">Not tested → Introduced → Developing → Proficient</p>
+                <p className="plan-scale">Not tested → Introduced → Developing → Proficient → Mastered</p>
               </div>
               {view.topics.length > 0
                 ? <ul className="plan-topics">{view.topics.map((t) => <TopicRow key={t.name} topic={t} />)}</ul>

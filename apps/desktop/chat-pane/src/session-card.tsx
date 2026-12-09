@@ -65,6 +65,7 @@ export function SessionRef({ card, onOpen }: { card: SessionCard; onOpen: () => 
   const meta = card.state === "proposed" ? "Waiting for you to start" : `${String(card.payload.answered)} of ${String(card.payload.total)} answered`
   return (
     <button type="button" className="chat-card-ref session-ref" onClick={onOpen}>
+      <span className="chat-card-ref-icon" aria-hidden="true"><ListChecks size={18} /></span>
       <span className="chat-card-ref-kicker">Opened in canvas</span>
       <span className="chat-card-ref-title">{`${sessionLabel(card.payload.sessionKind)} · ${card.payload.topic}`}</span>
       <span className="chat-card-ref-meta">{meta}</span>
