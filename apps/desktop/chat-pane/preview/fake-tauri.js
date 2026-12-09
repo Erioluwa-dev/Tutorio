@@ -15,8 +15,25 @@ let study = { title: courses[0].title, examDate: "2027-01-14", targetPercent: 70
 let card = { id: 7, kind: "setup", state: "proposed", created: t, payload: { examDate: "2027-01-14", targetPercent: 70, preparedness: 2, hoursPerWeek: 6 } };
 const courseThread = () => [
   { id: 11, role: "learner", text: "Help me prep for STA111", created: t, card: null },
-  { id: 12, role: "agent", text: "I filled in your exam details from your course. Check them, change anything that's off, then confirm.", created: t, card },
+  { id: 12, role: "agent", text: "I filled in your exam details from your course. Check them, change anything that's off, then confirm.", created: t, card, steps: [
+    { title: "Read your course", detail: "STA111", state: "done" },
+    { title: "Proposed a setup", detail: "Waiting for you to confirm it", state: "done" },
+  ] },
 ];
+// A send's steps, frame by frame: each frame is what the app emits as the run moves on. ?pace=ms slows it for a capture.
+const runPace = Number(new URLSearchParams(location.search).get("pace") ?? 500);
+const course = { title: "Read your course", detail: "STA111" };
+const readiness = { title: "Checked your readiness", detail: "How much of the course you have covered" };
+const goal = { title: "Checked your goal", detail: "Exam date, target and study hours" };
+const stepFrames = [
+  [{ ...course, state: "running" }],
+  [{ ...course, state: "done" }, { ...readiness, state: "running" }],
+  [{ ...course, state: "done" }, { ...readiness, state: "failed" }, { ...goal, state: "running" }],
+  [{ ...course, state: "done" }, { ...readiness, state: "failed" }, { ...goal, state: "done" }],
+];
+const listeners = new Set();
+const emit = (event, payload) => { for (const l of listeners) if (l.event === event) l.handler({ event, payload }); };
+const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 const grade = (p) => (p >= 70 ? "A" : p >= 60 ? "B" : p >= 50 ? "C" : p >= 45 ? "D" : p >= 40 ? "E" : "F");
 window.__TAURI__ = {
   core: {
@@ -38,12 +55,27 @@ window.__TAURI__ = {
       }
       if (command === "chat_send") {
         messages = [...messages, { id: messages.length + 1, role: "learner", text: args.text, created: t }];
-        await new Promise((done) => setTimeout(done, 1500));
-        if (mode === "notice") return { messages, notice: fix };
-        messages = [...messages, { id: messages.length + 1, role: "agent", text: "Good question. Let's work through it together.", created: t }];
+        if (mode === "notice") {
+          await wait(1500);
+          return { messages, notice: fix };
+        }
+        // K-003: the run's steps arrive as tutorio:chat-steps events, then ride on the stored reply.
+        for (let i = 0; i < stepFrames.length; i += 1) {
+          emit("tutorio:chat-steps", { courseId: args.courseId, steps: stepFrames[i] });
+          await wait(i === stepFrames.length - 1 ? 300 : runPace);
+        }
+        const steps = stepFrames[stepFrames.length - 1];
+        messages = [...messages, { id: messages.length + 1, role: "agent", text: "Your exam is in five weeks and you have covered about a third of the course. Start with the spread of data: variance and standard deviation come up in most past papers.", created: t, steps }];
         return { messages, notice: null };
       }
       throw new Error(`fake-tauri: no answer for ${command}`);
+    },
+  },
+  event: {
+    listen: async (event, handler) => {
+      const entry = { event, handler };
+      listeners.add(entry);
+      return () => { listeners.delete(entry); };
     },
   },
 };

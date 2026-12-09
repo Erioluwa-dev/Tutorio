@@ -80,6 +80,15 @@
 .chat-pending-dot { width: 8px; height: 8px; border-radius: 999px; background: var(--chat-primary); animation: chat-pulse 1.2s ease-in-out infinite; }
 @keyframes chat-pulse { 50% { opacity: .3; } }
 @media (prefers-reduced-motion: reduce) { .chat-pending-dot { animation: none; } }
+/* K-003 step rows (StudentStep), above the reply they led to or under the pending message. Compact so a few rows do not
+   push the reply out of view; the row's own state text and icon carry the meaning, colour only backs it up. */
+.chat-steps { list-style: none; margin: 0 0 8px; padding: 0; display: grid; gap: 6px; }
+.chat-steps .an-student-step { margin: 0; padding: 8px 12px; grid-template-columns: 28px 1fr auto; gap: 10px; }
+.chat-steps .an-student-step-icon { width: 28px; height: 28px; border-radius: 8px; }
+.chat-steps .an-student-step-text strong { font-size: 13px; }
+.chat-steps .an-student-step-text span:empty { display: none; }
+.chat-steps [data-an-state="running"] .an-student-step-state { color: var(--an-foreground-muted); }
+.chat-steps [data-an-state="error"] .an-student-step-state { color: var(--an-error-color); }
 .chat-quiet { margin: 0; padding: 24px 20px; color: var(--chat-muted); font-size: 14px; }
 .chat-greeting { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 12px; padding: 24px 20px; font-size: 14.5px; line-height: 1.55; }
 .chat-greeting p { margin: 0; color: var(--chat-muted); }

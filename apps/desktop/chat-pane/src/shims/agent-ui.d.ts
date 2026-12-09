@@ -1,7 +1,7 @@
 // Types for `@tutorio/agent-ui` as this island uses it. tsconfig maps the package here so strict mode does not follow the
 // vendored Agent Elements sources (they are checked by packages/agent-ui's own tsconfig). Vite still bundles the real
 // package. Keep in step with packages/agent-ui/src (an-agent-chat.tsx, types.ts, types/ui-message.ts).
-import type { ComponentType, JSX } from "react"
+import type { ComponentType, JSX, ReactNode } from "react"
 
 export interface UIMessage {
   id: string
@@ -47,3 +47,15 @@ export interface AgentChatProps {
 }
 
 export function AgentChat(props: AgentChatProps): JSX.Element
+
+/** `@tutorio/agent-ui/tutorio` (tutorio/student-step.tsx): one plain-language step row, state as text and icon. */
+export type StudentStepStatus = "pending" | "streaming" | "success" | "error"
+
+export interface StudentStepProps {
+  icon: ReactNode
+  title: string
+  detail: string
+  status: StudentStepStatus
+}
+
+export function StudentStep(props: StudentStepProps): JSX.Element

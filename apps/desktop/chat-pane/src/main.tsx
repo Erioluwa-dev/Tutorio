@@ -2,7 +2,7 @@ import { createRoot } from "react-dom/client"
 import "@tutorio/agent-ui/styles.css"
 import "./chat-pane.css"
 import { CHAT_SHOWN, ChatPane } from "./chat-pane"
-import { tauriInvoke } from "./host"
+import { tauriInvoke, tauriListen } from "./host"
 
 declare global {
   interface Window {
@@ -32,6 +32,6 @@ window.TutorioChatPane = {
       element.textContent = "Chat needs the Tutorio desktop app."
       return
     }
-    createRoot(element).render(<ChatPane invoke={invoke} />)
+    createRoot(element).render(<ChatPane invoke={invoke} listen={tauriListen()} />)
   },
 }

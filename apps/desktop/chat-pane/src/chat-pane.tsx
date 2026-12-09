@@ -1,6 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type SyntheticEvent, type KeyboardEvent, type ReactNode } from "react"
 import { AgentChat, tutorioTheme, type CustomToolRendererProps, type UIMessage } from "@tutorio/agent-ui"
-import { errorText, loadChat, loadCourses, loadGoal, sendChat, type ChatCard, type ChatMessage, type Course, type Goal, type Invoke } from "./host"
+import { StudentStep, type StudentStepStatus } from "@tutorio/agent-ui/tutorio"
+import { errorText, followSteps, loadChat, loadCourses, loadGoal, sendChat, type ChatCard, type ChatMessage, type ChatStep, type Course, type Goal, type Invoke, type Listen, type StepState } from "./host"
 import { CANVAS_TITLE_ID, CardRef, CardSummary, GoalHeader, SetupCanvas, confirmSetup, dismissSetup, draftFrom, type SetupDraft, type SetupOutcome } from "./setup-card"
 
 /** Mirrors chat.rs MAX_MESSAGE_CHARS so the textarea stops where the backend would refuse. */
@@ -11,6 +12,8 @@ export interface ColumnState {
   messages: ChatMessage[]
   /** The learner's text while its run works; shown as sent before the backend has stored it. */
   pending: string | null
+  /** The pending run's steps so far, from the app's live step events (K-003). */
+  live: ChatStep[]
   notice: string | null
   error: string | null
 }
@@ -18,14 +21,26 @@ export interface ColumnState {
 /** A card rides on its agent message as a tool part, so it sits in the thread where it was proposed (CardPart draws it). */
 const CARD_TOOL = "setup_card"
 const cardPart = (card: ChatCard) => ({ type: `tool-mcp__tutorio__${CARD_TOOL}`, toolCallId: `card${String(card.id)}`, state: "output-available", input: { cardId: card.id }, output: null })
+/** A run's steps ride the same way, ahead of the reply text; StepsPart draws them from context by message key. */
+const STEPS_TOOL = "run_steps"
+const PENDING_KEY = "pending"
+const stepsPart = (key: string) => ({ type: `tool-mcp__tutorio__${STEPS_TOOL}`, toolCallId: `steps-${key}`, state: "output-available", input: { stepsOf: key }, output: null })
+const messageKey = (m: ChatMessage) => `m${String(m.id)}`
 
-export function toUIMessages(messages: readonly ChatMessage[], pending: string | null): UIMessage[] {
+export function toUIMessages(messages: readonly ChatMessage[], pending: string | null, live: readonly ChatStep[] = []): UIMessage[] {
   const ui: UIMessage[] = messages.map((m) => ({
-    id: `m${String(m.id)}`,
+    id: messageKey(m),
     role: m.role === "agent" ? "assistant" : "user",
-    parts: m.card ? [{ type: "text", text: m.text }, cardPart(m.card)] : [{ type: "text", text: m.text }],
+    parts: [
+      ...(m.steps.length > 0 ? [stepsPart(messageKey(m))] : []),
+      { type: "text", text: m.text },
+      ...(m.card ? [cardPart(m.card)] : []),
+    ],
   }))
-  if (pending !== null) ui.push({ id: "pending", role: "user", parts: [{ type: "text", text: pending }] })
+  if (pending !== null) {
+    ui.push({ id: PENDING_KEY, role: "user", parts: [{ type: "text", text: pending }] })
+    if (live.length > 0) ui.push({ id: "pending-steps", role: "assistant", parts: [stepsPart(PENDING_KEY)] })
+  }
   return ui
 }
 
@@ -125,6 +140,35 @@ interface CardThread {
 
 const CardThreadContext = createContext<CardThread>({ cards: new Map(), scopeLabel: "", onOpen: noop })
 
+/** Steps by message key (`m<id>`, or PENDING_KEY for the run still working). */
+const StepsContext = createContext<ReadonlyMap<string, readonly ChatStep[]>>(new Map())
+
+const STEPS_LEAD_PX = 72
+
+const STEP_STATUS: Record<StepState, StudentStepStatus> = { running: "streaming", done: "success", failed: "error" }
+
+function TickIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
+      <path d="m5 12 5 5 9-10" />
+    </svg>
+  )
+}
+
+function StepsPart({ input }: CustomToolRendererProps) {
+  const all = useContext(StepsContext)
+  const steps = typeof input.stepsOf === "string" ? all.get(input.stepsOf) : undefined
+  if (!steps || steps.length === 0) return null
+  return (
+    <ol className="chat-steps" aria-label={input.stepsOf === PENDING_KEY ? "What your study agent is doing" : "What your study agent did"}>
+      {steps.map((s, i) => (
+        // Steps only grow or change state in place, so call order is a stable key.
+        <li key={i}><StudentStep icon={<TickIcon />} title={s.title} detail={s.detail} status={STEP_STATUS[s.state]} /></li>
+      ))}
+    </ol>
+  )
+}
+
 function CardPart({ input }: CustomToolRendererProps) {
   const { cards, scopeLabel, onOpen } = useContext(CardThreadContext)
   const card = typeof input.cardId === "number" ? cards.get(input.cardId) : undefined
@@ -133,7 +177,7 @@ function CardPart({ input }: CustomToolRendererProps) {
   return <CardRef courseTitle={scopeLabel} onOpen={() => { onOpen(card.id) }} />
 }
 
-const toolRenderers = { [CARD_TOOL]: CardPart }
+const toolRenderers = { [CARD_TOOL]: CardPart, [STEPS_TOOL]: StepsPart }
 
 /** The chat column and the canvas beside it. Stateless so every state renders in tests. */
 export function ChatColumn({ state, scopeLabel, general = false, draft, onDraft, onSend, picker, goal, canvas, sheet = false, onOpenCard = noop }: ColumnProps) {
@@ -144,12 +188,30 @@ export function ChatColumn({ state, scopeLabel, general = false, draft, onDraft,
     scopeLabel,
     onOpen: onOpenCard,
   }), [state.messages, scopeLabel, onOpenCard])
+  const steps = useMemo(() => new Map<string, readonly ChatStep[]>([
+    ...state.messages.flatMap((m) => (m.steps.length > 0 ? [[messageKey(m), m.steps] as const] : [])),
+    [PENDING_KEY, state.live],
+  ]), [state.messages, state.live])
+  // .chat-body is the scroller (AgentChat's list grows inside it and pads the last turn to full height), so bring the
+  // newest step rows up under the learner's message; the reply then follows below them. A thread without steps is left as is.
+  const bodyRef = useRef<HTMLDivElement>(null)
+  const newestHasSteps = state.pending !== null ? state.live.length > 0 : (state.messages.at(-1)?.steps.length ?? 0) > 0
+  useEffect(() => {
+    const el = bodyRef.current
+    const rows = el && newestHasSteps ? Array.from(el.querySelectorAll(".chat-steps")).at(-1) : undefined
+    if (!el || !rows) return
+    const offset = rows.getBoundingClientRect().top - el.getBoundingClientRect().top
+    // Room for the learner's message bubble above the rows.
+    el.scrollTop += offset - STEPS_LEAD_PX
+  }, [state.messages, state.live, state.pending, newestHasSteps])
   let body: ReactNode
   if (state.loading) body = <p className="chat-quiet">Loading your conversation…</p>
   else if (state.messages.length === 0 && !pending) body = <Greeting scopeLabel={scopeLabel} general={general} />
   else body = (
     <CardThreadContext.Provider value={thread}>
-      <AgentChat messages={toUIMessages(state.messages, state.pending)} onSend={noop} onStop={noop} status={pending ? "submitted" : "ready"} theme={tutorioTheme} colorMode="auto" slots={{ InputBar: NoInput }} toolRenderers={toolRenderers} />
+      <StepsContext.Provider value={steps}>
+        <AgentChat messages={toUIMessages(state.messages, state.pending, state.live)} onSend={noop} onStop={noop} status={pending ? "submitted" : "ready"} theme={tutorioTheme} colorMode="auto" slots={{ InputBar: NoInput }} toolRenderers={toolRenderers} />
+      </StepsContext.Provider>
     </CardThreadContext.Provider>
   )
   return (
@@ -157,7 +219,7 @@ export function ChatColumn({ state, scopeLabel, general = false, draft, onDraft,
       {goal}
       <section className="chat-column" aria-label={`Conversation: ${scopeLabel}`}>
         {picker ? <header className="chat-head">{picker}</header> : null}
-        <div className="chat-body">{body}</div>
+        <div className="chat-body" ref={bodyRef}>{body}</div>
         {alert ? <p className="chat-alert" role="alert">{alert}</p> : null}
         {/* Always rendered so screen readers hear the change; a reply can take minutes, so the wait is visible too. */}
         <p className={pending ? "chat-pending" : "chat-sr"} role="status">
@@ -172,9 +234,10 @@ export function ChatColumn({ state, scopeLabel, general = false, draft, onDraft,
   )
 }
 
-const EMPTY: ColumnState = { loading: true, messages: [], pending: null, notice: null, error: null }
+const EMPTY: ColumnState = { loading: true, messages: [], pending: null, live: [], notice: null, error: null }
 
-export function ChatPane({ invoke }: { invoke: Invoke }) {
+/** `listen` is window.__TAURI__.event.listen; without it the steps still arrive with the reply. */
+export function ChatPane({ invoke, listen = null }: { invoke: Invoke; listen?: Listen | null }) {
   const pickerId = useId()
   const [courses, setCourses] = useState<Course[]>([])
   const [scope, setScope] = useState<string | null>(null)
@@ -208,19 +271,25 @@ export function ChatPane({ invoke }: { invoke: Invoke }) {
     )
   }, [invoke, scope])
 
+  // Live steps for this conversation's run; rows only show while a send is pending, and the reply carries the final list.
+  useEffect(() => {
+    if (!listen) return undefined
+    return followSteps(listen, scope, (live) => { setState((s) => (s.pending === null ? s : { ...s, live })) })
+  }, [listen, scope])
+
   const send = useCallback(() => {
     const text = draft.trim()
     if (text === "" || state.pending !== null) return
     const sentFor = scope
     setDraft("")
-    setState((s) => ({ ...s, pending: text, notice: null, error: null }))
+    setState((s) => ({ ...s, pending: text, live: [], notice: null, error: null }))
     sendChat(invoke, sentFor, text).then(
-      (view) => { if (scopeRef.current === sentFor) setState({ loading: false, messages: view.messages, pending: null, notice: view.notice, error: null }) },
+      (view) => { if (scopeRef.current === sentFor) setState({ loading: false, messages: view.messages, pending: null, live: [], notice: view.notice, error: null }) },
       (error: unknown) => {
         if (scopeRef.current !== sentFor) return
         // Input and storage errors store nothing, so the learner gets their text back to fix or resend.
         setDraft(text)
-        setState((s) => ({ ...s, pending: null, error: errorText(error) }))
+        setState((s) => ({ ...s, pending: null, live: [], error: errorText(error) }))
       },
     )
   }, [draft, invoke, scope, state.pending])

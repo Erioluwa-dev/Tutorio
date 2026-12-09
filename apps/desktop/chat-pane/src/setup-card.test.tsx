@@ -88,8 +88,8 @@ describe("setup canvas", () => {
 })
 
 describe("cards in the thread", () => {
-  const agent = (card: ChatCard): ChatMessage => ({ id: 2, role: "agent", text: "I proposed a goal.", created: T, card })
-  const base: ColumnState = { loading: false, messages: [], pending: null, notice: null, error: null }
+  const agent = (card: ChatCard): ChatMessage => ({ id: 2, role: "agent", text: "I proposed a goal.", created: T, card, steps: [] })
+  const base: ColumnState = { loading: false, messages: [], pending: null, live: [], notice: null, error: null }
   const thread = (card: ChatCard) =>
     renderToStaticMarkup(<ChatColumn state={{ ...base, messages: [agent(card)] }} scopeLabel="STA111" draft="" onDraft={noop} onSend={noop} onOpenCard={noop} />)
 

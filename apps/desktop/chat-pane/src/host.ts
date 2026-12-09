@@ -1,8 +1,24 @@
 // The pane's only contact with the backend: chat_view / chat_send / chat_card_confirm / chat_card_dismiss (chat.rs,
 // D-40), study_view for the goal header, and list_courses. Tauri maps camelCase args (`courseId`, `cardId`) onto the
-// commands' snake_case parameters; a null course id means the general conversation.
+// commands' snake_case parameters; a null course id means the general conversation. While a run works, the app emits
+// STEPS_EVENT with the run's steps so far (K-003).
 
 export type Invoke = (command: string, args?: Record<string, unknown>) => Promise<unknown>
+
+/** window.__TAURI__.event.listen: resolves to the function that removes the handler. */
+export type Listen = (event: string, handler: (event: { payload: unknown }) => void) => Promise<() => void>
+
+/** Mirrors chat.rs STEPS_EVENT. */
+export const STEPS_EVENT = "tutorio:chat-steps"
+
+export type StepState = "running" | "done" | "failed"
+
+/** One study tool call in plain language (chat.rs Step): never a tool or model name. */
+export interface ChatStep {
+  title: string
+  detail: string
+  state: StepState
+}
 
 /** A goal setup as the agent proposed it, or as the learner edited it before confirming. */
 export interface SetupPayload {
@@ -29,6 +45,8 @@ export interface ChatMessage {
   text: string
   created: string
   card: ChatCard | null
+  /** The steps the agent's run took before this reply, in call order; empty for learner messages. */
+  steps: ChatStep[]
 }
 
 export interface ChatView {
@@ -83,7 +101,43 @@ function toMessage(value: unknown): ChatMessage | null {
   if (!isRecord(value)) return null
   const { id, role, text, created } = value
   if (typeof id !== "number" || (role !== "learner" && role !== "agent") || typeof text !== "string" || typeof created !== "string") return null
-  return { id, role, text, created, card: toCard(value.card) }
+  return { id, role, text, created, card: toCard(value.card), steps: toSteps(value.steps) }
+}
+
+function toStep(value: unknown): ChatStep | null {
+  if (!isRecord(value)) return null
+  const { title, detail, state } = value
+  if (typeof title !== "string" || typeof detail !== "string") return null
+  if (state !== "running" && state !== "done" && state !== "failed") return null
+  return { title, detail, state }
+}
+
+function toSteps(value: unknown): ChatStep[] {
+  return Array.isArray(value) ? value.flatMap((s: unknown) => toStep(s) ?? []) : []
+}
+
+/**
+ * Hands `onSteps` each step list the app emits for this conversation; events for another one are ignored. Returns the
+ * cleanup for an effect: it removes the handler, also when the listen call has not resolved yet.
+ */
+export function followSteps(listen: Listen, courseId: string | null, onSteps: (steps: ChatStep[]) => void): () => void {
+  let stopped = false
+  let unlisten: (() => void) | null = null
+  listen(STEPS_EVENT, ({ payload }) => {
+    if (stopped || !isRecord(payload) || (payload.courseId ?? null) !== courseId) return
+    onSteps(toSteps(payload.steps))
+  }).then(
+    (remove) => {
+      if (stopped) remove()
+      else unlisten = remove
+    },
+    // Without the listener the rows simply arrive with the reply.
+    () => undefined,
+  )
+  return () => {
+    stopped = true
+    unlisten?.()
+  }
 }
 
 function toView(value: unknown): ChatView {
@@ -138,4 +192,9 @@ export function errorText(error: unknown): string {
 export function tauriInvoke(): Invoke | null {
   const tauri = (window as { __TAURI__?: { core?: { invoke?: Invoke } } }).__TAURI__
   return tauri?.core?.invoke ?? null
+}
+
+export function tauriListen(): Listen | null {
+  const tauri = (window as { __TAURI__?: { event?: { listen?: Listen } } }).__TAURI__
+  return tauri?.event?.listen ?? null
 }
