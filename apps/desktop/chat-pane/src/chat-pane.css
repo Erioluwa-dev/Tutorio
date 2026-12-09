@@ -236,7 +236,8 @@ input.setup-control:focus-visible, .setup-target:focus-within { outline: 2px sol
 .setup-secondary { border: 1px solid var(--chat-line-strong); background: transparent; color: var(--chat-ink); }
 .setup-secondary:hover { border-color: var(--chat-muted); }
 .setup-primary { min-width: 160px; border: 0; background: var(--chat-primary); color: var(--chat-on-primary); }
-.setup-actions button:disabled { cursor: progress; opacity: .65; }
+.setup-actions button:disabled { cursor: default; opacity: .55; }
+.setup-secondary:disabled:hover { border-color: var(--chat-line-strong); }
 
 /* Narrow windows: one column; the canvas becomes a bottom sheet over a dimmed thread, below the goal header.
    Open, the sheet overlays the thread and composer; minimised, it takes its own row so the composer stays above it. */
@@ -534,7 +535,6 @@ input.setup-control:focus-visible, .setup-target:focus-within { outline: 2px sol
 
 /* Action bar: the primary waits for K-007, and says so. */
 .plan .setup-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
-.plan .setup-actions .plan-start:disabled { opacity: 1; cursor: not-allowed; }
 .plan-soon {
   margin-left: 4px; padding: 2px 8px; border-radius: 999px; border: 1px solid currentColor;
   font-size: 11.5px; font-weight: 600; letter-spacing: .03em;
