@@ -44,7 +44,7 @@ const planView = mode === "plan-unmeasured" ? {
   ],
   hoursPerWeek: 6, daysLeft: 36,
   plan: [
-    { dayLabel: "Today", topic: "Index numbers", task: "teach + 5 questions", minutes: 120 },
+    { dayLabel: "Today", topic: "Index numbers", task: "Learn the basics from the notes", minutes: 120 },
     { dayLabel: "Thu", topic: "Dispersion", task: "variance and SD", minutes: 120 },
     { dayLabel: "Sat", topic: "Mixed practice", task: "the 2024 past paper", minutes: 120 },
   ],
@@ -198,7 +198,7 @@ window.__TAURI__ = {
       if (command === "start_today") {
         if (!hasPlan() || args.courseId !== "c1") throw new Error("Set your weekly study hours first.");
         await wait(300);
-        const today = sessionCards.get(53) ?? addSession({ id: 53, kind: "session", state: "confirmed", created: t, set: "practice", picks: [], payload: { sessionKind: "today", topic: "Index numbers", title: "Index numbers: teach + 5 questions", minutes: 120, activityId: "a-index-1", status: "active", total: 3, answered: 0, results: [], deadline: null } });
+        const today = sessionCards.get(53) ?? addSession({ id: 53, kind: "session", state: "confirmed", created: t, set: "practice", picks: [], payload: { sessionKind: "today", topic: "Index numbers", title: "Index numbers practice", minutes: 120, activityId: "a-index-1", status: "active", total: 3, answered: 0, results: [], deadline: null } });
         return cardOf(today);
       }
       const s = sessionCards.get(args?.cardId);
