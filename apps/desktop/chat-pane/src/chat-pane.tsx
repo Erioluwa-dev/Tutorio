@@ -192,6 +192,12 @@ function CardPart({ input }: CustomToolRendererProps) {
 
 const toolRenderers = { [CARD_TOOL]: CardPart, [STEPS_TOOL]: StepsPart }
 
+/** The newest message element in AgentChat's list: the last child of the last turn. */
+function newestItem(body: HTMLElement): Element | null {
+  const turns = body.querySelector(".an-message-list > div")?.lastElementChild
+  return turns?.lastElementChild?.lastElementChild ?? null
+}
+
 /** The chat column and the canvas beside it. Stateless so every state renders in tests. */
 export function ChatColumn({ state, scopeLabel, general = false, draft, onDraft, onSend, picker, goal, canvas, sheet = false, onOpenCard = noop, plan = null }: ColumnProps) {
   const pending = state.pending !== null
@@ -218,6 +224,24 @@ export function ChatColumn({ state, scopeLabel, general = false, draft, onDraft,
     // Room for the learner's message bubble above the rows.
     el.scrollTop += offset - STEPS_LEAD_PX
   }, [state.messages, state.live, state.pending, newestHasSteps])
+  // Any other new item (a card row such as a started session, a plain reply) is brought into view above the composer.
+  // Not scrollHeight: the last turn's padding runs far below it. Only on growth: re-reads that keep the count leave the
+  // learner's scroll position alone.
+  const itemCount = state.messages.length + (pending ? 1 : 0)
+  const seenCount = useRef(itemCount)
+  useEffect(() => {
+    const grew = itemCount > seenCount.current
+    seenCount.current = itemCount
+    const el = bodyRef.current
+    if (!el || !grew || newestHasSteps) return
+    const item = newestItem(el)
+    if (!item) return
+    const box = item.getBoundingClientRect()
+    const view = el.getBoundingClientRect()
+    if (box.top >= view.top && box.bottom <= view.bottom) return
+    // Bottom-align a short item; a tall one shows from its top.
+    el.scrollTop += box.height > view.height ? box.top - view.top : box.bottom - view.bottom
+  }, [itemCount, newestHasSteps])
   let body: ReactNode
   if (state.loading) body = <p className="chat-quiet">Loading your conversation…</p>
   else if (state.messages.length === 0 && !pending) body = <Greeting scopeLabel={scopeLabel} general={general} />
