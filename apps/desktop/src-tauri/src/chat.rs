@@ -165,9 +165,9 @@ pub fn init(db: &Connection) -> ChatResult<()> {
         .query_row("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'desktop_chat_card'", [], |row| row.get(0))
         .map_err(storage)?;
     if !card_sql.contains("'shown'") {
-        db.execute_batch(
-            "BEGIN;
-            CREATE TABLE desktop_chat_card_k006 (
+        db.execute_batch("BEGIN").map_err(storage)?;
+        let rebuilt = db.execute_batch(
+            "CREATE TABLE desktop_chat_card_k006 (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 conversation_id INTEGER NOT NULL REFERENCES desktop_chat_conversation (id),
                 kind TEXT NOT NULL,
@@ -180,8 +180,14 @@ pub fn init(db: &Connection) -> ChatResult<()> {
             DROP TABLE desktop_chat_card;
             ALTER TABLE desktop_chat_card_k006 RENAME TO desktop_chat_card;
             COMMIT;",
-        )
-        .map_err(storage)?;
+        );
+        if let Err(error) = rebuilt {
+            // Leave the database as it was, not mid-transaction.
+            if !db.is_autocommit() {
+                let _ = db.execute_batch("ROLLBACK");
+            }
+            return Err(storage(error));
+        }
     }
     // K-003: an agent message's steps as a JSON array. Databases made before it gain the column; old rows read empty.
     let has_steps = db
@@ -1594,6 +1600,23 @@ mod tests {
         assert_eq!(kept, (7, "confirmed".into()));
         db.execute("INSERT INTO desktop_chat_card (conversation_id, kind, payload, state, created) VALUES (1, 'plan', '{}', 'shown', 'now')", []).unwrap();
         init(&db).unwrap();
+    }
+
+    #[test]
+    fn a_card_table_rebuild_that_fails_partway_is_rolled_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = Workspace::open(&dir.path().join("tutorio.db")).unwrap();
+        let db = workspace.connection().unwrap();
+        // An old card table, and a leftover table that makes the rebuild's CREATE fail after BEGIN.
+        db.execute_batch(
+            "CREATE TABLE desktop_chat_conversation (id INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT NOT NULL UNIQUE, created TEXT NOT NULL);
+             CREATE TABLE desktop_chat_card (id INTEGER PRIMARY KEY AUTOINCREMENT, conversation_id INTEGER NOT NULL REFERENCES desktop_chat_conversation (id),
+                kind TEXT NOT NULL, payload TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('proposed', 'confirmed', 'dismissed')), created TEXT NOT NULL);
+             CREATE TABLE desktop_chat_card_k006 (id INTEGER);",
+        )
+        .unwrap();
+        assert!(init(&db).is_err());
+        assert!(db.is_autocommit(), "the failed rebuild left a transaction open");
     }
 
     /// The verdicts, scores and mastery a study view shows, without timestamps.
