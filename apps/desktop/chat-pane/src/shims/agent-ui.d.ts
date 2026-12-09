@@ -25,6 +25,14 @@ export interface InputBarSlotProps {
   status: ChatStatus
 }
 
+/** What a custom tool renderer receives (types.ts CustomToolRendererProps). */
+export interface CustomToolRendererProps {
+  name: string
+  input: Record<string, unknown>
+  output: unknown
+  status: "pending" | "streaming" | "success" | "error"
+}
+
 export interface AgentChatProps {
   messages: readonly UIMessage[]
   onSend: (message: { role: "user"; content: string }) => void
@@ -34,6 +42,8 @@ export interface AgentChatProps {
   colorMode?: "light" | "dark" | "auto"
   className?: string
   slots?: { InputBar?: ComponentType<InputBarSlotProps> }
+  /** Keyed by `server__tool` or bare tool name; used for `tool-mcp__<server>__<tool>` parts. */
+  toolRenderers?: Record<string, ComponentType<CustomToolRendererProps>>
 }
 
 export function AgentChat(props: AgentChatProps): JSX.Element

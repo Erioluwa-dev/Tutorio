@@ -4,8 +4,8 @@ import { ChatColumn, toUIMessages, type ColumnState } from "./chat-pane"
 import { loadChat, loadCourses, sendChat, type ChatMessage, type Invoke } from "./host"
 
 const T = "2026-12-09T10:00:00Z"
-const learner: ChatMessage = { id: 1, role: "learner", text: "What is a median?", created: T }
-const agent: ChatMessage = { id: 2, role: "agent", text: "The middle value once the data is sorted.", created: T }
+const learner: ChatMessage = { id: 1, role: "learner", text: "What is a median?", created: T, card: null }
+const agent: ChatMessage = { id: 2, role: "agent", text: "The middle value once the data is sorted.", created: T, card: null }
 
 const base: ColumnState = { loading: false, messages: [], pending: null, notice: null, error: null }
 const noop = () => undefined

@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useId, useRef, useState, type SyntheticEvent, type KeyboardEvent, type ReactNode } from "react"
-import { AgentChat, tutorioTheme, type UIMessage } from "@tutorio/agent-ui"
-import { errorText, loadChat, loadCourses, sendChat, type ChatMessage, type Course, type Invoke } from "./host"
+import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type SyntheticEvent, type KeyboardEvent, type ReactNode } from "react"
+import { AgentChat, tutorioTheme, type CustomToolRendererProps, type UIMessage } from "@tutorio/agent-ui"
+import { errorText, loadChat, loadCourses, loadGoal, sendChat, type ChatCard, type ChatMessage, type Course, type Goal, type Invoke } from "./host"
+import { CANVAS_TITLE_ID, CardRef, CardSummary, GoalHeader, SetupCanvas, confirmSetup, dismissSetup, draftFrom, type SetupDraft, type SetupOutcome } from "./setup-card"
 
 /** Mirrors chat.rs MAX_MESSAGE_CHARS so the textarea stops where the backend would refuse. */
 const MAX_MESSAGE_CHARS = 4000
@@ -14,8 +15,16 @@ export interface ColumnState {
   error: string | null
 }
 
+/** A card rides on its agent message as a tool part, so it sits in the thread where it was proposed (CardPart draws it). */
+const CARD_TOOL = "setup_card"
+const cardPart = (card: ChatCard) => ({ type: `tool-mcp__tutorio__${CARD_TOOL}`, toolCallId: `card${String(card.id)}`, state: "output-available", input: { cardId: card.id }, output: null })
+
 export function toUIMessages(messages: readonly ChatMessage[], pending: string | null): UIMessage[] {
-  const ui: UIMessage[] = messages.map((m) => ({ id: `m${String(m.id)}`, role: m.role === "agent" ? "assistant" : "user", parts: [{ type: "text", text: m.text }] }))
+  const ui: UIMessage[] = messages.map((m) => ({
+    id: `m${String(m.id)}`,
+    role: m.role === "agent" ? "assistant" : "user",
+    parts: m.card ? [{ type: "text", text: m.text }, cardPart(m.card)] : [{ type: "text", text: m.text }],
+  }))
   if (pending !== null) ui.push({ id: "pending", role: "user", parts: [{ type: "text", text: pending }] })
   return ui
 }
@@ -99,18 +108,53 @@ interface ColumnProps {
   onDraft: (text: string) => void
   onSend: () => void
   picker?: ReactNode
+  /** The goal header, pinned above chat and canvas. */
+  goal?: ReactNode
+  /** What the canvas shows; empty when nothing is open. */
+  canvas?: ReactNode
+  /** Narrow windows: the canvas is a bottom sheet, so the chat keeps room for its minimised header. */
+  sheet?: boolean
+  onOpenCard?: (cardId: number) => void
 }
 
-/** The chat column and the empty canvas beside it (K-004 fills the canvas). Stateless so every state renders in tests. */
-export function ChatColumn({ state, scopeLabel, general = false, draft, onDraft, onSend, picker }: ColumnProps) {
+interface CardThread {
+  cards: ReadonlyMap<number, ChatCard>
+  scopeLabel: string
+  onOpen: (cardId: number) => void
+}
+
+const CardThreadContext = createContext<CardThread>({ cards: new Map(), scopeLabel: "", onOpen: noop })
+
+function CardPart({ input }: CustomToolRendererProps) {
+  const { cards, scopeLabel, onOpen } = useContext(CardThreadContext)
+  const card = typeof input.cardId === "number" ? cards.get(input.cardId) : undefined
+  if (!card) return null
+  if (card.state !== "proposed") return <CardSummary card={card} />
+  return <CardRef courseTitle={scopeLabel} onOpen={() => { onOpen(card.id) }} />
+}
+
+const toolRenderers = { [CARD_TOOL]: CardPart }
+
+/** The chat column and the canvas beside it. Stateless so every state renders in tests. */
+export function ChatColumn({ state, scopeLabel, general = false, draft, onDraft, onSend, picker, goal, canvas, sheet = false, onOpenCard = noop }: ColumnProps) {
   const pending = state.pending !== null
   const alert = state.error ?? state.notice
+  const thread = useMemo<CardThread>(() => ({
+    cards: new Map(state.messages.flatMap((m) => (m.card ? [[m.card.id, m.card] as const] : []))),
+    scopeLabel,
+    onOpen: onOpenCard,
+  }), [state.messages, scopeLabel, onOpenCard])
   let body: ReactNode
   if (state.loading) body = <p className="chat-quiet">Loading your conversation…</p>
   else if (state.messages.length === 0 && !pending) body = <Greeting scopeLabel={scopeLabel} general={general} />
-  else body = <AgentChat messages={toUIMessages(state.messages, state.pending)} onSend={noop} onStop={noop} status={pending ? "submitted" : "ready"} theme={tutorioTheme} colorMode="auto" slots={{ InputBar: NoInput }} />
+  else body = (
+    <CardThreadContext.Provider value={thread}>
+      <AgentChat messages={toUIMessages(state.messages, state.pending)} onSend={noop} onStop={noop} status={pending ? "submitted" : "ready"} theme={tutorioTheme} colorMode="auto" slots={{ InputBar: NoInput }} toolRenderers={toolRenderers} />
+    </CardThreadContext.Provider>
+  )
   return (
-    <div className="chat-pane">
+    <div className="chat-pane" data-goal={goal ? true : undefined} data-sheet={sheet || undefined}>
+      {goal}
       <section className="chat-column" aria-label={`Conversation: ${scopeLabel}`}>
         {picker ? <header className="chat-head">{picker}</header> : null}
         <div className="chat-body">{body}</div>
@@ -121,7 +165,9 @@ export function ChatColumn({ state, scopeLabel, general = false, draft, onDraft,
         </p>
         <Composer draft={draft} pending={pending} onDraft={onDraft} onSend={onSend} />
       </section>
-      <div className="chat-canvas" data-slot="canvas" aria-hidden="true" />
+      {canvas
+        ? <div className="chat-canvas" data-slot="canvas" data-open="">{canvas}</div>
+        : <div className="chat-canvas" data-slot="canvas" aria-hidden="true" />}
     </div>
   )
 }
@@ -136,6 +182,11 @@ export function ChatPane({ invoke }: { invoke: Invoke }) {
   const [draft, setDraft] = useState("")
   // A reply or load that lands after the learner switched conversation must not be drawn into the new one.
   const scopeRef = useRef<string | null>(null)
+  const [goal, setGoal] = useState<Goal | null>(null)
+  const [cardDraft, setCardDraft] = useState<{ cardId: number; draft: SetupDraft } | null>(null)
+  const [cardBusy, setCardBusy] = useState(false)
+  const [cardNotice, setCardNotice] = useState<string | null>(null)
+  const [collapsed, setCollapsed] = useState(false)
 
   useEffect(() => {
     const refresh = () => { loadCourses(invoke).then(setCourses, () => { setCourses([]) }) }
@@ -147,6 +198,10 @@ export function ChatPane({ invoke }: { invoke: Invoke }) {
   useEffect(() => {
     scopeRef.current = scope
     setState(EMPTY)
+    setGoal(null)
+    setCardNotice(null)
+    setCardBusy(false)
+    if (scope !== null) loadGoal(invoke, scope).then((g) => { if (scopeRef.current === scope) setGoal(g) }, () => { setGoal(null) })
     loadChat(invoke, scope).then(
       (view) => { if (scopeRef.current === scope) setState({ ...EMPTY, loading: false, messages: view.messages }) },
       (error: unknown) => { if (scopeRef.current === scope) setState({ ...EMPTY, loading: false, error: errorText(error) }) },
@@ -180,5 +235,33 @@ export function ChatPane({ invoke }: { invoke: Invoke }) {
       </select>
     </div>
   )
-  return <ChatColumn state={state} scopeLabel={scopeLabel} general={scope === null} draft={draft} onDraft={setDraft} onSend={send} picker={picker} />
+  const active = [...state.messages].reverse().find((m) => m.card?.state === "proposed")?.card ?? null
+  const setupDraft = active ? (cardDraft?.cardId === active.id ? cardDraft.draft : draftFrom(active.payload)) : null
+  const settleCard = (run: Promise<SetupOutcome>) => {
+    const sentFor = scope
+    setCardBusy(true)
+    setCardNotice(null)
+    void run.then((outcome) => {
+      if (scopeRef.current !== sentFor) return
+      setCardBusy(false)
+      if (!outcome.ok) { setCardNotice(outcome.notice); return }
+      setState((s) => ({ ...s, messages: outcome.result.messages }))
+      if (outcome.result.goal) setGoal(outcome.result.goal)
+    })
+  }
+  const openCard = useCallback(() => {
+    setCollapsed(false)
+    document.getElementById(CANVAS_TITLE_ID)?.focus()
+  }, [])
+  const canvas = active && setupDraft ? (
+    <SetupCanvas card={active} courseTitle={scopeLabel} draft={setupDraft} busy={cardBusy} notice={cardNotice}
+      examFromCourse={goal !== null && goal.examDate !== null && goal.examDate === active.payload.examDate}
+      onDraft={(next) => { setCardDraft({ cardId: active.id, draft: next }) }}
+      onConfirm={() => { settleCard(confirmSetup(invoke, active.id, setupDraft)) }}
+      onDismiss={() => { settleCard(dismissSetup(invoke, active.id)) }}
+      collapsed={collapsed} onToggle={() => { setCollapsed((c) => !c) }} />
+  ) : null
+  const header = goal && scope !== null ? <GoalHeader goal={goal} today={new Date()} /> : null
+  return <ChatColumn state={state} scopeLabel={scopeLabel} general={scope === null} draft={draft} onDraft={setDraft} onSend={send} picker={picker}
+    goal={header} canvas={canvas} sheet={canvas !== null} onOpenCard={openCard} />
 }
