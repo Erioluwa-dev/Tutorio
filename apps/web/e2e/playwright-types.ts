@@ -6,6 +6,7 @@ export interface Locator {
   setInputFiles(files: { name: string; mimeType: string; buffer: Buffer }[]): Promise<void>;
   check(): Promise<void>;
   first(): Locator;
+  getByRole(role: string, opts?: { name?: string | RegExp; exact?: boolean }): Locator;
   count(): Promise<number>;
   innerText(): Promise<string>;
   isVisible(): Promise<boolean>;

@@ -86,6 +86,6 @@ export async function harness() {
     const r = await notes.request(userId, dropId);
     return r.ok ? tick() : r;
   };
-  return { db, fake, tick, mth, buildMap, makeDrop, analyse, notes, requestNotes };
+  return { db, fake, tick, mth, plan, buildMap, makeDrop, analyse, notes, requestNotes };
 }
 

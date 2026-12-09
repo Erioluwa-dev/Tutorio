@@ -15,7 +15,8 @@ import { scrubSheet } from "../notes/sheets";
 import { reserveNotesCall } from "../notes/quota";
 import { runAgent, type Scope } from "../env";
 import type { JobHandler } from "../jobs/runner";
-import { JOB_MAP_CHUNKS, moduleEnv, type ModuleEnvOptions } from "../modules/env";
+import { JOB_MAP_CHUNKS, moduleEnv, type ModuleEnvOptions, type ModuleServiceOptions } from "../modules/env";
+import { queueMapBuild } from "../modules/map-build";
 import { growCustomModule } from "../modules/growth";
 import { dropLeakTargets, enforceProvenance, prepareDropNotes, writeDropNotes } from "./notes";
 import { ClusterSchema, DROP_ANALYSE_ROLE, clusterPrompt, computeDrop, validateTopics, type ValidTopic } from "./analyse";
@@ -34,7 +35,7 @@ export const DROP_ANALYSE_BUDGET = { maxCalls: 1, maxTokens: 30_000 } as const;
  * model call only groups the unmatched passages into candidate topics, and code validates what it says. A refused or
  * failed call leaves the drop with no extra topics; it never fails the job. Events carry counts only.
  */
-export function createDropJobHandlers(opts: ModuleEnvOptions): Record<string, JobHandler> {
+export function createDropJobHandlers(opts: ModuleEnvOptions & Pick<ModuleServiceOptions, "generation">): Record<string, JobHandler> {
   const { db } = opts;
   const env = moduleEnv(opts);
 
@@ -50,7 +51,15 @@ export function createDropJobHandlers(opts: ModuleEnvOptions): Record<string, Jo
     const growable = mod !== null && mod.ownerUserId === userId && drop.mapExtendedAt === null;
     const moduleConcepts = await listModuleConcepts(db, drop.moduleId);
     // Without a map nothing can be matched, and calling every passage "extra" would be wrong: wait for the map.
-    if (moduleConcepts.length === 0 && !growable) return { ok: true, result: { skipped: "no_map" } };
+    if (moduleConcepts.length === 0 && !growable) {
+      // A catalogue module nobody has opened yet has no map: ask for it (same quota and dedupe as the course page) and
+      // the map_chunks re-trigger runs this analysis again. A refused build leaves the skip as it is.
+      if (mod !== null) {
+        const built = await queueMapBuild(opts, ctx, mod, userId);
+        if (built.kind === "queued") return { ok: true, result: { skipped: "no_map", mapRequested: true } };
+      }
+      return { ok: true, result: { skipped: "no_map" } };
+    }
     const moduleConceptIds = new Set(moduleConcepts.map((c) => c.conceptId));
 
     const { passages, links } = await listDropPassages(db, userId, dropId);

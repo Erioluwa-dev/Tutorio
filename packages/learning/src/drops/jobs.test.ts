@@ -108,7 +108,8 @@ describe("drop.analyse job (CD-004)", () => {
   test("a module without a map is skipped, and a drop of another student is not found", async () => {
     const h = await harness();
     await h.makeDrop("alice", "d1", ["Notes."]);
-    expect(await h.analyse("alice", "d1")).toMatchObject({ ran: 1, failed: 0 });
+    // The skipped analysis asks for the map; the unscripted planner fails that build, so the drop stays unanalysed.
+    await h.analyse("alice", "d1");
     expect((await getDropAnalysis(h.db, "alice", "d1"))?.analysedAt).toBeNull();
     expect(h.fake.callsFor("drop.cluster")).toHaveLength(0);
     await h.buildMap();
@@ -129,5 +130,17 @@ describe("drop.analyse job (CD-004)", () => {
     for (const [user, drop] of [["alice", "d1"], ["alice", "d2"], ["bob", "d3"]] as const) {
       expect((await getDropAnalysis(h.db, user, drop))?.analysedAt).not.toBeNull();
     }
+  });
+
+  test("a drop ready on a catalogue module with no map asks for the map, and is analysed once it exists", async () => {
+    const h = await harness();
+    await h.makeDrop("alice", "d1", ["Notes."]);
+    h.fake.script("module.planner", { out: agentOutput(h.plan) });
+    h.fake.script("drop.cluster", { out: agentOutput({ topics: [] }) });
+    await h.analyse("alice", "d1");
+    for (let i = 0; i < 4; i += 1) await h.tick();
+    expect((await listModuleConcepts(h.db, h.mth)).length).toBeGreaterThan(0);
+    expect((await getDropAnalysis(h.db, "alice", "d1"))?.analysedAt).not.toBeNull();
+    expect(await h.db.select().from(job).where(eq(job.kind, "module.build_map"))).toHaveLength(1);
   });
 });

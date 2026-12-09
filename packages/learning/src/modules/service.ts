@@ -15,22 +15,19 @@ import {
   getThinkingLevel,
   isEnrolledInModule,
   listModuleConcepts,
-  oldestCourseGenerationSince,
-  reserveCourseGeneration,
   type ConceptGenerationStatus,
   type ConceptGenerationRow,
 } from "@tutorio/db";
 import { fail, ok, type Env } from "../env";
-import { DEFAULT_GENERATION_LIMITS } from "../generation";
 import { masteryMap, recommend } from "../progress";
 import type { Result } from "../types";
 import { JOB_BUILD_MAP, JOB_GENERATE_CONCEPT, moduleEnv, type ModuleServiceOptions } from "./env";
+import { queueMapBuild } from "./map-build";
 import { CONCEPT_MAX_ATTEMPTS, CONCEPT_RETRY_MS, mapRefusal, type MapRefusal } from "./jobs";
 
 export { type ModuleServiceOptions } from "./env";
 
 const HOUR_MS = 60 * 60_000;
-const DAY_MS = 24 * HOUR_MS;
 
 export interface ModuleMapConcept {
   conceptId: string;
@@ -155,32 +152,18 @@ export function createModuleService(opts: ModuleServiceOptions): ModuleService {
     const mod = await enrolledModule(userId, moduleId);
     if (mod === null) return fail("not_found", "course not found");
     if ((await getModuleCurriculum(db, moduleId)) !== null) return ok({ ready: true });
-    const live = await getLiveJob(db, JOB_BUILD_MAP, moduleId);
-    if (live !== null) return ok({ jobId: live.id });
-    const refusal = await mapRefusal(opts, mod, userId);
-    if (refusal !== null) return fail(refusal.code === "domain_unavailable" ? "topic_not_supported" : "invalid_input", refusal.message);
-
-    const last = await getLatestJob(db, JOB_BUILD_MAP, moduleId);
-    if (last?.status === "failed") {
-      const retryAt = new Date(last.updatedAt.getTime() + HOUR_MS);
-      if (retryAt.getTime() > now().getTime()) {
-        return fail("generation_failed", "The last attempt to build this course map didn't work. You can try again later.", { resetsAt: retryAt.toISOString() });
-      }
+    const out = await queueMapBuild(opts, opts.jobs, mod, userId);
+    switch (out.kind) {
+      case "queued":
+      case "live":
+        return ok({ jobId: out.jobId });
+      case "refused":
+        return fail(out.refusal.code === "domain_unavailable" ? "topic_not_supported" : "invalid_input", out.refusal.message);
+      case "retry_later":
+        return fail("generation_failed", "The last attempt to build this course map didn't work. You can try again later.", { resetsAt: out.resetsAt });
+      case "limit":
+        return fail("generation_limit", "You've reached the limit for course creation attempts in the last 24 hours.", out.resetsAt === null ? undefined : { resetsAt: out.resetsAt });
     }
-
-    // One course-generation attempt, reserved before any model work like every other generation.
-    const limit = opts.generation?.perUserPerDay ?? DEFAULT_GENERATION_LIMITS.perUserPerDay;
-    const since = new Date(now().getTime() - DAY_MS);
-    if (!(await reserveCourseGeneration(db, userId, since, limit, now()))) {
-      const oldest = await oldestCourseGenerationSince(db, userId, since);
-      return fail(
-        "generation_limit",
-        "You've reached the limit for course creation attempts in the last 24 hours.",
-        oldest === null ? undefined : { resetsAt: new Date(oldest.getTime() + DAY_MS).toISOString() },
-      );
-    }
-    const queued = await opts.jobs.enqueue({ kind: JOB_BUILD_MAP, dedupeKey: moduleId, payload: { moduleId, thinkingLevel: await getThinkingLevel(db, userId) }, userId, maxAttempts: 1 });
-    return ok({ jobId: queued.id });
   }
 
   /**

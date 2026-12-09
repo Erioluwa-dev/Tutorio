@@ -50,7 +50,7 @@ export const DOMAIN_UNAVAILABLE = "Courses in this subject aren't available yet"
 export const NO_OUTLINE = "This course has no outline yet; upload one to build its map";
 
 /** Why a module cannot get a map, decided without any model call. Null when it can. */
-export async function mapRefusal(opts: ModuleServiceOptions, mod: ModuleRow, userId: string): Promise<MapRefusal | null> {
+export async function mapRefusal(opts: Pick<ModuleServiceOptions, "db" | "generation">, mod: ModuleRow, userId: string): Promise<MapRefusal | null> {
   const enabled: readonly Domain[] = opts.generation?.enabledDomains ?? DEFAULT_GENERATION_LIMITS.enabledDomains;
   if (!enabled.includes(mod.domain as Domain) || mod.domain === "other") return { code: "domain_unavailable", message: DOMAIN_UNAVAILABLE };
   if (mod.topics.length === 0 && (await countReadyModuleUploads(opts.db, userId, mod.id, ["syllabus", "notes", "past_paper"])) === 0) {
