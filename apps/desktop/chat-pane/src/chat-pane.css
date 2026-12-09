@@ -325,6 +325,18 @@ input.setup-control:focus-visible, .setup-target:focus-within { outline: 2px sol
   .setup[data-collapsed] .setup-scroll, .setup[data-collapsed] .setup-notice, .setup[data-collapsed] .setup-actions { display: none; }
   .setup[data-collapsed] .setup-head { border-bottom: 0; }
 }
+
+/* Without subgrid (older WebKit) the column is one block spanning the pane's rows, so the open sheet would cover the
+   composer. Keep the sheet clear of the composer's one-line height instead. */
+@supports not (grid-template-rows: subgrid) {
+  @media (max-width: 899px) {
+    .chat-column { grid-template-rows: auto minmax(0, 1fr) auto auto auto; }
+    .chat-head, .chat-body, .chat-alert, .chat-pending, .chat-composer { grid-row: auto; }
+    .chat-pane[data-sheet] .chat-canvas[data-open] { grid-row: 2 / 8; margin-bottom: 76px; }
+    .chat-pane[data-sheet]:has(.setup:not([data-collapsed]))::before { grid-row: 2 / 8; margin-bottom: 76px; }
+  }
+}
+
 @media (max-width: 359px) {
   .setup-scale-l { font-size: 9.5px; }
   .setup-row2 { grid-template-columns: minmax(0, 1fr); }
