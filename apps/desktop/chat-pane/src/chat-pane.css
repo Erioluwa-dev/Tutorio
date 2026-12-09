@@ -261,6 +261,12 @@ input.setup-control:focus-visible, .setup-target:focus-within { outline: 2px sol
 .setup-primary { min-width: 160px; border: 0; background: var(--chat-primary); color: var(--chat-on-primary); }
 .setup-actions button:disabled { cursor: default; opacity: .55; }
 .setup-secondary:disabled:hover { border-color: var(--chat-line-strong); }
+/* Dark: lime at reduced opacity reads as muddy olive, so a disabled primary goes neutral, like the disabled send button. */
+@media (prefers-color-scheme: dark) {
+  .setup-actions .setup-primary:disabled {
+    opacity: 1; background: var(--chat-chip); color: var(--chat-muted); box-shadow: inset 0 0 0 1px var(--chat-line-strong);
+  }
+}
 
 /* Narrow windows: one column; the canvas becomes a bottom sheet over a dimmed thread, below the goal header.
    Open, the sheet overlays the thread and composer; minimised, it takes its own row so the composer stays above it. */
