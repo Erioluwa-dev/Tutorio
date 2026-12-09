@@ -1563,7 +1563,7 @@
       "depends_on": [
         "K-002"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Setup card: propose, confirm or dismiss, goal header"
     },
     {
