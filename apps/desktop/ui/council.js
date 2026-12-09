@@ -22,6 +22,7 @@ function showCouncil() {
   ++state.draftRequest;
   elements['course-view'].hidden = true;
   elements['today-view'].hidden = true;
+  elements['chat-view'].hidden = true;
   elements['council-view'].hidden = false;
   updateLocation();
   elements['council-title'].focus();

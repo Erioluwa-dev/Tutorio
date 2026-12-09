@@ -6,6 +6,7 @@ const elements = Object.fromEntries(
 const iconPaths = {
   arrow: '<path d="M4 12h15m-6-6 6 6-6 6"/>',
   book: '<path d="M12 5.5C9.5 3.8 6 3.5 3 4.5V19c3-1 6.5-.7 9 1 2.5-1.7 6-2 9-1V4.5c-3-1-6.5-.7-9 1zm0 0V20"/>',
+  chat: '<path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-5 4v-4H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/><path d="M8 10h8m-8 3h5"/>',
   chevron: '<path d="m9 5 7 7-7 7"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
   council: '<circle cx="12" cy="7" r="3"/><path d="M7 20v-2a5 5 0 0 1 10 0v2M4 18v-2a4 4 0 0 1 2-3.5M20 18v-2a4 4 0 0 0-2-3.5"/>',
@@ -60,11 +61,12 @@ function isDirty() {
 }
 
 function updateLocation() {
-  const title = state.currentCourse?.title ?? (state.location === 'council' ? 'Council' : 'Today');
+  const pageTitles = { council: 'Council', chat: 'Chat' };
+  const title = state.currentCourse?.title ?? pageTitles[state.location] ?? 'Today';
   elements['breadcrumb-current'].textContent = title;
   // council.js loads after this file; its hook is absent until then.
   globalThis.syncCouncilPresence?.();
-  for (const page of ['today', 'council']) {
+  for (const page of ['today', 'chat', 'council']) {
     const button = elements[`nav-${page}`];
     if (page === state.location) button.setAttribute('aria-current', 'page');
     else button.removeAttribute('aria-current');
@@ -246,6 +248,7 @@ function showCourse(course, openNext = false) {
   state.location = 'course';
   elements['today-view'].hidden = true;
   elements['council-view'].hidden = true;
+  elements['chat-view'].hidden = true;
   elements['course-view'].hidden = false;
   elements['course-title'].textContent = course.title;
   resetStudy(course.id);
@@ -269,11 +272,30 @@ function showToday() {
   ++state.draftRequest;
   elements['course-view'].hidden = true;
   elements['council-view'].hidden = true;
+  elements['chat-view'].hidden = true;
   elements['today-view'].hidden = false;
   updateLocation();
   elements['today-title'].focus();
   window.scrollTo(0, 0);
   void refreshTodayRecommendation();
+}
+
+function showChat() {
+  resetStudy(null);
+  state.location = 'chat';
+  state.currentCourse = null;
+  state.draftLoaded = false;
+  ++state.draftRequest;
+  elements['course-view'].hidden = true;
+  elements['today-view'].hidden = true;
+  elements['council-view'].hidden = true;
+  elements['chat-view'].hidden = false;
+  updateLocation();
+  elements['chat-title'].focus();
+  window.scrollTo(0, 0);
+  // The Chat pane is a React island (chat-pane/chat-pane.js, built from apps/desktop/chat-pane).
+  // The first call mounts it; later calls refresh its course list.
+  window.TutorioChatPane?.mount(elements['chat-pane-root']);
 }
 
 function saveDraft() {
@@ -464,6 +486,9 @@ elements['today-date'].textContent = new Intl.DateTimeFormat(undefined, {
 
 elements['nav-today'].addEventListener('click', () => {
   if (state.location !== 'today') void transition(showToday);
+});
+elements['nav-chat'].addEventListener('click', () => {
+  if (state.location !== 'chat') void transition(showChat);
 });
 for (const id of ['nav-create', 'top-create']) elements[id].addEventListener('click', openCreate);
 elements['hero-action'].addEventListener('click', () => {

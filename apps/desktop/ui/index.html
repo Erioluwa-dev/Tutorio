@@ -7,7 +7,9 @@
     <title>Tutorio Dev Mode</title>
     <link rel="stylesheet" href="styles.css">
     <link rel="stylesheet" href="run-pane/run-pane.css">
+    <link rel="stylesheet" href="chat-pane/chat-pane.css">
     <script src="run-pane/run-pane.js" defer></script>
+    <script src="chat-pane/chat-pane.js" defer></script>
     <script src="app.js" defer></script>
     <script src="outline-parse.js" defer></script>
     <script src="study.js" defer></script>
@@ -26,6 +28,9 @@
         <nav class="navigation" aria-label="Workspace">
           <button type="button" id="nav-today" class="nav-item" aria-current="page">
             <span data-icon="today"></span>Today
+          </button>
+          <button type="button" id="nav-chat" class="nav-item">
+            <span data-icon="chat"></span>Chat
           </button>
           <button type="button" id="nav-council" class="nav-item">
             <span data-icon="council"></span>Council
@@ -296,6 +301,17 @@
               <h3 id="run-pane-title">Run</h3>
               <div id="run-pane-root"></div>
             </section>
+          </section>
+
+          <section id="chat-view" class="learning-stack" aria-labelledby="chat-title" hidden>
+            <div class="course-heading">
+              <span class="course-mark" data-icon="chat"></span>
+              <div>
+                <h1 id="chat-title" tabindex="-1">Chat</h1>
+                <p class="intro">Dev Mode — talk to the lead tutor about one of your courses.</p>
+              </div>
+            </div>
+            <div id="chat-pane-root"></div>
           </section>
         </main>
       </div>
