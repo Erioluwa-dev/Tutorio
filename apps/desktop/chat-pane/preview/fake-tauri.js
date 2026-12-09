@@ -10,11 +10,32 @@ let messages = mode === "empty" ? [] : [
   { id: 4, role: "agent", text: "Yes. Sorted, the middle (third) value is 3. The mean is 10.4, pulled up by the 40.", created: t },
 ];
 const fix = "Claude Code isn't installed on this computer, so your study agent can't reply. Install it and sign in, or choose another lead tutor in Council.";
+// Setup scene: pick STA111 in the picker. Its thread holds a proposed setup card (K-004); confirm or dismiss settles it.
+let study = { title: courses[0].title, examDate: "2027-01-14", targetPercent: 70, targetGrade: "A", preparedness: 2, hoursPerWeek: 6 };
+let card = { id: 7, kind: "setup", state: "proposed", created: t, payload: { examDate: "2027-01-14", targetPercent: 70, preparedness: 2, hoursPerWeek: 6 } };
+const courseThread = () => [
+  { id: 11, role: "learner", text: "Help me prep for STA111", created: t, card: null },
+  { id: 12, role: "agent", text: "I filled in your exam details from your course. Check them, change anything that's off, then confirm.", created: t, card },
+];
+const grade = (p) => (p >= 70 ? "A" : p >= 60 ? "B" : p >= 50 ? "C" : p >= 45 ? "D" : p >= 40 ? "E" : "F");
 window.__TAURI__ = {
   core: {
     invoke: async (command, args) => {
       if (command === "list_courses") return courses;
-      if (command === "chat_view") return { messages: args.courseId === null ? messages : [], notice: null };
+      if (command === "study_view") return args.courseId === "c1" ? study : null;
+      if (command === "chat_view") return { messages: args.courseId === null ? messages : args.courseId === "c1" ? courseThread() : [], notice: null };
+      if (command === "chat_card_confirm") {
+        if (args.cardId !== card.id || card.state !== "proposed") throw new Error("That setup was already settled.");
+        await new Promise((done) => setTimeout(done, 400));
+        card = { ...card, state: "confirmed", payload: args.payload };
+        study = { ...study, ...args.payload, targetGrade: grade(args.payload.targetPercent) };
+        return { messages: courseThread(), notice: null, study };
+      }
+      if (command === "chat_card_dismiss") {
+        if (args.cardId !== card.id || card.state !== "proposed") throw new Error("That setup was already settled.");
+        card = { ...card, state: "dismissed" };
+        return { messages: courseThread(), notice: null };
+      }
       if (command === "chat_send") {
         messages = [...messages, { id: messages.length + 1, role: "learner", text: args.text, created: t }];
         await new Promise((done) => setTimeout(done, 1500));

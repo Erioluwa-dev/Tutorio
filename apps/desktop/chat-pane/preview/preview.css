@@ -1,3 +1,5 @@
 /* Preview page only: room around the pane, and a dark page behind it when the system is dark. */
 .preview { max-width: 1180px; margin: 0 auto; padding: 32px; }
-@media (prefers-color-scheme: dark) { html, body { background: #0b0a09; } }
+/* A phone-width window has no room for a frame around the pane. */
+@media (max-width: 899px) { .preview { padding: 0; } .preview .chat-pane { height: 100dvh; border: 0; border-radius: 0; } }
+@media (prefers-color-scheme: dark) { :root, body { background: #0b0a09; } }

@@ -88,8 +88,8 @@ export function GoalHeader({ goal, today }: { goal: Goal; today: Date }) {
   return (
     <header className="chat-goal" aria-label="Your goal">
       <strong className="chat-goal-course">{goal.title}</strong>
-      <span>{daysText(goal.examDate, today)}</span>
-      <span>{`Target ${String(goal.targetPercent)}% · ${goal.targetGrade}`}</span>
+      <span className="chat-goal-days">{daysText(goal.examDate, today)}</span>
+      <span className="chat-goal-target">{`Target ${String(goal.targetPercent)}% · ${goal.targetGrade}`}</span>
       <span className="chat-goal-readiness">{"Readiness: Not measured yet"}</span>
     </header>
   )
