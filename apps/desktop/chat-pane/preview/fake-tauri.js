@@ -18,6 +18,38 @@ let card = { id: 7, kind: "setup", state: "proposed", created: t, payload: { exa
 // tutorio:chat-message, as it does after a real answer.
 const diagnosticMode = mode === "diagnostic";
 if (diagnosticMode) card = { ...card, state: "confirmed" };
+// ?state=plan: the diagnostic is finished and the agent showed a plan card (K-006); open it from the thread to see the
+// readiness and week plan from plan_view. ?state=plan-unmeasured: nothing measured yet and no hours set.
+const planMode = mode === "plan" || mode === "plan-unmeasured";
+if (planMode) card = { ...card, state: "confirmed" };
+const planCard = { id: 41, kind: "plan", state: "shown", created: t };
+const planView = mode === "plan-unmeasured" ? {
+  courseId: "c1", measuredPercent: null, measuredLabel: "Not measured yet", selfRated: { value: 2, label: "Shaky" },
+  targetPercent: 70, targetGrade: "A", grade: null, gapPoints: null,
+  verdict: "Take the diagnostic to see where you stand.", selfRatingNote: null,
+  topics: [
+    { name: "Central tendency", mastery: "unknown", weightPercent: 22 },
+    { name: "Dispersion", mastery: "unknown", weightPercent: 18 },
+  ],
+  hoursPerWeek: null, daysLeft: 36, plan: [], totalMinutes: 0,
+} : {
+  courseId: "c1", measuredPercent: 48, measuredLabel: "48%", selfRated: { value: 2, label: "Shaky" },
+  targetPercent: 70, targetGrade: "A", grade: "D", gapPoints: 22,
+  verdict: "You are 22 points short of an A.", selfRatingNote: "You rated yourself “Shaky”. That was about right.",
+  topics: [
+    { name: "Central tendency", mastery: "developing", weightPercent: 22 },
+    { name: "Dispersion", mastery: "introduced", weightPercent: 18 },
+    { name: "Index numbers", mastery: "unknown", weightPercent: 16 },
+    { name: "Frequency distributions", mastery: "proficient", weightPercent: 14 },
+  ],
+  hoursPerWeek: 6, daysLeft: 36,
+  plan: [
+    { dayLabel: "Today", topic: "Index numbers", task: "teach + 5 questions", minutes: 120 },
+    { dayLabel: "Thu", topic: "Dispersion", task: "variance and SD", minutes: 120 },
+    { dayLabel: "Sat", topic: "Mixed practice", task: "the 2024 past paper", minutes: 120 },
+  ],
+  totalMinutes: 360,
+};
 const questions = [
   { concept: "Frequency tables", prompt: "In a frequency table, what does the cumulative frequency of a class show?", options: ["How often that class occurs", "The total of all frequencies up to and including that class", "The class width times its frequency", "The midpoint of the class"], key: 1, explanation: "Cumulative frequency adds each class's frequency to all the classes before it, so the last class shows the total." },
   { concept: "Measures of central tendency", prompt: "The marks of 7 students are 12, 15, 11, 15, 18, 20, 15. What is the median mark?", options: ["11", "15", "15.1", "18"], key: 1, explanation: "15.1 is the mean, not the median. Order the marks first: 11, 12, 15, 15, 15, 18, 20. The middle (4th) value is 15." },
@@ -34,7 +66,14 @@ const questionView = (index) => {
   const q = questions[index];
   return q ? { index, total: questions.length, concept: q.concept, prompt: q.prompt, options: q.options, kind: "choice" } : null;
 };
-const courseThread = () => diagnosticMode ? [
+const courseThread = () => planMode ? [
+  { id: 11, role: "learner", text: "Help me prep for STA111", created: t, card: null },
+  { id: 12, role: "agent", text: "Your setup is saved: exam on 14 January, aiming for 70%.", created: t, card },
+  { id: 15, role: "agent", text: "22 points to find in 36 days. Start with index numbers: 16% of the marks and not tested yet.", created: t, card: planCard, steps: [
+    { title: "Scored your diagnostic", detail: "Every answer graded automatically", state: "done" },
+    { title: "Drafted your week", detail: "3 sessions · 6 h, your weekly budget", state: "done" },
+  ] },
+] : diagnosticMode ? [
   { id: 11, role: "learner", text: "Help me prep for STA111", created: t, card: null },
   { id: 12, role: "agent", text: "Your setup is saved: exam on 14 January, aiming for 70%.", created: t, card },
   { id: 13, role: "learner", text: "Where do I stand right now?", created: t, card: null },
@@ -70,6 +109,10 @@ window.__TAURI__ = {
     invoke: async (command, args) => {
       if (command === "list_courses") return courses;
       if (command === "study_view") return args.courseId === "c1" ? study : null;
+      if (command === "plan_view") {
+        if (!planMode || args.courseId !== "c1") throw new Error("No plan for this course yet.");
+        return planView;
+      }
       if (command === "chat_view") return { messages: args.courseId === null ? messages : args.courseId === "c1" ? courseThread() : [], notice: null };
       if (command === "chat_card_confirm" && args.cardId === diagnostic.id) {
         if (diagnostic.state !== "proposed") throw new Error("That diagnostic was already settled.");

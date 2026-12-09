@@ -1,4 +1,4 @@
-import { CalendarDays, CircleCheck, CircleDashed, Gauge, Play, Target } from "lucide-react"
+import { CalendarDays, CircleCheck, CircleDashed, Clock, Gauge, Play, Target, UserCheck } from "lucide-react"
 import type { PlanCard, PlanTopic, PlanView } from "./host"
 import { CANVAS_TITLE_ID } from "./setup-card"
 
@@ -70,15 +70,15 @@ function PillIcon({ tone }: { tone: GapTone }) {
 
 function TopicRow({ topic }: { topic: PlanTopic }) {
   const step = masteryStep(topic.mastery)
-  const label = capitalise(topic.mastery)
+  const label = topic.mastery.trim().toLowerCase() === "unknown" ? "Not tested" : capitalise(topic.mastery)
   return (
     <li className="plan-topic" data-mastery={step}>
       <span className="plan-topic-name">{topic.name}</span>
       <span className="plan-topic-weight">{`${String(topic.weightPercent)}% of exam`}</span>
-      <span className="plan-topic-mastery">{label}</span>
       <span className="plan-meter" role="meter" aria-label={`${topic.name} mastery`} aria-valuemin={0} aria-valuemax={METER_STEPS} aria-valuenow={step} aria-valuetext={label}>
         {Array.from({ length: METER_STEPS }, (_, i) => <span key={i} className="plan-meter-seg" data-on={i < step || undefined} />)}
       </span>
+      <span className="plan-topic-mastery">{label}</span>
     </li>
   )
 }
@@ -88,9 +88,14 @@ function Hero({ view }: { view: PlanView }) {
   const gap = view.gapPoints
   return (
     <div className="setup-form plan-hero">
-      <p className="plan-measured" data-measured={measured !== null || undefined}>{view.measuredLabel}</p>
-      <p className="plan-verdict">{view.verdict}</p>
+      <p className="plan-hero-label">Measured readiness</p>
+      <p className="plan-headline">
+        <span className="plan-measured" data-measured={measured !== null || undefined}>{view.measuredLabel}</span>
+        <span className="plan-verdict">{view.verdict}</span>
+      </p>
       <div className="plan-bar" aria-hidden="true" data-measured-step={measured === null ? undefined : barStep(measured)} data-target-step={barStep(view.targetPercent)}>
+        <span className="plan-bar-target-label">{`Target ${String(view.targetPercent)}%`}</span>
+        <span className="plan-bar-gap" />
         <span className="plan-bar-fill" />
         <span className="plan-bar-target" />
       </div>
@@ -109,7 +114,7 @@ function Hero({ view }: { view: PlanView }) {
         </div>
       </dl>
       {gap !== null ? <p className="plan-gap">{gap > 0 ? `${String(gap)} points below your target` : "You are at your target"}</p> : null}
-      {view.selfRatingNote ? <p className="plan-self-note">{view.selfRatingNote}</p> : null}
+      {view.selfRatingNote ? <p className="plan-self-note"><UserCheck aria-hidden="true" size={16} />{view.selfRatingNote}</p> : null}
     </div>
   )
 }
@@ -122,21 +127,25 @@ function Week({ view }: { view: PlanView }) {
     <>
       <ol className="plan-week">
         {view.plan.map((item, i) => (
-          <li key={i} className="plan-item">
+          // The first row is the next session, the one "Start today's session" opens.
+          <li key={i} className="plan-item" data-next={i === 0 || undefined}>
             <span className="plan-item-day">{item.dayLabel}</span>
-            <span className="plan-item-task">{item.task}</span>
-            <span className="plan-item-topic">{item.topic}</span>
-            <span className="plan-item-minutes">{minutesText(item.minutes)}</span>
+            <span className="plan-item-body">
+              <span className="plan-item-task"><span className="plan-item-topic">{item.topic}</span>{item.task}</span>
+              <span className="plan-item-minutes"><Clock aria-hidden="true" size={13} />{minutesText(item.minutes)}</span>
+            </span>
           </li>
         ))}
       </ol>
-      <p className="plan-total">{`Total ${minutesText(view.totalMinutes)} of ${String(view.hoursPerWeek)} h a week`}</p>
+      <p className="plan-total">{`Total ${minutesText(view.totalMinutes)} of ${String(view.hoursPerWeek)} h a week · ${String(view.plan.length)} ${view.plan.length === 1 ? "session" : "sessions"}`}</p>
     </>
   )
   return (
-    <section className="setup-form plan-section" aria-label="This week">
-      <p className="setup-label"><CalendarDays aria-hidden="true" size={16} />This week</p>
-      {view.daysLeft !== null ? <p className="plan-days">{`${String(view.daysLeft)} days to the exam`}</p> : null}
+    <section className="setup-form plan-section plan-week-section" aria-label="This week">
+      <div className="plan-section-head">
+        <p className="setup-label plan-section-title"><CalendarDays aria-hidden="true" size={18} />This week</p>
+        {view.daysLeft !== null ? <p className="plan-days">{`${String(view.daysLeft)} days to the exam`}</p> : null}
+      </div>
       {content}
     </section>
   )
@@ -174,16 +183,19 @@ export function PlanCanvas({ card, courseTitle, view, notice, onClose, collapsed
       </header>
       <div className="setup-scroll">
         {view ? (
-          <>
+          <div className="plan-grid">
             <Hero view={view} />
             <Week view={view} />
-            <section className="setup-form plan-section" aria-label="By topic">
-              <p className="setup-label">By topic</p>
+            <section className="setup-form plan-section plan-topics-section" aria-label="By topic">
+              <div className="plan-section-head">
+                <p className="setup-label plan-section-title">By topic</p>
+                <p className="plan-scale">Not tested → Introduced → Developing → Proficient</p>
+              </div>
               {view.topics.length > 0
                 ? <ul className="plan-topics">{view.topics.map((t) => <TopicRow key={t.name} topic={t} />)}</ul>
                 : <p className="plan-empty">No topics yet</p>}
             </section>
-          </>
+          </div>
         ) : <p className="setup-lede">Loading your plan…</p>}
       </div>
       {notice ? <p className="setup-notice" role="alert">{notice}</p> : null}
