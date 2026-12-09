@@ -14,6 +14,10 @@ use crate::run_events::CallLog;
 /// The snapshot file's fixed name; like the receipts file it must sit inside the temp dir.
 pub const CONTEXT_FILE: &str = "tutorio-study-context.json";
 pub const RECEIPTS_FILE: &str = "tutorio-authoring-receipts.jsonl";
+/// Beside the context file: one line per tool call as it starts and ends (K-003), followed by the desktop while the
+/// run works so every CLI shows the same plain-language steps. Only the tool name and state are written; the desktop
+/// turns them into learner text with `step_text`.
+pub const STEPS_FILE: &str = "tutorio-study-steps.jsonl";
 /// The tool argument that tells a lead CLI run to serve these tools, followed by the context file's path.
 pub const TOOL_PREFIX: &str = "study:";
 /// The card kind a `propose_setup` receipt becomes.
@@ -41,7 +45,11 @@ fn temp_path(raw: Option<std::ffi::OsString>, name: &str) -> Option<PathBuf> {
 }
 
 pub fn run() -> io::Result<()> {
-    let context = temp_path(std::env::args_os().nth(2), CONTEXT_FILE)
+    let context_path = temp_path(std::env::args_os().nth(2), CONTEXT_FILE);
+    let mut steps = context_path
+        .as_ref()
+        .and_then(|path| std::fs::OpenOptions::new().append(true).open(path.with_file_name(STEPS_FILE)).ok());
+    let context = context_path
         .and_then(|path| std::fs::read(path).ok())
         .and_then(|bytes| serde_json::from_slice::<Value>(&bytes).ok())
         .unwrap_or(Value::Null);
@@ -54,9 +62,39 @@ pub fn run() -> io::Result<()> {
         io::stdin().lock(),
         io::stdout().lock(),
         sink.as_mut().map(|file| file as &mut dyn Write),
+        steps.as_mut().map(|file| file as &mut dyn Write),
         &context,
         call_log.as_mut(),
     )
+}
+
+/// The learner-facing title and detail for one study tool call. Never the tool's name or arguments: a tool this
+/// version does not know gets a generic line.
+pub fn step_text(tool: &str, course_title: Option<&str>) -> (String, String) {
+    let (title, detail) = match tool {
+        "read_course" => ("Read your course", course_title.map(course_label).unwrap_or_default()),
+        "read_goal" => ("Checked your goal", "Exam date, target and study hours".to_owned()),
+        "read_readiness" => ("Checked your readiness", "How much of the course you have covered".to_owned()),
+        "propose_setup" => ("Proposed a setup", "Waiting for you to confirm it".to_owned()),
+        _ => ("Used a Tutorio tool", String::new()),
+    };
+    (title.to_owned(), detail)
+}
+
+/// A course's short label: its code ("STA111") when the title starts with one, otherwise the title.
+fn course_label(title: &str) -> String {
+    let title = title.trim();
+    let first = title.split_whitespace().next().unwrap_or("");
+    let code = first.chars().any(|c| c.is_ascii_digit()) && first.chars().any(char::is_alphabetic);
+    if code { first.to_owned() } else { title.to_owned() }
+}
+
+/// One line of the steps file.
+fn write_step(steps: &mut Option<&mut dyn Write>, call: u32, tool: &str, state: &str) {
+    if let Some(out) = steps.as_deref_mut() {
+        // An observer: a full disk must not fail the tool call.
+        let _ = writeln!(out, "{}", json!({"call": call, "tool": tool, "state": state})).and_then(|()| out.flush());
+    }
 }
 
 /// Writes the snapshot where `--study-tools` will accept it and returns the lead CLI tool argument naming it.
@@ -71,9 +109,11 @@ pub fn serve(
     mut reader: impl BufRead,
     mut writer: impl Write,
     mut sink: Option<&mut dyn Write>,
+    mut steps: Option<&mut dyn Write>,
     context: &Value,
     mut events: Option<&mut CallLog<'_>>,
 ) -> io::Result<()> {
+    let mut calls = 0;
     while let Some(line) = read_frame(&mut reader)? {
         let Ok(request) = serde_json::from_slice::<Value>(&line) else { continue };
         let Some(id) = request.get("id") else { continue };
@@ -88,6 +128,8 @@ pub fn serve(
             })).collect::<Vec<_>>() })),
             "tools/call" => {
                 let name = params["name"].as_str().unwrap_or("unknown");
+                calls += 1;
+                write_step(&mut steps, calls, name, "running");
                 let open = events.as_deref_mut().map(|log| log.begin(name, &params["arguments"]));
                 let mut result = call(name, &params["arguments"], context);
                 cap_text_blocks(&mut result);
@@ -100,6 +142,7 @@ pub fn serve(
                 if let (Some(log), Some(open)) = (events.as_deref_mut(), open) {
                     log.end(open, result["isError"] != true);
                 }
+                write_step(&mut steps, calls, name, if result["isError"] == true { "failed" } else { "done" });
                 Some(result)
             }
             _ => None,
@@ -203,7 +246,7 @@ mod tests {
             write_frame(&mut requests, &json!({"id": index, "method": "tools/call", "params": call})).unwrap();
         }
         let (mut replies, mut receipts) = (Vec::new(), Vec::new());
-        serve(requests.as_slice(), &mut replies, Some(&mut receipts), context, None).unwrap();
+        serve(requests.as_slice(), &mut replies, Some(&mut receipts), None, context, None).unwrap();
         let replies = String::from_utf8(replies).unwrap().lines().map(|line| serde_json::from_str(line).unwrap()).collect();
         (replies, receipts)
     }
@@ -257,5 +300,38 @@ mod tests {
         let (replies, receipts) = exchange(&[call, json!({"name": "read_goal", "arguments": {}})], &Value::Null);
         assert!(replies.iter().all(|reply| reply["result"]["isError"] == true));
         assert!(receipts.is_empty());
+    }
+
+    #[test]
+    fn each_call_writes_a_running_then_a_finished_step_line() {
+        let mut requests = Vec::new();
+        for (id, name) in ["read_course", "read_goal"].iter().enumerate() {
+            write_frame(&mut requests, &json!({"id": id, "method": "tools/call", "params": {"name": name, "arguments": {}}})).unwrap();
+        }
+        let (mut replies, mut steps) = (Vec::new(), Vec::new());
+        serve(requests.as_slice(), &mut replies, None, Some(&mut steps), &context(), None).unwrap();
+        let lines: Vec<Value> = String::from_utf8(steps).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
+        assert_eq!(lines, [
+            json!({"call":1,"tool":"read_course","state":"running"}),
+            json!({"call":1,"tool":"read_course","state":"done"}),
+            json!({"call":2,"tool":"read_goal","state":"running"}),
+            json!({"call":2,"tool":"read_goal","state":"done"}),
+        ]);
+    }
+
+    #[test]
+    fn step_text_is_plain_language_and_never_the_tool_name() {
+        assert_eq!(step_text("read_course", Some("STA111 Descriptive Statistics")), ("Read your course".into(), "STA111".into()));
+        assert_eq!(step_text("read_course", Some("World History")).1, "World History");
+        assert_eq!(step_text("read_goal", None).0, "Checked your goal");
+        assert_eq!(step_text("read_readiness", None).0, "Checked your readiness");
+        assert_eq!(step_text("propose_setup", None).0, "Proposed a setup");
+        let (title, detail) = step_text("delete_everything", Some("STA111"));
+        assert_eq!(title, "Used a Tutorio tool");
+        assert!(!title.contains("delete") && !detail.contains("delete"));
+        for tool in ["read_course", "read_goal", "read_readiness", "propose_setup", "x_y"] {
+            let (title, detail) = step_text(tool, Some("STA111"));
+            assert!(!title.contains('_') && !detail.contains('_'), "{title} {detail}");
+        }
     }
 }

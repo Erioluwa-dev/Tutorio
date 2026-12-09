@@ -271,6 +271,10 @@ fn main() {
                 // No listener yet (the Run pane is not open) is fine: the log still has the event.
                 let _ = handle.emit(run_events::EVENT_NAME, event);
             });
+            let steps_handle = app.handle().clone();
+            chat::install(move |course_id, steps| {
+                let _ = steps_handle.emit(chat::STEPS_EVENT, serde_json::json!({ "courseId": course_id, "steps": steps }));
+            });
             app.manage(workspace);
             Ok(())
         })

@@ -6,7 +6,9 @@ use std::future::Future;
 
 use contracts::CourseId;
 use rusqlite::{Connection, OptionalExtension, params};
-use serde::Serialize;
+use std::path::Path;
+
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use crate::council::{self, agents};
@@ -32,6 +34,57 @@ pub struct Message {
     pub created: String,
     /// The pending card this agent message proposed, if any.
     pub card: Option<Card>,
+    /// The Tutorio tools the run used, as plain-language steps in call order (K-003). Empty for learner messages.
+    pub steps: Vec<Step>,
+}
+
+/// One study tool call as the learner sees it: never the tool's name, arguments, model or tier.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Step {
+    pub title: String,
+    pub detail: String,
+    /// "running", "done" or "failed".
+    pub state: String,
+}
+
+/// The most steps one reply keeps; an agent looping on a tool should not flood the thread.
+const MAX_STEPS: usize = 24;
+
+/// Webview event the chat pane listens to while a run works: `{ courseId, steps }`.
+pub const STEPS_EVENT: &str = "tutorio:chat-steps";
+
+type StepEmitter = Box<dyn Fn(Option<CourseId>, &[Step]) + Send + Sync>;
+static STEP_SINK: std::sync::OnceLock<StepEmitter> = std::sync::OnceLock::new();
+
+/// Called once from the app setup with the webview emitter. Before it (and in tests) live steps are not sent; the
+/// stored reply still carries them.
+pub fn install(emit: impl Fn(Option<CourseId>, &[Step]) + Send + Sync + 'static) {
+    let _ = STEP_SINK.set(Box::new(emit));
+}
+
+/// The steps the study-tools server wrote so far: each call's latest state, in call order. A half-written last line
+/// is skipped, and unknown states read as running. `course_title` fills "Read your course · STA111".
+pub fn read_steps(path: &Path, course_title: Option<&str>) -> Vec<Step> {
+    let Ok(text) = std::fs::read_to_string(path) else { return Vec::new() };
+    let mut calls: std::collections::BTreeMap<u64, (String, String)> = std::collections::BTreeMap::new();
+    for line in text.lines() {
+        let Ok(entry) = serde_json::from_str::<Value>(line) else { continue };
+        let (Some(call), Some(tool)) = (entry["call"].as_u64(), entry["tool"].as_str()) else { continue };
+        let state = match entry["state"].as_str() {
+            Some("done") => "done",
+            Some("failed") => "failed",
+            _ => "running",
+        };
+        calls.insert(call, (tool.to_owned(), state.to_owned()));
+    }
+    calls
+        .into_values()
+        .take(MAX_STEPS)
+        .map(|(tool, state)| {
+            let (title, detail) = crate::study_tools::step_text(&tool, course_title);
+            Step { title, detail, state }
+        })
+        .collect()
 }
 
 /// A change the agent proposed in chat. It changes nothing until the learner confirms it.
@@ -47,21 +100,22 @@ pub struct Card {
     pub created: String,
 }
 
-/// What one agent run returns: its reply and the tool receipts it left.
+/// What one agent run returns: its reply, the tool receipts it left and the steps its tool calls made.
 pub struct Reply {
     pub text: String,
     pub receipts: Vec<Value>,
+    pub steps: Vec<Step>,
 }
 
 impl From<String> for Reply {
     fn from(text: String) -> Self {
-        Self { text, receipts: Vec::new() }
+        Self { text, receipts: Vec::new(), steps: Vec::new() }
     }
 }
 
 impl From<(String, Vec<Value>)> for Reply {
     fn from((text, receipts): (String, Vec<Value>)) -> Self {
-        Self { text, receipts }
+        Self { text, receipts, steps: Vec::new() }
     }
 }
 
@@ -91,7 +145,16 @@ pub fn init(db: &Connection) -> ChatResult<()> {
             created TEXT NOT NULL
         );",
     )
-    .map_err(storage)
+    .map_err(storage)?;
+    // K-003: an agent message's steps as a JSON array. Databases made before it gain the column; old rows read empty.
+    let has_steps = db
+        .prepare("SELECT 1 FROM pragma_table_info('desktop_chat_message') WHERE name = 'steps'")
+        .and_then(|mut statement| statement.exists([]))
+        .map_err(storage)?;
+    if !has_steps {
+        db.execute_batch("ALTER TABLE desktop_chat_message ADD COLUMN steps TEXT").map_err(storage)?;
+    }
+    Ok(())
 }
 
 fn scope_of(course: Option<CourseId>) -> String {
@@ -144,8 +207,8 @@ fn setup_proposal(receipts: &[Value], course: CourseId) -> Option<Value> {
     })
 }
 
-/// Stores the agent's reply and, when the run proposed one, its pending card linked through `card_ref`.
-fn append_reply(db: &mut Connection, conversation: i64, text: &str, proposal: Option<Value>) -> ChatResult<()> {
+/// Stores the agent's reply with its steps and, when the run proposed one, its pending card linked through `card_ref`.
+fn append_reply(db: &mut Connection, conversation: i64, text: &str, proposal: Option<Value>, steps: &[Step]) -> ChatResult<()> {
     let tx = db.transaction().map_err(storage)?;
     let card = match proposal {
         Some(payload) => {
@@ -159,8 +222,14 @@ fn append_reply(db: &mut Connection, conversation: i64, text: &str, proposal: Op
         None => None,
     };
     tx.execute(
-        "INSERT INTO desktop_chat_message (conversation_id, role, text, created, card_ref) VALUES (?1, 'agent', ?2, ?3, ?4)",
-        params![conversation, text, crate::run_events::now(), card],
+        "INSERT INTO desktop_chat_message (conversation_id, role, text, created, card_ref, steps) VALUES (?1, 'agent', ?2, ?3, ?4, ?5)",
+        params![
+            conversation,
+            text,
+            crate::run_events::now(),
+            card,
+            (!steps.is_empty()).then(|| serde_json::to_string(steps).unwrap_or_default()),
+        ],
     )
     .map_err(storage)?;
     tx.commit().map_err(storage)
@@ -178,7 +247,7 @@ pub fn messages(db: &Connection, course: Option<CourseId>) -> ChatResult<Vec<Mes
     };
     let mut statement = db
         .prepare(
-            "SELECT m.id, m.role, m.text, m.created, c.id, c.kind, c.payload, c.state, c.created
+            "SELECT m.id, m.role, m.text, m.created, c.id, c.kind, c.payload, c.state, c.created, m.steps
              FROM desktop_chat_message m
              LEFT JOIN desktop_chat_card c ON c.id = CAST(m.card_ref AS INTEGER) AND c.conversation_id = m.conversation_id
              WHERE m.conversation_id = ?1 ORDER BY m.id",
@@ -196,7 +265,11 @@ pub fn messages(db: &Connection, course: Option<CourseId>) -> ChatResult<Vec<Mes
                 }),
                 None => None,
             };
-            Ok(Message { id: row.get(0)?, role: row.get(1)?, text: row.get(2)?, created: row.get(3)?, card })
+            let steps = row
+                .get::<_, Option<String>>(9)?
+                .and_then(|text| serde_json::from_str::<Vec<Step>>(&text).ok())
+                .unwrap_or_default();
+            Ok(Message { id: row.get(0)?, role: row.get(1)?, text: row.get(2)?, created: row.get(3)?, card, steps })
         })
         .map_err(storage)?;
     rows.collect::<Result<_, _>>().map_err(storage)
@@ -412,7 +485,7 @@ where
                 let reply = reply.into();
                 // Only a course conversation can hold a goal proposal.
                 let proposal = course.and_then(|id| setup_proposal(&reply.receipts, id));
-                append_reply(&mut workspace.connection()?, conversation, reply.text.trim(), proposal)?;
+                append_reply(&mut workspace.connection()?, conversation, reply.text.trim(), proposal, &reply.steps)?;
                 None
             }
             Err(error) => Some(error),
@@ -432,17 +505,43 @@ pub async fn send(workspace: &Workspace, course: Option<CourseId>, text: String)
         Some(id) => Some(crate::study_tools::stage_context(directory.path(), &crate::study::chat_snapshot(workspace, id)?)?),
         None => None,
     };
-    exchange(workspace, course, &text, unavailable, |prompt| async move {
+    // The study-tools server appends to this file as each call starts and ends, whichever CLI runs it (K-003).
+    let steps_file = directory.path().join(crate::study_tools::STEPS_FILE);
+    if tool.is_some() {
+        std::fs::File::create(&steps_file).map_err(|_| "Tutorio could not prepare the chat tools.".to_owned())?;
+    }
+    let title = course.map(|id| workspace.course(id).map(|c| c.title)).transpose()?;
+    let watcher = tool.is_some().then(|| tokio::spawn(watch_steps(steps_file.clone(), course, title.clone())));
+    let result = exchange(workspace, course, &text, unavailable, |prompt| async move {
         // A `chat` step in the run log like other runs.
-        crate::run_events::within(
+        let (text, receipts) = crate::run_events::within(
             "chat",
             crate::run_events::within_lead(&format!("lead:{lead}"), async {
                 agents::run(&lead, &prompt, tool.as_deref(), &[], level).await
             }),
         )
-        .await
+        .await?;
+        Ok::<_, String>(Reply { text, receipts, steps: read_steps(&steps_file, title.as_deref()) })
     })
-    .await
+    .await;
+    if let Some(watcher) = watcher {
+        watcher.abort();
+    }
+    result
+}
+
+/// Sends the run's steps to the pane each time they change, until the run ends and this task is aborted.
+async fn watch_steps(path: std::path::PathBuf, course: Option<CourseId>, title: Option<String>) {
+    let Some(emit) = STEP_SINK.get() else { return };
+    let mut shown: Vec<Step> = Vec::new();
+    loop {
+        tokio::time::sleep(std::time::Duration::from_millis(250)).await;
+        let steps = read_steps(&path, title.as_deref());
+        if steps != shown {
+            emit(course, &steps);
+            shown = steps;
+        }
+    }
 }
 
 fn storage(_: impl std::fmt::Display) -> String {
@@ -463,7 +562,7 @@ mod tests {
     }
 
     fn turn(id: i64, role: &str, text: &str) -> Message {
-        Message { id, role: role.into(), text: text.into(), created: String::new(), card: None }
+        Message { id, role: role.into(), text: text.into(), created: String::new(), card: None, steps: Vec::new() }
     }
 
     /// A stand-in CLI: a real process that reads the prompt on stdin, keeps a copy, and prints a fixed reply.
@@ -553,9 +652,91 @@ mod tests {
         let mut requests = Vec::new();
         crate::acp_server::write_frame(&mut requests, &json!({"id":1,"method":"tools/call","params":{"name":"propose_setup","arguments":arguments}})).unwrap();
         let (mut replies, mut receipts) = (Vec::new(), Vec::new());
-        crate::study_tools::serve(requests.as_slice(), &mut replies, Some(&mut receipts), context, None).unwrap();
+        crate::study_tools::serve(requests.as_slice(), &mut replies, Some(&mut receipts), None, context, None).unwrap();
         let receipts = receipts.split(|b| *b == b'\n').filter(|l| !l.is_empty()).map(|l| serde_json::from_slice(l).unwrap()).collect();
         Ok(("I proposed a goal; confirm it if it looks right.".into(), receipts))
+    }
+
+    /// A stand-in CLI run against the real study-tools server: it calls `tools` in order, then prints its reply from a
+    /// real process. The server writes the steps file the desktop follows, exactly as under any CLI.
+    #[cfg(unix)]
+    async fn tool_calling_run(
+        tools: &[(&str, Value)],
+        context: &Value,
+        steps_file: &Path,
+        course_title: &str,
+        copy: std::path::PathBuf,
+    ) -> Result<Reply, String> {
+        let mut requests = Vec::new();
+        for (id, (name, arguments)) in tools.iter().enumerate() {
+            crate::acp_server::write_frame(&mut requests, &json!({"id":id,"method":"tools/call","params":{"name":name,"arguments":arguments}})).unwrap();
+        }
+        let (mut replies, mut receipts) = (Vec::new(), Vec::new());
+        let mut steps = std::fs::OpenOptions::new().append(true).open(steps_file).unwrap();
+        crate::study_tools::serve(requests.as_slice(), &mut replies, Some(&mut receipts), Some(&mut steps), context, None).unwrap();
+        let receipts = receipts.split(|b| *b == b'\n').filter(|l| !l.is_empty()).map(|l| serde_json::from_slice(l).unwrap()).collect();
+        let text = fake_cli(String::new(), copy, "I read your course and goal and proposed a setup.").await?;
+        Ok(Reply { text, receipts, steps: read_steps(steps_file, Some(course_title)) })
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn a_runs_study_tool_calls_are_stored_as_plain_steps_and_survive_reopening() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tutorio.db");
+        let steps_file = dir.path().join(crate::study_tools::STEPS_FILE);
+        std::fs::File::create(&steps_file).unwrap();
+        let course = {
+            let workspace = workspace(&path);
+            let course = workspace.create_course("STA111 Descriptive Statistics").unwrap().id;
+            let context = crate::study::chat_snapshot(&workspace, course).unwrap();
+            let tools = [
+                ("read_course", json!({})),
+                ("read_goal", json!({})),
+                ("propose_setup", json!({"target_percent":70,"preparedness":2,"hours_per_week":8})),
+            ];
+            let copy = dir.path().join("prompt.txt");
+            block_on(exchange(&workspace, Some(course), "Help me prep", None, |_| {
+                tool_calling_run(&tools, &context, &steps_file, "STA111 Descriptive Statistics", copy)
+            }))
+            .unwrap();
+            course
+        };
+        let reopened = workspace(&path);
+        let stored = messages(&reopened.connection().unwrap(), Some(course)).unwrap();
+        assert!(stored[0].steps.is_empty(), "learner messages carry no steps");
+        let steps: Vec<(&str, &str, &str)> =
+            stored[1].steps.iter().map(|s| (s.title.as_str(), s.detail.as_str(), s.state.as_str())).collect();
+        assert_eq!(
+            steps,
+            [
+                ("Read your course", "STA111", "done"),
+                ("Checked your goal", "Exam date, target and study hours", "done"),
+                ("Proposed a setup", "Waiting for you to confirm it", "done"),
+            ]
+        );
+        assert_eq!(stored[1].card.as_ref().map(|c| c.state.as_str()), Some("proposed"));
+        let json = serde_json::to_string(&stored[1]).unwrap();
+        assert!(!json.contains("read_course") && !json.contains("propose_setup"), "{json}");
+    }
+
+    #[test]
+    fn the_steps_file_keeps_each_calls_latest_state_in_call_order() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(crate::study_tools::STEPS_FILE);
+        let lines = [
+            json!({"call":1,"tool":"read_course","state":"running"}),
+            json!({"call":1,"tool":"read_course","state":"done"}),
+            json!({"call":2,"tool":"mystery_tool","state":"running"}),
+            json!({"call":2,"tool":"mystery_tool","state":"failed"}),
+            json!({"call":3,"tool":"read_goal","state":"running"}),
+        ];
+        let text: String = lines.iter().map(|l| format!("{l}\n")).collect();
+        std::fs::write(&file, format!("{text}{{\"call\":4,\"tool\"")).unwrap();
+        let steps = read_steps(&file, Some("STA111"));
+        let seen: Vec<(&str, &str)> = steps.iter().map(|s| (s.title.as_str(), s.state.as_str())).collect();
+        assert_eq!(seen, [("Read your course", "done"), ("Used a Tutorio tool", "failed"), ("Checked your goal", "running")]);
+        assert!(read_steps(&dir.path().join("missing.jsonl"), None).is_empty());
     }
 
     #[test]
