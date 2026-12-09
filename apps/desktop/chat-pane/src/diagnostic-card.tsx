@@ -143,7 +143,12 @@ interface DiagnosticCanvasProps {
 }
 
 function MarkedTag({ label, tone }: { label: string; tone: "mine" | "key" }) {
-  return <span className="diag-tag" data-tone={tone}>{label}</span>
+  return (
+    <span className="diag-tag" data-tone={tone}>
+      {tone === "key" ? <CircleCheck aria-hidden="true" size={14} /> : <CircleX aria-hidden="true" size={14} />}
+      {label}
+    </span>
+  )
 }
 
 function QuestionBody({ question, session, busy, onAnswer, onCheck }: { question: DiagnosticQuestion; session: DiagnosticSession; busy: boolean; onAnswer: (answer: string) => void; onCheck: () => void }) {
@@ -189,7 +194,15 @@ function QuestionBody({ question, session, busy, onAnswer, onCheck }: { question
   }
   return (
     <form id={`${id}-form`} className="setup-form diag-question" onSubmit={submit} data-form="diagnostic">
-      <p className="setup-hint">{`Topic: ${question.concept}`}</p>
+      <div className="diag-meta">
+        <p className="diag-count">{`Question ${String(question.index + 1)} of ${String(question.total)}`}</p>
+        <p className="diag-topic">{`Topic: ${question.concept}`}</p>
+      </div>
+      <div className="diag-progress" aria-hidden="true">
+        {Array.from({ length: question.total }, (_, i) => (
+          <span key={i} className="diag-seg" data-step={i < question.index ? "done" : i === question.index ? "current" : "todo"} />
+        ))}
+      </div>
       <p className="diag-prompt" id={`${id}-prompt`}>{question.prompt}</p>
       {field}
       {feedback ? (
@@ -259,8 +272,8 @@ export function DiagnosticCanvas({ card, courseTitle, session, busy, notice, onS
     body = <CompleteBody card={card} />
     actions = <button type="button" className="setup-primary" onClick={onClose}>Close</button>
   } else if (question && live) {
-    title = `Question ${String(question.index + 1)} of ${String(question.total)}`
-    status = live.feedback ? (live.feedback.correct ? "Correct" : "Not quite") : "In progress"
+    title = `${courseTitle} check-in`
+    status = `${String(question.index + 1)} of ${String(question.total)}`
     body = <QuestionBody question={question} session={live} busy={busy} onAnswer={onAnswer} onCheck={onCheck} />
     actions = live.feedback
       ? <button type="button" className="setup-primary" onClick={onNext}>{live.feedback.next ? "Next question" : "See results"}<ArrowRight aria-hidden="true" size={16} /></button>
@@ -280,11 +293,12 @@ export function DiagnosticCanvas({ card, courseTitle, session, busy, notice, onS
         </button>
       ) : null}
       <header className="setup-head">
+        <span className="diag-tile" aria-hidden="true"><ListChecks size={20} /></span>
         <div className="setup-titles">
-          <p className="setup-kicker">{`Diagnostic · ${courseTitle} check-in`}</p>
+          <p className="setup-kicker">{question && live ? "Diagnostic" : `Diagnostic · ${courseTitle} check-in`}</p>
           <h2 id={CANVAS_TITLE_ID} className="setup-title" tabIndex={-1}>{title}</h2>
         </div>
-        <span className="setup-status">{status}</span>
+        <span className="setup-status" data-tone={question && live ? "count" : undefined}>{status}</span>
       </header>
       <div className="setup-scroll">{body}</div>
       {notice ? <p className="setup-notice" role="alert">{notice}</p> : null}
