@@ -11,6 +11,7 @@
   },
   "dependencies": {
     "@tutorio/agent-ui": "workspace:*",
+    "lucide-react": "^0.460.0",
     "react": "^19.3.0",
     "react-dom": "^19.3.0"
   },
