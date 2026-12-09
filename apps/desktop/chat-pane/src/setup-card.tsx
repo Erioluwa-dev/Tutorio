@@ -180,9 +180,9 @@ export function SetupCanvas({ card, courseTitle, draft, busy, notice, examFromCo
         <p className="setup-lede">Your study agent filled this in. Change anything that's off; nothing is saved until you confirm.</p>
         <form id={`${id}-form`} className="setup-form" onSubmit={submit}>
           <fieldset className="setup-fields" disabled={busy}>
-            <div className="setup-field">
+            <div className="setup-field" role="group" aria-labelledby={`${id}-course-l`}>
               <span className="setup-label" id={`${id}-course-l`}>Course</span>
-              <p className="setup-static" aria-labelledby={`${id}-course-l`}>{courseTitle}</p>
+              <p className="setup-static">{courseTitle}</p>
             </div>
             <div className="setup-field">
               <div className="setup-field-head">
