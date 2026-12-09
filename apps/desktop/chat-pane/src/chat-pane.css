@@ -76,6 +76,15 @@
 .chat-body .an-root { flex: 1 1 auto; height: auto; }
 /* Markdown paragraphs in a reply need air between them; the chat's own styles set none. */
 .chat-body .an-root p + p { margin-top: 8px; }
+/* Copy icon: sits at the reply's end and shows only on hover or focus. agent-ui puts inline opacity on the button, so
+   the hiding goes on its wrapper, the div that follows .an-markdown. */
+.chat-pane .chat-body div:has(> .an-markdown + div) { position: relative; padding-inline-end: 32px; }
+.chat-pane .chat-body .an-markdown + div {
+  position: absolute; inset-inline-end: 0; inset-block-end: 0; margin: 0;
+  opacity: 0; transition: opacity 150ms ease-out;
+}
+.chat-pane .chat-body div:has(> .an-markdown + div):is(:hover, :focus-within) > .an-markdown + div { opacity: 1; }
+@media (prefers-reduced-motion: reduce) { .chat-pane .chat-body .an-markdown + div { transition: none; } }
 .chat-pending { display: flex; align-items: center; gap: 8px; margin: 0 16px 8px; padding: 8px 4px; color: var(--chat-muted); font-size: 14px; }
 .chat-pending-dot { width: 8px; height: 8px; border-radius: 999px; background: var(--chat-primary); animation: chat-pulse 1.2s ease-in-out infinite; }
 @keyframes chat-pulse { 50% { opacity: .3; } }
