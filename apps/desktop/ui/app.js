@@ -39,6 +39,29 @@ const draftInput = elements['draft-content'];
 const createDialog = elements['create-dialog'];
 const dirtyDialog = elements['dirty-dialog'];
 
+// The course list's status panel lives in the Today view, which is hidden while Chat shows.
+// Chat gets its own panel in the same status-panel pattern, so a load error stays visible there.
+function buildChatStatus() {
+  const panel = document.createElement('div');
+  panel.id = 'chat-status';
+  panel.className = 'status-panel';
+  panel.setAttribute('aria-live', 'polite');
+  panel.hidden = true;
+  const message = document.createElement('span');
+  message.id = 'chat-message';
+  message.tabIndex = -1;
+  const retry = document.createElement('button');
+  retry.type = 'button';
+  retry.id = 'retry-chat';
+  retry.className = 'button button-secondary';
+  retry.textContent = 'Try again';
+  retry.hidden = true;
+  panel.append(message, retry);
+  elements['chat-pane-root'].before(panel);
+  Object.assign(elements, { 'chat-status': panel, 'chat-message': message, 'retry-chat': retry });
+}
+buildChatStatus();
+
 function setIcon(element, name) {
   element.dataset.icon = name;
   element.setAttribute('aria-hidden', 'true');
@@ -158,6 +181,10 @@ function showCourseListStatus(message, canRetry = false) {
   elements['today-message'].textContent = message;
   elements['today-status'].hidden = !message;
   elements['retry-courses'].hidden = !canRetry;
+  elements['chat-message'].textContent = message;
+  elements['chat-status'].hidden = !message;
+  elements['chat-status'].dataset.tone = canRetry ? 'error' : '';
+  elements['retry-chat'].hidden = !canRetry;
 }
 
 async function loadCourses() {
@@ -500,6 +527,12 @@ elements['hero-action'].addEventListener('click', () => {
 elements['retry-courses'].addEventListener('click', () => {
   elements['today-title'].focus();
   void loadCourses();
+});
+elements['retry-chat'].addEventListener('click', () => {
+  elements['chat-title'].focus();
+  void loadCourses().then(() => {
+    if (state.location === 'chat' && state.coursesLoaded) window.TutorioChatPane?.mount(elements['chat-pane-root']);
+  });
 });
 elements['retry-draft'].addEventListener('click', () => {
   if (state.currentCourse) {
