@@ -184,8 +184,8 @@ async fn diagnostic_current(
     chat::diagnostic_current(&workspace, card_id)
 }
 
-/// Marks the answer to question `index` of a started diagnostic. When it was the last question, the study agent's
-/// commentary runs in the background, so this returns at once.
+/// Marks the answer to question `index` of a started diagnostic. The study agent's comment on it runs in the
+/// background (one run per card at a time), so this returns at once.
 #[tauri::command]
 async fn diagnostic_answer(
     workspace: State<'_, Workspace>,
@@ -194,13 +194,8 @@ async fn diagnostic_answer(
     answer: String,
 ) -> Result<serde_json::Value, String> {
     let reply = chat::diagnostic_answer(&workspace, card_id, index, &answer)?;
-    if reply["next"].is_null() {
-        let workspace = workspace.inner().clone();
-        tauri::async_runtime::spawn(async move {
-            // A failed commentary stores nothing; the diagnostic itself is already saved.
-            let _ = chat::comment(&workspace, card_id).await;
-        });
-    }
+    let workspace = workspace.inner().clone();
+    tauri::async_runtime::spawn(async move { chat::comment_latest(&workspace, card_id).await });
     Ok(reply)
 }
 
@@ -303,6 +298,10 @@ fn main() {
             let steps_handle = app.handle().clone();
             chat::install(move |course_id, steps| {
                 let _ = steps_handle.emit(chat::STEPS_EVENT, serde_json::json!({ "courseId": course_id, "steps": steps }));
+            });
+            let message_handle = app.handle().clone();
+            chat::install_messages(move |course_id| {
+                let _ = message_handle.emit(chat::MESSAGE_EVENT, serde_json::json!({ "courseId": course_id }));
             });
             app.manage(workspace);
             Ok(())
