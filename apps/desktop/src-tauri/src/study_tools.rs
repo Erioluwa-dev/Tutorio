@@ -98,10 +98,10 @@ pub fn step_text(tool: &str, course_title: Option<&str>) -> (String, String) {
         "read_course" => ("Read your course", course_title.map(course_label).unwrap_or_default()),
         "read_goal" => ("Checked your goal", "Exam date, target and study hours".to_owned()),
         "read_readiness" => ("Checked your readiness", "How much of the course you have covered".to_owned()),
-        "propose_setup" => ("Proposed a setup", "Waiting for you to confirm it".to_owned()),
-        "propose_diagnostic" => ("Proposed a diagnostic", "Waiting for you to confirm it".to_owned()),
+        "propose_setup" => ("Proposed a setup", "Sent to you to confirm".to_owned()),
+        "propose_diagnostic" => ("Proposed a diagnostic", "Sent to you to confirm".to_owned()),
         "show_plan" => ("Drafted your week", "Where you stand and what to study".to_owned()),
-        "propose_session" => ("Proposed a study session", "Waiting for you to start it".to_owned()),
+        "propose_session" => ("Proposed a study session", "Sent to you to start".to_owned()),
         _ => ("Used a Tutorio tool", String::new()),
     };
     (title.to_owned(), detail)
@@ -490,6 +490,10 @@ mod tests {
         assert_eq!(step_text("read_goal", None).0, "Checked your goal");
         assert_eq!(step_text("read_readiness", None).0, "Checked your readiness");
         assert_eq!(step_text("propose_setup", None).0, "Proposed a setup");
+        // A step is a finished tool call: its detail stays true after the learner acts, so it never claims a wait.
+        for tool in ["propose_setup", "propose_diagnostic", "propose_session"] {
+            assert!(step_text(tool, None).1.starts_with("Sent to you"), "{tool}");
+        }
         let (title, detail) = step_text("delete_everything", Some("STA111"));
         assert_eq!(title, "Used a Tutorio tool");
         assert!(!title.contains("delete") && !detail.contains("delete"));

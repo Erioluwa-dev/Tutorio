@@ -1311,7 +1311,7 @@ mod tests {
             [
                 ("Read your course", "STA111", "done"),
                 ("Checked your goal", "Exam date, target and study hours", "done"),
-                ("Proposed a setup", "Waiting for you to confirm it", "done"),
+                ("Proposed a setup", "Sent to you to confirm", "done"),
             ]
         );
         assert_eq!(stored[1].card.as_ref().map(|c| c.state.as_str()), Some("proposed"));

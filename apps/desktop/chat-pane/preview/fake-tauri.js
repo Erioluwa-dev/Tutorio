@@ -131,7 +131,7 @@ const journeyThread = () => [
 const journeySteps = [
   { title: "Read your course", detail: "STA111", state: "done" },
   { title: "Checked your exam date", detail: "14 January, from your course", state: "done" },
-  { title: "Proposed a setup", detail: "Waiting for you to confirm it", state: "done" },
+  { title: "Proposed a setup", detail: "Sent to you to confirm", state: "done" },
 ];
 const courseThread = () => journeyMode ? journeyThread() : sessionMode ? [
   { id: 11, role: "learner", text: "Help me prep for STA111", created: t, card: null },
@@ -158,7 +158,7 @@ const courseThread = () => journeyMode ? journeyThread() : sessionMode ? [
   { id: 11, role: "learner", text: "Help me prep for STA111", created: t, card: null },
   { id: 12, role: "agent", text: "I filled in your exam details from your course. Check them, change anything that's off, then confirm.", created: t, card, steps: [
     { title: "Read your course", detail: "STA111", state: "done" },
-    { title: "Proposed a setup", detail: "Waiting for you to confirm it", state: "done" },
+    { title: "Proposed a setup", detail: "Sent to you to confirm", state: "done" },
   ] },
 ];
 // A send's steps, frame by frame: each frame is what the app emits as the run moves on. ?pace=ms slows it for a capture.
