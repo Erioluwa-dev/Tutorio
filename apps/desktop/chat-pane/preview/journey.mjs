@@ -17,7 +17,8 @@ const fake = path.join(here, "fake-tauri.js")
 const out = process.env.JOURNEY_SHOTS ?? "/tmp/claude-0/s/319360076642/scratchpad/k009"
 mkdirSync(out, { recursive: true })
 
-const sizes = { wide: { width: 1280, height: 800 }, narrow: { width: 420, height: 860 } }
+// The default window (tauri.conf.json) and the minimum one; the pane is narrow (bottom sheet) below 900px.
+const sizes = { wide: { width: 1120, height: 660 }, narrow: { width: 720, height: 560 } }
 const schemes = ["light", "dark"]
 const TARGET = "80"
 const STEP_MS = 10_000
