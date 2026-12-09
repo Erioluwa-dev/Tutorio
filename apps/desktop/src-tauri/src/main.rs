@@ -156,12 +156,14 @@ async fn chat_send(
 }
 
 /// Applies a pending chat card (a goal setup) to the course's study record. Refused unless the card is still proposed.
+/// `payload` is the learner's edited setup; without it the agent's proposal is applied as it stands.
 #[tauri::command]
 async fn chat_card_confirm(
     workspace: State<'_, Workspace>,
     card_id: i64,
+    payload: Option<serde_json::Value>,
 ) -> Result<serde_json::Value, String> {
-    chat::confirm(&workspace, card_id)
+    chat::confirm(&workspace, card_id, payload.as_ref())
 }
 
 /// Dismisses a pending chat card; nothing in the study record changes.

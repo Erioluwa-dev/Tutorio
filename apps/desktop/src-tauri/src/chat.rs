@@ -242,22 +242,40 @@ fn settle(db: &Connection, card_id: i64, state: &str) -> ChatResult<bool> {
         .map_err(storage)
 }
 
-/// Applies a proposed card to the study record through the study action path, then reports it confirmed. Returns
-/// the conversation and the updated study view.
-pub fn confirm(workspace: &Workspace, card_id: i64) -> ChatResult<Value> {
+/// A setup payload read strictly: every field present with the right type, then the shared goal check. The learner's
+/// edits come from the webview, so nothing is defaulted.
+fn setup_values(payload: &Value) -> ChatResult<(Option<String>, u8, u8, u8)> {
+    let small = |field: &str| {
+        payload[field]
+            .as_u64()
+            .and_then(|n| u8::try_from(n).ok())
+            .ok_or_else(|| format!("This setup is missing a valid {field}."))
+    };
+    let exam_date = match &payload["examDate"] {
+        Value::Null => None,
+        Value::String(date) => Some(date.clone()),
+        _ => return Err("Use a valid exam date (YYYY-MM-DD).".into()),
+    };
+    let (target, preparedness, hours) = (small("targetPercent")?, small("preparedness")?, small("hoursPerWeek")?);
+    crate::study::validate_goal(exam_date.as_deref(), target, preparedness, hours)?;
+    Ok((exam_date, target, preparedness, hours))
+}
+
+/// Applies a proposed card to the study record through the study action path, then reports it confirmed. `edited`
+/// is the learner's version of the payload; when given it replaces the agent's, is what gets saved, and is stored on
+/// the card so the thread shows what was confirmed. Returns the conversation and the updated study view.
+pub fn confirm(workspace: &Workspace, card_id: i64, edited: Option<&Value>) -> ChatResult<Value> {
     let (card, course) = card(&workspace.connection()?, card_id)?;
     still_proposed(&card)?;
     let course = course.ok_or("This proposal is not linked to a course.")?;
     if card.kind != crate::study_tools::SETUP_KIND {
         return Err("Tutorio cannot apply this kind of proposal.".into());
     }
-    let small = |field: &str| card.payload[field].as_u64().and_then(|n| u8::try_from(n).ok()).unwrap_or(0);
-    let action = crate::study::Action::SetGoal {
-        exam_date: card.payload["examDate"].as_str().map(str::to_owned),
-        target_percent: small("targetPercent"),
-        preparedness: small("preparedness"),
-        hours_per_week: small("hoursPerWeek"),
-    };
+    let (exam_date, target_percent, preparedness, hours_per_week) = setup_values(edited.unwrap_or(&card.payload))?;
+    let applied = json!({
+        "examDate": exam_date, "targetPercent": target_percent, "preparedness": preparedness, "hoursPerWeek": hours_per_week,
+    });
+    let action = crate::study::Action::SetGoal { exam_date, target_percent, preparedness, hours_per_week };
     // Claim the card first, so two confirms cannot both apply it; put it back if the study change is refused.
     if !settle(&workspace.connection()?, card_id, "confirmed")? {
         return Err("This proposal was already confirmed or dismissed.".into());
@@ -272,7 +290,10 @@ pub fn confirm(workspace: &Workspace, card_id: i64) -> ChatResult<Value> {
             return Err(error);
         }
     };
-    Ok(json!({ "messages": messages(&workspace.connection()?, Some(course))?, "notice": Value::Null, "study": study }))
+    let db = workspace.connection()?;
+    db.execute("UPDATE desktop_chat_card SET payload = ?2 WHERE id = ?1", params![card_id, applied.to_string()])
+        .map_err(storage)?;
+    Ok(json!({ "messages": messages(&db, Some(course))?, "notice": Value::Null, "study": study }))
 }
 
 /// Dismisses a proposed card. The study record is not touched.
@@ -560,10 +581,10 @@ mod tests {
 
         // Confirm applies it once; a second confirm or a dismiss is refused.
         let id = card["id"].as_i64().unwrap();
-        let confirmed = confirm(&workspace, id).unwrap();
+        let confirmed = confirm(&workspace, id, None).unwrap();
         assert_eq!(confirmed["messages"][1]["card"]["state"], "confirmed");
         assert_eq!(goal(&workspace), json!({"examDate":"2027-01-14","targetPercent":65,"targetGrade":"B","preparedness":2,"hoursPerWeek":9}));
-        assert!(confirm(&workspace, id).unwrap_err().contains("already confirmed"));
+        assert!(confirm(&workspace, id, None).unwrap_err().contains("already confirmed"));
         assert!(dismiss(&workspace, id).is_err());
 
         // Dismiss changes nothing and the card cannot be confirmed after.
@@ -571,7 +592,37 @@ mod tests {
         let second = run("Actually, change it")["messages"][3]["card"]["id"].as_i64().unwrap();
         assert_eq!(dismiss(&workspace, second).unwrap()["messages"][3]["card"]["state"], "dismissed");
         assert_eq!(goal(&workspace), changed);
-        assert!(confirm(&workspace, second).unwrap_err().contains("dismissed"));
+        assert!(confirm(&workspace, second, None).unwrap_err().contains("dismissed"));
+    }
+
+    #[test]
+    fn confirm_saves_the_learners_edits_and_refuses_invalid_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = workspace(&dir.path().join("tutorio.db"));
+        let course = workspace.create_course("STA111").unwrap().id;
+        let goal = |workspace: &Workspace| crate::study::chat_snapshot(workspace, course).unwrap()["goal"].clone();
+        let context = crate::study::chat_snapshot(&workspace, course).unwrap();
+        let proposal = json!({"exam_date":"2027-01-14","target_percent":65,"preparedness":2,"hours_per_week":9});
+        let view = block_on(exchange(&workspace, Some(course), "Set my goal", None, move |_| async move { proposing_run(proposal, &context) })).unwrap();
+        let id = view["messages"][1]["card"]["id"].as_i64().unwrap();
+        let before = goal(&workspace);
+
+        // Invalid edits are refused by the shared goal check; the card stays proposed and the study is unchanged.
+        let bad = json!({"examDate":"2027-01-14","targetPercent":120,"preparedness":2,"hoursPerWeek":9});
+        assert!(confirm(&workspace, id, Some(&bad)).unwrap_err().contains("target score"));
+        let missing = json!({"examDate":"2027-01-14","preparedness":2,"hoursPerWeek":9});
+        assert!(confirm(&workspace, id, Some(&missing)).is_err());
+        let bad_date = json!({"examDate":"14/01/2027","targetPercent":70,"preparedness":2,"hoursPerWeek":9});
+        assert!(confirm(&workspace, id, Some(&bad_date)).unwrap_err().contains("exam date"));
+        assert_eq!(goal(&workspace), before);
+
+        // The learner's edits are what gets saved, and the confirmed card shows them.
+        let edited = json!({"examDate":"2027-02-01","targetPercent":70,"preparedness":4,"hoursPerWeek":12});
+        let confirmed = confirm(&workspace, id, Some(&edited)).unwrap();
+        assert_eq!(confirmed["messages"][1]["card"]["state"], "confirmed");
+        assert_eq!(confirmed["messages"][1]["card"]["payload"], edited);
+        assert_eq!(goal(&workspace), json!({"examDate":"2027-02-01","targetPercent":70,"targetGrade":"A","preparedness":4,"hoursPerWeek":12}));
+        assert_eq!(confirmed["study"]["targetGrade"], "A");
     }
 
     #[test]
