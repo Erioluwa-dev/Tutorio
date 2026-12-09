@@ -21,8 +21,13 @@ async function decide(moduleId: string, topicId: string, decision: "accept" | "d
   return { error: outcome.ok ? null : outcome.message };
 }
 
-export const acceptTopicAction = (moduleId: string, topicId: string): Promise<FormState> => decide(moduleId, topicId, "accept");
-export const dismissTopicAction = (moduleId: string, topicId: string): Promise<FormState> => decide(moduleId, topicId, "dismiss");
+// `async` is required: Next rejects a "use server" export that is not an async function (an arrow that only returns a promise fails the build).
+export async function acceptTopicAction(moduleId: string, topicId: string): Promise<FormState> {
+  return decide(moduleId, topicId, "accept");
+}
+export async function dismissTopicAction(moduleId: string, topicId: string): Promise<FormState> {
+  return decide(moduleId, topicId, "dismiss");
+}
 
 /** Runs due jobs right after the response, so the notes do not wait for the next cron tick. A failure here is the cron's to retry. */
 function kickJobs(): void {
