@@ -1,5 +1,5 @@
 import { useId, type KeyboardEvent, type SyntheticEvent } from "react"
-import { confirmCard, dismissCard, errorText, type CardResult, type ChatCard, type Goal, type Invoke, type SetupPayload } from "./host"
+import { confirmCard, dismissCard, errorText, type CardResult, type Goal, type Invoke, type SetupCard, type SetupPayload } from "./host"
 
 // K-004 (D-40): the goal setup the agent proposes opens in the canvas beside the chat. The learner edits it, then
 // confirms or dismisses it; only a confirm changes the study record, and what is saved is the learner's version.
@@ -83,20 +83,28 @@ function daysText(examDate: string | null, today: Date): string {
   return days === 1 ? "1 day left" : `${String(days)} days left`
 }
 
+/** Diagnostic progress while one is being answered (K-005). */
+export interface Measuring {
+  answered: number
+  total: number
+}
+
 /** Pinned above chat and canvas for a course conversation. Readiness is measured from K-006 on. */
-export function GoalHeader({ goal, today }: { goal: Goal; today: Date }) {
+export function GoalHeader({ goal, today, measuring = null }: { goal: Goal; today: Date; measuring?: Measuring | null }) {
   return (
     <header className="chat-goal" aria-label="Your goal">
       <strong className="chat-goal-course">{goal.title}</strong>
       <span className="chat-goal-days">{daysText(goal.examDate, today)}</span>
       <span className="chat-goal-target">{`Target ${String(goal.targetPercent)}% · ${goal.targetGrade}`}</span>
-      <span className="chat-goal-readiness">{"Readiness: Not measured yet"}</span>
+      <span className="chat-goal-readiness" data-measuring={measuring ? true : undefined}>
+        {measuring ? `Measuring · ${String(measuring.answered)} of ${String(measuring.total)}` : "Readiness: Not measured yet"}
+      </span>
     </header>
   )
 }
 
 /** A settled card in the thread: one line saying what happened. */
-export function CardSummary({ card }: { card: ChatCard }) {
+export function CardSummary({ card }: { card: SetupCard }) {
   const { examDate, targetPercent, hoursPerWeek } = card.payload
   const text = card.state === "dismissed"
     ? "Setup dismissed · nothing changed"
@@ -118,7 +126,7 @@ export function CardRef({ courseTitle, onOpen }: { courseTitle: string; onOpen: 
 export const CANVAS_TITLE_ID = "chat-canvas-title"
 
 interface SetupCanvasProps {
-  card: ChatCard
+  card: SetupCard
   courseTitle: string
   draft: SetupDraft
   busy: boolean

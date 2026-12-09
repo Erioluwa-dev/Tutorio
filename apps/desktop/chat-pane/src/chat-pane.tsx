@@ -1,8 +1,9 @@
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type SyntheticEvent, type KeyboardEvent, type ReactNode } from "react"
 import { AgentChat, tutorioTheme, type CustomToolRendererProps, type UIMessage } from "@tutorio/agent-ui"
 import { StudentStep, type StudentStepStatus } from "@tutorio/agent-ui/tutorio"
-import { errorText, followSteps, loadChat, loadCourses, loadGoal, sendChat, type ChatCard, type ChatMessage, type ChatStep, type Course, type Goal, type Invoke, type Listen, type StepState } from "./host"
+import { errorText, followMessages, followSteps, loadChat, loadCourses, loadGoal, sendChat, type ChatCard, type ChatMessage, type ChatStep, type ChatView, type Course, type Goal, type Invoke, type Listen, type StepState } from "./host"
 import { CANVAS_TITLE_ID, CardRef, CardSummary, GoalHeader, SetupCanvas, confirmSetup, dismissSetup, draftFrom, type SetupDraft, type SetupOutcome } from "./setup-card"
+import { DiagnosticCanvas, DiagnosticRef, DiagnosticSummary, advance, checkAnswer, diagnosticOpen, measuringFor, openQuestion, sessionFor, startDiagnostic, type DiagnosticSession } from "./diagnostic-card"
 
 /** Mirrors chat.rs MAX_MESSAGE_CHARS so the textarea stops where the backend would refuse. */
 const MAX_MESSAGE_CHARS = 4000
@@ -173,6 +174,9 @@ function CardPart({ input }: CustomToolRendererProps) {
   const { cards, scopeLabel, onOpen } = useContext(CardThreadContext)
   const card = typeof input.cardId === "number" ? cards.get(input.cardId) : undefined
   if (!card) return null
+  if (card.kind === "diagnostic") {
+    return diagnosticOpen(card) ? <DiagnosticRef card={card} courseTitle={scopeLabel} onOpen={() => { onOpen(card.id) }} /> : <DiagnosticSummary card={card} />
+  }
   if (card.state !== "proposed") return <CardSummary card={card} />
   return <CardRef courseTitle={scopeLabel} onOpen={() => { onOpen(card.id) }} />
 }
@@ -236,6 +240,11 @@ export function ChatColumn({ state, scopeLabel, general = false, draft, onDraft,
 
 const EMPTY: ColumnState = { loading: true, messages: [], pending: null, live: [], notice: null, error: null }
 
+/** Re-reads this conversation each time an agent comment lands in it; comments for other conversations are ignored. */
+export function followThread(listen: Listen, invoke: Invoke, courseId: string | null, onView: (view: ChatView) => void): () => void {
+  return followMessages(listen, courseId, () => { loadChat(invoke, courseId).then(onView, noop) })
+}
+
 /** `listen` is window.__TAURI__.event.listen; without it the steps still arrive with the reply. */
 export function ChatPane({ invoke, listen = null }: { invoke: Invoke; listen?: Listen | null }) {
   const pickerId = useId()
@@ -250,6 +259,7 @@ export function ChatPane({ invoke, listen = null }: { invoke: Invoke; listen?: L
   const [cardBusy, setCardBusy] = useState(false)
   const [cardNotice, setCardNotice] = useState<string | null>(null)
   const [collapsed, setCollapsed] = useState(false)
+  const [session, setSession] = useState<DiagnosticSession | null>(null)
 
   useEffect(() => {
     const refresh = () => { loadCourses(invoke).then(setCourses, () => { setCourses([]) }) }
@@ -264,6 +274,7 @@ export function ChatPane({ invoke, listen = null }: { invoke: Invoke; listen?: L
     setGoal(null)
     setCardNotice(null)
     setCardBusy(false)
+    setSession(null)
     if (scope !== null) loadGoal(invoke, scope).then((g) => { if (scopeRef.current === scope) setGoal(g) }, () => { setGoal(null) })
     loadChat(invoke, scope).then(
       (view) => { if (scopeRef.current === scope) setState({ ...EMPTY, loading: false, messages: view.messages }) },
@@ -276,6 +287,15 @@ export function ChatPane({ invoke, listen = null }: { invoke: Invoke; listen?: L
     if (!listen) return undefined
     return followSteps(listen, scope, (live) => { setState((s) => (s.pending === null ? s : { ...s, live })) })
   }, [listen, scope])
+
+  // An agent comment that lands outside a send (K-005): re-read the thread so its message and card appear.
+  useEffect(() => {
+    if (!listen) return undefined
+    const forScope = scope
+    return followThread(listen, invoke, scope, (view) => {
+      if (scopeRef.current === forScope) setState((s) => ({ ...s, loading: false, messages: view.messages }))
+    })
+  }, [listen, invoke, scope])
 
   const send = useCallback(() => {
     const text = draft.trim()
@@ -304,33 +324,94 @@ export function ChatPane({ invoke, listen = null }: { invoke: Invoke; listen?: L
       </select>
     </div>
   )
-  const active = [...state.messages].reverse().find((m) => m.card?.state === "proposed")?.card ?? null
-  const setupDraft = active ? (cardDraft?.cardId === active.id ? cardDraft.draft : draftFrom(active.payload)) : null
-  const settleCard = (run: Promise<SetupOutcome>) => {
+  // The canvas holds the newest card that still needs the learner: a proposal, a diagnostic under way, or the one whose
+  // results they are looking at.
+  const active = [...state.messages].reverse().flatMap((m) => (m.card ? [m.card] : [])).find((c) =>
+    c.state === "proposed" || (c.kind === "diagnostic" && c.state === "confirmed" && (c.payload.status === "active" || session?.cardId === c.id))) ?? null
+  const setupDraft = active?.kind === "setup" ? (cardDraft?.cardId === active.id ? cardDraft.draft : draftFrom(active.payload)) : null
+  const runCard = <O extends { ok: boolean }>(run: Promise<O>, apply: (outcome: O) => void) => {
     const sentFor = scope
     setCardBusy(true)
     setCardNotice(null)
     void run.then((outcome) => {
       if (scopeRef.current !== sentFor) return
       setCardBusy(false)
+      apply(outcome)
+    })
+  }
+  const settleCard = (run: Promise<SetupOutcome>) => {
+    runCard(run, (outcome) => {
       if (!outcome.ok) { setCardNotice(outcome.notice); return }
       setState((s) => ({ ...s, messages: outcome.result.messages }))
       if (outcome.result.goal) setGoal(outcome.result.goal)
     })
   }
+  // A diagnostic already under way when the pane opens: fetch the question to answer now.
+  const resumeId = active?.kind === "diagnostic" && active.state === "confirmed" && active.payload.status === "active" && session?.cardId !== active.id ? active.id : null
+  useEffect(() => {
+    if (resumeId === null) return undefined
+    let live = true
+    void openQuestion(invoke, resumeId).then((outcome) => {
+      if (!live) return
+      if (outcome.ok) setSession(sessionFor(resumeId, outcome.question))
+      else setCardNotice(outcome.notice)
+    })
+    return () => { live = false }
+  }, [invoke, resumeId])
+  const reloadThread = () => {
+    const forScope = scope
+    loadChat(invoke, forScope).then(
+      (view) => { if (scopeRef.current === forScope) setState((s) => ({ ...s, messages: view.messages })) },
+      (error: unknown) => { if (scopeRef.current === forScope) setCardNotice(errorText(error)) },
+    )
+  }
   const openCard = useCallback(() => {
     setCollapsed(false)
     document.getElementById(CANVAS_TITLE_ID)?.focus()
   }, [])
-  const canvas = active && setupDraft ? (
-    <SetupCanvas card={active} courseTitle={scopeLabel} draft={setupDraft} busy={cardBusy} notice={cardNotice}
-      examFromCourse={goal !== null && goal.examDate !== null && goal.examDate === active.payload.examDate}
-      onDraft={(next) => { setCardDraft({ cardId: active.id, draft: next }) }}
-      onConfirm={() => { settleCard(confirmSetup(invoke, active.id, setupDraft)) }}
-      onDismiss={() => { settleCard(dismissSetup(invoke, active.id)) }}
-      collapsed={collapsed} onToggle={() => { setCollapsed((c) => !c) }} />
-  ) : null
-  const header = goal && scope !== null ? <GoalHeader goal={goal} today={new Date()} /> : null
+  let canvas: ReactNode = null
+  if (active?.kind === "setup" && setupDraft) {
+    canvas = (
+      <SetupCanvas card={active} courseTitle={scopeLabel} draft={setupDraft} busy={cardBusy} notice={cardNotice}
+        examFromCourse={goal !== null && goal.examDate !== null && goal.examDate === active.payload.examDate}
+        onDraft={(next) => { setCardDraft({ cardId: active.id, draft: next }) }}
+        onConfirm={() => { settleCard(confirmSetup(invoke, active.id, setupDraft)) }}
+        onDismiss={() => { settleCard(dismissSetup(invoke, active.id)) }}
+        collapsed={collapsed} onToggle={() => { setCollapsed((c) => !c) }} />
+    )
+  } else if (active?.kind === "diagnostic") {
+    canvas = (
+      <DiagnosticCanvas card={active} courseTitle={scopeLabel} session={session} busy={cardBusy} notice={cardNotice}
+        onStart={() => {
+          runCard(startDiagnostic(invoke, active.id), (outcome) => {
+            if (!outcome.ok) { setCardNotice(outcome.notice); return }
+            setState((s) => ({ ...s, messages: outcome.result.messages }))
+            setSession(sessionFor(active.id, outcome.question))
+          })
+        }}
+        onDismiss={() => { settleCard(dismissSetup(invoke, active.id)) }}
+        onAnswer={(answer) => { setSession((s) => (s ? { ...s, answer } : s)) }}
+        onCheck={() => {
+          if (!session || cardBusy) return
+          runCard(checkAnswer(invoke, session), (outcome) => {
+            if (!outcome.ok) { setCardNotice(outcome.notice); return }
+            setSession(outcome.session)
+          })
+        }}
+        onNext={() => {
+          if (!session) return
+          const next = advance(session)
+          setSession(next)
+          setCardNotice(null)
+          // The last answer completed the card on the backend; re-read it for the results and the thread's summary.
+          if (next.finished) reloadThread()
+        }}
+        onClose={() => { setSession(null) }}
+        collapsed={collapsed} onToggle={() => { setCollapsed((c) => !c) }} />
+    )
+  }
+  const measuring = active?.kind === "diagnostic" ? measuringFor(active, session) : null
+  const header = goal && scope !== null ? <GoalHeader goal={goal} today={new Date()} measuring={measuring} /> : null
   return <ChatColumn state={state} scopeLabel={scopeLabel} general={scope === null} draft={draft} onDraft={setDraft} onSend={send} picker={picker}
     goal={header} canvas={canvas} sheet={canvas !== null} onOpenCard={openCard} />
 }
