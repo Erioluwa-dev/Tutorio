@@ -644,15 +644,44 @@ fn comment_end(card_id: i64) -> bool {
     }
 }
 
+/// Frees the card's comment slot when dropped unless the run ended normally, so a panic or a cancelled future
+/// cannot leave the card marked as running forever.
+struct CommentGuard {
+    card_id: i64,
+    finished: bool,
+}
+
+impl CommentGuard {
+    fn new(card_id: i64) -> Self {
+        Self { card_id, finished: false }
+    }
+
+    /// True when a queued follow-up should run; otherwise the card is freed and the guard is spent.
+    fn next(&mut self) -> bool {
+        let again = comment_end(self.card_id);
+        self.finished = !again;
+        again
+    }
+}
+
+impl Drop for CommentGuard {
+    fn drop(&mut self) {
+        if !self.finished {
+            COMMENTING.lock().unwrap_or_else(|e| e.into_inner()).remove(&self.card_id);
+        }
+    }
+}
+
 /// Comments after an answer without overlapping another comment run on the same card.
 pub async fn comment_latest(workspace: &Workspace, card_id: i64) {
     if !comment_begin(card_id) {
         return;
     }
+    let mut guard = CommentGuard::new(card_id);
     loop {
         // A failed commentary stores nothing; the diagnostic itself is already saved.
         let _ = comment(workspace, card_id).await;
-        if !comment_end(card_id) {
+        if !guard.next() {
             break;
         }
     }
@@ -816,7 +845,7 @@ pub async fn send(workspace: &Workspace, course: Option<CourseId>, text: String)
         std::fs::File::create(&steps_file).map_err(|_| "Tutorio could not prepare the chat tools.".to_owned())?;
     }
     let title = course.map(|id| workspace.course(id).map(|c| c.title)).transpose()?;
-    let watcher = tool.is_some().then(|| tokio::spawn(watch_steps(steps_file.clone(), course, title.clone())));
+    let _watcher = tool.is_some().then(|| AbortOnDrop(tokio::spawn(watch_steps(steps_file.clone(), course, title.clone()))));
     let result = exchange(workspace, course, &text, unavailable, |prompt| async move {
         // A `chat` step in the run log like other runs.
         let (text, receipts) = crate::run_events::within(
@@ -829,10 +858,16 @@ pub async fn send(workspace: &Workspace, course: Option<CourseId>, text: String)
         Ok::<_, String>(Reply { text, receipts, steps: read_steps(&steps_file, title.as_deref()) })
     })
     .await;
-    if let Some(watcher) = watcher {
-        watcher.abort();
-    }
     result
+}
+
+/// Aborts its task when dropped, so the step watcher ends on success, error, panic and cancellation alike.
+struct AbortOnDrop(tokio::task::JoinHandle<()>);
+
+impl Drop for AbortOnDrop {
+    fn drop(&mut self) {
+        self.0.abort();
+    }
 }
 
 /// Sends the run's steps to the pane each time they change, until the run ends and this task is aborted.
@@ -1317,6 +1352,40 @@ mod tests {
         assert!(comment_begin(card));
         assert!(!comment_end(card));
         assert!(!comment_end(card + 1));
+    }
+
+    #[test]
+    fn a_panic_in_a_comment_run_frees_the_card() {
+        let card = 9_000_010;
+        assert!(comment_begin(card));
+        let outcome = std::panic::catch_unwind(|| {
+            let _guard = CommentGuard::new(card);
+            panic!("commentary blew up");
+        });
+        assert!(outcome.is_err());
+        assert!(comment_begin(card), "the card can be commented again");
+        // A normal finish keeps the queued follow-up behaviour and leaves nothing for the guard to clear.
+        assert!(!comment_begin(card));
+        let mut guard = CommentGuard::new(card);
+        assert!(guard.next(), "the queued follow-up runs");
+        assert!(!guard.next(), "then the card is free");
+        drop(guard);
+        assert!(comment_begin(card), "a later start is not cleared by the spent guard");
+        assert!(!comment_end(card));
+    }
+
+    #[tokio::test]
+    async fn dropping_the_watcher_guard_aborts_the_task() {
+        let task = tokio::spawn(std::future::pending::<()>());
+        let probe = task.abort_handle();
+        drop(AbortOnDrop(task));
+        for _ in 0..50 {
+            if probe.is_finished() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        }
+        assert!(probe.is_finished(), "the task was aborted");
     }
 
     #[test]
