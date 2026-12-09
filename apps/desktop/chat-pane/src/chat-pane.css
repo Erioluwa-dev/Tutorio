@@ -85,7 +85,7 @@
   flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: auto;
   /* The thread's end clears the composer by a band, and a row scrolled under the head or down to the composer fades
      out instead of being cut mid-line. */
-  padding-bottom: 16px; scroll-padding-block: 32px 16px;
+  padding-top: 24px; padding-bottom: 16px; scroll-padding-block: 32px 16px;
   mask-image: linear-gradient(to bottom, transparent 0, black 32px, black calc(100% - 12px), transparent 100%);
 }
 .chat-body .an-root { flex: 1 1 auto; height: auto; }

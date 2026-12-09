@@ -318,7 +318,7 @@ export function DiagnosticCanvas({ card, courseTitle, session, busy, notice, onS
         <span className="diag-tile" aria-hidden="true"><ListChecks size={20} /></span>
         <div className="setup-titles">
           <p className="setup-kicker">{question && live ? "Diagnostic" : `Diagnostic · ${courseTitle} check-in`}</p>
-          <h2 id={CANVAS_TITLE_ID} className="setup-title" tabIndex={-1}>{title}</h2>
+          <h2 id={CANVAS_TITLE_ID} className="setup-title" tabIndex={-1} title={title}>{title}</h2>
         </div>
         <span className="setup-status" data-tone={question && live ? "count" : undefined}>{status}</span>
       </header>

@@ -187,7 +187,7 @@ export function SessionCanvas({ card, session, busy, notice, onStart, onDismiss,
         <span className="diag-tile session-tile" aria-hidden="true"><ListChecks size={20} /></span>
         <div className="setup-titles">
           <p className="setup-kicker">{sessionKicker(sessionKind)}</p>
-          <h2 id={CANVAS_TITLE_ID} className="setup-title" tabIndex={-1}>{title}</h2>
+          <h2 id={CANVAS_TITLE_ID} className="setup-title" tabIndex={-1} title={title}>{title}</h2>
         </div>
         {mock && question && live && deadline !== null ? <Countdown deadline={deadline} now={now} /> : null}
         <span className="setup-status" data-tone={question && live ? "count" : undefined}>{status}</span>

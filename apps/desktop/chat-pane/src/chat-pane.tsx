@@ -223,6 +223,14 @@ export function ChatColumn({ state, scopeLabel, general = false, draft, onDraft,
     const offset = rows.getBoundingClientRect().top - el.getBoundingClientRect().top
     // Room for the learner's message bubble above the rows.
     el.scrollTop += offset - STEPS_LEAD_PX
+    // If the reply's end (often its card row) still sits under the composer, go further, but never so far that the
+    // step rows leave the top.
+    const end = newestItem(el)
+    if (!end) return
+    const view = el.getBoundingClientRect()
+    const below = end.getBoundingClientRect().bottom - view.bottom
+    const room = rows.getBoundingClientRect().top - view.top
+    if (below > 0 && room > 0) el.scrollTop += Math.min(below, room)
   }, [state.messages, state.live, state.pending, newestHasSteps])
   // Any other new item (a card row such as a started session, a plain reply) is brought into view above the composer.
   // Not scrollHeight: the last turn's padding runs far below it. Only on growth: re-reads that keep the count leave the

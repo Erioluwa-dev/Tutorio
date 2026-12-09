@@ -201,7 +201,7 @@ export function SetupCanvas({ card, courseTitle, draft, busy, notice, examFromCo
         <span className="setup-tile" aria-hidden="true"><Target size={20} /></span>
         <div className="setup-titles">
           <p className="setup-kicker">Exam setup</p>
-          <h2 id={CANVAS_TITLE_ID} className="setup-title" tabIndex={-1}>{`Set up ${courseTitle}`}</h2>
+          <h2 id={CANVAS_TITLE_ID} className="setup-title" tabIndex={-1} title={`Set up ${courseTitle}`}>{`Set up ${courseTitle}`}</h2>
         </div>
         <span className="setup-status">Needs your OK</span>
       </header>
