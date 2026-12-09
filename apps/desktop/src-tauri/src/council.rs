@@ -225,6 +225,12 @@ fn current_level(workspace: &Workspace) -> CouncilResult<Level> {
     Ok(read(&workspace.connection()?)?.thinking)
 }
 
+/// The chosen lead CLI and thinking level, for runs started outside Council (the chat).
+pub fn lead_and_level(workspace: &Workspace) -> CouncilResult<(String, Level)> {
+    let council = read(&workspace.connection()?)?;
+    Ok((council.lead, council.thinking))
+}
+
 pub fn pending(workspace: &Workspace) -> CouncilResult<Vec<Value>> {
     read(&workspace.connection()?).map(|council| pending_from(&council))
 }

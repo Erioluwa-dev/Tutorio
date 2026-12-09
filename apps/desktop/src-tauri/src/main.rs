@@ -3,6 +3,7 @@
 mod acp_server;
 mod attachments;
 mod authoring;
+mod chat;
 mod council;
 mod diagram;
 mod levels;
@@ -135,6 +136,24 @@ async fn run_log(
     run_events::replay(&workspace.connection()?, &run_id)
 }
 
+/// The stored conversation for a course, or the general one when `course_id` is absent.
+#[tauri::command]
+async fn chat_view(
+    workspace: State<'_, Workspace>,
+    course_id: Option<CourseId>,
+) -> Result<serde_json::Value, String> {
+    chat::view(&workspace, course_id)
+}
+
+#[tauri::command]
+async fn chat_send(
+    workspace: State<'_, Workspace>,
+    course_id: Option<CourseId>,
+    text: String,
+) -> Result<serde_json::Value, String> {
+    chat::send(&workspace, course_id, text).await
+}
+
 #[tauri::command]
 async fn council_view(workspace: State<'_, Workspace>) -> Result<serde_json::Value, String> {
     council::view(&workspace)
@@ -216,6 +235,7 @@ fn main() {
             study::init(&connection).map_err(std::io::Error::other)?;
             council::init(&connection).map_err(std::io::Error::other)?;
             run_events::init(&connection).map_err(std::io::Error::other)?;
+            chat::init(&connection).map_err(std::io::Error::other)?;
             let handle = app.handle().clone();
             run_events::install(database.clone(), move |event| {
                 // No listener yet (the Run pane is not open) is fine: the log still has the event.
@@ -247,6 +267,8 @@ fn main() {
             open_notes_pdf,
             save_notes_pdf,
             open_concept_video_search,
+            chat_view,
+            chat_send,
             council_view,
             council_pending,
             get_thinking_level,
