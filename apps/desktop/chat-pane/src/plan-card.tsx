@@ -1,6 +1,6 @@
 import { CalendarDays, CircleCheck, CircleDashed, Clock, Gauge, Play, Target, UserCheck } from "lucide-react"
 import type { PlanCard, PlanTopic, PlanView } from "./host"
-import { CANVAS_TITLE_ID } from "./setup-card"
+import { CANVAS_TITLE_ID, barStep } from "./setup-card"
 
 // K-006: the plan card opens in the canvas. It shows where the learner stands (measured, their own rating, the
 // target), mastery per topic and this week's plan, all read from plan_view. The card is only shown: nothing to confirm.
@@ -27,10 +27,7 @@ export function planRefMeta(view: PlanView | null): string {
   return `Readiness and plan · ${measured} · target ${String(view.targetPercent)}%`
 }
 
-/** Bars are drawn from stepped data attributes (no inline style): a percent rounded to the nearest 5, kept in 0..100. */
-export function barStep(percent: number): number {
-  return Math.min(100, Math.max(0, Math.round(percent / 5) * 5))
-}
+export { barStep }
 
 const MASTERY_ORDER = ["unknown", "introduced", "developing", "proficient", "mastered"] as const
 export const METER_STEPS = 4

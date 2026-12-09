@@ -90,12 +90,38 @@ export interface Measuring {
   total: number
 }
 
+/** Bars are drawn from stepped data attributes (no inline style): a percent rounded to the nearest 5, kept in 0..100. */
+export function barStep(percent: number): number {
+  return Math.min(100, Math.max(0, Math.round(percent / 5) * 5))
+}
+
+/** The goal header's bar, in stepped percent of its width: the measured fill, the hatched gap from the fill up to the
+ *  target (0 once the target is reached) and the target tick. Nothing measured: no fill and no gap, only the tick. */
+export interface GoalBar {
+  fill: number | null
+  gap: number
+  target: number
+}
+
+export function goalBar(measuredPercent: number | null, targetPercent: number): GoalBar {
+  const target = barStep(targetPercent)
+  if (measuredPercent === null) return { fill: null, gap: 0, target }
+  const fill = barStep(measuredPercent)
+  return { fill, gap: Math.max(0, target - fill), target }
+}
+
 /** Pinned above chat and canvas for a course conversation. Readiness is measured from K-006 on. */
-export function GoalHeader({ goal, today, measuring = null, readiness = null }: { goal: Goal; today: Date; measuring?: Measuring | null; readiness?: string | null }) {
+export function GoalHeader({ goal, today, measuring = null, readiness = null, measuredPercent = null }: { goal: Goal; today: Date; measuring?: Measuring | null; readiness?: string | null; measuredPercent?: number | null }) {
+  const bar = goalBar(measuredPercent, goal.targetPercent)
   return (
     <header className="chat-goal" aria-label="Your goal">
       <strong className="chat-goal-course">{goal.title}</strong>
       <span className="chat-goal-days"><Calendar aria-hidden="true" size={14} />{daysText(goal.examDate, today)}</span>
+      <span className="chat-goal-bar" aria-hidden="true" data-measured-step={bar.fill ?? undefined} data-target-step={bar.target}>
+        {bar.fill === null ? null : <span className="chat-goal-bar-fill" />}
+        {bar.gap > 0 ? <span className="chat-goal-bar-gap" /> : null}
+        <span className="chat-goal-bar-target" />
+      </span>
       <span className="chat-goal-target">{`Target ${String(goal.targetPercent)}% · ${goal.targetGrade}`}</span>
       <span className="chat-goal-readiness" data-measuring={measuring ? true : undefined}>
         {measuring ? `Measuring · ${String(measuring.answered)} of ${String(measuring.total)}` : `Readiness: ${readiness ?? "Not measured yet"}`}
