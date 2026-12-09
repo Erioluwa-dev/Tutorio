@@ -1661,6 +1661,29 @@ pub fn answer_diagnostic(
     marked.ok_or_else(|| "That question could not be marked.".into())
 }
 
+/// Test fixture: loads the Statistics pilot and gives the first concept's diagnostic `extra` more choice questions,
+/// each with its own prompt, options, key and feedback ("Extra prompt N", key "Extra key N").
+#[cfg(test)]
+pub fn load_pilot_with_longer_diagnostic(workspace: &Workspace, course_id: CourseId, extra: usize) -> StudyResult<()> {
+    change(workspace, course_id, Some(Action::LoadPilot { subject: Subject::Statistics }))?;
+    with_study(workspace, course_id, |study, _| {
+        let activity = study.activities.iter_mut().find(|a| a.id == "interval-diagnostic").ok_or("no pilot diagnostic")?;
+        for n in 2..extra + 2 {
+            activity.questions.push(Question {
+                id: format!("q{n}"),
+                prompt: format!("Extra prompt {n}"),
+                choices: vec![format!("Extra decoy {n}"), format!("Extra key {n}")],
+                points: 1,
+                key: Key::Exact(format!("Extra key {n}")),
+                feedback: format!("Extra explanation {n}"),
+                diagram: None,
+            });
+        }
+        Ok(true)
+    })?;
+    Ok(())
+}
+
 pub fn init(connection: &Connection) -> StudyResult<()> {
     connection.execute_batch(
         "CREATE TABLE IF NOT EXISTS desktop_study (course_id TEXT PRIMARY KEY, document TEXT NOT NULL);",

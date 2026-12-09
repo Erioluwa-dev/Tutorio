@@ -175,6 +175,35 @@ async fn chat_card_dismiss(
     chat::dismiss(&workspace, card_id)
 }
 
+/// The started diagnostic's next question (no key), or null once it is finished (K-005).
+#[tauri::command]
+async fn diagnostic_current(
+    workspace: State<'_, Workspace>,
+    card_id: i64,
+) -> Result<serde_json::Value, String> {
+    chat::diagnostic_current(&workspace, card_id)
+}
+
+/// Marks the answer to question `index` of a started diagnostic. When it was the last question, the study agent's
+/// commentary runs in the background, so this returns at once.
+#[tauri::command]
+async fn diagnostic_answer(
+    workspace: State<'_, Workspace>,
+    card_id: i64,
+    index: usize,
+    answer: String,
+) -> Result<serde_json::Value, String> {
+    let reply = chat::diagnostic_answer(&workspace, card_id, index, &answer)?;
+    if reply["next"].is_null() {
+        let workspace = workspace.inner().clone();
+        tauri::async_runtime::spawn(async move {
+            // A failed commentary stores nothing; the diagnostic itself is already saved.
+            let _ = chat::comment(&workspace, card_id).await;
+        });
+    }
+    Ok(reply)
+}
+
 #[tauri::command]
 async fn council_view(workspace: State<'_, Workspace>) -> Result<serde_json::Value, String> {
     council::view(&workspace)
@@ -305,6 +334,8 @@ fn main() {
             chat_send,
             chat_card_confirm,
             chat_card_dismiss,
+            diagnostic_current,
+            diagnostic_answer,
             council_view,
             council_pending,
             get_thinking_level,
