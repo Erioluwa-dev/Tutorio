@@ -20,6 +20,9 @@
   --chat-warn-bg: #fbefc8;
   --chat-warn-ink: #6b4a00;
   --chat-warn-line: #ecd48a;
+  /* Answer tile tints: a wash of the ok and alert inks over the surface. */
+  --chat-good-tint: color-mix(in srgb, var(--chat-ok) 12%, var(--chat-surface));
+  --chat-bad-tint: color-mix(in srgb, var(--chat-alert-ink) 9%, var(--chat-surface));
   --chat-tile-bg: var(--forest, #214735);
   --chat-tile-ink: #fffefa;
   --chat-tile-sub: #d9e4d6;
@@ -58,6 +61,11 @@
     --chat-warn-bg: #3a2f10;
     --chat-warn-ink: #f3d27a;
     --chat-warn-line: #6b5520;
+    /* Mixing the pale dark inks into the warm surface reads muddy brown and grey-green, so dark tints are set:
+       a clear deep green and a clear deep red. Ink #f1ede3 on #173322 12:1, on #3a1519 13:1; ok #a9dc8c on #173322 8.6:1;
+       alert #ffc9c9 on #3a1519 11:1. */
+    --chat-good-tint: #173322;
+    --chat-bad-tint: #3a1519;
     --chat-tile-bg: #23402c;
     --chat-tile-ink: #f1ede3;
     --chat-tile-sub: #d3e0cc;
@@ -348,13 +356,13 @@ input.setup-control:focus-visible, .setup-target:focus-within { outline: 2px sol
   .setup-row2 { grid-template-columns: minmax(0, 1fr); }
 }
 
-/* ---------- K-005: diagnostic canvas (K-007 sessions share it). Reuses the setup shell; tints mix the ok and alert inks into the surface
-   so light and dark both follow the pane's tokens. */
+/* ---------- K-005: diagnostic canvas (K-007 sessions share it). Reuses the setup shell; answer tints come from the
+   pane's --chat-good-tint and --chat-bad-tint, so light and dark both follow the pane's tokens. */
 .diagnostic, .session {
   --diag-bad: var(--chat-alert-ink);
-  --diag-bad-bg: color-mix(in srgb, var(--chat-alert-ink) 9%, var(--chat-surface));
+  --diag-bad-bg: var(--chat-bad-tint);
   --diag-good: var(--chat-ok);
-  --diag-good-bg: color-mix(in srgb, var(--chat-ok) 12%, var(--chat-surface));
+  --diag-good-bg: var(--chat-good-tint);
 }
 .diag-tile {
   flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px;
