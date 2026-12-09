@@ -1529,6 +1529,95 @@
       ],
       "status": "done",
       "title": "Review Phase 8 against D-39 with end-to-end runs"
+    },
+    {
+      "id": "K-001",
+      "owner": "architect",
+      "phase": 9,
+      "depends_on": [],
+      "status": "todo",
+      "title": "D-40 chat-first Dev Mode decision and doc fixes"
+    },
+    {
+      "id": "K-002",
+      "owner": "builder",
+      "phase": 9,
+      "depends_on": [],
+      "status": "todo",
+      "title": "Dev Mode chat home with stored conversation"
+    },
+    {
+      "id": "K-003",
+      "owner": "builder",
+      "phase": 9,
+      "depends_on": [
+        "K-002"
+      ],
+      "status": "todo",
+      "title": "Plain-language steps from Tutorio tool calls"
+    },
+    {
+      "id": "K-004",
+      "owner": "builder",
+      "phase": 9,
+      "depends_on": [
+        "K-002"
+      ],
+      "status": "todo",
+      "title": "Setup card: propose, confirm or dismiss, goal header"
+    },
+    {
+      "id": "K-005",
+      "owner": "builder",
+      "phase": 9,
+      "depends_on": [
+        "K-004"
+      ],
+      "status": "todo",
+      "title": "Diagnostic in the canvas with agent commentary"
+    },
+    {
+      "id": "K-006",
+      "owner": "builder",
+      "phase": 9,
+      "depends_on": [
+        "K-005"
+      ],
+      "status": "todo",
+      "title": "Readiness and week plan"
+    },
+    {
+      "id": "K-007",
+      "owner": "builder",
+      "phase": 9,
+      "depends_on": [
+        "K-005"
+      ],
+      "status": "todo",
+      "title": "Practice and mock from the chat"
+    },
+    {
+      "id": "K-008",
+      "owner": "builder",
+      "phase": 9,
+      "depends_on": [
+        "K-002"
+      ],
+      "status": "todo",
+      "title": "Chat as Dev Mode home view"
+    },
+    {
+      "id": "K-009",
+      "owner": "architect",
+      "phase": 9,
+      "depends_on": [
+        "K-003",
+        "K-006",
+        "K-007",
+        "K-008"
+      ],
+      "status": "todo",
+      "title": "Review Phase 9 against D-40"
     }
   ]
 }

@@ -570,6 +570,39 @@ Review against D-39: verification is never downgraded on any level; no web event
 
 ---
 
+## Phase 9 — Chat-first Dev Mode
+
+Decision D-40 in `02_SYSTEM_ARCHITECTURE.md` (written by K-001). Dev Mode only; the web app is unchanged. Dev Mode opens on a chat with the learner's study agent (their own agent CLI). The agent talks in a chat column and opens the current work in a canvas beside it (a sheet over the chat in a narrow window), with a goal header pinned above. The agent acts only through Tutorio's own MCP tools; any tool that changes study data leaves a prefilled card, and nothing is saved until the learner confirms. Code grades and computes mastery as before. Approved look: spike variant C on the unmerged branch `spike/chat-first-look` (visual reference only; the UI is rewritten). Order: K-001, K-002 and K-008 first; K-003 and K-004 after K-002; K-005 after K-004; K-006 and K-007 after K-005; K-009 closes the phase. Checks for every task: `cargo test` in `apps/desktop/src-tauri`, and the chat bundle's `bun test`, typecheck and lint.
+
+### K-001
+D-40 for Dev Mode: chat-first home, tools only through Tutorio's MCP server, confirm before any data change, one prompt per run carrying course state and recent turns, no credits, existing run limits and thinking level. Fix the README and A-012 wording that says Codex and OpenCode connect over ACP (Dev Mode runs `codex exec` and `opencode run`). Done when the decision and the corrected docs are merged.
+
+### K-002
+Chat home: the learner messages the study agent and gets a reply from the chosen CLI. Each message starts one run whose prompt carries the course state and the last turns, trimmed to a set size. Conversations and messages are stored locally and survive a restart. With no CLI installed or signed in, the chat says what to fix. Built as a React bundle on `@tutorio/agent-ui`, embedded like the Run pane within the app's content policy. Tests: stored conversation survives reopening the database (fake CLI); prompt trimming; bundle component tests.
+
+### K-003
+Plain-language steps: every Tutorio tool call in a chat run shows as a step row in the thread ("Read your course · STA111"), for every supported CLI, since the app sees its own tool calls. The full trace stays in the Run pane. Tests: a fake run's tool calls become the expected step rows.
+
+### K-004
+Setup card: a study-tool MCP mode with read tools (course, goal, readiness) and a propose-setup tool. Proposing records a pending card and changes nothing. The canvas shows the card prefilled with exam date and target percent (with where each came from), self-rated preparedness 1–5 and hours per week (new defaulted study fields; existing courses load unchanged). The grade is derived from the percent on the UNILAG scale and never stored. Confirm saves; dismiss changes nothing. A goal header shows course, days left and readiness against target. Tests: propose/confirm/dismiss with a fake CLI; grade from percent.
+
+### K-005
+Diagnostic in the canvas: confirming can start the course diagnostic; the learner answers in the canvas, marked by code; feedback shows what went wrong and why; the agent comments in the chat and never states an unsubmitted answer. Tests: proposal then confirm starts the diagnostic; commentary leak guard.
+
+### K-006
+Readiness and week plan: after the diagnostic the canvas shows measured readiness against self-rating and target ("You're at 48%, 22 points short"), mastery per topic, and a week plan computed in code from topic weakness and weight, days left and hours per week. The agent narrates the plan and does not compute it. Tests: week-plan allocation stays within hours per week and favours weak, heavy topics.
+
+### K-007
+Practice and mock from the chat: the agent can propose today's session, practice on a topic, or a mock; on confirm the work opens in the canvas through the existing study actions. Tests: each proposal kind runs only on confirm.
+
+### K-008
+Chat as home view: Dev Mode opens on the chat; the course tabs, Council and Today stay reachable from the sidebar; runs from the chat use the existing run limits and thinking level. Tests: home view and navigation in the bundle or shell tests.
+
+### K-009
+Phase review against D-40: the headless preview (fake Tauri bridge) walks the full journey (chat, confirm setup, answer the diagnostic, see the plan); an independent judge scores screenshots of the real build at 48/60 or better, narrow and wide, light and dark; one manual run with a real CLI is recorded.
+
+---
+
 ## Parallelization rules
 
 Good parallelization:
