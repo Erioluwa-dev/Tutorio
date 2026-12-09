@@ -444,6 +444,13 @@ fn setup_values(payload: &Value) -> ChatResult<(Option<String>, u8, u8, u8)> {
     Ok((exam_date, target, preparedness, hours))
 }
 
+/// Serializes setup confirms and dismisses: a setup's goal is applied before its card is claimed.
+static SETUP_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn setup_lock() -> std::sync::MutexGuard<'static, ()> {
+    SETUP_LOCK.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 /// Applies a proposed card to the study record through the study action path, then reports it confirmed. `edited`
 /// is the learner's version of the payload; when given it replaces the agent's, is what gets saved, and is stored on
 /// the card so the thread shows what was confirmed. Returns the conversation and the updated study view.
@@ -465,20 +472,14 @@ pub fn confirm(workspace: &Workspace, card_id: i64, edited: Option<&Value>) -> C
         "examDate": exam_date, "targetPercent": target_percent, "preparedness": preparedness, "hoursPerWeek": hours_per_week,
     });
     let action = crate::study::Action::SetGoal { exam_date, target_percent, preparedness, hours_per_week };
-    // Claim the card first, so two confirms cannot both apply it; put it back if the study change is refused.
+    // Apply the goal, then claim the card, so it is confirmed only once the goal is applied. The lock (also held by
+    // dismiss) keeps two confirms from both applying it; the card is checked again under it.
+    let _settling = setup_lock();
+    still_proposed(&self::card(&workspace.connection()?, card_id)?.0)?;
+    let study = crate::study::change(workspace, course, Some(action))?;
     if !settle(&workspace.connection()?, card_id, "confirmed")? {
         return Err("This proposal was already confirmed or dismissed.".into());
     }
-    let study = match crate::study::change(workspace, course, Some(action)) {
-        Ok(study) => study,
-        Err(error) => {
-            workspace
-                .connection()?
-                .execute("UPDATE desktop_chat_card SET state = 'proposed' WHERE id = ?1", params![card_id])
-                .map_err(storage)?;
-            return Err(error);
-        }
-    };
     let db = workspace.connection()?;
     db.execute("UPDATE desktop_chat_card SET payload = ?2 WHERE id = ?1", params![card_id, applied.to_string()])
         .map_err(storage)?;
@@ -487,6 +488,7 @@ pub fn confirm(workspace: &Workspace, card_id: i64, edited: Option<&Value>) -> C
 
 /// Dismisses a proposed card. The study record is not touched.
 pub fn dismiss(workspace: &Workspace, card_id: i64) -> ChatResult<Value> {
+    let _settling = setup_lock();
     let db = workspace.connection()?;
     let (card, course) = card(&db, card_id)?;
     still_proposed(&card)?;
@@ -1401,6 +1403,34 @@ mod tests {
         assert_eq!(confirmed["messages"][1]["card"]["payload"], edited);
         assert_eq!(goal(&workspace), json!({"examDate":"2027-02-01","targetPercent":70,"targetGrade":"A","preparedness":4,"hoursPerWeek":12}));
         assert_eq!(confirmed["study"]["targetGrade"], "A");
+    }
+
+    #[test]
+    fn a_setup_whose_goal_is_not_applied_stays_proposed_even_if_the_card_cannot_be_put_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = workspace(&dir.path().join("tutorio.db"));
+        let course = workspace.create_course("STA111").unwrap().id;
+        let goal = |workspace: &Workspace| crate::study::chat_snapshot(workspace, course).unwrap()["goal"].clone();
+        let context = crate::study::chat_snapshot(&workspace, course).unwrap();
+        let proposal = json!({"exam_date":"2027-01-14","target_percent":65,"preparedness":2,"hours_per_week":9});
+        let view = block_on(exchange(&workspace, Some(course), "Set my goal", None, move |_| async move { proposing_run(proposal, &context) })).unwrap();
+        let id = view["messages"][1]["card"]["id"].as_i64().unwrap();
+        let before = goal(&workspace);
+        // The study write fails, and so would any move of the card back to 'proposed'.
+        workspace
+            .connection()
+            .unwrap()
+            .execute_batch(
+                "CREATE TRIGGER no_study_update BEFORE UPDATE ON desktop_study BEGIN SELECT RAISE(ABORT, 'study locked'); END;
+                 CREATE TRIGGER no_study_insert BEFORE INSERT ON desktop_study BEGIN SELECT RAISE(ABORT, 'study locked'); END;
+                 CREATE TRIGGER no_card_revert BEFORE UPDATE OF state ON desktop_chat_card WHEN NEW.state = 'proposed'
+                    BEGIN SELECT RAISE(ABORT, 'card locked'); END;",
+            )
+            .unwrap();
+        assert!(confirm(&workspace, id, None).is_err());
+        assert_eq!(goal(&workspace), before);
+        let (card, _) = card(&workspace.connection().unwrap(), id).unwrap();
+        assert_eq!(card.state, "proposed");
     }
 
     /// A stand-in run: the agent calls one study tool on the real study-tools server, which writes the receipts.
