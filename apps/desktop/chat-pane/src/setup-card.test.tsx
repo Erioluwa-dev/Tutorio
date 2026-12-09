@@ -1,8 +1,10 @@
 import { describe, expect, test } from "bun:test"
+import { readFileSync } from "node:fs"
+import { join } from "node:path"
 import { renderToStaticMarkup } from "react-dom/server"
 import { ChatColumn, type ColumnState } from "./chat-pane"
 import type { ChatCard, ChatMessage, Invoke } from "./host"
-import { CardRef, CardSummary, GoalHeader, SetupCanvas, confirmSetup, daysLeft, dismissSetup, draftFrom, gradeFor, payloadFrom, type SetupDraft } from "./setup-card"
+import { CardRef, CardSummary, GoalHeader, SetupCanvas, confirmSetup, daysLeft, dismissSetup, draftFrom, goalBar, gradeFor, payloadFrom, type SetupDraft } from "./setup-card"
 
 const T = "2026-12-09T10:00:00Z"
 const proposed: ChatCard = { id: 7, kind: "setup", payload: { examDate: "2027-01-14", targetPercent: 65, preparedness: 2, hoursPerWeek: 9 }, state: "proposed", created: T }
@@ -135,5 +137,38 @@ describe("goal header", () => {
     expect(daysLeft("2026-12-09", today)).toBe(0)
     const none = renderToStaticMarkup(<GoalHeader goal={{ title: "X", examDate: null, targetPercent: 50, targetGrade: "C", preparedness: 1, hoursPerWeek: 1 }} today={today} />)
     expect(none).toContain("No exam date yet")
+  })
+})
+
+describe("goal header readiness bar", () => {
+  const today = new Date("2026-12-09T10:00:00Z")
+  const goal = { title: "STA111", examDate: "2027-01-14", targetPercent: 70, targetGrade: "A", preparedness: 3, hoursPerWeek: 9 }
+  test("goalBar steps the fill, the gap up to the target and the target tick", () => {
+    expect(goalBar(48, 70)).toEqual({ fill: 50, gap: 20, target: 70 })
+    expect(goalBar(null, 70)).toEqual({ fill: null, gap: 0, target: 70 })
+    expect(goalBar(85, 70)).toEqual({ fill: 85, gap: 0, target: 70 })
+    expect(goalBar(70, 72)).toEqual({ fill: 70, gap: 0, target: 70 })
+    expect(goalBar(-4, 140)).toEqual({ fill: 0, gap: 100, target: 100 })
+  })
+  test("the header carries the stepped widths as data attributes, with spans only where they have width", () => {
+    const measured = renderToStaticMarkup(<GoalHeader goal={goal} today={today} measuredPercent={48} />)
+    expect(measured).toContain('<span class="chat-goal-bar" aria-hidden="true" data-measured-step="50" data-target-step="70">')
+    expect(measured).toContain('class="chat-goal-bar-fill"')
+    expect(measured).toContain('class="chat-goal-bar-gap"')
+    const none = renderToStaticMarkup(<GoalHeader goal={goal} today={today} />)
+    expect(none).toContain('<span class="chat-goal-bar" aria-hidden="true" data-target-step="70">')
+    expect(none).not.toContain("chat-goal-bar-fill")
+    expect(none).not.toContain("chat-goal-bar-gap")
+    const reached = renderToStaticMarkup(<GoalHeader goal={goal} today={today} measuredPercent={90} />)
+    expect(reached).toContain('class="chat-goal-bar-fill"')
+    expect(reached).not.toContain("chat-goal-bar-gap")
+  })
+  test("every step the bar can carry has a width rule shared with the plan bar", () => {
+    const css = readFileSync(join(import.meta.dir, "chat-pane.css"), "utf8")
+    expect(css).not.toContain(".chat-goal::after")
+    for (let step = 0; step <= 100; step += 5) {
+      expect(css).toContain(`:is(.plan-bar, .chat-goal-bar)[data-measured-step="${String(step)}"] { --plan-m: ${String(step)}%; }`)
+      expect(css).toContain(`:is(.plan-bar, .chat-goal-bar)[data-target-step="${String(step)}"] { --plan-t: ${String(step)}%; }`)
+    }
   })
 })

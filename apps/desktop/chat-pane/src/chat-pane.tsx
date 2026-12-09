@@ -519,7 +519,7 @@ export function ChatPane({ invoke, listen = null }: { invoke: Invoke; listen?: L
     )
   }
   const measuring = active?.kind === "diagnostic" ? measuringFor(active, session) : null
-  const header = goal && scope !== null ? <GoalHeader goal={goal} today={new Date()} measuring={measuring} readiness={readinessText(plan)} /> : null
+  const header = goal && scope !== null ? <GoalHeader goal={goal} today={new Date()} measuring={measuring} readiness={readinessText(plan)} measuredPercent={plan?.measuredPercent ?? null} /> : null
   return <ChatColumn state={state} scopeLabel={scopeLabel} general={scope === null} draft={draft} onDraft={setDraft} onSend={send} picker={picker}
     goal={header} canvas={canvas} sheet={canvas !== null} onOpenCard={openCard} plan={plan} />
 }
