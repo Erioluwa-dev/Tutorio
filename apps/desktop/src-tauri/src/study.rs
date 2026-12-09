@@ -1460,7 +1460,205 @@ pub fn chat_snapshot(workspace: &Workspace, course_id: CourseId) -> StudyResult<
             "hoursPerWeek": study.hours_per_week,
         },
         "readiness": view["readiness"],
+        // Titles and sizes only: the agent can scope a diagnostic, never see its questions.
+        "diagnostics": study.diagnostics().map(|(activity, concept)| json!({
+            "concept": concept.title, "questions": activity.questions.len(), "taken": study.taken(&activity.id),
+        })).collect::<Vec<_>>(),
     }))
+}
+
+/// One question of a chat diagnostic (K-005): where it lives in the study record, never its content.
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DiagnosticItem {
+    pub activity_id: String,
+    pub attempt_id: AttemptId,
+    pub question_id: String,
+    pub concept: String,
+}
+
+/// A diagnostic answer marked by `grade`, the function Submit uses. Read only once the question is answered.
+#[derive(Clone, Debug)]
+pub struct Marked {
+    pub correct: bool,
+    pub verdict: String,
+    pub expected: Value,
+    pub explanation: String,
+    pub prompt: String,
+    pub answer: String,
+}
+
+impl Study {
+    /// Each concept's diagnostic, in roadmap order (concepts are generated in roadmap order).
+    fn diagnostics(&self) -> impl Iterator<Item = (&Activity, &Concept)> {
+        self.concepts.iter().filter_map(|concept| {
+            self.activities
+                .iter()
+                .find(|a| a.concept_id == concept.id && a.kind == Kind::Diagnostic && a.mock_concepts.is_empty())
+                .filter(|a| !a.questions.is_empty())
+                .map(|activity| (activity, concept))
+        })
+    }
+
+    fn taken(&self, activity_id: &str) -> bool {
+        self.attempts.iter().any(|attempt| attempt.activity_id == activity_id && attempt.status != Status::InProgress)
+    }
+}
+
+/// The diagnostics a chat proposal covers, as (activity id, concept title): the named concepts in roadmap order, or
+/// by default every diagnostic not yet taken. Reads only.
+pub fn diagnostic_scope(
+    workspace: &Workspace,
+    course_id: CourseId,
+    concepts: Option<&[String]>,
+) -> StudyResult<Vec<(String, String)>> {
+    let study = read(&workspace.connection()?, course_id, workspace.course(course_id)?.title)?;
+    scope_of(&study, concepts)
+}
+
+fn scope_of(study: &Study, concepts: Option<&[String]>) -> StudyResult<Vec<(String, String)>> {
+    let scope: Vec<(String, String)> = match concepts {
+        Some(names) => {
+            if names.is_empty() {
+                return Err("Name at least one concept, or leave the concepts out.".into());
+            }
+            if let Some(unknown) = names.iter().find(|name| {
+                !study.diagnostics().any(|(_, concept)| normalized(&concept.title) == normalized(name))
+            }) {
+                return Err(format!("This course has no diagnostic for \"{unknown}\"."));
+            }
+            study
+                .diagnostics()
+                .filter(|(_, concept)| names.iter().any(|name| normalized(name) == normalized(&concept.title)))
+                .map(|(activity, concept)| (activity.id.clone(), concept.title.clone()))
+                .collect()
+        }
+        None => study
+            .diagnostics()
+            .filter(|(activity, _)| !study.taken(&activity.id))
+            .map(|(activity, concept)| (activity.id.clone(), concept.title.clone()))
+            .collect(),
+    };
+    if scope.is_empty() {
+        return Err("There is no diagnostic left to take in this course.".into());
+    }
+    Ok(scope)
+}
+
+/// Starts each diagnostic through `Action::Start` (an open attempt is reused) and lists its questions in order.
+pub fn start_diagnostic(workspace: &Workspace, course_id: CourseId, activity_ids: &[String]) -> StudyResult<Vec<DiagnosticItem>> {
+    let mut items = Vec::new();
+    with_study(workspace, course_id, |study, now| {
+        for activity_id in activity_ids {
+            let activity = study
+                .activities
+                .iter()
+                .find(|a| &a.id == activity_id && a.kind == Kind::Diagnostic)
+                .ok_or("That diagnostic is no longer available.")?;
+            let concept = study
+                .concepts
+                .iter()
+                .find(|c| c.id == activity.concept_id)
+                .map_or_else(String::new, |c| c.title.clone());
+            let question_ids: Vec<String> = activity.questions.iter().map(|q| q.id.clone()).collect();
+            study.apply(Action::Start { activity_id: activity_id.clone() }, now)?;
+            let attempt = study
+                .attempts
+                .iter()
+                .find(|a| &a.activity_id == activity_id && a.status == Status::InProgress)
+                .ok_or("That diagnostic could not be started.")?;
+            items.extend(question_ids.into_iter().map(|question_id| DiagnosticItem {
+                activity_id: activity_id.clone(),
+                attempt_id: attempt.id,
+                question_id,
+                concept: concept.clone(),
+            }));
+        }
+        Ok(true)
+    })?;
+    Ok(items)
+}
+
+/// What the learner sees of one diagnostic question: no key, no feedback.
+pub fn diagnostic_question(workspace: &Workspace, course_id: CourseId, item: &DiagnosticItem) -> StudyResult<Value> {
+    let study = read(&workspace.connection()?, course_id, workspace.course(course_id)?.title)?;
+    let question = study
+        .activities
+        .iter()
+        .find(|a| a.id == item.activity_id)
+        .and_then(|a| a.questions.iter().find(|q| q.id == item.question_id))
+        .ok_or("That diagnostic question is no longer available.")?;
+    let kind = match (&question.key, question.choices.is_empty()) {
+        (_, false) => "choice",
+        (Key::Exact(_), true) => "text",
+        (Key::Number(_), true) => "number",
+        (Key::Rubric(_), true) => "written",
+        (Key::SqlQuery, true) => "sql",
+    };
+    Ok(json!({
+        "concept": item.concept,
+        "prompt": question.prompt,
+        "options": (!question.choices.is_empty()).then_some(&question.choices),
+        "kind": kind,
+    }))
+}
+
+/// Saves one diagnostic answer through `SaveAnswers` (or `Submit` when it is the activity's last question, so mastery
+/// updates as it does today) and marks it with `grade`. The answer joins the attempt's saved answers.
+pub fn answer_diagnostic(
+    workspace: &Workspace,
+    course_id: CourseId,
+    item: &DiagnosticItem,
+    text: &str,
+    last: bool,
+) -> StudyResult<Marked> {
+    let mut marked = None;
+    with_study(workspace, course_id, |study, now| {
+        let attempt = study
+            .attempts
+            .iter()
+            .find(|a| a.id == item.attempt_id && a.activity_id == item.activity_id)
+            .ok_or("That diagnostic could not be found.")?;
+        if attempt.status != Status::InProgress {
+            return Err("This diagnostic is already finished.".into());
+        }
+        let mut answers: Vec<Answer> =
+            attempt.answers.iter().filter(|a| a.question_id != item.question_id).cloned().collect();
+        answers.push(Answer { question_id: item.question_id.clone(), text: text.to_owned(), images: Vec::new() });
+        let action = if last {
+            Action::Submit { attempt_id: item.attempt_id, answers, assisted: false }
+        } else {
+            Action::SaveAnswers { attempt_id: item.attempt_id, answers, assisted: false }
+        };
+        study.apply(action, now)?;
+        let attempt = study.attempts.iter().find(|a| a.id == item.attempt_id).ok_or("That diagnostic could not be found.")?;
+        let activity = study.activities.iter().find(|a| a.id == item.activity_id).ok_or("That diagnostic could not be found.")?;
+        let feedback = if last {
+            attempt.feedback.clone()
+        } else {
+            // Not yet submitted: mark a copy with the same grader, leaving the stored attempt in progress.
+            let mut copy = attempt.clone();
+            grade(&mut copy, activity, Status::Submitted, now);
+            copy.feedback
+        };
+        let item_feedback = feedback.iter().find(|f| f.question_id == item.question_id).ok_or("That question could not be marked.")?;
+        let question = activity.questions.iter().find(|q| q.id == item.question_id).ok_or("That question could not be marked.")?;
+        marked = Some(Marked {
+            correct: item_feedback.verdict == Verdict::Correct,
+            verdict: serde_json::to_value(item_feedback.verdict).ok().and_then(|v| v.as_str().map(str::to_owned)).unwrap_or_default(),
+            expected: match &question.key {
+                Key::Exact(expected) => json!(expected),
+                Key::Number(expected) => json!(expected),
+                Key::Rubric(criteria) => json!(criteria.join("; ")),
+                Key::SqlQuery => Value::Null,
+            },
+            explanation: question.feedback.clone(),
+            prompt: question.prompt.clone(),
+            answer: text.to_owned(),
+        });
+        Ok(true)
+    })?;
+    marked.ok_or_else(|| "That question could not be marked.".into())
 }
 
 pub fn init(connection: &Connection) -> StudyResult<()> {

@@ -92,10 +92,12 @@ pub fn read_steps(path: &Path, course_title: Option<&str>) -> Vec<Step> {
 #[serde(rename_all = "camelCase")]
 pub struct Card {
     pub id: i64,
-    /// "setup" for a goal setup.
+    /// "setup" for a goal setup, "diagnostic" for a diagnostic (K-005).
     pub kind: String,
+    /// A diagnostic's payload names its concepts; once confirmed it also holds `status` ("active" or "complete"),
+    /// `total`, `answered`, the question `items` (ids only) and the `results` of the answered questions.
     pub payload: Value,
-    /// "proposed", "confirmed" or "dismissed".
+    /// "proposed", "confirmed" or "dismissed". A confirmed diagnostic is started; its `status` says when it is done.
     pub state: String,
     pub created: String,
 }
@@ -181,40 +183,64 @@ fn append(db: &Connection, conversation: i64, role: &str, text: &str) -> ChatRes
     .map_err(storage)
 }
 
-/// The proposal a run's receipts carry for this course: the last valid `propose_setup`, since a later call replaces
-/// an earlier one. Receipts come from another process, so each is checked again here.
-fn setup_proposal(receipts: &[Value], course: CourseId) -> Option<Value> {
+/// The proposal a run's receipts carry for this course, as (card kind, payload): the last valid `propose_setup` or
+/// `propose_diagnostic`, since a later call replaces an earlier one. Receipts come from another process, so each is
+/// checked again here; a diagnostic against the study record itself.
+fn proposal(workspace: &Workspace, receipts: &[Value], course: CourseId) -> Option<(&'static str, Value)> {
     receipts.iter().rev().find_map(|receipt| {
-        let payload = &receipt["payload"];
-        let small = |field: &str| payload[field].as_u64().and_then(|n| u8::try_from(n).ok());
-        let exam_date = payload["examDate"].as_str();
-        let valid = receipt["kind"] == crate::study_tools::SETUP_KIND
-            && receipt["courseId"] == json!(course)
-            && (exam_date.is_some() || payload["examDate"].is_null())
-            && crate::study::validate_goal(
-                exam_date,
-                small("targetPercent")?,
-                small("preparedness")?,
-                small("hoursPerWeek")?,
-            )
+        if receipt["courseId"] != json!(course) {
+            return None;
+        }
+        if receipt["kind"] == crate::study_tools::DIAGNOSTIC_KIND {
+            return diagnostic_proposal(workspace, &receipt["payload"], course)
+                .map(|payload| (crate::study_tools::DIAGNOSTIC_KIND, payload));
+        }
+        setup_proposal(receipt).map(|payload| (crate::study_tools::SETUP_KIND, payload))
+    })
+}
+
+fn setup_proposal(receipt: &Value) -> Option<Value> {
+    let payload = &receipt["payload"];
+    let small = |field: &str| payload[field].as_u64().and_then(|n| u8::try_from(n).ok());
+    let exam_date = payload["examDate"].as_str();
+    let valid = receipt["kind"] == crate::study_tools::SETUP_KIND
+        && (exam_date.is_some() || payload["examDate"].is_null())
+        && crate::study::validate_goal(exam_date, small("targetPercent")?, small("preparedness")?, small("hoursPerWeek")?)
             .is_ok();
-        valid.then(|| {
-            json!({
-                "examDate": payload["examDate"], "targetPercent": payload["targetPercent"],
-                "preparedness": payload["preparedness"], "hoursPerWeek": payload["hoursPerWeek"],
-            })
+    valid.then(|| {
+        json!({
+            "examDate": payload["examDate"], "targetPercent": payload["targetPercent"],
+            "preparedness": payload["preparedness"], "hoursPerWeek": payload["hoursPerWeek"],
         })
     })
 }
 
+/// A diagnostic proposal resolved to the concept titles it covers, so the card names them even when the agent left
+/// the scope to the default.
+fn diagnostic_proposal(workspace: &Workspace, payload: &Value, course: CourseId) -> Option<Value> {
+    let concepts = match &payload["concepts"] {
+        Value::Null => None,
+        Value::Array(items) => Some(items.iter().map(|item| item.as_str().map(str::to_owned)).collect::<Option<Vec<_>>>()?),
+        _ => return None,
+    };
+    let scope = crate::study::diagnostic_scope(workspace, course, concepts.as_deref()).ok()?;
+    Some(json!({ "concepts": scope.into_iter().map(|(_, title)| title).collect::<Vec<_>>() }))
+}
+
 /// Stores the agent's reply with its steps and, when the run proposed one, its pending card linked through `card_ref`.
-fn append_reply(db: &mut Connection, conversation: i64, text: &str, proposal: Option<Value>, steps: &[Step]) -> ChatResult<()> {
+fn append_reply(
+    db: &mut Connection,
+    conversation: i64,
+    text: &str,
+    proposal: Option<(&str, Value)>,
+    steps: &[Step],
+) -> ChatResult<()> {
     let tx = db.transaction().map_err(storage)?;
     let card = match proposal {
-        Some(payload) => {
+        Some((kind, payload)) => {
             tx.execute(
                 "INSERT INTO desktop_chat_card (conversation_id, kind, payload, state, created) VALUES (?1, ?2, ?3, 'proposed', ?4)",
-                params![conversation, crate::study_tools::SETUP_KIND, payload.to_string(), crate::run_events::now()],
+                params![conversation, kind, payload.to_string(), crate::run_events::now()],
             )
             .map_err(storage)?;
             Some(tx.last_insert_rowid().to_string())
@@ -413,7 +439,7 @@ fn course_state(workspace: &Workspace, course: CourseId) -> ChatResult<Value> {
 
 fn prompt(course: Option<&Value>, history: &[Message], text: &str) -> String {
     let abilities = if course.is_some() {
-        "Your Tutorio tools read the learner's course, goal and readiness. When the learner wants to set or change their goal (exam date, target score, how prepared they feel from 1 to 5, hours a week), call propose_setup: it changes nothing, the learner confirms or dismisses it in Tutorio, so never say the change is made. You cannot change anything else from this chat; if they ask, tell them where in Tutorio to make it."
+        "Your Tutorio tools read the learner's course, goal and readiness. When the learner wants to set or change their goal (exam date, target score, how prepared they feel from 1 to 5, hours a week), call propose_setup: it changes nothing, the learner confirms or dismisses it in Tutorio, so never say the change is made. When a diagnostic would help (the learner is starting out or asks where they stand), call propose_diagnostic: the learner starts it in Tutorio and answers there, and you only see questions they have answered. You cannot change anything else from this chat; if they ask, tell them where in Tutorio to make it."
     } else {
         "You cannot change their courses, goals or study data from this chat; if they ask for a change, tell them to open that course's chat or where in Tutorio to make it."
     };
@@ -483,8 +509,8 @@ where
         None => match run(prompt(state.as_ref(), trim_turns(&history, HISTORY_BUDGET), text)).await {
             Ok(reply) => {
                 let reply = reply.into();
-                // Only a course conversation can hold a goal proposal.
-                let proposal = course.and_then(|id| setup_proposal(&reply.receipts, id));
+                // Only a course conversation can hold a proposal.
+                let proposal = course.and_then(|id| proposal(workspace, &reply.receipts, id));
                 append_reply(&mut workspace.connection()?, conversation, reply.text.trim(), proposal, &reply.steps)?;
                 None
             }

@@ -22,8 +22,10 @@ pub const STEPS_FILE: &str = "tutorio-study-steps.jsonl";
 pub const TOOL_PREFIX: &str = "study:";
 /// The card kind a `propose_setup` receipt becomes.
 pub const SETUP_KIND: &str = "setup";
+/// The card kind a `propose_diagnostic` receipt becomes (K-005).
+pub const DIAGNOSTIC_KIND: &str = "diagnostic";
 
-const TOOLS: [(&str, &str); 4] = [
+const TOOLS: [(&str, &str); 5] = [
     ("read_course", "Read the learner's course: topic, exam date, target score and roadmap concepts."),
     ("read_goal", "Read the learner's goal: exam date, target score and grade, preparedness and weekly study hours."),
     ("read_readiness", "Read the learner's readiness: coverage of the roadmap and how many concepts they have covered."),
@@ -32,6 +34,11 @@ const TOOLS: [(&str, &str); 4] = [
         "Propose a goal setup for the learner to confirm in Tutorio. Nothing changes until they confirm it. \
          exam_date is optional (YYYY-MM-DD); target_percent 1-100; preparedness 1 (not ready) to 5 (fully ready); \
          hours_per_week 1-80.",
+    ),
+    (
+        "propose_diagnostic",
+        "Propose a diagnostic for the learner to take in Tutorio. Nothing starts until they confirm it. concepts is an \
+         optional list of concept titles from the course's diagnostics; leave it out for every diagnostic not yet taken.",
     ),
 ];
 
@@ -76,6 +83,7 @@ pub fn step_text(tool: &str, course_title: Option<&str>) -> (String, String) {
         "read_goal" => ("Checked your goal", "Exam date, target and study hours".to_owned()),
         "read_readiness" => ("Checked your readiness", "How much of the course you have covered".to_owned()),
         "propose_setup" => ("Proposed a setup", "Waiting for you to confirm it".to_owned()),
+        "propose_diagnostic" => ("Proposed a diagnostic", "Waiting for you to confirm it".to_owned()),
         _ => ("Used a Tutorio tool", String::new()),
     };
     (title.to_owned(), detail)
@@ -157,6 +165,13 @@ pub fn serve(
 }
 
 fn schema(tool: &str) -> Value {
+    if tool == "propose_diagnostic" {
+        return json!({
+            "type": "object",
+            "properties": {"concepts": {"type": "array", "items": {"type": "string"}, "minItems": 1}},
+            "additionalProperties": false,
+        });
+    }
     if tool != "propose_setup" {
         return json!({"type":"object","properties":{},"additionalProperties":false});
     }
@@ -179,6 +194,7 @@ fn call(name: &str, arguments: &Value, context: &Value) -> Value {
         "read_goal" => "goal",
         "read_readiness" => "readiness",
         "propose_setup" => return propose_setup(arguments, context),
+        "propose_diagnostic" => return propose_diagnostic(arguments, context),
         _ => return rejected("Unknown tool."),
     };
     if context.is_null() {
@@ -228,6 +244,56 @@ fn propose_setup(arguments: &Value, context: &Value) -> Value {
                 "preparedness": preparedness,
                 "hoursPerWeek": hours_per_week,
             },
+        },
+    })
+}
+
+/// Checks a diagnostic proposal against the snapshot's diagnostics and returns it as a receipt; the desktop checks it
+/// again against the study record when the run ends, and the learner starts it, never this tool.
+fn propose_diagnostic(arguments: &Value, context: &Value) -> Value {
+    if context.is_null() {
+        return rejected("No course is open in this conversation, so there is no diagnostic to propose.");
+    }
+    let Some(object) = arguments.as_object() else {
+        return rejected("propose_diagnostic arguments must be an object.");
+    };
+    if let Some(unknown) = object.keys().find(|key| key.as_str() != "concepts") {
+        return rejected(&format!("propose_diagnostic does not take {unknown}."));
+    }
+    let concepts = match &arguments["concepts"] {
+        Value::Null => None,
+        Value::Array(items) if !items.is_empty() => {
+            match items.iter().map(|item| item.as_str().map(|title| title.trim().to_owned())).collect::<Option<Vec<_>>>() {
+                Some(titles) => Some(titles),
+                None => return rejected("propose_diagnostic needs concepts as a list of concept titles."),
+            }
+        }
+        _ => return rejected("propose_diagnostic needs concepts as a list of concept titles, or no concepts."),
+    };
+    let available = context["diagnostics"].as_array().cloned().unwrap_or_default();
+    // The study record's title match: whitespace-collapsed, case-insensitive.
+    let same = |a: &str, b: &str| a.to_lowercase().split_whitespace().eq(b.to_lowercase().split_whitespace());
+    let chosen: Vec<&Value> = match &concepts {
+        Some(titles) => {
+            if let Some(unknown) =
+                titles.iter().find(|title| !available.iter().any(|d| d["concept"].as_str().is_some_and(|c| same(c, title))))
+            {
+                return rejected(&format!("This course has no diagnostic for \"{unknown}\"."));
+            }
+            available.iter().filter(|d| titles.iter().any(|t| d["concept"].as_str().is_some_and(|c| same(c, t)))).collect()
+        }
+        None => available.iter().filter(|d| d["taken"] != true).collect(),
+    };
+    if chosen.is_empty() {
+        return rejected("There is no diagnostic left to take in this course.");
+    }
+    let questions: u64 = chosen.iter().filter_map(|d| d["questions"].as_u64()).sum();
+    json!({
+        "content": [{"type":"text","text":format!("Proposal saved: a diagnostic of {questions} questions. It is waiting for the learner to confirm it in Tutorio; nothing has started yet. Tell the learner what it covers and that they can start or dismiss it.")}],
+        "structuredContent": {
+            "kind": DIAGNOSTIC_KIND,
+            "courseId": context["courseId"],
+            "payload": {"concepts": concepts},
         },
     })
 }
