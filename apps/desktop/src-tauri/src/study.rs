@@ -1721,6 +1721,162 @@ pub fn answer_diagnostic(
     marked.ok_or_else(|| "That question could not be marked.".into())
 }
 
+/// The activity a chat session (K-007) would run: practice on a topic, or a mock (the topic's concept mock, or the
+/// course mock when no topic is given). Reads only.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SessionTarget {
+    pub activity_id: String,
+    pub title: String,
+    /// The concept's title; None for the course mock.
+    pub topic: Option<String>,
+    pub minutes: Option<u16>,
+}
+
+/// Resolves `kind` ("practice" or "mock") and an optional topic to the activity it runs. A topic must name one of the
+/// course's concepts; practice needs one. A mock with a recorded result cannot be taken again (Start refuses it).
+pub fn session_target(workspace: &Workspace, course_id: CourseId, kind: &str, topic: Option<&str>) -> StudyResult<SessionTarget> {
+    let mut study = read(&workspace.connection()?, course_id, workspace.course(course_id)?.title)?;
+    study.refresh_course_mock();
+    let concept = match topic.map(str::trim).filter(|t| !t.is_empty()) {
+        Some(name) => Some(
+            study
+                .concepts
+                .iter()
+                .find(|c| normalized(&c.title) == normalized(name))
+                .ok_or_else(|| format!("This course has no topic called \"{name}\"."))?,
+        ),
+        None => None,
+    };
+    let activity = match (kind, concept) {
+        ("practice", None) => return Err("Name a topic to practise.".into()),
+        ("practice", Some(concept)) => study
+            .activities
+            .iter()
+            .find(|a| a.concept_id == concept.id && a.kind == Kind::Practice && !a.questions.is_empty())
+            .ok_or_else(|| format!("\"{}\" has no practice questions yet.", concept.title))?,
+        ("mock", Some(concept)) => study
+            .activities
+            .iter()
+            .find(|a| a.concept_id == concept.id && a.kind == Kind::Exam && a.mock_concepts.is_empty() && !a.questions.is_empty())
+            .ok_or_else(|| format!("\"{}\" has no mock yet.", concept.title))?,
+        ("mock", None) => study
+            .course_mock_id()
+            .and_then(|id| study.activities.iter().find(|a| a.id == id))
+            .ok_or("This course has no course mock yet.")?,
+        _ => return Err("A session is today's session, practice or a mock.".into()),
+    };
+    if activity.kind == Kind::Exam && study.attempts.iter().any(|a| a.activity_id == activity.id && a.status != Status::InProgress) {
+        return Err("You have already taken this mock.".into());
+    }
+    Ok(SessionTarget {
+        activity_id: activity.id.clone(),
+        title: activity.title.clone(),
+        topic: concept.map(|c| c.title.clone()),
+        minutes: activity.duration_minutes,
+    })
+}
+
+/// Starts one activity through `Action::Start` (an open attempt is reused) and lists its questions in order, with the
+/// attempt's deadline (unix seconds) when it is timed.
+pub fn start_session(
+    workspace: &Workspace,
+    course_id: CourseId,
+    activity_id: &str,
+) -> StudyResult<(Vec<DiagnosticItem>, Option<i64>)> {
+    let mut started = (Vec::new(), None);
+    with_study(workspace, course_id, |study, now| {
+        let activity = study
+            .activities
+            .iter()
+            .find(|a| a.id == activity_id && matches!(a.kind, Kind::Practice | Kind::Quiz | Kind::Exam))
+            .ok_or("That activity is no longer available.")?;
+        let question_ids: Vec<(String, String)> = activity
+            .questions
+            .iter()
+            .map(|q| {
+                let concept = activity.mock_concepts.get(&q.id).copied().unwrap_or(activity.concept_id);
+                let title = study.concepts.iter().find(|c| c.id == concept).map_or_else(String::new, |c| c.title.clone());
+                (q.id.clone(), title)
+            })
+            .collect();
+        study.apply(Action::Start { activity_id: activity_id.to_owned() }, now)?;
+        let attempt = study
+            .attempts
+            .iter()
+            .find(|a| a.activity_id == activity_id && a.status == Status::InProgress)
+            .ok_or("That activity could not be started.")?;
+        started.0 = question_ids
+            .into_iter()
+            .map(|(question_id, concept)| DiagnosticItem {
+                activity_id: activity_id.to_owned(),
+                attempt_id: attempt.id,
+                question_id,
+                concept,
+            })
+            .collect();
+        started.1 = attempt.deadline;
+        Ok(true)
+    })?;
+    Ok(started)
+}
+
+/// Whether the attempt is still open, after the deadline rule has run (a timed-out attempt is graded and closed).
+pub fn attempt_open(workspace: &Workspace, course_id: CourseId, attempt_id: AttemptId) -> StudyResult<bool> {
+    let mut open = false;
+    with_study(workspace, course_id, |study, _| {
+        open = study.attempts.iter().any(|a| a.id == attempt_id && a.status == Status::InProgress);
+        Ok(false)
+    })?;
+    Ok(open)
+}
+
+/// The stored marks of a closed attempt, one per item, as Submit or the deadline graded them.
+pub fn closed_marks(workspace: &Workspace, course_id: CourseId, items: &[DiagnosticItem], answers: &[String]) -> StudyResult<Vec<Marked>> {
+    let study = read(&workspace.connection()?, course_id, workspace.course(course_id)?.title)?;
+    items
+        .iter()
+        .enumerate()
+        .map(|(index, item)| {
+            let attempt = study.attempts.iter().find(|a| a.id == item.attempt_id).ok_or("That attempt could not be found.")?;
+            let activity = study.activities.iter().find(|a| a.id == item.activity_id).ok_or("That activity could not be found.")?;
+            let question = activity.questions.iter().find(|q| q.id == item.question_id).ok_or("That question could not be marked.")?;
+            let feedback = attempt.feedback.iter().find(|f| f.question_id == item.question_id);
+            Ok(Marked {
+                correct: feedback.is_some_and(|f| f.verdict == Verdict::Correct),
+                verdict: feedback
+                    .and_then(|f| serde_json::to_value(f.verdict).ok())
+                    .and_then(|v| v.as_str().map(str::to_owned))
+                    .unwrap_or_default(),
+                expected: match &question.key {
+                    Key::Exact(expected) => json!(expected),
+                    Key::Number(expected) => json!(expected),
+                    Key::Rubric(criteria) => json!(criteria.join("; ")),
+                    Key::SqlQuery => Value::Null,
+                },
+                explanation: question.feedback.clone(),
+                prompt: question.prompt.clone(),
+                answer: answers.get(index).cloned().unwrap_or_default(),
+            })
+        })
+        .collect()
+}
+
+/// The display form of a stored deadline, as the study view shows it.
+pub fn deadline_text(at: i64) -> Option<String> {
+    timestamp_at(at)
+}
+
+/// Test fixture: moves an open attempt's deadline into the past, as if its time ran out.
+#[cfg(test)]
+pub fn run_out_of_time(workspace: &Workspace, course_id: CourseId, attempt_id: AttemptId) -> StudyResult<()> {
+    with_study(workspace, course_id, |study, now| {
+        let attempt = study.attempts.iter_mut().find(|a| a.id == attempt_id).ok_or("no attempt")?;
+        attempt.deadline = Some(now.unix_timestamp() - 1);
+        Ok(true)
+    })?;
+    Ok(())
+}
+
 /// Test fixture: loads the Statistics pilot and gives the first concept's diagnostic `extra` more choice questions,
 /// each with its own prompt, options, key and feedback ("Extra prompt N", key "Extra key N").
 #[cfg(test)]

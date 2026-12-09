@@ -26,8 +26,10 @@ pub const SETUP_KIND: &str = "setup";
 pub const DIAGNOSTIC_KIND: &str = "diagnostic";
 /// The card kind a `show_plan` receipt becomes (K-006): shown at once, with nothing to confirm.
 pub const PLAN_KIND: &str = "plan";
+/// The card kind a `propose_session` receipt becomes (K-007): today's session, practice on a topic, or a mock.
+pub const SESSION_KIND: &str = "session";
 
-const TOOLS: [(&str, &str); 6] = [
+const TOOLS: [(&str, &str); 7] = [
     ("read_course", "Read the learner's course: topic, exam date, target score and roadmap concepts."),
     ("read_goal", "Read the learner's goal: exam date, target score and grade, preparedness and weekly study hours."),
     ("read_readiness", "Read the learner's readiness: coverage of the roadmap and how many concepts they have covered."),
@@ -47,6 +49,12 @@ const TOOLS: [(&str, &str); 6] = [
         "Show the learner where they stand and a plan for their week, computed by Tutorio: measured readiness against \
          their self-rating and target, mastery per topic, and study sessions that fit their weekly hours. Read-only; \
          it opens as a card in Tutorio. Explain it in plain words; do not invent other numbers.",
+    ),
+    (
+        "propose_session",
+        "Propose a study session for the learner to start in Tutorio. Nothing starts until they confirm it. kind is \
+         \"today\" (the first session of their week plan), \"practice\" (needs topic, a concept title from the course) \
+         or \"mock\" (a timed mock: the topic's concept mock, or the whole-course mock when topic is left out).",
     ),
 ];
 
@@ -93,6 +101,7 @@ pub fn step_text(tool: &str, course_title: Option<&str>) -> (String, String) {
         "propose_setup" => ("Proposed a setup", "Waiting for you to confirm it".to_owned()),
         "propose_diagnostic" => ("Proposed a diagnostic", "Waiting for you to confirm it".to_owned()),
         "show_plan" => ("Drafted your week", "Where you stand and what to study".to_owned()),
+        "propose_session" => ("Proposed a study session", "Waiting for you to start it".to_owned()),
         _ => ("Used a Tutorio tool", String::new()),
     };
     (title.to_owned(), detail)
@@ -174,6 +183,17 @@ pub fn serve(
 }
 
 fn schema(tool: &str) -> Value {
+    if tool == "propose_session" {
+        return json!({
+            "type": "object",
+            "properties": {
+                "kind": {"type": "string", "enum": ["today", "practice", "mock"]},
+                "topic": {"type": "string"},
+            },
+            "required": ["kind"],
+            "additionalProperties": false,
+        });
+    }
     if tool == "propose_diagnostic" {
         return json!({
             "type": "object",
@@ -205,6 +225,7 @@ fn call(name: &str, arguments: &Value, context: &Value) -> Value {
         "propose_setup" => return propose_setup(arguments, context),
         "propose_diagnostic" => return propose_diagnostic(arguments, context),
         "show_plan" => return show_plan(context),
+        "propose_session" => return propose_session(arguments, context),
         _ => return rejected("Unknown tool."),
     };
     if context.is_null() {
@@ -315,6 +336,51 @@ fn propose_diagnostic(arguments: &Value, context: &Value) -> Value {
             "kind": DIAGNOSTIC_KIND,
             "courseId": context["courseId"],
             "payload": {"concepts": concepts},
+        },
+    })
+}
+
+/// Checks a session proposal against the snapshot and returns it as a receipt; the desktop resolves it against the
+/// study record when the run ends, and the learner starts it, never this tool.
+fn propose_session(arguments: &Value, context: &Value) -> Value {
+    if context.is_null() {
+        return rejected("No course is open in this conversation, so there is no session to propose.");
+    }
+    let Some(object) = arguments.as_object() else {
+        return rejected("propose_session arguments must be an object.");
+    };
+    if let Some(unknown) = object.keys().find(|key| !["kind", "topic"].contains(&key.as_str())) {
+        return rejected(&format!("propose_session does not take {unknown}."));
+    }
+    let topic = match &arguments["topic"] {
+        Value::Null => None,
+        Value::String(topic) if !topic.trim().is_empty() => Some(topic.trim().to_owned()),
+        _ => return rejected("propose_session needs topic as a concept title, or no topic."),
+    };
+    let same = |a: &str, b: &str| a.to_lowercase().split_whitespace().eq(b.to_lowercase().split_whitespace());
+    if let Some(topic) = &topic
+        && !context["course"]["concepts"].as_array().is_some_and(|all| all.iter().any(|c| c.as_str().is_some_and(|c| same(c, topic))))
+    {
+        return rejected(&format!("This course has no topic called \"{topic}\"."));
+    }
+    let kind = arguments["kind"].as_str().unwrap_or_default();
+    let text = match (kind, &topic) {
+        ("today", _) if context["plan"]["plan"].as_array().is_none_or(Vec::is_empty) => {
+            return rejected("There is no week plan yet: the learner has not set their weekly study hours.");
+        }
+        ("today", _) => "today's session from their week plan".to_owned(),
+        ("practice", Some(topic)) => format!("practice on {topic}"),
+        ("practice", None) => return rejected("propose_session needs a topic for practice."),
+        ("mock", Some(topic)) => format!("the timed mock on {topic}"),
+        ("mock", None) => "the timed course mock".to_owned(),
+        _ => return rejected("propose_session needs kind \"today\", \"practice\" or \"mock\"."),
+    };
+    json!({
+        "content": [{"type":"text","text":format!("Proposal saved: {text}. It is waiting for the learner to start it in Tutorio; nothing has started yet. Tell the learner what it is and that they can start or dismiss it.")}],
+        "structuredContent": {
+            "kind": SESSION_KIND,
+            "courseId": context["courseId"],
+            "payload": {"sessionKind": kind, "topic": topic},
         },
     })
 }

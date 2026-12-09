@@ -201,9 +201,17 @@ async fn diagnostic_answer(
     answer: String,
 ) -> Result<serde_json::Value, String> {
     let reply = chat::diagnostic_answer(&workspace, card_id, index, &answer)?;
-    let workspace = workspace.inner().clone();
-    tauri::async_runtime::spawn(async move { chat::comment_latest(&workspace, card_id).await });
+    if chat::takes_comments(&workspace, card_id) {
+        let workspace = workspace.inner().clone();
+        tauri::async_runtime::spawn(async move { chat::comment_latest(&workspace, card_id).await });
+    }
     Ok(reply)
+}
+
+/// The plan canvas's "Start today's session" (K-007): creates and starts a `today` session card, returning it.
+#[tauri::command]
+async fn start_today(workspace: State<'_, Workspace>, course_id: CourseId) -> Result<chat::Card, String> {
+    chat::start_today(&workspace, course_id)
 }
 
 #[tauri::command]
@@ -343,6 +351,7 @@ fn main() {
             chat_card_dismiss,
             diagnostic_current,
             diagnostic_answer,
+            start_today,
             council_view,
             council_pending,
             get_thinking_level,
