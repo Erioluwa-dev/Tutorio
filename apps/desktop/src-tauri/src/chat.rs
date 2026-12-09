@@ -156,7 +156,7 @@ fn readiness(lead: &str) -> Option<String> {
 
 /// Stores the learner's message, runs the agent once and stores its reply. `ready` is the fix-it text when no CLI can
 /// run; then nothing is run and no agent message is stored. A failed run is returned as the notice, unstored, so the
-/// learner can retry. Only storage failures are errors.
+/// learner can retry; sending the same text again reuses that unanswered message. Only storage failures are errors.
 async fn exchange<F, Fut>(
     workspace: &Workspace,
     course: Option<CourseId>,
@@ -178,9 +178,15 @@ where
     let state = course.map(|id| course_state(workspace, id)).transpose()?;
     let (conversation, history) = {
         let db = workspace.connection()?;
-        let history = messages(&db, course)?;
+        let mut history = messages(&db, course)?;
         let conversation = conversation_id(&db, course)?;
-        append(&db, conversation, "learner", text)?;
+        // A retry after a failed run resends the unanswered last message: reuse it rather than store it twice.
+        let retry = history.last().is_some_and(|last| last.role == "learner" && last.text == text);
+        if retry {
+            history.pop();
+        } else {
+            append(&db, conversation, "learner", text)?;
+        }
         (conversation, history)
     };
     let notice = match unavailable {
@@ -332,6 +338,33 @@ mod tests {
         .unwrap();
         assert!(view["notice"].as_str().unwrap().contains("signed in"));
         assert_eq!(messages(&workspace.connection().unwrap(), None).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn retrying_after_a_failed_run_reuses_the_unanswered_message() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = workspace(&dir.path().join("tutorio.db"));
+        block_on(exchange(&workspace, None, "Hello", None, |_| async { Err::<String, String>("Codex returned an error.".into()) }))
+            .unwrap();
+        let mut sent = String::new();
+        let view = block_on(exchange(&workspace, None, " Hello ", None, |prompt| {
+            sent = prompt;
+            async { Ok::<String, String>("Hi there.".into()) }
+        }))
+        .unwrap();
+        assert_eq!(view["notice"], Value::Null);
+        let stored = messages(&workspace.connection().unwrap(), None).unwrap();
+        let pairs: Vec<(&str, &str)> = stored.iter().map(|m| (m.role.as_str(), m.text.as_str())).collect();
+        assert_eq!(pairs, [("learner", "Hello"), ("agent", "Hi there.")]);
+        // The retried message is the latest message, not also an earlier turn.
+        assert!(!sent.contains("Learner: Hello"), "{sent}");
+
+        // A different message after an unanswered one is stored as its own turn.
+        block_on(exchange(&workspace, None, "Are you there?", None, |_| async { Err::<String, String>("failed".into()) }))
+            .unwrap();
+        block_on(exchange(&workspace, None, "Hello again", None, |_| async { Ok::<String, String>("Yes.".into()) })).unwrap();
+        let texts: Vec<String> = messages(&workspace.connection().unwrap(), None).unwrap().into_iter().map(|m| m.text).collect();
+        assert_eq!(texts, ["Hello", "Hi there.", "Are you there?", "Hello again", "Yes."]);
     }
 
     #[test]
