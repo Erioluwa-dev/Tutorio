@@ -1133,7 +1133,9 @@ async fn watch_steps(path: std::path::PathBuf, course: Option<CourseId>, title: 
     }
 }
 
-fn storage(_: impl std::fmt::Display) -> String {
+/// The learner sees a plain message; the database error goes to stderr so it is not lost.
+fn storage(error: impl std::fmt::Display) -> String {
+    eprintln!("tutorio chat storage: {error}");
     "Tutorio could not access your conversations.".into()
 }
 
