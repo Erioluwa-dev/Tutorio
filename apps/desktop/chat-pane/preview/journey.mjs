@@ -1,0 +1,160 @@
+// Headless walk through the chat-first journey in Dev Mode: the app shell (ui/index.html with the committed chat-pane
+// bundle) over file://, with preview/fake-tauri.js injected before the page's scripts and ?state=journey chaining the
+// scenes. One page per viewport and colour scheme; real clicks and typing; one line per step. Exits 1 on any failed
+// step or console/page error. Screenshots: JOURNEY_SHOTS (default the k009 scratch dir), <point>-<size>-<scheme>.png.
+// Usage: node preview/journey.mjs   (or: bun run journey)
+import { createRequire } from "node:module"
+import { mkdirSync } from "node:fs"
+import { fileURLToPath } from "node:url"
+import path from "node:path"
+
+const require = createRequire(import.meta.url)
+const { chromium } = require("playwright")
+
+const here = path.dirname(fileURLToPath(import.meta.url))
+const shell = "file://" + path.resolve(here, "../../ui/index.html") + "?state=journey"
+const fake = path.join(here, "fake-tauri.js")
+const out = process.env.JOURNEY_SHOTS ?? "/tmp/claude-0/s/319360076642/scratchpad/k009"
+mkdirSync(out, { recursive: true })
+
+const sizes = { wide: { width: 1280, height: 800 }, narrow: { width: 420, height: 860 } }
+const schemes = ["light", "dark"]
+const TARGET = "80"
+const STEP_MS = 10_000
+
+const expect = async (cond, what) => { if (!(await cond)) throw new Error(what) }
+
+// Opens a card from its thread row unless the canvas already shows it.
+async function openFromThread(page, canvasReady, refTitle) {
+  if (await canvasReady.isVisible()) return
+  await page.locator(".chat-card-ref", { hasText: refTitle }).last().click()
+  await canvasReady.waitFor({ timeout: STEP_MS })
+}
+
+const steps = [
+  ["chat", async (page) => {
+    await page.selectOption(".chat-picker select", { label: "STA111 Descriptive Statistics" })
+    const box = page.getByLabel("Message your study agent")
+    await box.click()
+    await box.pressSequentially("Help me prep for STA111, my exam is in January", { delay: 5 })
+    await page.getByRole("button", { name: "Send" }).click()
+    const live = page.getByRole("list", { name: "What your study agent is doing" })
+    await live.waitFor({ timeout: STEP_MS })
+    const reply = page.locator(".chat-body", { hasText: "I filled in your exam details" })
+    await reply.waitFor({ timeout: STEP_MS })
+    const done = page.getByRole("list", { name: "What your study agent did" }).last()
+    const rows = await done.locator("li").count()
+    await expect(rows === 3, `expected 3 finished agent steps, saw ${rows}`)
+    return `sent a message, saw the agent's steps run and ${rows} finished steps with the reply`
+  }],
+  ["setup", async (page) => {
+    const canvas = page.locator("section.setup:not(.diagnostic):not(.session)")
+    await openFromThread(page, canvas, "Exam setup")
+    const goal = page.locator(".chat-goal-target")
+    const before = (await goal.textContent()) ?? ""
+    const target = canvas.getByLabel("Target score", { exact: true })
+    await target.click()
+    await target.press("ControlOrMeta+a")
+    await target.press("Backspace")
+    await target.pressSequentially(TARGET, { delay: 20 })
+    await expect((await canvas.locator(".setup-target-grade").textContent()) === "Grade A", "grade did not follow the target")
+    return { before, shot: async () => {
+      await canvas.getByRole("button", { name: "Confirm" }).click()
+      await page.locator(".chat-goal-target", { hasText: `Target ${TARGET}% · A` }).waitFor({ timeout: STEP_MS })
+      await page.locator(".chat-card-line", { hasText: /./ }).first().waitFor({ timeout: STEP_MS })
+      return `opened the setup card, set the target to ${TARGET}%, confirmed; goal header "${before}" -> "Target ${TARGET}% · A"`
+    } }
+  }],
+  ["diagnostic", async (page) => {
+    const start = page.getByRole("button", { name: "Start diagnostic" })
+    await openFromThread(page, start, "Diagnostic")
+    await start.click()
+    // Right, wrong (the mean, not the median), right: as the fake's comments expect.
+    const picks = ["The total of all frequencies up to and including that class", "15.1", "Standard deviation"]
+    for (const [i, pick] of picks.entries()) {
+      await page.locator(".diag-count", { hasText: `Question ${i + 1} of 3` }).waitFor({ timeout: STEP_MS })
+      await page.locator(".diag-option", { hasText: pick }).click()
+      await page.getByRole("button", { name: "Check" }).click()
+      await page.locator(".diag-feedback").waitFor({ timeout: STEP_MS })
+      await page.getByRole("button", { name: i < picks.length - 1 ? "Next question" : "See results" }).click()
+    }
+    await page.locator(".diag-results").waitFor({ timeout: STEP_MS })
+    const score = (await page.locator(".diag-score").textContent()) ?? ""
+    await expect(score.includes("2 of 3 correct"), `unexpected score "${score}"`)
+    const rows = await page.locator(".diag-results li").count()
+    await expect(rows === 3, `expected 3 result rows, saw ${rows}`)
+    return `started the diagnostic, answered 3 questions, results: ${score}`
+  }],
+  ["plan", async (page) => {
+    // The plan card arrives with the last diagnostic comment.
+    const ref = page.locator(".plan-ref")
+    await ref.waitFor({ timeout: STEP_MS })
+    // Narrow windows show the canvas as a sheet over the thread: close the results to reach the plan row.
+    if ((page.viewportSize()?.width ?? 0) < 900) await page.locator("section.diagnostic").getByRole("button", { name: "Close", exact: true }).click()
+    const verdict = page.locator(".plan-verdict")
+    if (!(await verdict.isVisible())) { await ref.last().click(); await verdict.waitFor({ timeout: STEP_MS }) }
+    const text = (await verdict.textContent()) ?? ""
+    await expect(text.includes(`${Number(TARGET) - 48} points short of an A`), `verdict does not follow the target: "${text}"`)
+    const days = await page.locator(".plan-week > li").count()
+    await expect(days === 3, `expected 3 planned sessions, saw ${days}`)
+    return `opened the plan: "${text}", ${days} sessions this week`
+  }],
+  ["session", async (page) => {
+    await page.getByRole("button", { name: "Start today's session" }).click()
+    const canvas = page.locator("section.session")
+    await canvas.waitFor({ timeout: STEP_MS })
+    await canvas.locator(".diag-option").first().waitFor({ timeout: STEP_MS })
+    const title = ((await canvas.locator(".setup-title").textContent()) ?? "").trim()
+    return `started today's session; the canvas shows "${title}" with its first question`
+  }],
+]
+
+async function walk(browser, size, scheme) {
+  const context = await browser.newContext({ viewport: sizes[size], deviceScaleFactor: 2, colorScheme: scheme })
+  await context.addInitScript({ path: fake })
+  const page = await context.newPage()
+  const errors = []
+  page.on("console", (m) => { if (m.type() === "error") errors.push(`console: ${m.text()}`) })
+  page.on("pageerror", (e) => { errors.push(`page: ${e.message}`) })
+  const lines = []
+  let failed = false
+  try {
+    await page.goto(shell)
+    await page.locator(".chat-picker select option", { hasText: "STA111" }).waitFor({ state: "attached", timeout: STEP_MS })
+    for (const [i, [point, run]] of steps.entries()) {
+      let line
+      try {
+        const result = await run(page)
+        const shot = () => page.screenshot({ path: path.join(out, `${point}-${size}-${scheme}.png`) })
+        await page.waitForTimeout(250)
+        await shot()
+        line = typeof result === "string" ? result : await result.shot()
+      } catch (e) {
+        failed = true
+        lines.push(`FAIL ${size}-${scheme} ${i + 1} ${point}: ${String(e.message).split("\n")[0]}`)
+        break
+      }
+      if (errors.length) { failed = true; lines.push(`FAIL ${size}-${scheme} ${i + 1} ${point}: ${errors.join("; ")}`); break }
+      lines.push(`ok   ${size}-${scheme} ${i + 1} ${point}: ${line}`)
+    }
+  } finally {
+    await context.close()
+  }
+  return { lines, failed }
+}
+
+const browser = await chromium.launch()
+let failed = false
+try {
+  for (const size of Object.keys(sizes)) {
+    for (const scheme of schemes) {
+      const run = await walk(browser, size, scheme)
+      for (const line of run.lines) console.log(line)
+      failed ||= run.failed
+    }
+  }
+} finally {
+  await browser.close()
+}
+console.log(failed ? "journey: FAILED" : `journey: passed; screenshots in ${out}`)
+process.exit(failed ? 1 : 0)

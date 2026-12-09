@@ -7,7 +7,8 @@
     "typecheck": "tsc --noEmit",
     "lint": "eslint -c eslint.config.mjs src vite.config.ts",
     "test": "bun test",
-    "build": "vite build"
+    "build": "vite build",
+    "journey": "node preview/journey.mjs"
   },
   "dependencies": {
     "@tutorio/agent-ui": "workspace:*",

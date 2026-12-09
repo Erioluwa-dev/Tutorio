@@ -106,7 +106,34 @@ const sessionMessages = () => [...sessionCards.values()].map((s) => ({
   id: 60 + s.id, role: "agent", created: t, card: cardOf(s),
   text: s.set === "mock" ? "A timed mock under exam conditions: five questions, marks at the end." : "Index numbers are next on your plan. Here is a short practice set.",
 }));
-const courseThread = () => sessionMode ? [
+// ?state=journey chains the scenes on one page load for preview/journey.mjs: STA111 starts empty; a send there gets a
+// setup proposal; confirming it brings the diagnostic; the last diagnostic comment brings the plan card, and from then
+// plan_view and start_today answer as in the plan scene.
+const journeyMode = mode === "journey";
+let journeySent = [];
+let journeyReplied = false;
+const diagnosticDone = () => diagnostic.payload.status === "complete";
+const hasPlan = () => planMode || (journeyMode && diagnosticDone());
+const journeyThread = () => [
+  ...journeySent,
+  ...(journeyReplied ? [{ id: 12, role: "agent", text: "I filled in your exam details from your course. Check them, change anything that's off, then confirm.", created: t, card, steps: journeySteps }] : []),
+  ...(card.state === "confirmed" ? [{ id: 14, role: "agent", text: "Your setup is saved. A short diagnostic will show where you stand: three questions, marked by code; I'll comment after each one.", created: t, card: diagnostic, steps: [
+    { title: "Saved your setup", detail: `Exam on 14 January, aiming for ${String(study.targetPercent)}%`, state: "done" },
+    { title: "Proposed a diagnostic", detail: "3 questions", state: "done" },
+  ] }] : []),
+  ...diagnosticComments,
+  ...(diagnosticDone() && diagnosticComments.length === questions.length ? [{ id: 40, role: "agent", text: `${String(Math.max(study.targetPercent - 48, 0))} points to find in 36 days. Start with index numbers: 16% of the marks and not tested yet.`, created: t, card: planCard, steps: [
+    { title: "Scored your diagnostic", detail: "Every answer graded automatically", state: "done" },
+    { title: "Drafted your week", detail: `3 sessions · ${String(study.hoursPerWeek)} h, your weekly budget`, state: "done" },
+  ] }] : []),
+  ...sessionMessages(),
+];
+const journeySteps = [
+  { title: "Read your course", detail: "STA111", state: "done" },
+  { title: "Checked your exam date", detail: "14 January, from your course", state: "done" },
+  { title: "Proposed a setup", detail: "Waiting for you to confirm it", state: "done" },
+];
+const courseThread = () => journeyMode ? journeyThread() : sessionMode ? [
   { id: 11, role: "learner", text: "Help me prep for STA111", created: t, card: null },
   { id: 12, role: "agent", text: "Your setup is saved: exam on 14 January, aiming for 70%.", created: t, card },
   ...sessionMessages(),
@@ -161,12 +188,15 @@ window.__TAURI__ = {
       if (command === "list_courses") return courses;
       if (command === "study_view") return args.courseId === "c1" ? study : null;
       if (command === "plan_view") {
-        if (!planMode || args.courseId !== "c1") throw new Error("No plan for this course yet.");
-        return planView;
+        if (!hasPlan() || args.courseId !== "c1") throw new Error("No plan for this course yet.");
+        if (!journeyMode) return planView;
+        // The journey's target is whatever the learner confirmed, so the gap follows it.
+        const gap = Math.max(study.targetPercent - 48, 0);
+        return { ...planView, targetPercent: study.targetPercent, targetGrade: study.targetGrade, gapPoints: gap, verdict: `You are ${String(gap)} points short of an ${study.targetGrade}.`, hoursPerWeek: study.hoursPerWeek };
       }
       if (command === "chat_view") return { messages: args.courseId === null ? messages : args.courseId === "c1" ? courseThread() : [], notice: null };
       if (command === "start_today") {
-        if (!planMode || args.courseId !== "c1") throw new Error("Set your weekly study hours first.");
+        if (!hasPlan() || args.courseId !== "c1") throw new Error("Set your weekly study hours first.");
         await wait(300);
         const today = sessionCards.get(53) ?? addSession({ id: 53, kind: "session", state: "confirmed", created: t, set: "practice", picks: [], payload: { sessionKind: "today", topic: "Index numbers", title: "Index numbers: teach + 5 questions", minutes: 120, activityId: "a-index-1", status: "active", total: 3, answered: 0, results: [], deadline: null } });
         return cardOf(today);
@@ -253,6 +283,17 @@ window.__TAURI__ = {
       if (command === "chat_card_dismiss") {
         if (args.cardId !== card.id || card.state !== "proposed") throw new Error("That setup was already settled.");
         card = { ...card, state: "dismissed" };
+        return { messages: courseThread(), notice: null };
+      }
+      if (command === "chat_send" && journeyMode && args.courseId === "c1") {
+        journeySent = [...journeySent, { id: journeySent.length === 0 ? 11 : 1000 + journeySent.length, role: "learner", text: args.text, created: t, card: null }];
+        for (let i = 1; i <= journeySteps.length; i += 1) {
+          emit("tutorio:chat-steps", { courseId: "c1", steps: journeySteps.slice(0, i).map((s, j) => ({ ...s, state: j < i - 1 ? "done" : "running" })) });
+          await wait(runPace);
+        }
+        emit("tutorio:chat-steps", { courseId: "c1", steps: journeySteps });
+        await wait(300);
+        journeyReplied = true;
         return { messages: courseThread(), notice: null };
       }
       if (command === "chat_send") {
