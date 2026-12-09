@@ -611,6 +611,22 @@ input.setup-control:focus-visible, .setup-target:focus-within { outline: 2px sol
 .plan-topic[data-mastery="2"] .plan-topic-mastery { background: var(--m-developing-bg); color: var(--m-developing-fg); }
 .plan-topic[data-mastery="3"] .plan-topic-mastery { background: var(--m-proficient-bg); color: var(--m-proficient-fg); }
 .plan-topic[data-mastery="4"] .plan-topic-mastery { background: var(--m-mastered-bg); color: var(--m-mastered-fg); }
+/* Single-column plan in a canvas 400px and up (336px of content inside its 32px padding; the 1120x660 default): By topic
+   becomes a two-column grid of name + mastery chip with shorter rows, so "This week" comes up sooner. The chip carries
+   the level the meter shows; the weight stays for screen readers. A chip that does not fit beside its name wraps under it. */
+@container (min-width: 336px) and (max-width: 599px) {
+  .plan-topics-section .plan-section-head { row-gap: 0; }
+  .plan-scale { font-size: 11.5px; }
+  .plan-topics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .plan-topic { display: flex; flex-wrap: wrap; align-items: center; align-content: center; gap: 3px 8px; min-height: 44px; padding: 6px 10px; }
+  .plan-topic + .plan-topic { border-top: 0; }
+  .plan-topic:nth-child(n + 3) { border-top: 1px solid var(--chat-line); }
+  .plan-topic:nth-child(odd) { border-right: 1px solid var(--chat-line); }
+  .plan-topic-name { flex: 1 1 auto; font-size: 13.5px; line-height: 1.25; overflow-wrap: normal; }
+  .plan-topic-weight { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+  .plan-meter { display: none; }
+  .plan-topic-mastery { padding: 1px 8px; font-size: 11.5px; }
+}
 
 /* Action bar: the primary waits for K-007, and says so. */
 .plan .setup-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
