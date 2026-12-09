@@ -24,8 +24,10 @@ pub const TOOL_PREFIX: &str = "study:";
 pub const SETUP_KIND: &str = "setup";
 /// The card kind a `propose_diagnostic` receipt becomes (K-005).
 pub const DIAGNOSTIC_KIND: &str = "diagnostic";
+/// The card kind a `show_plan` receipt becomes (K-006): shown at once, with nothing to confirm.
+pub const PLAN_KIND: &str = "plan";
 
-const TOOLS: [(&str, &str); 5] = [
+const TOOLS: [(&str, &str); 6] = [
     ("read_course", "Read the learner's course: topic, exam date, target score and roadmap concepts."),
     ("read_goal", "Read the learner's goal: exam date, target score and grade, preparedness and weekly study hours."),
     ("read_readiness", "Read the learner's readiness: coverage of the roadmap and how many concepts they have covered."),
@@ -39,6 +41,12 @@ const TOOLS: [(&str, &str); 5] = [
         "propose_diagnostic",
         "Propose a diagnostic for the learner to take in Tutorio. Nothing starts until they confirm it. concepts is an \
          optional list of concept titles from the course's diagnostics; leave it out for every diagnostic not yet taken.",
+    ),
+    (
+        "show_plan",
+        "Show the learner where they stand and a plan for their week, computed by Tutorio: measured readiness against \
+         their self-rating and target, mastery per topic, and study sessions that fit their weekly hours. Read-only; \
+         it opens as a card in Tutorio. Explain it in plain words; do not invent other numbers.",
     ),
 ];
 
@@ -84,6 +92,7 @@ pub fn step_text(tool: &str, course_title: Option<&str>) -> (String, String) {
         "read_readiness" => ("Checked your readiness", "How much of the course you have covered".to_owned()),
         "propose_setup" => ("Proposed a setup", "Waiting for you to confirm it".to_owned()),
         "propose_diagnostic" => ("Proposed a diagnostic", "Waiting for you to confirm it".to_owned()),
+        "show_plan" => ("Drafted your week", "Where you stand and what to study".to_owned()),
         _ => ("Used a Tutorio tool", String::new()),
     };
     (title.to_owned(), detail)
@@ -195,6 +204,7 @@ fn call(name: &str, arguments: &Value, context: &Value) -> Value {
         "read_readiness" => "readiness",
         "propose_setup" => return propose_setup(arguments, context),
         "propose_diagnostic" => return propose_diagnostic(arguments, context),
+        "show_plan" => return show_plan(context),
         _ => return rejected("Unknown tool."),
     };
     if context.is_null() {
@@ -245,6 +255,17 @@ fn propose_setup(arguments: &Value, context: &Value) -> Value {
                 "hoursPerWeek": hours_per_week,
             },
         },
+    })
+}
+
+/// Returns the snapshot's plan and a receipt the desktop turns into a shown `plan` card. Nothing to confirm.
+fn show_plan(context: &Value) -> Value {
+    if context.is_null() || context["plan"].is_null() {
+        return rejected("No course is open in this conversation, so there is no plan to show.");
+    }
+    json!({
+        "content": [{"type":"text","text":format!("The plan is open for the learner in Tutorio. Its numbers: {}", context["plan"])}],
+        "structuredContent": {"kind": PLAN_KIND, "courseId": context["courseId"], "payload": {}},
     })
 }
 
@@ -358,6 +379,17 @@ mod tests {
         assert_eq!(receipt["kind"], "setup");
         assert_eq!(receipt["courseId"], "c1");
         assert_eq!(receipt["payload"], json!({"examDate":"2027-01-14","targetPercent":70,"preparedness":2,"hoursPerWeek":8}));
+    }
+
+    #[test]
+    fn show_plan_returns_the_snapshots_plan_and_a_plan_receipt() {
+        let mut context = context();
+        context["plan"] = json!({"verdict": "You're at 48%, 22 points short of your target"});
+        let (replies, receipts) = exchange(&[json!({"name": "show_plan", "arguments": {}})], &context);
+        assert!(replies[0]["result"]["content"][0]["text"].as_str().unwrap().contains("22 points short"));
+        let receipt: Value = serde_json::from_slice(&receipts).unwrap();
+        assert_eq!(receipt, json!({"kind": "plan", "courseId": "c1", "payload": {}}));
+        assert_eq!(step_text("show_plan", None).0, "Drafted your week");
     }
 
     #[test]

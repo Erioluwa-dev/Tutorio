@@ -154,11 +154,35 @@ pub fn init(db: &Connection) -> ChatResult<()> {
             conversation_id INTEGER NOT NULL REFERENCES desktop_chat_conversation (id),
             kind TEXT NOT NULL,
             payload TEXT NOT NULL,
-            state TEXT NOT NULL CHECK (state IN ('proposed', 'confirmed', 'dismissed')),
+            state TEXT NOT NULL CHECK (state IN ('proposed', 'confirmed', 'dismissed', 'shown')),
             created TEXT NOT NULL
         );",
     )
     .map_err(storage)?;
+    // K-006: a `plan` card is 'shown', with nothing to confirm. Tables made before it are rebuilt with the wider check,
+    // keeping every card's id so messages still point at their cards.
+    let card_sql: String = db
+        .query_row("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'desktop_chat_card'", [], |row| row.get(0))
+        .map_err(storage)?;
+    if !card_sql.contains("'shown'") {
+        db.execute_batch(
+            "BEGIN;
+            CREATE TABLE desktop_chat_card_k006 (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                conversation_id INTEGER NOT NULL REFERENCES desktop_chat_conversation (id),
+                kind TEXT NOT NULL,
+                payload TEXT NOT NULL,
+                state TEXT NOT NULL CHECK (state IN ('proposed', 'confirmed', 'dismissed', 'shown')),
+                created TEXT NOT NULL
+            );
+            INSERT INTO desktop_chat_card_k006 (id, conversation_id, kind, payload, state, created)
+                SELECT id, conversation_id, kind, payload, state, created FROM desktop_chat_card;
+            DROP TABLE desktop_chat_card;
+            ALTER TABLE desktop_chat_card_k006 RENAME TO desktop_chat_card;
+            COMMIT;",
+        )
+        .map_err(storage)?;
+    }
     // K-003: an agent message's steps as a JSON array. Databases made before it gain the column; old rows read empty.
     let has_steps = db
         .prepare("SELECT 1 FROM pragma_table_info('desktop_chat_message') WHERE name = 'steps'")
@@ -198,8 +222,10 @@ fn append(db: &Connection, conversation: i64, role: &str, text: &str) -> ChatRes
 /// `propose_diagnostic`, since a later call replaces an earlier one. Receipts come from another process, so each is
 /// checked again here; a diagnostic against the study record itself.
 fn proposal(workspace: &Workspace, receipts: &[Value], course: CourseId) -> Option<(&'static str, Value)> {
-    receipts.iter().rev().find_map(|receipt| {
-        if receipt["courseId"] != json!(course) {
+    let ours = |receipt: &&Value| receipt["courseId"] == json!(course);
+    // A proposal waits for the learner, so it takes the message's one card over a plan, which can be asked again.
+    let found = receipts.iter().filter(ours).rev().find_map(|receipt| {
+        if receipt["kind"] == crate::study_tools::PLAN_KIND {
             return None;
         }
         if receipt["kind"] == crate::study_tools::DIAGNOSTIC_KIND {
@@ -207,7 +233,15 @@ fn proposal(workspace: &Workspace, receipts: &[Value], course: CourseId) -> Opti
                 .map(|payload| (crate::study_tools::DIAGNOSTIC_KIND, payload));
         }
         setup_proposal(receipt).map(|payload| (crate::study_tools::SETUP_KIND, payload))
+    });
+    found.or_else(|| {
+        receipts.iter().filter(ours).any(|receipt| receipt["kind"] == crate::study_tools::PLAN_KIND).then(|| plan_card(workspace, course)).flatten()
     })
+}
+
+/// A `plan` card's payload: the plan view as it stands now, kept so the thread shows what the learner saw.
+fn plan_card(workspace: &Workspace, course: CourseId) -> Option<(&'static str, Value)> {
+    crate::plan::plan_view(workspace, course).ok().map(|view| (crate::study_tools::PLAN_KIND, view))
 }
 
 fn setup_proposal(receipt: &Value) -> Option<Value> {
@@ -249,9 +283,10 @@ fn append_reply(
     let tx = db.transaction().map_err(storage)?;
     let card = match proposal {
         Some((kind, payload)) => {
+            let state = if kind == crate::study_tools::PLAN_KIND { "shown" } else { "proposed" };
             tx.execute(
-                "INSERT INTO desktop_chat_card (conversation_id, kind, payload, state, created) VALUES (?1, ?2, ?3, 'proposed', ?4)",
-                params![conversation, kind, payload.to_string(), crate::run_events::now()],
+                "INSERT INTO desktop_chat_card (conversation_id, kind, payload, state, created) VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![conversation, kind, payload.to_string(), state, crate::run_events::now()],
             )
             .map_err(storage)?;
             Some(tx.last_insert_rowid().to_string())
@@ -341,6 +376,7 @@ fn still_proposed(card: &Card) -> ChatResult<()> {
     match card.state.as_str() {
         "proposed" => Ok(()),
         "confirmed" => Err("This proposal was already confirmed.".into()),
+        "shown" => Err("This card has nothing to confirm.".into()),
         _ => Err("This proposal was dismissed. Ask your study agent for a new one.".into()),
     }
 }
@@ -432,6 +468,9 @@ struct Diagnostic {
     items: Vec<crate::study::DiagnosticItem>,
     results: Vec<Value>,
 }
+
+/// The agent message a finished diagnostic's plan card comes with.
+const PLAN_AFTER_DIAGNOSTIC: &str = "Here is where you stand now, and a plan for your week.";
 
 /// Serializes diagnostic starts and answers: each reads the card, changes the study record and writes the card back.
 static DIAGNOSTIC_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -543,6 +582,12 @@ pub fn diagnostic_answer(workspace: &Workspace, card_id: i64, index: usize, answ
         diagnostic.status = "complete".into();
     }
     store_payload(workspace, card_id, &serde_json::to_value(&diagnostic).map_err(storage)?)?;
+    if diagnostic.status == "complete" {
+        // K-006: the learner sees where they now stand without asking.
+        let mut db = workspace.connection()?;
+        let conversation = conversation_id(&db, Some(course))?;
+        append_reply(&mut db, conversation, PLAN_AFTER_DIAGNOSTIC, plan_card(workspace, course), &[])?;
+    }
     let next = if diagnostic.status == "complete" {
         Value::Null
     } else {
@@ -1191,6 +1236,96 @@ mod tests {
         assert_eq!(card.payload, json!({"concepts": ["Confidence intervals", "Mean and median"]}));
         assert_eq!(crate::study::change(&workspace, course, None).unwrap()["attempts"], before);
         assert!(diagnostic_current(&workspace, id).is_err(), "nothing is served before confirming");
+    }
+
+    #[test]
+    #[cfg(unix)]
+    fn show_plan_through_a_fake_cli_makes_a_shown_plan_card_and_changes_no_study() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = workspace(&dir.path().join("tutorio.db"));
+        let course = workspace.create_course("STA111").unwrap().id;
+        crate::study::load_pilot_with_longer_diagnostic(&workspace, course, 0).unwrap();
+        let before = crate::study::change(&workspace, course, None).unwrap();
+        let steps_file = dir.path().join(crate::study_tools::STEPS_FILE);
+        std::fs::File::create(&steps_file).unwrap();
+        let context = crate::study::chat_snapshot(&workspace, course).unwrap();
+        let tools = [("show_plan", json!({}))];
+        let copy = dir.path().join("prompt.txt");
+        let view = block_on(exchange(&workspace, Some(course), "How am I doing?", None, |_| {
+            tool_calling_run(&tools, &context, &steps_file, "STA111", copy)
+        }))
+        .unwrap();
+        let last = view["messages"].as_array().unwrap().last().unwrap().clone();
+        assert_eq!((last["card"]["kind"].as_str(), last["card"]["state"].as_str()), (Some("plan"), Some("shown")));
+        assert_eq!(last["card"]["payload"]["measuredLabel"], "Not measured yet");
+        assert_eq!(last["steps"][0]["title"], "Drafted your week");
+        let after = crate::study::change(&workspace, course, None).unwrap();
+        assert_eq!((&after["attempts"], &after["readiness"], &after["concepts"]), (&before["attempts"], &before["readiness"], &before["concepts"]));
+        let id = last["card"]["id"].as_i64().unwrap();
+        assert!(confirm(&workspace, id, None).is_err() && dismiss(&workspace, id).is_err(), "nothing to confirm");
+    }
+
+    #[test]
+    fn finishing_a_diagnostic_adds_a_plan_card_to_the_thread() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = workspace(&dir.path().join("tutorio.db"));
+        let (course, id) = proposed_diagnostic(&workspace, 0, None);
+        confirm(&workspace, id, None).unwrap();
+        let plan_cards = |workspace: &Workspace| {
+            messages(&workspace.connection().unwrap(), Some(course))
+                .unwrap()
+                .into_iter()
+                .filter(|m| m.card.as_ref().is_some_and(|c| c.kind == "plan"))
+                .collect::<Vec<_>>()
+        };
+        let mut index = 0;
+        while let Some(current) = Some(diagnostic_current(&workspace, id).unwrap()).filter(|c| !c.is_null()) {
+            assert!(plan_cards(&workspace).is_empty(), "no plan before the diagnostic is finished");
+            let answer = current["options"][0].as_str().map_or_else(|| "3".to_owned(), str::to_owned);
+            diagnostic_answer(&workspace, id, index, &answer).unwrap();
+            index += 1;
+        }
+        let cards = plan_cards(&workspace);
+        assert_eq!(cards.len(), 1);
+        let (message, card) = (&cards[0], cards[0].card.as_ref().unwrap());
+        assert_eq!((message.role.as_str(), message.text.as_str()), ("agent", PLAN_AFTER_DIAGNOSTIC));
+        assert_eq!(card.state, "shown");
+        assert!(card.payload["measuredPercent"].is_u64(), "graded work now exists: {}", card.payload);
+    }
+
+    #[test]
+    fn a_proposal_in_the_same_run_takes_the_card_over_a_plan() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = workspace(&dir.path().join("tutorio.db"));
+        let course = workspace.create_course("STA111").unwrap().id;
+        let context = crate::study::chat_snapshot(&workspace, course).unwrap();
+        let mut receipts = tool_run("propose_setup", json!({"target_percent":70,"preparedness":2,"hours_per_week":8}), &context);
+        receipts.extend(tool_run("show_plan", json!({}), &context));
+        assert_eq!(proposal(&workspace, &receipts, course).map(|(kind, _)| kind), Some("setup"));
+    }
+
+    #[test]
+    fn a_card_table_from_before_plans_is_rebuilt_keeping_its_cards() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("tutorio.db");
+        {
+            let workspace = Workspace::open(&path).unwrap();
+            let db = workspace.connection().unwrap();
+            db.execute_batch(
+                "CREATE TABLE desktop_chat_conversation (id INTEGER PRIMARY KEY AUTOINCREMENT, scope TEXT NOT NULL UNIQUE, created TEXT NOT NULL);
+                 CREATE TABLE desktop_chat_card (id INTEGER PRIMARY KEY AUTOINCREMENT, conversation_id INTEGER NOT NULL REFERENCES desktop_chat_conversation (id),
+                    kind TEXT NOT NULL, payload TEXT NOT NULL, state TEXT NOT NULL CHECK (state IN ('proposed', 'confirmed', 'dismissed')), created TEXT NOT NULL);
+                 INSERT INTO desktop_chat_conversation VALUES (1, 'general', 'now');
+                 INSERT INTO desktop_chat_card VALUES (7, 1, 'setup', '{}', 'confirmed', 'now');",
+            )
+            .unwrap();
+        }
+        let workspace = workspace(&path);
+        let db = workspace.connection().unwrap();
+        let kept: (i64, String) = db.query_row("SELECT id, state FROM desktop_chat_card", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert_eq!(kept, (7, "confirmed".into()));
+        db.execute("INSERT INTO desktop_chat_card (conversation_id, kind, payload, state, created) VALUES (1, 'plan', '{}', 'shown', 'now')", []).unwrap();
+        init(&db).unwrap();
     }
 
     /// The verdicts, scores and mastery a study view shows, without timestamps.

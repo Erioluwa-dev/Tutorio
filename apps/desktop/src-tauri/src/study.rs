@@ -1443,7 +1443,7 @@ pub fn chat_snapshot(workspace: &Workspace, course_id: CourseId) -> StudyResult<
     let now = OffsetDateTime::now_utc();
     study.expire(now);
     let view = study.view(course_id, course.title, now);
-    Ok(json!({
+    let mut snapshot = json!({
         "courseId": course_id,
         "course": {
             "topic": study.topic,
@@ -1464,7 +1464,10 @@ pub fn chat_snapshot(workspace: &Workspace, course_id: CourseId) -> StudyResult<
         "diagnostics": study.diagnostics().map(|(activity, concept)| json!({
             "concept": concept.title, "questions": activity.questions.len(), "taken": study.taken(&activity.id),
         })).collect::<Vec<_>>(),
-    }))
+    });
+    // K-006: where the learner stands and the week plan, for `show_plan`.
+    snapshot["plan"] = crate::plan::plan_view(workspace, course_id)?;
+    Ok(snapshot)
 }
 
 /// What the week plan reads about a course (K-006): the goal, the readiness percent the study view already shows,

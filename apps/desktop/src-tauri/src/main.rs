@@ -59,6 +59,12 @@ async fn study_view(
     study::change(&workspace, course_id, None)
 }
 
+/// Where the learner stands in a course and a plan for their week (K-006). Reads only.
+#[tauri::command]
+async fn plan_view(workspace: State<'_, Workspace>, course_id: CourseId) -> Result<serde_json::Value, String> {
+    plan::plan_view(&workspace, course_id)
+}
+
 #[tauri::command]
 async fn study_today(workspace: State<'_, Workspace>) -> Result<Vec<serde_json::Value>, String> {
     study::today_views(&workspace)
@@ -325,6 +331,7 @@ fn main() {
             save_draft,
             study_view,
             study_today,
+            plan_view,
             study_action,
             upload_study_images,
             open_notes_pdf,
