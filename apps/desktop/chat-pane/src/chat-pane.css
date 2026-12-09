@@ -298,7 +298,9 @@ input.setup-control:focus-visible, .setup-target:focus-within { outline: 2px sol
   flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px;
   background: var(--chat-tile-bg); color: var(--chat-mint);
 }
-.diagnostic .setup-status[data-tone="count"], .session .setup-status[data-tone="count"] { border-color: var(--chat-line-strong); background: var(--chat-chip); color: var(--chat-ink); }
+/* A finished card ("Done") is settled, not waiting: the same neutral pill as the count and the plan's settled states. */
+.diagnostic .setup-status[data-tone="count"], .session .setup-status[data-tone="count"],
+.diagnostic:has(.diag-results) .setup-status, .session:has(.diag-results) .setup-status { border-color: var(--chat-line-strong); background: var(--chat-chip); color: var(--chat-ink); }
 .diagnostic .setup-form, .session .setup-form { max-width: 680px; }
 .diagnostic .setup-actions button, .session .setup-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
 
