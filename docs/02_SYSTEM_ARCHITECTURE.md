@@ -141,6 +141,25 @@ The web app and Dev Mode show agent work live, take pasted outlines and pictures
 
 Reason: learners trust what they can watch, and the live trace makes the verification visible. Letting a model choose vendor models directly would make grading inconsistent between students, make costs unpredictable and skip the benchmark, so the model labels complexity and code decides. Per-reply ceilings and rolling credit windows bound one student's spend without a product-wide cap.
 
+### D-40 Chat-first Dev Mode: one conversation with the learner's study agent
+Dev Mode opens on a chat with the learner's study agent, which is their own agent CLI (Claude Code, Codex, OpenCode or Antigravity). The agent talks in a chat column and opens the current work in a canvas beside it, with a goal header pinned above. Tasks are K-001 to K-009 in `08_EXECUTION_PLAN.md` (Phase 9).
+
+- **Dev Mode only.** The web app is unchanged. The PRD's acceptance line (`01_PRD.md`: the system fails if it behaves like a normal chatbot) still holds for the web MVP.
+- **Chat is the home view; the old views stay.** Today, Council and the course views (Draft, Study, Assessments, Readiness) are still reached from the sidebar.
+- **The agent acts only through Tutorio's own tools.** Dev Mode already runs each CLI with Tutorio's stdio MCP server as its only tools. A new study-tool mode sits beside the authoring tools: read the course, goal and readiness; propose a setup; propose a diagnostic, practice or mock start; read the week plan.
+- **Confirm before any data change.** A tool that would change study data records a pending card (proposed, confirmed or dismissed) and returns "waiting for the learner". Nothing changes until the learner confirms; the confirm runs the matching study action in the app. Dismiss changes nothing.
+- **Code decides** (as D-5). Code grades answers and computes mastery and readiness. The agent never does.
+- **One prompt per run.** Each chat message starts a run whose prompt carries the course state and the latest turns of the conversation, trimmed to a set size. CLI sessions are not resumed.
+- **Plain-language steps come from Tutorio's own tool calls**, which the app sees for every CLI, not from stream-json, which only Claude Code provides. The full trace stays in the Run pane.
+- **Same limits, no credits** (as D-39). Chat runs use the existing run limits and thinking level, with a chat stage in the run log. Dev Mode runs on the learner's own account.
+- **Conversations are stored locally**, in the desktop SQLite database, created on start like the other desktop tables. A message carries text and an optional card reference.
+- **New study fields, defaulted**: self-rated preparedness (1-5) and hours per week, beside the existing exam date and target percent, so existing courses load unchanged. Preparedness is separate from familiarity, which sets how the agent teaches.
+- **Grade is derived, never stored.** It comes from the target percent on the UNILAG scale: A 70+, B 60-69, C 50-59, D 45-49, E 40-44, F below 40.
+- **The week plan is computed in code** from topic weakness and weight, days left and hours per week. The agent narrates it.
+- **UI**: a React bundle on `@tutorio/agent-ui`, built and embedded like the Run pane, within the app's content security policy. The approved look is spike variant C on branch `spike/chat-first-look`, a visual reference only; the UI is rewritten.
+
+Reason: getting ready for an exam meant knowing which tab to open, and nothing asked where the learner stood or planned their week. A chat that drives the work fixes that, while confirm-before-change and code-owned grading keep the agent from changing study data or judging the learner on its own. Keeping the old views makes the change reversible.
+
 ---
 
 ## High-level architecture

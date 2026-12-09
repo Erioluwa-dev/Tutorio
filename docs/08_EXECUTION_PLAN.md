@@ -554,7 +554,7 @@ Notes sub-agents: the planner writes the outline (headings, terms, notation, the
 Web run surfaces with `packages/agent-ui`: the course-building screen as plain-language steps (replacing the wait screen), "Ask the tutor" as a sheet with at most one step row per answer, the thinking-level control in Me, the credits view, and the admin-only raw trace in the review queue. Phone first at 390px, no horizontal scroll at 320px, accessibility as in `13_FRONTEND_REDESIGN.md`.
 
 ### A-012
-Dev Mode run events: a normaliser in `apps/desktop/src-tauri` that reads the agent stream (Claude Code stream-json, ACP tool-call updates) and the authoring MCP server's calls, emits one `tutorio:run-event` per step, nests checker calls under their sub-agent, and appends each event to a SQLite run log so a reopened run replays its trace.
+Dev Mode run events: a normaliser in `apps/desktop/src-tauri` that reads the agent stream (Claude Code stream-json) and the authoring MCP server's calls (for every CLI: Dev Mode starts Codex with `codex exec` and OpenCode with `opencode run --format json`, not over ACP; the ACP client crate is used only by the Shell), emits one `tutorio:run-event` per step, nests checker calls under their sub-agent, and appends each event to a SQLite run log so a reopened run replays its trace.
 
 ### A-013
 Dev Mode Run pane: a React island built with Vite into `apps/desktop/ui`, mounting `packages/agent-ui` with the full trace; the rest of the UI stays vanilla JS. The approval card comes from `council_pending` and resolves through `council_action`; publish stays disabled until the blind solve matches. The input bar steers the lead mid-run where the CLI accepts follow-up input and is disabled where it does not.

@@ -8,7 +8,7 @@ In **Council**, pick **Claude Code** (with automatic `claude-legacy` fallback on
 
 ## Connect an external reviewer
 
-Council shows the local ACP stdio command for ACP clients. A client can submit a text handoff with `session/prompt` and retrieve its status or result from the same session with `/status <handoff-id>`. Clients can reconnect to a session for seven days with ACP `session/resume` and the original private session ID. This reconnects without replaying earlier messages or file contents.
+Dev Mode does not reach its own tutors over ACP: it starts Claude Code with stream-json, Codex with `codex exec`, OpenCode with `opencode run --format json` and Antigravity with `agy -p`. ACP is only the server that external clients connect to. Council shows the local ACP stdio command for ACP clients. A client can submit a text handoff with `session/prompt` and retrieve its status or result from the same session with `/status <handoff-id>`. Clients can reconnect to a session for seven days with ACP `session/resume` and the original private session ID. This reconnects without replaying earlier messages or file contents.
 
 For a session that should check Tutorio's work, keep the following client open and select its label as **Checker** in Council. The provider name is declared by the caller. Reviewers receive only the assignment or questions sent to their chosen role.
 
