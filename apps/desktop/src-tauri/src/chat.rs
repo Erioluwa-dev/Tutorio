@@ -1766,6 +1766,70 @@ mod tests {
         assert_eq!(payload["results"].as_array().unwrap().iter().map(|r| r["correct"].as_bool().unwrap()).collect::<Vec<_>>(), correct);
     }
 
+    /// A course on the Statistics pilot with weekly hours set, as the session tests use, whose interval practice has
+    /// three more questions so answering it goes through SaveAnswers before Submit.
+    fn session_course(workspace: &Workspace) -> CourseId {
+        let course = workspace.create_course("STA111").unwrap().id;
+        crate::study::load_pilot_with_longer_diagnostic(workspace, course, 0).unwrap();
+        crate::study::lengthen_activity(workspace, course, "interval-practice", 3).unwrap();
+        let action = crate::study::Action::SetGoal { exam_date: None, target_percent: 70, preparedness: 2, hours_per_week: 6 };
+        crate::study::change(workspace, course, Some(action)).unwrap();
+        course
+    }
+
+    #[test]
+    fn a_practice_session_answered_in_chat_grades_like_save_answers_and_submit() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = workspace(&dir.path().join("tutorio.db"));
+        let course = session_course(&workspace);
+        let topic = "Confidence intervals";
+        let id = session_card(&workspace, course, json!({"kind":"practice","topic":topic}));
+        confirm(&workspace, id, None).unwrap();
+        let items: Vec<crate::study::DiagnosticItem> = serde_json::from_value(card_payload(&workspace, id)["items"].clone()).unwrap();
+        assert!(items.len() > 1, "a practice with one question would not exercise SaveAnswers");
+        let mut answers: Vec<(String, String)> = Vec::new(); // (question, answer)
+        let mut correct = Vec::new();
+        for (index, item) in items.iter().enumerate() {
+            let current = diagnostic_current(&workspace, id).unwrap();
+            // Alternate the first and the second option; a question without options gets a number.
+            let answer = match current["options"].as_array() {
+                Some(options) => options[index % options.len()].as_str().unwrap().to_owned(),
+                None => "7".to_owned(),
+            };
+            correct.push(diagnostic_answer(&workspace, id, index, &answer).unwrap()["correct"].as_bool().unwrap());
+            answers.push((item.question_id.clone(), answer));
+        }
+        let chat = crate::study::change(&workspace, course, None).unwrap();
+
+        // The same activity and answers, saved one at a time through SaveAnswers and then submitted.
+        let other = workspace_at(dir.path(), "direct.db");
+        let direct_course = session_course(&other);
+        let activity = crate::study::session_target(&other, direct_course, "practice", Some(topic)).unwrap().activity_id;
+        assert!(items.iter().all(|item| item.activity_id == activity));
+        let started = crate::study::change(&other, direct_course, Some(crate::study::Action::Start { activity_id: activity.clone() })).unwrap();
+        let attempt: contracts::AttemptId =
+            serde_json::from_value(started["attempts"].as_array().unwrap().iter().find(|a| a["activityId"] == activity).unwrap()["id"].clone()).unwrap();
+        let as_answers = |upto: usize| -> Vec<crate::study::Answer> {
+            answers[..upto].iter().map(|(q, text)| serde_json::from_value(json!({"questionId": q, "text": text, "images": []})).unwrap()).collect()
+        };
+        for upto in 1..answers.len() {
+            crate::study::change(&other, direct_course, Some(crate::study::Action::SaveAnswers { attempt_id: attempt, answers: as_answers(upto), assisted: false })).unwrap();
+        }
+        let direct = crate::study::change(&other, direct_course, Some(crate::study::Action::Submit {
+            attempt_id: attempt, answers: as_answers(answers.len()), assisted: false,
+        }))
+        .unwrap();
+
+        assert_eq!(outcome(&chat), outcome(&direct));
+        let practice = |view: &Value| outcome(view)["attempts"].as_array().unwrap().iter().find(|a| a["activity"] == activity.as_str()).unwrap().clone();
+        assert_eq!(practice(&chat)["status"], "submitted");
+        assert_eq!(practice(&chat)["score"], practice(&direct)["score"]);
+        // Each chat reply's verdict is the grader's verdict for that question.
+        let verdicts: Vec<bool> = practice(&direct)["verdicts"].as_array().unwrap().iter().map(|v| v == "correct").collect();
+        assert_eq!(correct, verdicts);
+        assert!(correct.contains(&true) && correct.contains(&false), "{correct:?}");
+    }
+
     fn workspace_at(dir: &Path, name: &str) -> Workspace {
         workspace(&dir.join(name))
     }

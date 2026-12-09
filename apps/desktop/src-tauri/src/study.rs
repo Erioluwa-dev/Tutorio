@@ -1882,8 +1882,14 @@ pub fn run_out_of_time(workspace: &Workspace, course_id: CourseId, attempt_id: A
 #[cfg(test)]
 pub fn load_pilot_with_longer_diagnostic(workspace: &Workspace, course_id: CourseId, extra: usize) -> StudyResult<()> {
     change(workspace, course_id, Some(Action::LoadPilot { subject: Subject::Statistics }))?;
+    lengthen_activity(workspace, course_id, "interval-diagnostic", extra)
+}
+
+/// Test fixture: gives `activity_id` `extra` more choice questions, as `load_pilot_with_longer_diagnostic` does.
+#[cfg(test)]
+pub fn lengthen_activity(workspace: &Workspace, course_id: CourseId, activity_id: &str, extra: usize) -> StudyResult<()> {
     with_study(workspace, course_id, |study, _| {
-        let activity = study.activities.iter_mut().find(|a| a.id == "interval-diagnostic").ok_or("no pilot diagnostic")?;
+        let activity = study.activities.iter_mut().find(|a| a.id == activity_id).ok_or("no such pilot activity")?;
         for n in 2..extra + 2 {
             activity.questions.push(Question {
                 id: format!("q{n}"),
