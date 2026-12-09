@@ -185,7 +185,6 @@ export function PlanCanvas({ card, view, notice, onClose, onStartToday, busy = f
         {view ? (
           <div className="plan-grid">
             <Hero view={view} />
-            <Week view={view} />
             <section className="setup-form plan-section plan-topics-section" aria-label="By topic">
               <div className="plan-section-head">
                 <p className="setup-label plan-section-title">By topic</p>
@@ -195,6 +194,7 @@ export function PlanCanvas({ card, view, notice, onClose, onStartToday, busy = f
                 ? <ul className="plan-topics">{view.topics.map((t) => <TopicRow key={t.name} topic={t} />)}</ul>
                 : <p className="plan-empty">No topics yet</p>}
             </section>
+            <Week view={view} />
           </div>
         ) : <p className="setup-lede">Loading your plan…</p>}
       </div>
