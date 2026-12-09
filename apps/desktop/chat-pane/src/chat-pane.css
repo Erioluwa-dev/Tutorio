@@ -200,7 +200,12 @@
   flex: none; padding: 4px 11px; border-radius: 999px; border: 1px solid var(--chat-warn-line);
   background: var(--chat-warn-bg); color: var(--chat-warn-ink); font-size: 12.5px; font-weight: 600; white-space: nowrap;
 }
-.setup-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 28px 32px 32px; }
+.setup-scroll {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 28px 32px 40px;
+  scroll-padding-block: 20px 32px;
+  /* Content scrolled under the header fades out over the top padding instead of being sliced mid-line. */
+  mask-image: linear-gradient(to bottom, transparent 0, black 14px);
+}
 .setup-lede, .setup-form { max-width: 620px; margin-inline: auto; }
 .setup .setup-lede { margin-bottom: 22px; font-size: 14.5px; line-height: 1.5; color: var(--chat-muted); }
 .setup-fields { display: flex; flex-direction: column; gap: 22px; min-width: 0; margin: 0; padding: 0; border: 0; }
@@ -278,7 +283,7 @@ input.setup-control:focus-visible, .setup-target:focus-within { outline: 2px sol
   .setup-kicker { font-size: 11px; }
   .setup-title { font-size: 18px; }
   .setup-status { font-size: 12px; padding: 3px 9px; }
-  .setup-scroll { padding: 14px 16px 18px; }
+  .setup-scroll { padding: 16px 16px 32px; scroll-padding-block: 16px 28px; }
   .setup .setup-lede { margin-bottom: 14px; font-size: 14px; }
   .setup-fields { gap: 16px; }
   .setup-field { gap: 6px; }
