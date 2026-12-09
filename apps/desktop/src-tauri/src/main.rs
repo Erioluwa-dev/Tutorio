@@ -10,6 +10,7 @@ mod levels;
 mod notes_pdf;
 mod run_events;
 mod study;
+mod study_tools;
 mod workspace;
 
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -154,6 +155,24 @@ async fn chat_send(
     chat::send(&workspace, course_id, text).await
 }
 
+/// Applies a pending chat card (a goal setup) to the course's study record. Refused unless the card is still proposed.
+#[tauri::command]
+async fn chat_card_confirm(
+    workspace: State<'_, Workspace>,
+    card_id: i64,
+) -> Result<serde_json::Value, String> {
+    chat::confirm(&workspace, card_id)
+}
+
+/// Dismisses a pending chat card; nothing in the study record changes.
+#[tauri::command]
+async fn chat_card_dismiss(
+    workspace: State<'_, Workspace>,
+    card_id: i64,
+) -> Result<serde_json::Value, String> {
+    chat::dismiss(&workspace, card_id)
+}
+
 #[tauri::command]
 async fn council_view(workspace: State<'_, Workspace>) -> Result<serde_json::Value, String> {
     council::view(&workspace)
@@ -219,6 +238,15 @@ fn main() {
     }
     if std::env::args_os()
         .nth(1)
+        .is_some_and(|argument| argument == "--study-tools")
+    {
+        if study_tools::run().is_err() {
+            std::process::exit(1);
+        }
+        return;
+    }
+    if std::env::args_os()
+        .nth(1)
         .is_some_and(|argument| argument == "--acp")
     {
         if acp_server::run().is_err() {
@@ -269,6 +297,8 @@ fn main() {
             open_concept_video_search,
             chat_view,
             chat_send,
+            chat_card_confirm,
+            chat_card_dismiss,
             council_view,
             council_pending,
             get_thinking_level,

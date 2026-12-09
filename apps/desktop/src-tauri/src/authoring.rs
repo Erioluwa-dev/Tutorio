@@ -244,7 +244,7 @@ fn serve_with_events(
     Ok(())
 }
 
-fn protocol(requested: &Value) -> &str {
+pub(crate) fn protocol(requested: &Value) -> &str {
     requested
         .as_str()
         .filter(|version| {
@@ -504,12 +504,12 @@ fn valid_text(value: &Value, max: usize) -> bool {
         .is_some_and(|text| !text.trim().is_empty() && text.len() <= max)
 }
 
-fn rejected(message: &str) -> Value {
+pub(crate) fn rejected(message: &str) -> Value {
     json!({"content":[{"type":"text","text":message}],"isError":true})
 }
 
 /// The real cap on one tool output: each text block is cut at `TOOL_TEXT_CAP`. Images and the retained artifact are untouched.
-fn cap_text_blocks(result: &mut Value) {
+pub(crate) fn cap_text_blocks(result: &mut Value) {
     let Some(blocks) = result.get_mut("content").and_then(Value::as_array_mut) else { return };
     for block in blocks {
         if let Some(text) = block["text"].as_str().filter(|text| text.len() > crate::levels::TOOL_TEXT_CAP) {

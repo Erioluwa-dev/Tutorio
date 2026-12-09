@@ -106,6 +106,15 @@ pub enum Action {
         #[serde(default)]
         images: Option<Vec<ImageRef>>,
     },
+    /// The learner's goal setup (K-004): a confirmed chat proposal arrives here. An absent exam date keeps the
+    /// stored one.
+    SetGoal {
+        #[serde(default)]
+        exam_date: Option<String>,
+        target_percent: u8,
+        preparedness: u8,
+        hours_per_week: u8,
+    },
     LoadPilot {
         subject: Subject,
     },
@@ -268,6 +277,11 @@ pub struct Study {
     familiarity: Familiarity,
     #[serde(default)]
     university_level: Option<u16>,
+    /// How ready the learner feels, 1 (not at all) to 5 (fully). Separate from `familiarity`, which sets teaching depth.
+    #[serde(default)]
+    preparedness: Option<u8>,
+    #[serde(default)]
+    hours_per_week: Option<u8>,
     #[serde(default)]
     roadmap: Vec<RoadmapItem>,
     concepts: Vec<Concept>,
@@ -680,6 +694,8 @@ impl Study {
             target_percent: 70,
             familiarity: Familiarity::default(),
             university_level: None,
+            preparedness: None,
+            hours_per_week: None,
             roadmap: Vec::new(),
             concepts: Vec::new(),
             activities: Vec::new(),
@@ -709,10 +725,7 @@ impl Study {
                 if university_level.is_some_and(|level| ![100, 200, 300, 400, 500, 600].contains(&level)) {
                     return Err("Choose a university level from the list.".into());
                 }
-                if let Some(date) = &exam_date {
-                    Date::parse(date, format_description!("[year]-[month]-[day]"))
-                        .map_err(|_| "Use a valid exam date.")?;
-                }
+                validate_exam_date(exam_date.as_deref())?;
                 if let Some(next_images) = images {
                     if next_images.len() > MAX_IMAGES_PER_TARGET
                         || !next_images
@@ -731,6 +744,15 @@ impl Study {
                 self.target_percent = target_percent;
                 self.familiarity = familiarity;
                 self.university_level = university_level;
+            }
+            Action::SetGoal { exam_date, target_percent, preparedness, hours_per_week } => {
+                validate_goal(exam_date.as_deref(), target_percent, preparedness, hours_per_week)?;
+                if exam_date.is_some() {
+                    self.exam_date = exam_date;
+                }
+                self.target_percent = target_percent;
+                self.preparedness = Some(preparedness);
+                self.hours_per_week = Some(hours_per_week);
             }
             Action::LoadPilot { subject } => {
                 if !self.attempts.is_empty() || self.concepts.iter().any(|concept| concept.studied)
@@ -1040,7 +1062,8 @@ impl Study {
             .count();
         json!({
             "courseId": course, "title": title, "topic": self.topic, "examDate": self.exam_date,
-            "targetPercent": self.target_percent, "familiarity": self.familiarity, "universityLevel": self.university_level, "syllabus": self.syllabus,
+            "targetPercent": self.target_percent, "targetGrade": grade_for_percent(self.target_percent), "familiarity": self.familiarity, "universityLevel": self.university_level, "syllabus": self.syllabus,
+            "preparedness": self.preparedness, "hoursPerWeek": self.hours_per_week,
             "images": self.images,
             "roadmap": roadmap_view,
             "concepts": concepts.iter().map(|(concept, state, review_at, attempts)| json!({
@@ -1095,7 +1118,8 @@ impl Study {
             "next": next,
             "readiness": {"percent": percent, "covered": covered, "total": concepts.len(),
                 "roadmapTotal": self.roadmap.len(), "roadmapGenerated": roadmap_generated,
-                "targetPercent": self.target_percent, "familiarity": self.familiarity, "universityLevel": self.university_level, "examDate": self.exam_date},
+                "targetPercent": self.target_percent, "familiarity": self.familiarity, "universityLevel": self.university_level, "examDate": self.exam_date,
+                "preparedness": self.preparedness, "hoursPerWeek": self.hours_per_week},
         })
     }
 
@@ -1376,6 +1400,67 @@ fn timestamp(at: OffsetDateTime) -> String {
 
 fn timestamp_at(at: i64) -> Option<String> {
     OffsetDateTime::from_unix_timestamp(at).ok().map(timestamp)
+}
+
+fn validate_exam_date(exam_date: Option<&str>) -> StudyResult<()> {
+    if let Some(date) = exam_date {
+        Date::parse(date, format_description!("[year]-[month]-[day]")).map_err(|_| "Use a valid exam date.")?;
+    }
+    Ok(())
+}
+
+/// The one check for a goal setup, shared by the chat's `propose_setup` tool and the `SetGoal` action.
+pub fn validate_goal(exam_date: Option<&str>, target_percent: u8, preparedness: u8, hours_per_week: u8) -> StudyResult<()> {
+    if !(1..=100).contains(&target_percent) {
+        return Err("The target score must be between 1 and 100 percent.".into());
+    }
+    if !(1..=5).contains(&preparedness) {
+        return Err("Preparedness must be between 1 and 5.".into());
+    }
+    if !(1..=80).contains(&hours_per_week) {
+        return Err("Study hours must be between 1 and 80 a week.".into());
+    }
+    validate_exam_date(exam_date).map_err(|_| "Use a valid exam date (YYYY-MM-DD).".into())
+}
+
+/// The UNILAG letter grade a percentage earns. Shown beside a target, never stored.
+pub fn grade_for_percent(percent: u8) -> &'static str {
+    match percent {
+        70.. => "A",
+        60..=69 => "B",
+        50..=59 => "C",
+        45..=49 => "D",
+        40..=44 => "E",
+        _ => "F",
+    }
+}
+
+/// What the chat agent may read about a course: its course, goal and readiness, without notes or questions. Reads
+/// only; nothing is written.
+pub fn chat_snapshot(workspace: &Workspace, course_id: CourseId) -> StudyResult<Value> {
+    let course = workspace.course(course_id)?;
+    let mut study = read(&workspace.connection()?, course_id, course.title.clone())?;
+    let now = OffsetDateTime::now_utc();
+    study.expire(now);
+    let view = study.view(course_id, course.title, now);
+    Ok(json!({
+        "courseId": course_id,
+        "course": {
+            "topic": study.topic,
+            "examDate": study.exam_date,
+            "targetPercent": study.target_percent,
+            "roadmap": study.roadmap.iter().map(|item| item.title.as_str()).collect::<Vec<_>>(),
+            "concepts": study.concepts.iter().map(|concept| concept.title.as_str()).collect::<Vec<_>>(),
+        },
+        "goal": {
+            "examDate": study.exam_date,
+            "targetPercent": study.target_percent,
+            "targetGrade": grade_for_percent(study.target_percent),
+            "preparedness": study.preparedness,
+            "hoursPerWeek": study.hours_per_week,
+        },
+        "readiness": view["readiness"],
+    }))
 }
 
 pub fn init(connection: &Connection) -> StudyResult<()> {
@@ -2080,6 +2165,51 @@ mod tests {
     }
 
     use super::*;
+
+    #[test]
+    fn grades_follow_the_unilag_scale_at_every_boundary() {
+        let grades: Vec<_> = [39, 40, 44, 45, 49, 50, 59, 60, 69, 70, 100].into_iter().map(grade_for_percent).collect();
+        assert_eq!(grades, ["F", "E", "E", "D", "D", "C", "C", "B", "B", "A", "A"]);
+        assert_eq!(grade_for_percent(0), "F");
+    }
+
+    #[test]
+    fn a_study_stored_before_goal_setup_loads_without_it() {
+        let old = r#"{"topic":"Statistics","syllabus":"","exam_date":"2027-01-14","target_percent":70,
+            "familiarity":"beginner","concepts":[],"activities":[],"attempts":[]}"#;
+        let study: Study = serde_json::from_str(old).unwrap();
+        assert_eq!((study.preparedness, study.hours_per_week), (None, None));
+        assert_eq!(study.exam_date.as_deref(), Some("2027-01-14"));
+    }
+
+    #[test]
+    fn set_goal_validates_then_sets_the_goal_and_keeps_an_omitted_exam_date() {
+        let mut study = Study::new("Statistics".into());
+        study.exam_date = Some("2027-01-14".into());
+        let goal = |exam_date: Option<&str>, target, preparedness, hours| Action::SetGoal {
+            exam_date: exam_date.map(Into::into), target_percent: target, preparedness, hours_per_week: hours,
+        };
+        for (bad, message) in [
+            (goal(None, 0, 3, 10), "target"),
+            (goal(None, 101, 3, 10), "target"),
+            (goal(None, 70, 0, 10), "Preparedness"),
+            (goal(None, 70, 6, 10), "Preparedness"),
+            (goal(None, 70, 3, 0), "hours"),
+            (goal(None, 70, 3, 81), "hours"),
+            (goal(Some("14/01/2027"), 70, 3, 10), "exam date"),
+        ] {
+            let error = study.apply(bad, OffsetDateTime::UNIX_EPOCH).err().unwrap();
+            assert!(error.contains(message), "{error}");
+        }
+        assert_eq!((study.target_percent, study.preparedness), (70, None));
+        study.apply(goal(None, 65, 2, 12), OffsetDateTime::UNIX_EPOCH).unwrap();
+        assert_eq!(study.exam_date.as_deref(), Some("2027-01-14"));
+        assert_eq!((study.target_percent, study.preparedness, study.hours_per_week), (65, Some(2), Some(12)));
+        // Familiarity (teaching depth) is a separate setting and stays as it was.
+        assert!(matches!(study.familiarity, Familiarity::Beginner));
+        study.apply(goal(Some("2027-02-01"), 65, 2, 12), OffsetDateTime::UNIX_EPOCH).unwrap();
+        assert_eq!(study.exam_date.as_deref(), Some("2027-02-01"));
+    }
 
     fn pilot() -> Study {
         let mut study = Study::new("Statistics".into());
