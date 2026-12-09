@@ -1406,6 +1406,44 @@ mod tests {
     }
 
     #[test]
+    fn a_messages_card_ref_joins_to_its_own_card_in_its_own_conversation() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = workspace(&dir.path().join("tutorio.db"));
+        let course = workspace.create_course("STA111").unwrap().id;
+        let context = crate::study::chat_snapshot(&workspace, course).unwrap();
+        let proposal = json!({"exam_date":"2027-01-14","target_percent":65,"preparedness":2,"hours_per_week":9});
+        let view = block_on(exchange(&workspace, Some(course), "Set my goal", None, move |_| async move { proposing_run(proposal, &context) })).unwrap();
+        let shown = view["messages"][1]["card"]["id"].as_i64().unwrap();
+        let db = workspace.connection().unwrap();
+        let (message, card_ref): (i64, String) = db
+            .query_row("SELECT id, card_ref FROM desktop_chat_message WHERE role = 'agent'", [], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap();
+        assert_eq!(card_ref, shown.to_string());
+        let course_conversation: i64 = db.query_row("SELECT conversation_id FROM desktop_chat_message WHERE id = ?1", [message], |r| r.get(0)).unwrap();
+
+        // A second card in the same conversation, and one in another conversation, each referenced by hand.
+        db.execute_batch(&format!(
+            "INSERT INTO desktop_chat_conversation (scope, created) VALUES ('general', 'now');
+             INSERT INTO desktop_chat_card (id, conversation_id, kind, payload, state, created) VALUES (900, {course_conversation}, 'plan', '{{\"n\":1}}', 'shown', 'now');
+             INSERT INTO desktop_chat_card (id, conversation_id, kind, payload, state, created)
+                SELECT 901, id, 'plan', '{{}}', 'shown', 'now' FROM desktop_chat_conversation WHERE scope = 'general';
+             INSERT INTO desktop_chat_message (conversation_id, role, text, created, card_ref) VALUES ({course_conversation}, 'agent', 'plan', 'now', '900');
+             INSERT INTO desktop_chat_message (conversation_id, role, text, created, card_ref) VALUES ({course_conversation}, 'agent', 'stray', 'now', '901');
+             INSERT INTO desktop_chat_message (conversation_id, role, text, created) VALUES ({course_conversation}, 'agent', 'plain', 'now');"
+        ))
+        .unwrap();
+        let all = messages(&db, Some(course)).unwrap();
+        let card_of = |text: &str| all.iter().find(|m| m.text == text).unwrap().card.as_ref().map(|c| (c.id, c.kind.clone(), c.state.clone()));
+        assert_eq!(all[1].card.as_ref().map(|c| (c.id, c.kind.as_str(), c.state.as_str())), Some((shown, "setup", "proposed")));
+        assert_eq!(all[1].card.as_ref().unwrap().payload["targetPercent"], 65);
+        assert_eq!(card_of("plan"), Some((900, "plan".into(), "shown".into())));
+        assert_eq!(all.iter().find(|m| m.text == "plan").unwrap().card.as_ref().unwrap().payload, json!({"n":1}));
+        assert_eq!(card_of("stray"), None, "a card from another conversation is not joined");
+        assert_eq!(card_of("plain"), None);
+        assert!(all[0].card.is_none(), "the learner's message has no card");
+    }
+
+    #[test]
     fn a_setup_whose_goal_is_not_applied_stays_proposed_even_if_the_card_cannot_be_put_back() {
         let dir = tempfile::tempdir().unwrap();
         let workspace = workspace(&dir.path().join("tutorio.db"));
