@@ -228,7 +228,8 @@ function CompleteBody({ card }: { card: DiagnosticCard }) {
 export function DiagnosticCanvas({ card, courseTitle, session, busy, notice, onStart, onDismiss, onAnswer, onCheck, onNext, onClose, collapsed = false, onToggle }: DiagnosticCanvasProps) {
   const live = session?.cardId === card.id ? session : null
   const proposed = card.state === "proposed"
-  const complete = !proposed && (card.payload.status === "complete" || (live?.finished ?? false))
+  // A live session decides: the comment after the last answer reloads the card as complete before See results.
+  const complete = !proposed && (live ? live.finished : card.payload.status === "complete")
   const question = complete ? null : (live?.question ?? null)
   let title: string
   let status: string

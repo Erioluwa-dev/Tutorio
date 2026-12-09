@@ -13,7 +13,37 @@ const fix = "Claude Code isn't installed on this computer, so your study agent c
 // Setup scene: pick STA111 in the picker. Its thread holds a proposed setup card (K-004); confirm or dismiss settles it.
 let study = { title: courses[0].title, examDate: "2027-01-14", targetPercent: 70, targetGrade: "A", preparedness: 2, hoursPerWeek: 6 };
 let card = { id: 7, kind: "setup", state: "proposed", created: t, payload: { examDate: "2027-01-14", targetPercent: 70, preparedness: 2, hoursPerWeek: 6 } };
-const courseThread = () => [
+// ?state=diagnostic: the setup is settled and the agent has proposed a 3-question diagnostic (K-005). Each answer is
+// marked here as the backend marks it (a choice answer is the option's text), then an agent comment lands through
+// tutorio:chat-message, as it does after a real answer.
+const diagnosticMode = mode === "diagnostic";
+if (diagnosticMode) card = { ...card, state: "confirmed" };
+const questions = [
+  { concept: "Frequency tables", prompt: "In a frequency table, what does the cumulative frequency of a class show?", options: ["How often that class occurs", "The total of all frequencies up to and including that class", "The class width times its frequency", "The midpoint of the class"], key: 1, explanation: "Cumulative frequency adds each class's frequency to all the classes before it, so the last class shows the total." },
+  { concept: "Measures of central tendency", prompt: "The marks of 7 students are 12, 15, 11, 15, 18, 20, 15. What is the median mark?", options: ["11", "15", "15.1", "18"], key: 1, explanation: "15.1 is the mean, not the median. Order the marks first: 11, 12, 15, 15, 15, 18, 20. The middle (4th) value is 15." },
+  { concept: "Dispersion", prompt: "Which measure of spread uses every value in the data set?", options: ["Range", "Interquartile range", "Standard deviation", "Mode"], key: 2, explanation: "The standard deviation measures how far every value lies from the mean; the range and IQR use only a few values." },
+];
+const comments = [
+  "Good start: you read cumulative frequency correctly.",
+  "Close. You worked out the mean, not the median, the most common slip on this topic. Sort the values first, then take the middle one.",
+  "Right again. Two of three: the median is the one to revisit first.",
+];
+let diagnostic = { id: 21, kind: "diagnostic", state: "proposed", created: t, payload: { concepts: questions.map((q) => q.concept), status: null, total: 0, answered: 0, results: [] } };
+let diagnosticComments = [];
+const questionView = (index) => {
+  const q = questions[index];
+  return q ? { index, total: questions.length, concept: q.concept, prompt: q.prompt, options: q.options, kind: "choice" } : null;
+};
+const courseThread = () => diagnosticMode ? [
+  { id: 11, role: "learner", text: "Help me prep for STA111", created: t, card: null },
+  { id: 12, role: "agent", text: "Your setup is saved: exam on 14 January, aiming for 70%.", created: t, card },
+  { id: 13, role: "learner", text: "Where do I stand right now?", created: t, card: null },
+  { id: 14, role: "agent", text: "A short diagnostic will tell us. Three questions, marked by code; I'll comment after each one.", created: t, card: diagnostic, steps: [
+    { title: "Read your course", detail: "STA111", state: "done" },
+    { title: "Proposed a diagnostic", detail: "3 questions", state: "done" },
+  ] },
+  ...diagnosticComments,
+] : [
   { id: 11, role: "learner", text: "Help me prep for STA111", created: t, card: null },
   { id: 12, role: "agent", text: "I filled in your exam details from your course. Check them, change anything that's off, then confirm.", created: t, card, steps: [
     { title: "Read your course", detail: "STA111", state: "done" },
@@ -41,6 +71,39 @@ window.__TAURI__ = {
       if (command === "list_courses") return courses;
       if (command === "study_view") return args.courseId === "c1" ? study : null;
       if (command === "chat_view") return { messages: args.courseId === null ? messages : args.courseId === "c1" ? courseThread() : [], notice: null };
+      if (command === "chat_card_confirm" && args.cardId === diagnostic.id) {
+        if (diagnostic.state !== "proposed") throw new Error("That diagnostic was already settled.");
+        await wait(300);
+        diagnostic = { ...diagnostic, state: "confirmed", payload: { ...diagnostic.payload, status: "active", total: questions.length } };
+        return { messages: courseThread(), notice: null };
+      }
+      if (command === "chat_card_dismiss" && args.cardId === diagnostic.id) {
+        if (diagnostic.state !== "proposed") throw new Error("That diagnostic was already settled.");
+        diagnostic = { ...diagnostic, state: "dismissed" };
+        return { messages: courseThread(), notice: null };
+      }
+      if (command === "diagnostic_current") {
+        if (args.cardId !== diagnostic.id || diagnostic.state !== "confirmed") throw new Error("Start this diagnostic first.");
+        return diagnostic.payload.status === "complete" ? null : questionView(diagnostic.payload.answered);
+      }
+      if (command === "diagnostic_answer") {
+        const p = diagnostic.payload;
+        if (args.cardId !== diagnostic.id || p.status !== "active") throw new Error("This diagnostic is already finished.");
+        if (args.index !== p.answered) throw new Error(args.index < p.answered ? "That question is already answered." : "Answer the current question first.");
+        const q = questions[args.index];
+        const expected = q.options[q.key];
+        const correct = args.answer.trim().toLowerCase() === expected.trim().toLowerCase();
+        await wait(300);
+        const answered = p.answered + 1;
+        const results = [...p.results, { concept: q.concept, prompt: q.prompt, answer: args.answer, correct, expected, verdict: correct ? "correct" : "incorrect" }];
+        diagnostic = { ...diagnostic, payload: { ...p, answered, results, status: answered >= questions.length ? "complete" : "active" } };
+        // The comment run happens after the reply, as the app's does; it arrives as an event, not in this answer.
+        setTimeout(() => {
+          diagnosticComments = [...diagnosticComments, { id: 30 + args.index, role: "agent", text: comments[args.index], created: t, card: null }];
+          emit("tutorio:chat-message", { courseId: "c1" });
+        }, 600);
+        return { correct, expected, explanation: q.explanation, next: questionView(answered) };
+      }
       if (command === "chat_card_confirm") {
         if (args.cardId !== card.id || card.state !== "proposed") throw new Error("That setup was already settled.");
         await new Promise((done) => setTimeout(done, 400));

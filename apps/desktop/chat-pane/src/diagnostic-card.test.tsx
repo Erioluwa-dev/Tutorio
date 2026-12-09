@@ -126,6 +126,16 @@ describe("diagnostic canvas", () => {
     expect(canvas(activeCard, done)).toContain("Diagnostic complete")
   })
 
+  test("the last answer's feedback stays up after the comment's thread reload marks the card complete", () => {
+    // The backend stores status complete with the last answer; the agent's comment then re-reads the thread.
+    const reloaded: DiagnosticCard = { ...activeCard, payload: { ...activeCard.payload, status: "complete", answered: 3 } }
+    const last: DiagnosticSession = { ...sessionFor(activeCard.id, q2), answer: "3", feedback: { correct: true, expected: 3, explanation: "", next: null } }
+    const html = canvas(reloaded, last)
+    expect(html).toContain("Question 3 of 3")
+    expect(html).toContain("See results")
+    expect(canvas(reloaded, advance(last))).toContain("Diagnostic complete")
+  })
+
   test("the finished state shows the score and each concept's result", () => {
     const complete: DiagnosticCard = { ...activeCard, payload: { ...activeCard.payload, status: "complete", total: 2, answered: 2, results: [
       { concept: "Mean", prompt: "p", answer: "3", correct: true, expected: 3, verdict: "correct" },
