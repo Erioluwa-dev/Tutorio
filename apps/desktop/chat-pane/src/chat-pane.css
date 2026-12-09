@@ -256,7 +256,8 @@ input.setup-control:focus-visible, .setup-target:focus-within { outline: 2px sol
   border-top: 1px solid var(--chat-line); background: var(--chat-surface);
 }
 .setup-actions button { min-height: 48px; padding: 0 22px; border-radius: 12px; font: inherit; font-size: 15px; font-weight: 600; cursor: pointer; }
-.setup-secondary { border: 1px solid var(--chat-line-strong); background: transparent; color: var(--chat-ink); }
+/* One secondary style (Dismiss, Close) on every card and width: outlined, never plain text. */
+.setup-actions .setup-secondary { border: 1px solid var(--chat-line-strong); background: transparent; color: var(--chat-ink); }
 .setup-secondary:hover { border-color: var(--chat-muted); }
 .setup-primary { min-width: 160px; border: 0; background: var(--chat-primary); color: var(--chat-on-primary); }
 .setup-actions button:disabled { cursor: default; opacity: .55; }
@@ -306,7 +307,6 @@ input.setup-control:focus-visible, .setup-target:focus-within { outline: 2px sol
   .setup-stepper { padding: 2px; }
   .setup .setup-notice { margin: 0 16px 10px; }
   .setup-actions { flex-direction: column-reverse; align-items: stretch; gap: 6px; padding: 10px 16px 12px; box-shadow: 0 -6px 18px -12px rgb(0 0 0 / .3); }
-  .setup-secondary { border-color: transparent; }
   .setup[data-collapsed] .setup-scroll, .setup[data-collapsed] .setup-notice, .setup[data-collapsed] .setup-actions { display: none; }
   .setup[data-collapsed] .setup-head { border-bottom: 0; }
 }
