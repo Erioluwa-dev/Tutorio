@@ -66,13 +66,58 @@ const questionView = (index) => {
   const q = questions[index];
   return q ? { index, total: questions.length, concept: q.concept, prompt: q.prompt, options: q.options, kind: "choice" } : null;
 };
-const courseThread = () => planMode ? [
+// K-007 session scenes. ?state=session: the agent proposed a practice set. ?state=mock-proposed: a mock waits instead.
+// ?state=mock: a confirmed mock, 2 of 5 answered, deadline ~4 min ahead (?left=SECONDS overrides, 0 = time is up).
+// ?state=mock-done: the mock's last question; save it and "See results" shows the marked results.
+// The plan scene's "Start today's session" returns a confirmed today card answered through the same commands.
+const sessionModes = ["session", "mock-proposed", "mock", "mock-done"];
+const sessionMode = sessionModes.includes(mode);
+if (sessionMode) card = { ...card, state: "confirmed" };
+const params = new URLSearchParams(location.search);
+const leftSeconds = Number(params.get("left") ?? 240);
+const sessionQuestions = {
+  practice: [
+    { concept: "Index numbers", prompt: "A basket cost ₦2,000 in the base year and ₦2,500 now. What is the price index?", options: ["25", "80", "125", "250"], key: 2, explanation: "Index = current ÷ base × 100 = 2,500 ÷ 2,000 × 100 = 125." },
+    { concept: "Index numbers", prompt: "What does an index of 92 tell you about prices since the base year?", options: ["They rose 92%", "They fell 8%", "They rose 8%", "They fell 92%"], key: 1, explanation: "The base year is 100, so 92 is 8 points, or 8%, below it." },
+    { concept: "Index numbers", prompt: "Which index weights prices by base-year quantities?", options: ["Paasche", "Laspeyres", "Fisher", "Simple aggregate"], key: 1, explanation: "Laspeyres keeps the base-year basket; Paasche uses the current year's." },
+  ],
+  mock: [
+    ...questions,
+    { concept: "Index numbers", prompt: "A basket cost ₦2,000 in the base year and ₦2,500 now. What is the price index?", options: ["25", "80", "125", "250"], key: 2, explanation: "" },
+    { concept: "Dispersion", prompt: "The variance of a data set is 16. What is its standard deviation?", options: ["4", "8", "16", "256"], key: 0, explanation: "" },
+  ],
+};
+const sessionCards = new Map();
+const addSession = (s) => { sessionCards.set(s.id, s); return s; };
+const mockAnswered = mode === "mock-done" ? 4 : 2;
+const mockPayload = (answered) => ({
+  sessionKind: "mock", topic: "Whole course", title: "STA111 mock exam", minutes: 30, activityId: null,
+  status: "active", total: 5, answered, results: [], deadline: Date.now() + leftSeconds * 1000,
+});
+if (mode === "session") addSession({ id: 51, kind: "session", state: "proposed", created: t, set: "practice", picks: [], payload: { sessionKind: "practice", topic: "Index numbers", title: "Index numbers practice", minutes: 25, activityId: "a-index-1", status: null, total: 0, answered: 0, results: [], deadline: null } });
+if (mode === "mock-proposed") addSession({ id: 52, kind: "session", state: "proposed", created: t, set: "mock", picks: [], payload: { ...mockPayload(0), status: null, total: 0, deadline: null } });
+if (mode === "mock" || mode === "mock-done") addSession({ id: 52, kind: "session", state: "confirmed", created: t, set: "mock", picks: sessionQuestions.mock.slice(0, mockAnswered).map((q, i) => q.options[i === 1 ? 2 : q.key]), payload: mockPayload(mockAnswered) });
+const cardOf = (s) => ({ id: s.id, kind: s.kind, state: s.state, created: s.created, payload: s.payload });
+const sessionQuestionView = (s) => {
+  const q = sessionQuestions[s.set][s.payload.answered];
+  return q ? { index: s.payload.answered, total: s.payload.total, concept: q.concept, prompt: q.prompt, options: q.options, kind: "choice", deadline: s.payload.deadline } : null;
+};
+const sessionMessages = () => [...sessionCards.values()].map((s) => ({
+  id: 60 + s.id, role: "agent", created: t, card: cardOf(s),
+  text: s.set === "mock" ? "A timed mock under exam conditions: five questions, marks at the end." : "Index numbers are next on your plan. Here is a short practice set.",
+}));
+const courseThread = () => sessionMode ? [
+  { id: 11, role: "learner", text: "Help me prep for STA111", created: t, card: null },
+  { id: 12, role: "agent", text: "Your setup is saved: exam on 14 January, aiming for 70%.", created: t, card },
+  ...sessionMessages(),
+] : planMode ? [
   { id: 11, role: "learner", text: "Help me prep for STA111", created: t, card: null },
   { id: 12, role: "agent", text: "Your setup is saved: exam on 14 January, aiming for 70%.", created: t, card },
   { id: 15, role: "agent", text: "22 points to find in 36 days. Start with index numbers: 16% of the marks and not tested yet.", created: t, card: planCard, steps: [
     { title: "Scored your diagnostic", detail: "Every answer graded automatically", state: "done" },
     { title: "Drafted your week", detail: "3 sessions · 6 h, your weekly budget", state: "done" },
   ] },
+  ...sessionMessages(),
 ] : diagnosticMode ? [
   { id: 11, role: "learner", text: "Help me prep for STA111", created: t, card: null },
   { id: 12, role: "agent", text: "Your setup is saved: exam on 14 January, aiming for 70%.", created: t, card },
@@ -100,6 +145,12 @@ const stepFrames = [
   [{ ...course, state: "done" }, { ...readiness, state: "failed" }, { ...goal, state: "running" }],
   [{ ...course, state: "done" }, { ...readiness, state: "failed" }, { ...goal, state: "done" }],
 ];
+function mark(s, index, answer) {
+  const q = sessionQuestions[s.set][index];
+  const expected = q.options[q.key];
+  const correct = answer.trim().toLowerCase() === expected.trim().toLowerCase();
+  return { concept: q.concept, prompt: q.prompt, answer, correct, expected, verdict: correct ? "correct" : "incorrect" };
+}
 const listeners = new Set();
 const emit = (event, payload) => { for (const l of listeners) if (l.event === event) l.handler({ event, payload }); };
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
@@ -114,6 +165,51 @@ window.__TAURI__ = {
         return planView;
       }
       if (command === "chat_view") return { messages: args.courseId === null ? messages : args.courseId === "c1" ? courseThread() : [], notice: null };
+      if (command === "start_today") {
+        if (!planMode || args.courseId !== "c1") throw new Error("Set your weekly study hours first.");
+        await wait(300);
+        const today = sessionCards.get(53) ?? addSession({ id: 53, kind: "session", state: "confirmed", created: t, set: "practice", picks: [], payload: { sessionKind: "today", topic: "Index numbers", title: "Index numbers: teach + 5 questions", minutes: 120, activityId: "a-index-1", status: "active", total: 3, answered: 0, results: [], deadline: null } });
+        return cardOf(today);
+      }
+      const s = sessionCards.get(args?.cardId);
+      if (s && command === "chat_card_confirm") {
+        if (s.state !== "proposed") throw new Error("That session was already settled.");
+        await wait(300);
+        s.state = "confirmed";
+        s.payload = { ...s.payload, status: "active", total: sessionQuestions[s.set].length, deadline: s.set === "mock" ? Date.now() + 30 * 60000 : null };
+        return { messages: courseThread(), notice: null };
+      }
+      if (s && command === "chat_card_dismiss") {
+        if (s.state !== "proposed") throw new Error("That session was already settled.");
+        s.state = "dismissed";
+        return { messages: courseThread(), notice: null };
+      }
+      if (s && command === "diagnostic_current") {
+        if (s.state !== "confirmed") throw new Error("Start this session first.");
+        return s.payload.status === "complete" ? null : sessionQuestionView(s);
+      }
+      if (s && command === "diagnostic_answer") {
+        const p = s.payload;
+        if (p.status !== "active") throw new Error("This session is already finished.");
+        if (p.deadline !== null && Date.now() >= p.deadline) {
+          s.payload = { ...p, status: "complete", results: s.picks.map((a, i) => mark(s, i, a)) };
+          throw new Error("Time is up. Your answers so far have been marked.");
+        }
+        if (args.index !== p.answered) throw new Error("Answer the current question first.");
+        await wait(300);
+        s.picks = [...s.picks, args.answer];
+        const answered = p.answered + 1;
+        const done = answered >= p.total;
+        const mock = s.set === "mock";
+        const result = mark(s, args.index, args.answer);
+        // A mock holds back its marks: results appear only once it is complete.
+        const results = mock ? (done ? s.picks.map((a, i) => mark(s, i, a)) : []) : [...p.results, result];
+        s.payload = { ...p, answered, results, status: done ? "complete" : "active" };
+        const q = sessionQuestions[s.set][args.index];
+        return mock
+          ? { correct: null, expected: null, explanation: "", next: sessionQuestionView(s) }
+          : { correct: result.correct, expected: result.expected, explanation: q.explanation, next: sessionQuestionView(s) };
+      }
       if (command === "chat_card_confirm" && args.cardId === diagnostic.id) {
         if (diagnostic.state !== "proposed") throw new Error("That diagnostic was already settled.");
         await wait(300);

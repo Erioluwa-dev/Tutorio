@@ -285,22 +285,22 @@ input.setup-control:focus-visible, .setup-target:focus-within { outline: 2px sol
   .setup-row2 { grid-template-columns: minmax(0, 1fr); }
 }
 
-/* ---------- K-005: diagnostic canvas. Reuses the setup shell; tints mix the ok and alert inks into the surface
+/* ---------- K-005: diagnostic canvas (K-007 sessions share it). Reuses the setup shell; tints mix the ok and alert inks into the surface
    so light and dark both follow the pane's tokens. */
-.diagnostic {
+.diagnostic, .session {
   --diag-bad: var(--chat-alert-ink);
   --diag-bad-bg: color-mix(in srgb, var(--chat-alert-ink) 9%, var(--chat-surface));
   --diag-good: var(--chat-ok);
   --diag-good-bg: color-mix(in srgb, var(--chat-ok) 12%, var(--chat-surface));
 }
-.diagnostic .setup-head::before { display: none; }
+.diagnostic .setup-head::before, .session .setup-head::before { display: none; }
 .diag-tile {
   flex: none; display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px;
   background: var(--chat-tile-bg); color: var(--chat-mint);
 }
-.diagnostic .setup-status[data-tone="count"] { border-color: var(--chat-line-strong); background: var(--chat-chip); color: var(--chat-ink); }
-.diagnostic .setup-form { max-width: 680px; }
-.diagnostic .setup-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.diagnostic .setup-status[data-tone="count"], .session .setup-status[data-tone="count"] { border-color: var(--chat-line-strong); background: var(--chat-chip); color: var(--chat-ink); }
+.diagnostic .setup-form, .session .setup-form { max-width: 680px; }
+.diagnostic .setup-actions button, .session .setup-actions button { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
 
 .diag-question { display: flex; flex-direction: column; }
 .diag-meta { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 12px; }
@@ -383,7 +383,7 @@ input.setup-control:focus-visible, .setup-target:focus-within { outline: 2px sol
   .diag-feedback { margin-top: 14px; padding: 14px; }
   .diag-explanation, .diag-marked { padding-left: 0; }
   .setup .diag-score { font-size: 22px; }
-  .diagnostic .setup-actions .setup-primary { width: 100%; }
+  .diagnostic .setup-actions .setup-primary, .session .setup-actions .setup-primary { width: 100%; }
 }
 @media (forced-colors: active) {
   .diag-seg[data-step="done"], .diag-seg[data-step="current"] { background: CanvasText; }
@@ -554,4 +554,47 @@ input.setup-control:focus-visible, .setup-target:focus-within { outline: 2px sol
 @media (forced-colors: active) {
   .plan-bar-fill, .plan-meter-seg[data-on], .plan-bar-target { background: CanvasText; }
   .plan-bar-gap { background: GrayText; }
+}
+
+/* ---------- K-007: session canvas (today, practice, mock). The diagnostic rules above give it the shell, question form
+   and results; this adds the proposal, the mock's countdown and the unmarked "Saved" state. Colours are pane tokens only. */
+.session[data-session-kind="mock"] .setup-kicker { color: var(--chat-warn-ink); }
+.session-proposal { display: flex; flex-direction: column; align-items: flex-start; gap: 14px; }
+.setup .session-topic { font-family: var(--chat-serif); font-size: 22px; font-weight: 600; line-height: 1.3; color: var(--chat-ink); overflow-wrap: anywhere; }
+.setup .session-minutes {
+  display: inline-flex; align-items: center; gap: 6px; padding: 5px 12px; border: 1px solid var(--chat-line); border-radius: 999px;
+  background: var(--chat-chip); font-size: 13.5px; font-weight: 600; color: var(--chat-ink);
+}
+.session-minutes svg { flex: none; color: var(--chat-muted); }
+.setup .session-mock-note {
+  display: flex; align-items: flex-start; gap: 10px; align-self: stretch; padding: 12px 14px; border: 1px solid var(--chat-warn-line);
+  border-radius: 12px; background: var(--chat-warn-bg); color: var(--chat-warn-ink); font-size: 14px; font-weight: 500; line-height: 1.45;
+}
+.session-mock-note::before { content: ""; flex: none; width: 8px; height: 8px; margin-top: 6px; border-radius: 999px; background: currentColor; }
+
+/* Countdown: a quiet chip that turns warn in the last minute and alert once time is up. Tabular digits stop it jittering. */
+.session-countdown {
+  flex: none; display: inline-flex; align-items: center; gap: 6px; padding: 4px 11px; border: 1px solid var(--chat-line-strong); border-radius: 999px;
+  background: var(--chat-surface); color: var(--chat-ink); font-size: 13px; font-weight: 700; font-variant-numeric: tabular-nums; white-space: nowrap;
+}
+.session-countdown svg { flex: none; color: var(--chat-muted); }
+.session-countdown[data-urgent] { border-color: var(--chat-warn-line); background: var(--chat-warn-bg); color: var(--chat-warn-ink); }
+.session-countdown[data-over] { border-color: currentColor; background: var(--chat-alert-bg); color: var(--chat-alert-ink); }
+.session-countdown[data-urgent] svg, .session-countdown[data-over] svg { color: currentColor; }
+
+/* A mock's answer is only saved: a neutral confirmation where a diagnostic shows its verdict. */
+.setup .diag-saved {
+  display: flex; align-items: center; gap: 10px; margin-top: 18px; padding: 12px 18px; border-left: 4px solid var(--chat-muted);
+  border-radius: 12px; background: var(--chat-canvas); font-size: 15px; font-weight: 700; color: var(--chat-ink);
+}
+.diag-saved::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 999px; background: var(--chat-ok); }
+
+@media (max-width: 899px) {
+  .session .setup-head { flex-wrap: wrap; row-gap: 8px; }
+  .session .setup-head .session-countdown { order: 3; margin-left: 44px; }
+  .setup .session-topic { font-size: 19px; }
+  .setup .diag-saved { margin-top: 14px; padding: 12px 14px; }
+}
+@media (forced-colors: active) {
+  .session-mock-note::before, .diag-saved::before { background: CanvasText; }
 }

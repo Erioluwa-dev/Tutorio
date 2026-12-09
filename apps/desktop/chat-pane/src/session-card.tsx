@@ -38,7 +38,7 @@ export function Countdown({ deadline, now }: { deadline: number; now?: number | 
     return () => { clearInterval(timer) }
   }, [deadline, over])
   return (
-    <span className="session-countdown" role="timer" aria-live="off" data-over={over || undefined}>
+    <span className="session-countdown" role="timer" aria-live="off" data-over={over || undefined} data-urgent={(!over && deadline - clock <= 60_000) || undefined}>
       <Timer aria-hidden="true" size={14} />{countdownText(deadline, clock)}
     </span>
   )

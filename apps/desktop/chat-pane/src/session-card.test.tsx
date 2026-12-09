@@ -142,6 +142,14 @@ describe("countdown", () => {
     expect(canvas(activeOf("mock", NOW - 1), sessionFor(21, q0))).toContain("Time is up")
     expect(canvas(activeOf("practice"), sessionFor(21, q0))).not.toContain("session-countdown")
   })
+
+  test("the countdown is marked urgent in its last minute only, and not once time is up", () => {
+    expect(canvas(activeOf("mock"), sessionFor(21, { ...q0, deadline: NOW + 125_000 }))).not.toContain("data-urgent")
+    expect(canvas(activeOf("mock"), sessionFor(21, { ...q0, deadline: NOW + 60_000 }))).toContain("data-urgent")
+    const over = canvas(activeOf("mock", NOW - 1), sessionFor(21, q0))
+    expect(over).toContain("data-over")
+    expect(over).not.toContain("data-urgent")
+  })
 })
 
 describe("thread rows", () => {
