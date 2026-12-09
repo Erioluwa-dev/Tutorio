@@ -151,7 +151,6 @@ function Week({ view }: { view: PlanView }) {
 
 interface PlanCanvasProps {
   card: PlanCard
-  courseTitle: string
   /** plan_view for this course; null while it loads. */
   view: PlanView | null
   notice: string | null
@@ -164,7 +163,7 @@ interface PlanCanvasProps {
 }
 
 /** Stateless so every state renders in tests; ChatPane loads plan_view. Reuses the setup canvas shell. */
-export function PlanCanvas({ card, courseTitle, view, notice, onClose, onStartToday, busy = false, collapsed = false, onToggle }: PlanCanvasProps) {
+export function PlanCanvas({ card, view, notice, onClose, onStartToday, busy = false, collapsed = false, onToggle }: PlanCanvasProps) {
   const pill = gapPill(view ? view.gapPoints : null)
   const toggleLabel = collapsed ? "Expand plan" : "Minimise plan"
   return (
@@ -177,7 +176,7 @@ export function PlanCanvas({ card, courseTitle, view, notice, onClose, onStartTo
       <header className="setup-head">
         <span className="plan-tile" aria-hidden="true"><Gauge size={20} /></span>
         <div className="setup-titles">
-          <p className="setup-kicker">{`Readiness and plan · ${courseTitle}`}</p>
+          <p className="setup-kicker">Readiness and plan</p>
           <h2 id={CANVAS_TITLE_ID} className="setup-title" tabIndex={-1}>Where you stand</h2>
         </div>
         {view ? <span className="setup-status plan-pill" data-tone={pill.tone}><PillIcon tone={pill.tone} />{pill.text}</span> : null}

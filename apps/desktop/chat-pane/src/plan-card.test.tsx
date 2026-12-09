@@ -34,7 +34,7 @@ const view: PlanView = {
 }
 const unmeasured: PlanView = { ...view, measuredPercent: null, measuredLabel: "Not measured yet", grade: null, gapPoints: null, verdict: "Take the diagnostic to see where you stand.", selfRatingNote: null }
 
-const canvas = (v: PlanView | null) => renderToStaticMarkup(<PlanCanvas card={card} courseTitle="STA111" view={v} notice={null} onClose={noop} />)
+const canvas = (v: PlanView | null) => renderToStaticMarkup(<PlanCanvas card={card} view={v} notice={null} onClose={noop} />)
 
 const isHandler = (value: unknown): value is () => void => typeof value === "function"
 
@@ -50,7 +50,7 @@ function fakeInvoke(answers: Record<string, unknown>) {
 describe("plan canvas", () => {
   test("renders plan_view: measured, verdict, self-rating note, topics, week items and total", () => {
     const html = canvas(view)
-    expect(html).toContain("Readiness and plan")
+    expect(html).toContain('<p class="setup-kicker">Readiness and plan</p>')
     expect(html).toContain("Where you stand")
     expect(html).toContain("48%")
     expect(html).toContain("You are 22 points short of an A.")

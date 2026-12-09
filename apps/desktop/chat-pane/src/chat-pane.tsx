@@ -421,7 +421,7 @@ export function ChatPane({ invoke, listen = null }: { invoke: Invoke; listen?: L
   let canvas: ReactNode = null
   if (active?.kind === "plan") {
     canvas = (
-      <PlanCanvas card={active} courseTitle={scopeLabel} view={plan} notice={cardNotice}
+      <PlanCanvas card={active} view={plan} notice={cardNotice}
         onClose={() => { setOpenPlan(null) }}
         busy={cardBusy}
         onStartToday={scope === null ? undefined : () => {

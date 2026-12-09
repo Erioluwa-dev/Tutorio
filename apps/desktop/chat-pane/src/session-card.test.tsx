@@ -191,7 +191,7 @@ describe("start today's session", () => {
   const planCard = { id: 5, kind: "plan" as const, state: "shown" as const, created: T }
 
   test("the plan's button is enabled once start_today is wired and calls it", () => {
-    const html = renderToStaticMarkup(<PlanCanvas card={planCard} courseTitle="STA111" view={null} notice={null} onClose={noop} onStartToday={noop} />)
+    const html = renderToStaticMarkup(<PlanCanvas card={planCard} view={null} notice={null} onClose={noop} onStartToday={noop} />)
     expect(html).toMatch(/<button type="button" class="setup-primary plan-start">.*Start today&#x27;s session/)
     expect(html).not.toContain("Coming next")
   })
@@ -212,7 +212,7 @@ describe("start today's session", () => {
     const { invoke } = fakeInvoke(() => Promise.reject(new Error("No plan yet. Set your weekly study hours first.")))
     const outcome = await openToday(invoke, "c1")
     expect(outcome).toEqual({ ok: false, notice: "No plan yet. Set your weekly study hours first." })
-    const html = renderToStaticMarkup(<PlanCanvas card={planCard} courseTitle="STA111" view={null} notice={outcome.ok ? null : outcome.notice} onClose={noop} onStartToday={noop} />)
+    const html = renderToStaticMarkup(<PlanCanvas card={planCard} view={null} notice={outcome.ok ? null : outcome.notice} onClose={noop} onStartToday={noop} />)
     expect(html).toContain('role="alert">No plan yet. Set your weekly study hours first.')
   })
 })
