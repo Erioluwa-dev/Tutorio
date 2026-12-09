@@ -1,0 +1,363 @@
+{
+  "title": "Browser run-through: class drops (CD-009)",
+  "date": "2026-12-09",
+  "mode": "next dev server, in-process PGlite database, fake model provider (no keys, no network, no traces)",
+  "command": "cd apps/web && bun e2e/class-drops.ts",
+  "viewport": {
+    "mobile": "390x844",
+    "deviceScaleFactor": 2,
+    "narrow": "320 wide, checked on the class page and the Add a class sheet"
+  },
+  "durationSeconds": 211,
+  "passed": true,
+  "failure": null,
+  "stepCount": 15,
+  "consoleErrors": [],
+  "widthChecks": [
+    {
+      "where": "add-class-sheet",
+      "width": 320,
+      "scrollWidth": 320,
+      "ok": true
+    },
+    {
+      "where": "class-page",
+      "width": 320,
+      "scrollWidth": 320,
+      "ok": true
+    }
+  ],
+  "axe": {
+    "engine": "axe-core, rules tagged wcag2a, wcag2aa, wcag21a, wcag21aa, run on every step's final state",
+    "screensScanned": 15,
+    "failsOn": "serious or critical",
+    "details": []
+  },
+  "structuralFindings": [],
+  "screenshots": {
+    "folder": "docs/e2e-2026-12-09",
+    "count": 13,
+    "totalKilobytes": 5315
+  },
+  "steps": [
+    {
+      "n": 1,
+      "name": "Sign up",
+      "url": "/dashboard",
+      "screenshot": "01-sign-up.png",
+      "viewport": "mobile",
+      "ok": true,
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 2,
+      "name": "Enrol in STA111",
+      "url": "/semester",
+      "screenshot": "02-semester-enrolled.png",
+      "viewport": "mobile",
+      "ok": true,
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 3,
+      "name": "Open the course page",
+      "url": "/semester/c6995695-9de1-4ecb-92fd-453230190492",
+      "screenshot": "03-course-page.png",
+      "viewport": "mobile",
+      "ok": true,
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 4,
+      "name": "Add a class: sheet filled with five pictures and pasted Granola-style notes",
+      "url": "/semester/c6995695-9de1-4ecb-92fd-453230190492",
+      "screenshot": "04-add-class-filled.png",
+      "viewport": "mobile",
+      "ok": true,
+      "notes": {
+        "queuedItems": 5
+      },
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 5,
+      "name": "Add a class sheet at 320px wide",
+      "url": "/semester/c6995695-9de1-4ecb-92fd-453230190492",
+      "screenshot": null,
+      "viewport": "mobile",
+      "ok": true,
+      "notes": {
+        "where": "add-class-sheet",
+        "width": 320,
+        "scrollWidth": 320,
+        "ok": true
+      },
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 6,
+      "name": "Add a class: every file read",
+      "url": "/semester/c6995695-9de1-4ecb-92fd-453230190492",
+      "screenshot": "06-add-class-done.png",
+      "viewport": "mobile",
+      "ok": true,
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 7,
+      "name": "Close the sheet and open the class",
+      "url": "/semester/c6995695-9de1-4ecb-92fd-453230190492/drops/a66c2142-8d6f-4243-a93f-f7636af9d89a",
+      "screenshot": "07-course-with-class.png",
+      "viewport": "mobile",
+      "ok": true,
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 8,
+      "name": "Class page: ready and analysed (covered, revise first, extra topics)",
+      "url": "/semester/c6995695-9de1-4ecb-92fd-453230190492/drops/a66c2142-8d6f-4243-a93f-f7636af9d89a",
+      "screenshot": "08-class-page.png",
+      "viewport": "mobile",
+      "ok": true,
+      "notes": {
+        "coveredRows": 2,
+        "status": "Ready"
+      },
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 9,
+      "name": "Class page at 320px wide",
+      "url": "/semester/c6995695-9de1-4ecb-92fd-453230190492/drops/a66c2142-8d6f-4243-a93f-f7636af9d89a",
+      "screenshot": null,
+      "viewport": "mobile",
+      "ok": true,
+      "notes": {
+        "where": "class-page",
+        "width": 320,
+        "scrollWidth": 320,
+        "ok": true
+      },
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 10,
+      "name": "Accept an extra topic",
+      "url": "/semester/c6995695-9de1-4ecb-92fd-453230190492/drops/a66c2142-8d6f-4243-a93f-f7636af9d89a",
+      "screenshot": "10-topic-accepted.png",
+      "viewport": "mobile",
+      "ok": true,
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 11,
+      "name": "Learn this class: start the next topic",
+      "url": "/learn/76284288-9e75-46b2-a259-5e13f59b38ee",
+      "screenshot": "11-learn-queue.png",
+      "viewport": "mobile",
+      "ok": true,
+      "notes": {
+        "queuedTopics": 4
+      },
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 12,
+      "name": "Make class notes and open them",
+      "url": "/semester/c6995695-9de1-4ecb-92fd-453230190492/drops/a66c2142-8d6f-4243-a93f-f7636af9d89a/notes",
+      "screenshot": "12-class-notes.png",
+      "viewport": "mobile",
+      "ok": true,
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 13,
+      "name": "Custom course: add my own course",
+      "url": "/semester/f18a731c-2113-4140-814d-3c4366622253",
+      "screenshot": "13-custom-course-form.png",
+      "viewport": "mobile",
+      "ok": true,
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 14,
+      "name": "Custom course: first class builds the map",
+      "url": "/semester/f18a731c-2113-4140-814d-3c4366622253",
+      "screenshot": "14-custom-first-class.png",
+      "viewport": "mobile",
+      "ok": true,
+      "notes": {
+        "topicsAfterFirstClass": 2
+      },
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    },
+    {
+      "n": 15,
+      "name": "Custom course: a second class grows the map",
+      "url": "/semester/f18a731c-2113-4140-814d-3c4366622253",
+      "screenshot": "15-custom-grown.png",
+      "viewport": "mobile",
+      "ok": true,
+      "notes": {
+        "topicsBefore": 2,
+        "topicsAfter": 4
+      },
+      "audit": {
+        "overflowX": false,
+        "h1Count": 1,
+        "controlsWithoutName": [],
+        "imagesWithoutAlt": 0,
+        "mainCount": 1
+      },
+      "axe": {
+        "violations": [],
+        "blocking": 0
+      }
+    }
+  ],
+  "notVerified": [
+    "Visual design was not judged by a person; screenshots are evidence of what rendered, not of quality.",
+    "The pictures are generated blank PNGs and the model replies are scripted, so reading real handwriting or boards, topic clustering and note quality with real models are not covered.",
+    "Screen-reader speech was not heard by anyone, and keyboard-only use was not exercised in this run."
+  ]
+}

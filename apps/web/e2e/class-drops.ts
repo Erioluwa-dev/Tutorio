@@ -254,28 +254,32 @@ async function run(): Promise<{ steps: StepRecord[]; consoleErrors: string[]; wi
         await page.getByText("No topics yet", { exact: false }).first().waitFor({ timeout: 30_000 });
       });
       let before = 0;
-      const topicCount = async (): Promise<number> => page.locator(".topic-list li, .module-topics li, main ul li").count();
+      const topicCount = async (): Promise<number> => page.locator('[data-testid="concept-list"] li').count();
+      /** Reloads (ticking jobs each round) until the course's topic list has more than `than` entries. */
+      const waitForTopics = async (than: number, what: string, timeoutMs = 120_000): Promise<number> => {
+        const end = Date.now() + timeoutMs;
+        for (;;) {
+          await tick();
+          await page.goto(page.url(), { waitUntil: "networkidle" });
+          const count = await topicCount();
+          if (count > than) return count;
+          if (Date.now() > end) throw new Error(`timed out waiting for ${what}: ${String(count)} topics, wanted more than ${String(than)}`);
+          await new Promise((r) => setTimeout(r, 1_500));
+        }
+      };
       await step("Custom course: first class builds the map", "custom-first-class", async () => {
         await addClass("Sorting, part 1", [], "Novel: a pivot splits a list so that smaller items go left and larger items go right.\n\nNovel: merge sort halves a list, sorts each half and merges them.");
         await submitClass();
         await page.getByRole("button", { name: "Done", exact: true }).click();
-        await settle("Sorting", "first map topics");
-        before = await topicCount();
+        // The title and class name already say "Sorting", so wait on the topic list itself.
+        before = await waitForTopics(0, "first map topics");
         return { topicsAfterFirstClass: before };
       });
       await step("Custom course: a second class grows the map", "custom-grown", async () => {
         await addClass("Sorting, part 2", [], "Novel: binary search halves a sorted list on every step and so needs only log n looks.");
         await submitClass();
         await page.getByRole("button", { name: "Done", exact: true }).click();
-        const end = Date.now() + 90_000;
-        let after = before;
-        while (after <= before && Date.now() < end) {
-          await tick();
-          await page.goto(page.url(), { waitUntil: "networkidle" });
-          after = await topicCount();
-          if (after <= before) await new Promise((r) => setTimeout(r, 1_500));
-        }
-        if (after <= before) throw new Error(`the map did not grow: ${String(before)} topics before, ${String(after)} after`);
+        const after = await waitForTopics(before, "the map to grow", 90_000);
         return { topicsBefore: before, topicsAfter: after };
       });
     } catch (e) {

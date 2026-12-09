@@ -31,7 +31,9 @@ export async function ModuleMapSection({ moduleId, userId }: { moduleId: string;
           <BuildMapButton moduleId={moduleId} resumeJobId={map.jobId} label="Build the course map" />
         </>
       )}
-      {map.status === "none" && (
+      {/* A student's own course has no outline to build from: its map grows from the classes they add (D-43). */}
+      {map.status === "none" && mod !== null && mod.ownerUserId !== null && <p>Add a class and we will build this course&apos;s topics from it.</p>}
+      {map.status === "none" && (mod === null || mod.ownerUserId === null) && (
         <>
           <p>Turn this course&apos;s outline into a map of concepts you can study one at a time. It is built once and shared by everyone taking the course.</p>
           {map.lastFailure !== null && (

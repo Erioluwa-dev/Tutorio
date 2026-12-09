@@ -53,8 +53,9 @@ export function createDropJobHandlers(opts: ModuleEnvOptions & Pick<ModuleServic
     // Without a map nothing can be matched, and calling every passage "extra" would be wrong: wait for the map.
     if (moduleConcepts.length === 0 && !growable) {
       // A catalogue module nobody has opened yet has no map: ask for it (same quota and dedupe as the course page) and
-      // the map_chunks re-trigger runs this analysis again. A refused build leaves the skip as it is.
-      if (mod !== null) {
+      // the map_chunks re-trigger runs this analysis again. A refused build leaves the skip as it is. A student's own
+      // module has no outline to build from; it only grows from its drops (D-43).
+      if (mod !== null && mod.ownerUserId === null) {
         const built = await queueMapBuild(opts, ctx, mod, userId);
         if (built.kind === "queued") return { ok: true, result: { skipped: "no_map", mapRequested: true } };
       }

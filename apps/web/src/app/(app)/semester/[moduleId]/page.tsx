@@ -80,8 +80,9 @@ export default async function ModuleMaterialsPage({ params }: { params: Promise<
       {emptyCustom && enrolled && (
         <section className="panel custom-course-empty" aria-labelledby="empty-custom-heading">
           <h2 id="empty-custom-heading">No topics yet</h2>
-          <p>Add a class to build this course&apos;s topics. Add pictures or notes from a lecture and we will turn them into a map you can study.</p>
-          {addClass}
+          <p>
+            Add a class under <a href="#classes-heading">Your classes</a> to build this course&apos;s topics. Add pictures or notes from a lecture and we will turn them into a map you can study.
+          </p>
         </section>
       )}
 
@@ -95,26 +96,30 @@ export default async function ModuleMaterialsPage({ params }: { params: Promise<
 
       <MostTestedSection moduleId={moduleId} userId={session.user.id} />
 
-      <section aria-labelledby="topics-heading">
-        <h2 id="topics-heading">
-          Topics{mod.topics.length > 0 && <span className="module-count"> ({String(mod.topics.length)})</span>}
-        </h2>
-        {mod.topics.length === 0 ? (
-          <p className="muted">Course outline not available yet</p>
-        ) : (
-          <ol className="module-topic-list">
-            {mod.topics.map((t) => (
-              <li key={t}>{t}</li>
-            ))}
-          </ol>
-        )}
-      </section>
+      {/* The outline comes from the catalogue; a student's own course has none, and its topics show in the course map instead. */}
+      {!custom && (
+        <section aria-labelledby="topics-heading">
+          <h2 id="topics-heading">
+            Topics{mod.topics.length > 0 && <span className="module-count"> ({String(mod.topics.length)})</span>}
+          </h2>
+          {mod.topics.length === 0 ? (
+            <p className="muted">Course outline not available yet</p>
+          ) : (
+            <ol className="module-topic-list">
+              {mod.topics.map((t) => (
+                <li key={t}>{t}</li>
+              ))}
+            </ol>
+          )}
+        </section>
+      )}
 
       <section aria-labelledby="classes-heading">
         <h2 id="classes-heading">
           Your classes{drops.length > 0 && <span className="module-count"> ({String(drops.length)})</span>}
         </h2>
-        {enrolled && !emptyCustom && addClass}
+        {/* One sheet in one place: adding the first class ends the empty state, and a sheet rendered inside that panel would unmount mid-upload and lose its progress. */}
+        {enrolled && addClass}
         {drops.length === 0 ? (
           <p className="muted">{enrolled ? `Add pictures or notes from a class in ${mod.code} and we will read them.` : "No classes added."}</p>
         ) : (
