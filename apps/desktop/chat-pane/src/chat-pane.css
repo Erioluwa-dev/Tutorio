@@ -1,0 +1,97 @@
+/* Chat column plus an empty canvas slot (K-004 fills it). Colours come from the app palette (ui/styles.css :root) in light
+   and from tutorioTheme's dark values in dark, so the pane matches the chat AgentChat draws inside it.
+   Contrast: ink #28382e on #fffefa 12.3:1; muted #5e6d60 on #fbfaf6 5.4:1; alert #a3001b on #fdecec 6.9:1;
+   dark text #f1ede3 on #121110 16:1; dark muted #c4beb0 on #121110 10:1; #12291c on lime #c8f169 11:1. */
+.chat-pane {
+  --chat-bg: var(--paper, #fbfaf6);
+  --chat-surface: var(--white, #fffefa);
+  --chat-canvas: var(--sidebar, #f2f2e9);
+  --chat-ink: var(--ink, #28382e);
+  --chat-muted: var(--muted, #5e6d60);
+  --chat-line: var(--line, #dedfd4);
+  --chat-line-strong: #b9bcad;
+  --chat-primary: var(--forest, #214735);
+  --chat-on-primary: #fffefa;
+  --chat-focus: var(--focus, #396f54);
+  --chat-alert-bg: #fdecec;
+  --chat-alert-ink: #a3001b;
+  --an-max-width: 640px;
+  display: grid;
+  grid-template-columns: minmax(0, 520px) minmax(0, 1fr);
+  height: max(460px, calc(100dvh - 150px));
+  border: 1px solid var(--chat-line);
+  border-radius: 16px;
+  overflow: hidden;
+  background: var(--chat-bg);
+  color: var(--chat-ink);
+}
+@media (prefers-color-scheme: dark) {
+  .chat-pane {
+    --chat-bg: #121110;
+    --chat-surface: #1b1a17;
+    --chat-canvas: #181715;
+    --chat-ink: #f1ede3;
+    --chat-muted: #c4beb0;
+    --chat-line: #2c2a25;
+    --chat-line-strong: #4a463e;
+    --chat-primary: #c8f169;
+    --chat-on-primary: #12291c;
+    --chat-focus: #c8f169;
+    --chat-alert-bg: #3a1414;
+    --chat-alert-ink: #ffc9c9;
+  }
+}
+.chat-column { display: flex; flex-direction: column; min-width: 0; min-height: 0; border-right: 1px solid var(--chat-line); }
+.chat-head { padding: 10px 16px; border-bottom: 1px solid var(--chat-line); }
+.chat-picker { display: flex; align-items: center; gap: 10px; }
+.chat-picker label { font-size: 13px; font-weight: 600; color: var(--chat-muted); }
+.chat-picker select {
+  flex: 1 1 auto; min-width: 0; min-height: 44px; padding: 0 12px; border: 1px solid var(--chat-line-strong); border-radius: 10px;
+  background: var(--chat-surface); color: var(--chat-ink); font: inherit; font-weight: 600;
+}
+.chat-body { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; overflow: auto; }
+.chat-body .an-root { flex: 1 1 auto; height: auto; }
+/* Markdown paragraphs in a reply need air between them; the chat's own styles set none. */
+.chat-body .an-root p + p { margin-top: 8px; }
+.chat-pending { display: flex; align-items: center; gap: 8px; margin: 0 16px 8px; padding: 8px 4px; color: var(--chat-muted); font-size: 14px; }
+.chat-pending-dot { width: 8px; height: 8px; border-radius: 999px; background: var(--chat-primary); animation: chat-pulse 1.2s ease-in-out infinite; }
+@keyframes chat-pulse { 50% { opacity: .3; } }
+@media (prefers-reduced-motion: reduce) { .chat-pending-dot { animation: none; } }
+.chat-quiet { margin: 0; padding: 24px 20px; color: var(--chat-muted); font-size: 14px; }
+.chat-greeting { display: grid; grid-template-columns: 32px minmax(0, 1fr); gap: 12px; padding: 24px 20px; font-size: 14.5px; line-height: 1.55; }
+.chat-greeting p { margin: 0; color: var(--chat-muted); }
+.chat-greeting .chat-greeting-title { margin-bottom: 4px; color: var(--chat-ink); font-weight: 600; font-size: 16px; }
+.chat-avatar {
+  width: 32px; height: 32px; border-radius: 10px; display: grid; place-items: center;
+  background: var(--chat-primary); color: var(--chat-on-primary); font-weight: 700; font-size: 14px;
+}
+.chat-alert {
+  margin: 0 16px 8px; padding: 10px 14px; border-radius: 12px; font-size: 14px; line-height: 1.45;
+  background: var(--chat-alert-bg); color: var(--chat-alert-ink); border: 1px solid currentColor;
+}
+.chat-composer {
+  display: flex; align-items: flex-end; gap: 8px; margin: 0 16px 16px; padding: 6px 6px 6px 14px;
+  border: 1px solid var(--chat-line-strong); border-radius: 16px; background: var(--chat-surface);
+}
+.chat-composer:focus-within { outline: 2px solid var(--chat-focus); outline-offset: 2px; }
+.chat-composer textarea {
+  flex: 1; min-width: 0; min-height: 44px; resize: none; border: 0; outline: 0; padding: 11px 0;
+  background: transparent; color: var(--chat-ink); font: inherit; font-size: 14.5px; line-height: 1.4;
+}
+.chat-composer textarea::placeholder { color: var(--chat-muted); opacity: 1; }
+.chat-composer textarea:disabled { cursor: progress; }
+.chat-send {
+  flex: none; width: 44px; height: 44px; border: 0; border-radius: 999px; display: grid; place-items: center;
+  background: var(--chat-primary); color: var(--chat-on-primary); cursor: pointer;
+}
+/* Disabled keeps a readable icon (not just faded) so the button still reads as Send. */
+.chat-send:disabled { background: var(--chat-canvas); color: var(--chat-muted); border: 1px solid var(--chat-line-strong); cursor: not-allowed; }
+.chat-pane select:focus-visible, .chat-send:focus-visible { outline: 2px solid var(--chat-focus); outline-offset: 2px; }
+.chat-canvas { min-width: 0; background: var(--chat-canvas); }
+.chat-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+/* Narrow windows: the chat takes the full width; the canvas returns with K-004's sheet. */
+@media (max-width: 899px) {
+  .chat-pane { grid-template-columns: minmax(0, 1fr); }
+  .chat-column { border-right: 0; }
+  .chat-canvas { display: none; }
+}

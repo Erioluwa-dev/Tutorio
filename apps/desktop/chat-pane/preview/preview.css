@@ -1,0 +1,3 @@
+/* Preview page only: room around the pane, and a dark page behind it when the system is dark. */
+.preview { max-width: 1180px; margin: 0 auto; padding: 32px; }
+@media (prefers-color-scheme: dark) { html, body { background: #0b0a09; } }
