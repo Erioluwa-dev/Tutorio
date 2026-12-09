@@ -77,9 +77,11 @@ jobs:
           xattr -dr com.apple.quarantine "/Applications/Tutorio Dev Mode.app"
           ```
 
-          ### Study updates
-          - Roadmaps use one to three topics, with related concepts grouped into each study guide.
-          - Guides put formal definitions or laws and theorems before plain-language explanations, real-life uses, progressive worked examples, and independent practice directions. The guide PDF targets 10–12 pages.
-          - Guides save independently. Practice quizzes and timed mocks use tutor allowances only after you confirm the question count.
+          ### What's new
+          - Paste pictures and course outlines into the study setup. Pictures go through the upload checks with their metadata removed; an outline goes through a "Check your outline" step first.
+          - A course built from a confirmed outline follows it, up to 12 modules.
+          - Choose a thinking level for the agent (Claude Code and Antigravity), with limits on turns, time and tool output for each run.
+          - The run pane shows each step's real state, with readable buttons and Tutorio colours.
+          - Run logs hide secrets in flags, URLs, quotes and auth headers.
           EOF
           gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "Tutorio Dev Mode ${VER}" --notes-file notes.md
