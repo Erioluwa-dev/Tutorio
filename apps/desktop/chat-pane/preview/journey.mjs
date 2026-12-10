@@ -2,6 +2,9 @@
 // bundle) over file://, with preview/fake-tauri.js injected before the page's scripts and ?state=journey chaining the
 // scenes. One page per viewport and colour scheme; real clicks and typing; one line per step. Exits 1 on any failed
 // step or console/page error. Screenshots: JOURNEY_SHOTS (default the k009 scratch dir), <point>-<size>-<scheme>.png.
+// A last pass runs the journey on emulated macOS 12 WebKit (preview/old-webkit.js), then checks two sends in a row and a
+// hung run stopped with Stop. Finally a renderer is made to throw on purpose: the pane must show its error boundary,
+// log the error to the run log, and come back with Reload chat.
 // Usage: node preview/journey.mjs   (or: bun run journey)
 import { createRequire } from "node:module"
 import { mkdirSync } from "node:fs"
@@ -14,6 +17,7 @@ const { chromium } = require("playwright")
 const here = path.dirname(fileURLToPath(import.meta.url))
 const shell = "file://" + path.resolve(here, "../../ui/index.html") + "?state=journey"
 const fake = path.join(here, "fake-tauri.js")
+const oldWebKit = path.join(here, "old-webkit.js")
 const out = process.env.JOURNEY_SHOTS ?? "/tmp/claude-0/s/319360076642/scratchpad/k009"
 mkdirSync(out, { recursive: true })
 
@@ -31,6 +35,41 @@ async function openFromThread(page, canvasReady, refTitle) {
   await page.locator(".chat-card-ref", { hasText: refTitle }).last().click()
   await canvasReady.waitFor({ timeout: STEP_MS })
 }
+
+// After the journey: the general conversation, where the fake answers every send.
+const extras = [
+  ["send-twice", async (page) => {
+    await page.selectOption(".chat-picker select", { label: "General" })
+    const box = page.getByLabel("Message your study agent")
+    const replies = page.locator(".chat-body", { hasText: "variance and standard deviation" })
+    for (const text of ["What is a quartile?", "And a decile?"]) {
+      await box.waitFor({ timeout: STEP_MS })
+      await expect(box.isEnabled(), "the message box stayed disabled after a reply")
+      await box.fill(text)
+      await page.getByRole("button", { name: "Send" }).click()
+      await page.locator(".chat-body", { hasText: text }).waitFor({ timeout: STEP_MS })
+      await page.getByRole("status").filter({ hasText: "replying" }).waitFor({ state: "detached", timeout: STEP_MS }).catch(() => undefined)
+      await page.locator(".chat-pending").waitFor({ state: "detached", timeout: STEP_MS })
+    }
+    await replies.waitFor({ timeout: STEP_MS })
+    const pane = await page.locator("#chat-pane-root .chat-pane").count()
+    await expect(pane === 1, "the chat pane went blank")
+    return "sent two messages in a row; both replies arrived and the pane stayed drawn"
+  }],
+  ["stop", async (page) => {
+    const box = page.getByLabel("Message your study agent")
+    await box.fill("[hang] Explain skewness")
+    await page.getByRole("button", { name: "Send" }).click()
+    const stop = page.getByRole("button", { name: "Stop" })
+    await stop.waitFor({ timeout: STEP_MS })
+    await stop.click()
+    await page.locator(".chat-pending").waitFor({ state: "detached", timeout: STEP_MS })
+    await expect(box.isEnabled(), "the message box is still disabled after Stop")
+    const draft = await box.inputValue()
+    await expect(draft === "[hang] Explain skewness", `the draft was not returned: "${draft}"`)
+    return "a run that never ends was stopped; the message box is usable and holds the draft"
+  }],
+]
 
 const steps = [
   ["chat", async (page) => {
@@ -116,38 +155,94 @@ const steps = [
   }],
 ]
 
-async function walk(browser, size, scheme) {
+async function walk(browser, size, scheme, legacy = false) {
   const context = await browser.newContext({ viewport: sizes[size], deviceScaleFactor: 2, colorScheme: scheme })
+  if (legacy) await context.addInitScript({ path: oldWebKit })
   await context.addInitScript({ path: fake })
   const page = await context.newPage()
   const errors = []
   page.on("console", (m) => { if (m.type() === "error") errors.push(`console: ${m.text()}`) })
   page.on("pageerror", (e) => { errors.push(`page: ${e.message}`) })
+  const label = `${size}-${scheme}${legacy ? "-webkit15" : ""}`
   const lines = []
   let failed = false
   try {
     await page.goto(shell)
-    await page.locator(".chat-picker select option", { hasText: "STA111" }).waitFor({ state: "attached", timeout: STEP_MS })
-    for (const [i, [point, run]] of steps.entries()) {
+    try {
+      await page.locator(".chat-picker select option", { hasText: "STA111" }).waitFor({ state: "attached", timeout: STEP_MS })
+    } catch (e) {
+      const why = errors.length ? errors.join("; ") : String(e.message).split("\n")[0]
+      return { lines: [`FAIL ${label} 0 open: the chat pane did not draw: ${why}`], failed: true }
+    }
+    for (const [i, [point, run]] of [...steps, ...extras].entries()) {
       let line
       try {
         const result = await run(page)
-        const shot = () => page.screenshot({ path: path.join(out, `${point}-${size}-${scheme}.png`) })
+        const shot = () => page.screenshot({ path: path.join(out, `${point}-${size}-${scheme}${legacy ? "-webkit15" : ""}.png`) })
         await page.waitForTimeout(250)
         await shot()
         line = typeof result === "string" ? result : await result.shot()
       } catch (e) {
         failed = true
-        lines.push(`FAIL ${size}-${scheme} ${i + 1} ${point}: ${String(e.message).split("\n")[0]}`)
+        lines.push(`FAIL ${label} ${i + 1} ${point}: ${String(e.message).split("\n")[0]}`)
         break
       }
-      if (errors.length) { failed = true; lines.push(`FAIL ${size}-${scheme} ${i + 1} ${point}: ${errors.join("; ")}`); break }
-      lines.push(`ok   ${size}-${scheme} ${i + 1} ${point}: ${line}`)
+      if (errors.length) { failed = true; lines.push(`FAIL ${label} ${i + 1} ${point}: ${errors.join("; ")}`); break }
+      lines.push(`ok   ${label} ${i + 1} ${point}: ${line}`)
     }
   } finally {
     await context.close()
   }
   return { lines, failed }
+}
+
+// Makes a renderer throw: GFM's lookbehind regexes fail while window.__fault is set, but the lookbehind probe passes,
+// so the markdown fallback does not step in. Also records what the pane asks the backend to log.
+function fault() {
+  window.__fault = true
+  window.__logged = []
+  const NativeRegExp = window.RegExp
+  window.RegExp = new Proxy(NativeRegExp, {
+    construct(target, args) {
+      const source = args[0] instanceof NativeRegExp ? args[0].source : String(args[0])
+      if (window.__fault && source !== "(?<!a)b" && /\(\?<[!=]/.test(source)) throw new SyntaxError("Invalid regular expression: invalid group specifier name")
+      return Reflect.construct(target, args)
+    },
+  })
+  const invoke = window.__TAURI__.core.invoke
+  window.__TAURI__.core.invoke = (command, args) => {
+    if (command === "log_ui_event") window.__logged.push(args)
+    return invoke(command, args)
+  }
+}
+
+async function boundaryCheck(browser) {
+  const context = await browser.newContext({ viewport: sizes.wide, deviceScaleFactor: 2 })
+  await context.addInitScript({ path: fake })
+  await context.addInitScript(fault)
+  const page = await context.newPage()
+  try {
+    await page.goto(shell.replace("state=journey", "state=empty"))
+    await page.locator(".chat-picker select").waitFor({ timeout: STEP_MS })
+    await page.getByLabel("Message your study agent").fill("What is a median?")
+    await page.getByRole("button", { name: "Send" }).click()
+    const crashed = page.locator(".chat-crashed")
+    await crashed.waitFor({ timeout: STEP_MS })
+    await expect(crashed.getByText("Chat hit an error").isVisible(), "the boundary did not say the chat hit an error")
+    await expect((await crashed.textContent())?.includes("Invalid regular expression"), "the boundary does not show the error message")
+    await page.screenshot({ path: path.join(out, "boundary-wide-light.png") })
+    const logged = await page.evaluate(() => window.__logged)
+    await expect(logged.some((e) => e.kind === "chat_pane_error" && e.detail.includes("Invalid regular expression")), `the error was not logged: ${JSON.stringify(logged)}`)
+    await page.evaluate(() => { window.__fault = false })
+    await page.getByRole("button", { name: "Reload chat" }).click()
+    await page.locator(".chat-body", { hasText: "variance and standard deviation" }).waitFor({ timeout: STEP_MS })
+    await expect((await page.getByLabel("Message your study agent").isEnabled()), "the message box is disabled after Reload chat")
+    return { lines: ["ok   boundary: a throwing renderer showed \"Chat hit an error\", was logged as chat_pane_error, and Reload chat brought the thread back"], failed: false }
+  } catch (e) {
+    return { lines: [`FAIL boundary: ${String(e.message).split("\n")[0]}`], failed: true }
+  } finally {
+    await context.close()
+  }
 }
 
 const browser = await chromium.launch()
@@ -160,6 +255,12 @@ try {
       failed ||= run.failed
     }
   }
+  const legacy = await walk(browser, "wide", "light", true)
+  for (const line of legacy.lines) console.log(line)
+  failed ||= legacy.failed
+  const caught = await boundaryCheck(browser)
+  for (const line of caught.lines) console.log(line)
+  failed ||= caught.failed
 } finally {
   await browser.close()
 }

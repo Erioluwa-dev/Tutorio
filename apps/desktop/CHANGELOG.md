@@ -1,0 +1,21 @@
+# Tutorio Dev Mode changelog
+
+## 0.5.8 (unreleased)
+
+Fixes two crashes in 0.5.7 (PR #13, chat-first Dev Mode).
+
+- **Save setup and Plan roadmap no longer crash the app.** `study_action` was one async function holding every agent
+  action, so even Save setup built a 1,117,960-byte future on the main thread before any work ran, and the main
+  thread's stack overflowed (`EXC_BAD_ACCESS` / `SIGABRT` in the stack-overflow handler). The run-step wrappers
+  (`within`, `within_lead`, `within_checker`) now box the work they wrap, and `study_action` builds an agent future only
+  for an agent action, boxed. Every command future is now 160 bytes or less, down from 1.1 MB (`study_action`) and
+  93 KB (`chat_send`, `council_action`). A test fails any command future over 16 KB.
+- **The chat no longer goes blank after the first reply on macOS 12.** Monterey's WebKit (before Safari 16.4) cannot
+  compile the regex lookbehind that GFM's autolink step builds when the first agent reply is rendered as markdown, so
+  the render threw and React unmounted the whole pane. Markdown now leaves out that one step on such engines (tables,
+  strikethrough and task lists still render). `Array.prototype.at` and `Object.hasOwn` are polyfilled for Safari 15.0-15.3, and the
+  chat and Run bundles are built for Safari 15.
+- **The chat recovers from any render error.** An error boundary shows "Chat hit an error" with the message and a
+  Reload chat button, and logs the error to the run log (`ui:chat_pane_error`).
+- **A hung reply no longer locks the message box.** Stop replaces Send while a reply is pending, and the pane stops
+  waiting after 180 s; either way the message goes back into the box (`ui:chat_send_stopped`, `ui:chat_send_timeout`).

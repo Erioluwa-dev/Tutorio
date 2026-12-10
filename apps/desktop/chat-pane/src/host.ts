@@ -461,6 +461,17 @@ export async function loadCourses(invoke: Invoke): Promise<Course[]> {
   return items.flatMap((item: unknown) => (isRecord(item) && typeof item.id === "string" && typeof item.title === "string" ? [{ id: item.id, title: item.title }] : []))
 }
 
+/** Mirrors run_events.rs UI_EVENTS: what the pane records in the run log about itself. */
+export type UiEvent = "chat_pane_error" | "chat_send_stopped" | "chat_send_timeout"
+
+/** Writes a pane event to the run log. Never rejects: a pane that cannot log must still work, so it says so in the console. */
+export function logUiEvent(invoke: Invoke, kind: UiEvent, detail: string): void {
+  invoke("log_ui_event", { kind, detail }).then(
+    () => undefined,
+    (error: unknown) => { console.error(`Could not log ${kind} to the run log:`, error) },
+  )
+}
+
 /** Tauri rejects with the command's error string; anything else gets a generic line rather than "[object Object]". */
 export function errorText(error: unknown): string {
   if (typeof error === "string") return error

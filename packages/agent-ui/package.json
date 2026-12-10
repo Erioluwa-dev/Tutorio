@@ -8,6 +8,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./tutorio": "./src/tutorio/index.ts",
+    "./legacy-webkit": "./src/legacy-webkit.ts",
     "./trace": {
       "types": "./src/trace.d.ts",
       "default": "./src/tutorio/trace.tsx"

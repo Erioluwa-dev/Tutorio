@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type SyntheticEvent, type KeyboardEvent, type ReactNode } from "react"
 import { AgentChat, tutorioTheme, type CustomToolRendererProps, type UIMessage } from "@tutorio/agent-ui"
 import { StudentStep, type StudentStepStatus } from "@tutorio/agent-ui/tutorio"
-import { errorText, followMessages, followSteps, loadChat, loadCourses, loadGoal, loadPlan, sendChat, type ChatCard, type ChatMessage, type SessionCard, type ChatStep, type ChatView, type Course, type Goal, type Invoke, type Listen, type PlanView, type StepState } from "./host"
+import { errorText, followMessages, followSteps, loadChat, loadCourses, loadGoal, loadPlan, logUiEvent, sendChat, type ChatCard, type ChatMessage, type SessionCard, type ChatStep, type ChatView, type Course, type Goal, type Invoke, type Listen, type PlanView, type StepState } from "./host"
 import { PlanCanvas, PlanRef, readinessText } from "./plan-card"
 import { CANVAS_TITLE_ID, CardRef, CardSummary, GoalHeader, SetupCanvas, confirmSetup, dismissSetup, draftFrom, type SetupDraft, type SetupOutcome } from "./setup-card"
 import { DiagnosticCanvas, DiagnosticRef, DiagnosticSummary, advance, checkAndReload, diagnosticOpen, measuringFor, openQuestion, sessionFor, startDiagnostic, type DiagnosticSession } from "./diagnostic-card"
@@ -9,6 +9,14 @@ import { SessionCanvas, SessionRef, SessionSummary, isTimeUp, openToday, session
 
 /** Mirrors chat.rs MAX_MESSAGE_CHARS so the textarea stops where the backend would refuse. */
 const MAX_MESSAGE_CHARS = 4000
+
+/**
+ * How long the pane waits for a reply before giving the message box back. The backend stops a chat run at 130 s
+ * (levels.rs); past this something is stuck, and a greyed-out box with no way out is worse than an early stop.
+ */
+export const REPLY_TIMEOUT_MS = 180_000
+export const STOPPED_NOTICE = "Stopped waiting for this reply. Your message is back in the box; if the reply still arrives it will appear here."
+export const TIMED_OUT_NOTICE = "Your study agent took too long to reply. Your message is back in the box: send it again, or try a shorter question."
 
 export interface ColumnState {
   loading: boolean
@@ -54,6 +62,14 @@ const noop = () => undefined
 // The pane draws its own composer below the chat (it keeps the draft across a failed send); AgentChat's is switched off.
 const NoInput = () => null
 
+function StopIcon() {
+  return (
+    <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
+      <rect x="7" y="7" width="10" height="10" rx="1.5" fill="currentColor" />
+    </svg>
+  )
+}
+
 function SendIcon() {
   return (
     <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false">
@@ -83,9 +99,11 @@ interface ComposerProps {
   pending: boolean
   onDraft: (text: string) => void
   onSend: () => void
+  /** Gives up waiting for the reply; shown in place of Send while one is pending. */
+  onStop?: (() => void) | undefined
 }
 
-function Composer({ draft, pending, onDraft, onSend }: ComposerProps) {
+function Composer({ draft, pending, onDraft, onSend, onStop }: ComposerProps) {
   const id = useId()
   const submit = (event: SyntheticEvent) => {
     event.preventDefault()
@@ -111,9 +129,20 @@ function Composer({ draft, pending, onDraft, onSend }: ComposerProps) {
         onChange={(event) => { onDraft(event.target.value) }}
         onKeyDown={onKeyDown}
       />
-      <button type="submit" className="chat-send" aria-label="Send" disabled={pending || draft.trim() === ""}>
-        <SendIcon />
-      </button>
+      {/* Distinct keys: reusing one <button> would turn Stop into a submit button mid-click, and the click's default
+          action would then send the returned draft again. */}
+      {pending && onStop
+        ? (
+          <button key="stop" type="button" className="chat-send chat-stop" aria-label="Stop"
+            onClick={(event) => { event.preventDefault(); onStop() }}>
+            <StopIcon />
+          </button>
+        )
+        : (
+          <button key="send" type="submit" className="chat-send" aria-label="Send" disabled={pending || draft.trim() === ""}>
+            <SendIcon />
+          </button>
+        )}
     </form>
   )
 }
@@ -125,6 +154,7 @@ interface ColumnProps {
   draft: string
   onDraft: (text: string) => void
   onSend: () => void
+  onStop?: () => void
   picker?: ReactNode
   /** The goal header, pinned above chat and canvas. */
   goal?: ReactNode
@@ -199,7 +229,7 @@ function newestItem(body: HTMLElement): Element | null {
 }
 
 /** The chat column and the canvas beside it. Stateless so every state renders in tests. */
-export function ChatColumn({ state, scopeLabel, general = false, draft, onDraft, onSend, picker, goal, canvas, sheet = false, onOpenCard = noop, plan = null }: ColumnProps) {
+export function ChatColumn({ state, scopeLabel, general = false, draft, onDraft, onSend, onStop, picker, goal, canvas, sheet = false, onOpenCard = noop, plan = null }: ColumnProps) {
   const pending = state.pending !== null
   const alert = state.error ?? state.notice
   const thread = useMemo<CardThread>(() => ({
@@ -271,7 +301,7 @@ export function ChatColumn({ state, scopeLabel, general = false, draft, onDraft,
         <p className={pending ? "chat-pending" : "chat-sr"} role="status">
           {pending ? <><span className="chat-pending-dot" aria-hidden="true" />Your study agent is replying…</> : ""}
         </p>
-        <Composer draft={draft} pending={pending} onDraft={onDraft} onSend={onSend} />
+        <Composer draft={draft} pending={pending} onDraft={onDraft} onSend={onSend} onStop={onStop} />
       </section>
       {canvas
         ? <div className="chat-canvas" data-slot="canvas" data-open="">{canvas}</div>
@@ -353,22 +383,66 @@ export function ChatPane({ invoke, listen = null }: { invoke: Invoke; listen?: L
     })
   }, [listen, invoke, scope])
 
+  // The send the pane is waiting on. Stop, the timeout and a change of conversation retire it, so its late answer
+  // cannot clear a newer send or bring back an alert; it still updates the thread, as the reply was stored.
+  const sendSeq = useRef(0)
+  // The learner's text while a send is pending, for Stop and the timeout to hand back.
+  const pendingText = useRef<string | null>(null)
+  const replyTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const clearReplyTimer = () => {
+    if (replyTimer.current !== null) clearTimeout(replyTimer.current)
+    replyTimer.current = null
+  }
+  useEffect(() => clearReplyTimer, [])
+  useEffect(() => {
+    sendSeq.current += 1
+    pendingText.current = null
+    clearReplyTimer()
+  }, [scope])
+
+  const giveUp = useCallback((kind: "chat_send_stopped" | "chat_send_timeout") => {
+    const text = pendingText.current
+    if (text === null) return
+    pendingText.current = null
+    sendSeq.current += 1
+    clearReplyTimer()
+    setDraft((d) => (d.trim() === "" ? text : d))
+    setState((s) => ({ ...s, pending: null, live: [], notice: kind === "chat_send_stopped" ? STOPPED_NOTICE : TIMED_OUT_NOTICE, error: null }))
+    logUiEvent(invoke, kind, "")
+  }, [invoke])
+  const stop = useCallback(() => { giveUp("chat_send_stopped") }, [giveUp])
+
   const send = useCallback(() => {
     const text = draft.trim()
     if (text === "" || state.pending !== null) return
     const sentFor = scope
+    const seq = ++sendSeq.current
+    const current = () => sendSeq.current === seq && scopeRef.current === sentFor
     setDraft("")
+    pendingText.current = text
     setState((s) => ({ ...s, pending: text, live: [], notice: null, error: null }))
+    clearReplyTimer()
+    replyTimer.current = setTimeout(() => { if (current()) giveUp("chat_send_timeout") }, REPLY_TIMEOUT_MS)
     sendChat(invoke, sentFor, text).then(
-      (view) => { if (scopeRef.current === sentFor) setState({ loading: false, messages: view.messages, pending: null, live: [], notice: view.notice, error: null }) },
+      (view) => {
+        if (current()) {
+          clearReplyTimer()
+          pendingText.current = null
+          setState({ loading: false, messages: view.messages, pending: null, live: [], notice: view.notice, error: null })
+        } else if (scopeRef.current === sentFor) {
+          setState((s) => (s.pending === null ? { ...s, messages: view.messages } : s))
+        }
+      },
       (error: unknown) => {
-        if (scopeRef.current !== sentFor) return
+        if (!current()) return
+        clearReplyTimer()
+        pendingText.current = null
         // Input and storage errors store nothing, so the learner gets their text back to fix or resend.
         setDraft(text)
         setState((s) => ({ ...s, pending: null, live: [], error: errorText(error) }))
       },
     )
-  }, [draft, invoke, scope, state.pending])
+  }, [draft, giveUp, invoke, scope, state.pending])
 
   const scopeLabel = courses.find((c) => c.id === scope)?.title ?? "General"
   const picker = (
@@ -559,6 +633,6 @@ export function ChatPane({ invoke, listen = null }: { invoke: Invoke; listen?: L
   }
   const measuring = active?.kind === "diagnostic" ? measuringFor(active, session) : null
   const header = goal && scope !== null ? <GoalHeader goal={goal} today={new Date()} measuring={measuring} readiness={readinessText(plan)} measuredPercent={plan?.measuredPercent ?? null} /> : null
-  return <ChatColumn state={state} scopeLabel={scopeLabel} general={scope === null} draft={draft} onDraft={setDraft} onSend={send} picker={picker}
+  return <ChatColumn state={state} scopeLabel={scopeLabel} general={scope === null} draft={draft} onDraft={setDraft} onSend={send} onStop={stop} picker={picker}
     goal={header} canvas={canvas} sheet={canvas !== null} onOpenCard={openCard} plan={plan} />
 }

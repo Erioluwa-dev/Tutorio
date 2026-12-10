@@ -76,26 +76,47 @@ async fn study_action(
     course_id: CourseId,
     action: study::Action,
 ) -> Result<serde_json::Value, String> {
-    // Each agent-driven action is one top-level run in Dev Mode; its lead and checker sessions nest under it.
-    match action {
+    run_study_action(&workspace, course_id, action).await
+}
+
+/// The command's future holds only a pointer: an agent action's work is boxed, and anything else (Save setup, a goal,
+/// a pilot, a study record) is answered without building an agent future at all.
+fn run_study_action(
+    workspace: &Workspace,
+    course_id: CourseId,
+    action: study::Action,
+) -> BoxedWork<'_, serde_json::Value> {
+    match agent_action(workspace, course_id, action) {
+        Ok(work) => work,
+        Err(action) => Box::pin(std::future::ready(study::change(workspace, course_id, Some(action)))),
+    }
+}
+
+type BoxedWork<'a, T> = std::pin::Pin<Box<dyn std::future::Future<Output = Result<T, String>> + Send + 'a>>;
+
+/// The agent-driven study actions, each one top-level run in Dev Mode whose lead and checker sessions nest under it.
+/// Any other action is handed back unchanged.
+fn agent_action(
+    workspace: &Workspace,
+    course_id: CourseId,
+    action: study::Action,
+) -> Result<BoxedWork<'_, serde_json::Value>, study::Action> {
+    Ok(match action {
         study::Action::PlanRoadmap => {
-            run_events::within("plan_roadmap", council::plan_roadmap(&workspace, course_id)).await
+            Box::pin(run_events::within("plan_roadmap", council::plan_roadmap(workspace, course_id)))
         }
         study::Action::Generate { subtopic } => {
-            run_events::within("generate_notes", council::generate(&workspace, course_id, subtopic)).await
+            Box::pin(run_events::within("generate_notes", council::generate(workspace, course_id, subtopic)))
         }
-        study::Action::GenerateAssessment { concept_id, assessment } => {
-            run_events::within(
-                "generate_assessment",
-                council::generate_assessment(&workspace, course_id, concept_id, assessment),
-            )
-            .await
-        }
+        study::Action::GenerateAssessment { concept_id, assessment } => Box::pin(run_events::within(
+            "generate_assessment",
+            council::generate_assessment(workspace, course_id, concept_id, assessment),
+        )),
         study::Action::ReviewWritten { attempt_id } => {
-            run_events::within("review_written", council::review_written(&workspace, course_id, attempt_id)).await
+            Box::pin(run_events::within("review_written", council::review_written(workspace, course_id, attempt_id)))
         }
-        action => study::change(&workspace, course_id, Some(action)),
-    }
+        action => return Err(action),
+    })
 }
 
 #[tauri::command]
@@ -159,7 +180,8 @@ async fn chat_send(
     course_id: Option<CourseId>,
     text: String,
 ) -> Result<serde_json::Value, String> {
-    chat::send(&workspace, course_id, text).await
+    // Boxed so the command's future stays small; see run_study_action.
+    Box::pin(chat::send(&workspace, course_id, text)).await
 }
 
 /// Applies a pending chat card (a goal setup) to the course's study record. Refused unless the card is still proposed.
@@ -203,7 +225,7 @@ async fn diagnostic_answer(
     let reply = chat::diagnostic_answer(&workspace, card_id, index, &answer)?;
     if chat::takes_comments(&workspace, card_id) {
         let workspace = workspace.inner().clone();
-        tauri::async_runtime::spawn(async move { chat::comment_latest(&workspace, card_id).await });
+        tauri::async_runtime::spawn(async move { Box::pin(chat::comment_latest(&workspace, card_id)).await });
     }
     Ok(reply)
 }
@@ -245,7 +267,13 @@ async fn council_action(
     workspace: State<'_, Workspace>,
     action: council::Action,
 ) -> Result<serde_json::Value, String> {
-    council::action(&workspace, action).await
+    Box::pin(council::action(&workspace, action)).await
+}
+
+/// The chat pane's error boundary and its Stop and timeout write here (run_events::UI_EVENTS).
+#[tauri::command]
+fn log_ui_event(kind: String, detail: String) -> Result<String, String> {
+    run_events::ui_event(&kind, &detail)
 }
 
 #[tauri::command]
@@ -333,6 +361,7 @@ fn main() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            log_ui_event,
             list_courses,
             create_course,
             load_draft,
@@ -363,4 +392,112 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("could not start Tutorio Dev Mode");
+}
+
+/// Future sizes of the commands (Bug 1 in 0.5.7). Tauri builds a command's future on the main thread before handing
+/// it to the runtime, so a large one overflows the main thread's stack before any work runs: Save setup and Plan roadmap
+/// both built a future of over 1 MB. Each future is built (never polled) in its own frame on a thread with room for it.
+#[cfg(test)]
+mod future_sizes {
+    use super::*;
+    use std::mem::size_of_val;
+    use tauri::Manager;
+
+    /// Far under the main thread's 8 MB (512 KB on a secondary thread on macOS), with room for Tauri's own wrapping.
+    const BUDGET: usize = 16 * 1024;
+
+    type Measure = fn(State<'_, Workspace>, CourseId) -> usize;
+
+    macro_rules! sizes {
+        ($($name:literal => |$ws:ident, $course:ident| $future:expr),* $(,)?) => {
+            vec![$({
+                #[inline(never)]
+                fn measure($ws: State<'_, Workspace>, $course: CourseId) -> usize { size_of_val(&$future) }
+                ($name, measure as Measure)
+            }),*]
+        };
+    }
+
+    fn commands() -> Vec<(&'static str, Measure)> {
+        sizes![
+            "study_action(configure)" => |ws, course| study_action(ws, course, configure()),
+            "study_action(plan_roadmap)" => |ws, course| study_action(ws, course, study::Action::PlanRoadmap),
+            "study_action(generate)" => |ws, course| study_action(ws, course, study::Action::Generate { subtopic: None }),
+            "study_action(generate_assessment)" => |ws, course| study_action(ws, course, study::Action::GenerateAssessment {
+                concept_id: ConceptId::new(),
+                assessment: study::Assessment::Quiz,
+            }),
+            "study_action(review_written)" => |ws, course| study_action(ws, course, study::Action::ReviewWritten {
+                attempt_id: contracts::AttemptId::new(),
+            }),
+            "chat_send" => |ws, course| chat_send(ws, Some(course), String::new()),
+            "chat_card_confirm" => |ws, _course| chat_card_confirm(ws, 1, None),
+            "diagnostic_answer" => |ws, _course| diagnostic_answer(ws, 1, 0, String::new()),
+            "start_today" => |ws, course| start_today(ws, course),
+            "plan_view" => |ws, course| plan_view(ws, course),
+            "council_action" => |ws, _course| council_action(ws, council::Action::Refresh),
+        ]
+    }
+
+    /// The pieces the commands are built from, for the record in the PR (printed with --nocapture).
+    fn parts() -> Vec<(&'static str, Measure)> {
+        sizes![
+            "council::plan_roadmap" => |ws, course| council::plan_roadmap(&ws, course),
+            "within(plan_roadmap)" => |ws, course| run_events::within("x", council::plan_roadmap(&ws, course)),
+            "council::generate" => |ws, course| council::generate(&ws, course, None),
+            "within(generate)" => |ws, course| run_events::within("x", council::generate(&ws, course, None)),
+            "council::generate_assessment" => |ws, course| council::generate_assessment(&ws, course, ConceptId::new(), study::Assessment::Quiz),
+            "within(generate_assessment)" => |ws, course| run_events::within("x", council::generate_assessment(&ws, course, ConceptId::new(), study::Assessment::Quiz)),
+            "council::review_written" => |ws, course| council::review_written(&ws, course, contracts::AttemptId::new()),
+            "within(review_written)" => |ws, course| run_events::within("x", council::review_written(&ws, course, contracts::AttemptId::new())),
+            "chat::send" => |ws, course| chat::send(&ws, Some(course), String::new()),
+            "chat::comment_latest" => |ws, _course| chat::comment_latest(&ws, 1),
+            "council::action" => |ws, _course| council::action(&ws, council::Action::Refresh),
+        ]
+    }
+
+    fn configure() -> study::Action {
+        study::Action::Configure {
+            topic: String::new(),
+            syllabus: String::new(),
+            exam_date: None,
+            target_percent: 70,
+            familiarity: Default::default(),
+            university_level: None,
+            images: None,
+        }
+    }
+
+    fn measure_all(measures: Vec<(&'static str, Measure)>) -> Vec<(&'static str, usize)> {
+        std::thread::Builder::new()
+            .stack_size(512 << 20)
+            .spawn(move || {
+                let dir = tempfile::tempdir().unwrap();
+                let app = tauri::test::mock_app();
+                app.manage(Workspace::open(&dir.path().join("tutorio.db")).unwrap());
+                let course = CourseId::new();
+                measures.into_iter().map(|(name, measure)| (name, measure(app.state::<Workspace>(), course))).collect()
+            })
+            .unwrap()
+            .join()
+            .unwrap()
+    }
+
+    #[test]
+    fn every_command_future_fits_the_budget() {
+        let over: Vec<String> = measure_all(commands())
+            .into_iter()
+            .inspect(|(name, size)| println!("future-size {name}: {size} bytes"))
+            .filter(|(_, size)| *size > BUDGET)
+            .map(|(name, size)| format!("{name}: {size} bytes"))
+            .collect();
+        assert!(over.is_empty(), "command futures over the {BUDGET}-byte budget: {over:?}");
+    }
+
+    #[test]
+    fn report_parts() {
+        for (name, size) in measure_all(parts()) {
+            println!("future-size {name}: {size} bytes");
+        }
+    }
 }

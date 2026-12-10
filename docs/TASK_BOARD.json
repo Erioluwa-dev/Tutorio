@@ -1607,6 +1607,17 @@
       "title": "Chat as Dev Mode home view"
     },
     {
+      "id": "K-010",
+      "owner": "builder",
+      "phase": 9,
+      "depends_on": [
+        "K-002",
+        "K-004"
+      ],
+      "status": "awaiting_human_review",
+      "title": "Fix the 0.5.7 crashes: oversized command futures and the blank chat on macOS 12"
+    },
+    {
       "id": "K-009",
       "owner": "architect",
       "phase": 9,
@@ -1614,7 +1625,8 @@
         "K-003",
         "K-006",
         "K-007",
-        "K-008"
+        "K-008",
+        "K-010"
       ],
       "status": "todo",
       "title": "Review Phase 9 against D-40"

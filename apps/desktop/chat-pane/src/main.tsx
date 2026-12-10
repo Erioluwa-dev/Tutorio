@@ -1,8 +1,11 @@
+// First: macOS 12's WebKit needs these before any other module runs.
+import "@tutorio/agent-ui/legacy-webkit"
 import { createRoot } from "react-dom/client"
 import "@tutorio/agent-ui/styles.css"
 import "./chat-pane.css"
 import { CHAT_SHOWN, ChatPane } from "./chat-pane"
-import { tauriInvoke, tauriListen } from "./host"
+import { Recoverable, crashDetail } from "./error-boundary"
+import { logUiEvent, tauriInvoke, tauriListen } from "./host"
 
 declare global {
   interface Window {
@@ -32,6 +35,11 @@ window.TutorioChatPane = {
       element.textContent = "Chat needs the Tutorio desktop app."
       return
     }
-    createRoot(element).render(<ChatPane invoke={invoke} listen={tauriListen()} />)
+    const listen = tauriListen()
+    const onError = (error: unknown, info: Parameters<typeof crashDetail>[1]) => {
+      console.error("Chat pane render error:", error, info.componentStack)
+      logUiEvent(invoke, "chat_pane_error", crashDetail(error, info))
+    }
+    createRoot(element).render(<Recoverable onError={onError} render={() => <ChatPane invoke={invoke} listen={listen} />} />)
   },
 }

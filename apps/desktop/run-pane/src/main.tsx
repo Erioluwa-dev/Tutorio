@@ -1,3 +1,5 @@
+// First: macOS 12's WebKit needs these before any other module runs.
+import "@tutorio/agent-ui/legacy-webkit"
 import { createRoot } from "react-dom/client"
 import "@tutorio/agent-ui/styles.css"
 import "./run-pane.css"

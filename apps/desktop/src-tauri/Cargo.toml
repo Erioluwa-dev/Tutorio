@@ -1,6 +1,6 @@
 [package]
 name = "tutorio-desktop"
-version = "0.5.7"
+version = "0.5.8"
 edition = "2024"
 publish = false
 
@@ -23,6 +23,10 @@ typst-assets = { version = "0.15.1", features = ["fonts"] }
 typst-layout = "0.15.1"
 typst-pdf = "0.15.1"
 typst-svg = "0.15.1"
+
+[dev-dependencies]
+# mock_app gives the future-size tests a real State<Workspace> to call the commands with.
+tauri = { version = "2", features = ["test"] }
 
 [build-dependencies]
 tauri-build = { version = "2", features = [] }

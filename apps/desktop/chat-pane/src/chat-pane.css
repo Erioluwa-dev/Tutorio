@@ -141,6 +141,7 @@
   background: var(--chat-primary); color: var(--chat-on-primary); cursor: pointer;
 }
 /* Disabled keeps a readable icon (not just faded) so the button still reads as Send. */
+.chat-stop { background: var(--chat-canvas); color: var(--chat-ink); border: 1px solid var(--chat-line-strong); }
 .chat-send:disabled { background: var(--chat-canvas); color: var(--chat-muted); border: 1px solid var(--chat-line-strong); cursor: not-allowed; }
 .chat-pane select:focus-visible, .chat-send:focus-visible { outline: 2px solid var(--chat-focus); outline-offset: 2px; }
 .chat-canvas { grid-area: canvas; min-width: 0; min-height: 0; border-left: 1px solid var(--chat-line); background: var(--chat-canvas); }
@@ -718,3 +719,11 @@ input.setup-control:focus-visible, .setup-target:focus-within { outline: 2px sol
 @media (forced-colors: active) {
   .session-mock-note::before, .diag-saved::before { background: CanvasText; }
 }
+
+/* The error boundary's fallback (error-boundary.tsx): never a blank pane. */
+.chat-crashed { display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 8px; padding: 32px; max-width: 560px; }
+.chat-crashed p { margin: 0; }
+.chat-crashed-title { font-weight: 600; font-size: 1.05rem; }
+.chat-crashed-message { font-family: ui-monospace, monospace; font-size: 0.85rem; color: var(--chat-muted); overflow-wrap: anywhere; }
+.chat-crashed-reload { margin-top: 8px; padding: 8px 14px; border-radius: 8px; border: 1px solid var(--chat-line-strong); background: var(--chat-canvas); color: inherit; font: inherit; cursor: pointer; }
+.chat-crashed-reload:focus-visible { outline: 2px solid var(--chat-focus); outline-offset: 2px; }

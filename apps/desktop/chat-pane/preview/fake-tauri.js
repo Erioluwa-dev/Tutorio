@@ -285,6 +285,9 @@ window.__TAURI__ = {
         card = { ...card, state: "dismissed" };
         return { messages: courseThread(), notice: null };
       }
+      if (command === "log_ui_event") return "run-fake";
+      // A run that never ends, for the composer's Stop and timeout.
+      if (command === "chat_send" && String(args.text).includes("[hang]")) return new Promise(() => {});
       if (command === "chat_send" && journeyMode && args.courseId === "c1") {
         journeySent = [...journeySent, { id: journeySent.length === 0 ? 11 : 1000 + journeySent.length, role: "learner", text: args.text, created: t, card: null }];
         for (let i = 1; i <= journeySteps.length; i += 1) {
