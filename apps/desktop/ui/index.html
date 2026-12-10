@@ -21,19 +21,19 @@
       <aside class="sidebar" aria-label="Workspace navigation">
         <div class="brand">
           <span class="brand-mark" data-icon="book"></span>
-          <span>Tutorio</span>
+          <span class="brand-name">Tutorio</span>
           <span class="brand-badge">Dev</span>
         </div>
 
-        <nav class="navigation" aria-label="Workspace">
-          <button type="button" id="nav-chat" class="nav-item" aria-current="page">
-            <span data-icon="chat"></span>Chat
+        <nav id="workspace-nav" class="navigation" aria-label="Workspace">
+          <button type="button" id="nav-chat" class="nav-item" title="Chat" aria-current="page">
+            <span data-icon="chat"></span><span class="nav-label">Chat</span>
           </button>
-          <button type="button" id="nav-today" class="nav-item">
-            <span data-icon="today"></span>Today
+          <button type="button" id="nav-today" class="nav-item" title="Today">
+            <span data-icon="today"></span><span class="nav-label">Today</span>
           </button>
-          <button type="button" id="nav-council" class="nav-item">
-            <span data-icon="council"></span>Council
+          <button type="button" id="nav-council" class="nav-item" title="Council">
+            <span data-icon="council"></span><span class="nav-label">Council</span>
           </button>
           <div class="nav-section">
             <div class="nav-heading">
@@ -48,7 +48,10 @@
 
         <div class="sidebar-footer">
           <span class="storage-mark" data-icon="device"></span>
-          <span>Local workspace · Dev Mode</span>
+          <span class="sidebar-footer-text">Local workspace · Dev Mode</span>
+          <button type="button" id="sidebar-toggle" class="icon-button sidebar-toggle" aria-controls="workspace-nav" aria-expanded="true" aria-label="Collapse sidebar" title="Collapse sidebar">
+            <span data-icon="panel"></span>
+          </button>
         </div>
       </aside>
 

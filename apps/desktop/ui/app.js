@@ -13,6 +13,7 @@ const iconPaths = {
   device: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8m-4-4v4"/>',
   leaf: '<path d="M19.5 4.5c-9-.5-14 3-14 8.5 0 3 2 5 5 5 5.5 0 9-5 9-13.5ZM4 20l9-9"/>',
   pen: '<path d="m13.5 6.5 4 4M4 20l4.5-1 11-11a2.8 2.8 0 0 0-4-4l-11 11L4 20Z"/>',
+  panel: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
   save: '<path d="M5 3h12l4 4v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M7 3v6h10V3M7 21v-7h10v7"/>',
   today: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-14 5h4"/>',
@@ -504,6 +505,39 @@ async function registerCloseConfirmation() {
 }
 
 for (const element of document.querySelectorAll('[data-icon]')) setIcon(element, element.dataset.icon);
+
+// The sidebar can be collapsed to an icon rail. The learner's choice is remembered; until they make one it starts
+// collapsed in narrow windows, where the full sidebar would take a quarter of the width.
+const SIDEBAR_KEY = 'tutorio.sidebar';
+function setSidebarCollapsed(collapsed) {
+  const shell = document.querySelector('.app-shell');
+  if (!shell) return;
+  shell.dataset.sidebar = collapsed ? 'collapsed' : 'expanded';
+  const toggle = elements['sidebar-toggle'];
+  const label = collapsed ? 'Expand sidebar' : 'Collapse sidebar';
+  toggle.setAttribute('aria-expanded', String(!collapsed));
+  toggle.setAttribute('aria-label', label);
+  toggle.title = label;
+}
+function savedSidebarChoice() {
+  try {
+    return localStorage.getItem(SIDEBAR_KEY);
+  } catch (error) {
+    console.warn('Tutorio could not read the sidebar setting.', error);
+    return null;
+  }
+}
+const sidebarChoice = savedSidebarChoice();
+setSidebarCollapsed(sidebarChoice === null ? window.matchMedia('(max-width: 899px)').matches : sidebarChoice === 'collapsed');
+elements['sidebar-toggle'].addEventListener('click', () => {
+  const collapsed = document.querySelector('.app-shell')?.dataset.sidebar !== 'collapsed';
+  setSidebarCollapsed(collapsed);
+  try {
+    localStorage.setItem(SIDEBAR_KEY, collapsed ? 'collapsed' : 'expanded');
+  } catch (error) {
+    console.warn('Tutorio could not save the sidebar setting.', error);
+  }
+});
 
 elements['today-date'].textContent = new Intl.DateTimeFormat(undefined, {
   weekday: 'long',
