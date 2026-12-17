@@ -570,6 +570,33 @@ Review against D-39: verification is never downgraded on any level; no web event
 
 ---
 
+## Phase 9 — Pilot readiness (Tier 1)
+
+Goal: the web app is ready for a 20 to 30 student UNILAG pilot. Two tracks run in parallel with no shared files. The **learning track** (P-005, P-006) owns `packages/db` schema and migrations, `packages/learning/src/materials` and the new flashcard screens. The **surfaces track** (P-001 to P-004) owns `packages/core` readiness rules, the Today/dashboard screen, the PWA files and the verified-answer UI; it adds no migrations. P-007 merges both tracks and closes the phase.
+
+### P-001
+Exam readiness score: a pure rule in `packages/core` that gives each module with a confirmed `module_exam` a readiness percentage from concept mastery (DEVELOPING, PROFICIENT, MASTERED weighted), past-paper topic coverage and days left, plus the one concept that would raise it most. Shown on Today and the course page as "You're 62% ready for MTH101". Only verified evidence counts. Tests cover no exam, exam passed, and no mastery yet.
+
+### P-002
+Make checking visible: every scored question shows its answer status (verified, proposed, disputed, unkeyed) as a badge, and a "How we checked this" sheet lists the checks it passed (structural rules, recomputed answer or sandbox run, independent solve, mark scheme) without revealing the answer before grading. Uses the existing E-006 status and evidence; no new tables.
+
+### P-003
+Phone install and offline notes: a web app manifest, icons and a service worker so students can install Tutorio on Android and iOS. Saved study notes and the app shell open offline; anything that needs the server shows a clear offline state. No authenticated API response is cached except the student's own notes, and caches are cleared on sign-out.
+
+### P-004
+In-app reminders: Today shows what is due now (spaced reviews, exam countdown under 14 days, a streak at risk) computed from existing data, with dismiss stored on the device. Web push is out of scope until a push key is provisioned.
+
+### P-005
+Flashcards with spaced repetition: a `flashcard` and `flashcard_review` table (user-scoped, migration in `packages/db`), cards made from study notes and course materials by the `fast` tier, grounded in the source with a citation, and scheduled by a rule in `packages/core` (again, hard, good, easy). Flashcards never change concept mastery; they are practice only. A deck screen per course and a review screen, phone first at 390px.
+
+### P-006
+One-tap study pack: after an upload is processed, one action builds notes, a short quiz and a flashcard deck from it as one background job with visible steps (A-001 run events) and a credit hold (A-008). Unverified questions are labelled and practice-only until background checking verifies them. Target: first usable output within about 60 seconds on the fake provider path.
+
+### P-007
+Phase 9 review: merge both tracks, wire due flashcards into P-004 reminders, run typecheck, lint, the full test suite and a browser walkthrough at 390px, and record results.
+
+---
+
 ## Parallelization rules
 
 Good parallelization:

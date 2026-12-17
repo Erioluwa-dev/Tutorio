@@ -1529,6 +1529,73 @@
       ],
       "status": "done",
       "title": "Review Phase 8 against D-39 with end-to-end runs"
+    },
+    {
+      "id": "P-001",
+      "owner": "builder",
+      "phase": 9,
+      "depends_on": [],
+      "status": "todo",
+      "title": "Exam readiness score per module"
+    },
+    {
+      "id": "P-002",
+      "owner": "builder",
+      "phase": 9,
+      "depends_on": [],
+      "status": "todo",
+      "title": "Answer status badge and 'How we checked this' sheet"
+    },
+    {
+      "id": "P-003",
+      "owner": "builder",
+      "phase": 9,
+      "depends_on": [],
+      "status": "todo",
+      "title": "Installable web app with offline study notes"
+    },
+    {
+      "id": "P-004",
+      "owner": "builder",
+      "phase": 9,
+      "depends_on": [
+        "P-001"
+      ],
+      "status": "todo",
+      "title": "In-app reminders on Today"
+    },
+    {
+      "id": "P-005",
+      "owner": "builder",
+      "phase": 9,
+      "depends_on": [],
+      "status": "todo",
+      "title": "Flashcards with spaced repetition"
+    },
+    {
+      "id": "P-006",
+      "owner": "builder",
+      "phase": 9,
+      "depends_on": [
+        "P-005"
+      ],
+      "status": "todo",
+      "title": "One-tap study pack from an upload"
+    },
+    {
+      "id": "P-007",
+      "owner": "architect",
+      "phase": 9,
+      "depends_on": [
+        "P-001",
+        "P-002",
+        "P-003",
+        "P-004",
+        "P-005",
+        "P-006"
+      ],
+      "status": "todo",
+      "title": "Review Phase 9 and merge both tracks"
     }
   ]
 }
