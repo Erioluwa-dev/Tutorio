@@ -51,10 +51,15 @@ export interface PromptCheckOptions {
 
 const sleep = (ms: number): Promise<void> => new Promise((resolve) => setTimeout(resolve, ms));
 
-/** A gateway pinned to one target, so a case measures that model and not the failover chain. */
-function pinned(t: Target, providers: Provider[]) {
-  const tier = { targets: [{ ...t, timeoutMs: t.timeoutMs ?? 120_000 }] };
-  const tiers: Record<Tier, { targets: Target[] }> = { fast: tier, standard: tier, reasoning: tier, verifier: tier };
+/**
+ * A gateway pinned to one target on the case's tier, so a case measures that model and not the failover chain. The
+ * other tiers are left empty: putting the same target on every tier would make the verifier share the question
+ * writer's family, which the load check rightly refuses.
+ */
+function pinned(caseTier: Tier, t: Target, providers: Provider[]) {
+  const empty = { targets: [] };
+  const tiers: Record<Tier, { targets: Target[] }> = { fast: empty, standard: empty, reasoning: empty, verifier: empty };
+  tiers[caseTier] = { targets: [{ ...t, timeoutMs: t.timeoutMs ?? 120_000 }] };
   return createGateway({ config: { tiers, retriesPerTarget: 1, failureThreshold: 1_000 }, providers });
 }
 
@@ -76,7 +81,7 @@ export async function runPromptCheck(opts: PromptCheckOptions): Promise<PromptCh
         skip("placeholder model id (see docs/MODEL_SELECTION_RUNBOOK.md)");
         continue;
       }
-      const gateway = pinned(target, opts.providers);
+      const gateway = pinned(c.tier, target, opts.providers);
       const res = await gateway.call({ tier: c.tier, role: c.role, ...c.prompt, schema: c.schema, traceId: `${c.id}-${target.model}` });
       if (!res.ok) {
         results.push({ ...base, status: "fail", failure: res.runs.some((r) => r.status === "invalid_output") ? "schema" : "call", problems: [res.error.message], latencyMs: res.runs.at(-1)?.latencyMs ?? 0, tokens: 0 });
