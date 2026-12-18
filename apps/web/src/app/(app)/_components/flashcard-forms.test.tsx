@@ -15,6 +15,12 @@ describe("flashcard review", () => {
     expect(html).not.toContain('value="again"');
   });
 
+  test("asks for recall before the answer is shown", () => {
+    const html = renderToStaticMarkup(<FlashcardReview card={card} rate={action} />);
+    expect(html).toContain("Answer it in your head first, then check.");
+    expect(html.indexOf("Answer it in your head first")).toBeLessThan(html.indexOf("Show answer"));
+  });
+
   test("make flashcards names the file it acts on", () => {
     const html = renderToStaticMarkup(<MakeFlashcardsButton action={action} fileName="notes.pdf" deckHref="/x" />);
     expect(html).toContain('aria-label="Make flashcards from notes.pdf"');

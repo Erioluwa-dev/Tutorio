@@ -35,9 +35,13 @@ export function FlashcardReview({ card, rate }: { card: ReviewCard; rate: Action
       <p className="flashcard-label">Question</p>
       <p className="flashcard-front">{card.front}</p>
       {!shown ? (
-        <button type="button" className="btn btn-primary flashcard-reveal" onClick={() => { setShown(true); }}>
-          Show answer
-        </button>
+        <>
+          {/* Recall before reading: the student answers in their head before the back appears. */}
+          <p className="flashcard-hint">Answer it in your head first, then check.</p>
+          <button type="button" className="btn btn-primary flashcard-reveal" onClick={() => { setShown(true); }}>
+            Show answer
+          </button>
+        </>
       ) : (
         <>
           <p className="flashcard-label">Answer</p>
@@ -49,7 +53,10 @@ export function FlashcardReview({ card, rate }: { card: ReviewCard; rate: Action
               {card.page !== null && `, page ${String(card.page)}`}
             </figcaption>
           </figure>
-          <form action={formAction} className="flashcard-ratings" aria-label="How well did you remember it?">
+          <p className="flashcard-label" id={`rate-${card.id}`}>
+            How well did you remember it?
+          </p>
+          <form action={formAction} className="flashcard-ratings" aria-labelledby={`rate-${card.id}`}>
             {RATINGS.map((r) => (
               <button key={r.value} type="submit" name="rating" value={r.value} className={`btn btn-sm ${r.value === "good" ? "btn-primary" : "btn-secondary"}`} disabled={pending}>
                 {r.label}
