@@ -42,8 +42,8 @@ A machine pre-check to shorten the human review. It reviews nothing: both gates 
 | 57 | 57 | 0 | 4 rubrics, plus wording of all 61 |
 
 How: `packages/learning/src/recursion-keys.test.ts` (`bun test src/recursion-keys.test.ts` in `packages/learning`, about 8 s) runs each question's own code in the Pyodide sandbox, independently of the author's verify scripts:
-- 41 exact-value keys: stdout, the asked line, a printed variable, a call counter wrapped round the function, or the peak frame depth from `sys.setprofile`; `bc-value-1`/`-2` try 0 to 10 in the blank and only the key prints the target.
-- 14 multiple-choice keys: every option substituted into the blank and run (exactly one prints the target), or the run's outcome matched to the options (RecursionError, `None`, first function to return, traceback frame below `log`, call-count ratio constant at about 1.618 for `tree-calls-2`, only `total(n - 1)` terminates for `rc-progress-1`).
+- 40 exact-value keys: stdout, the asked line, a printed variable, a call counter wrapped round the function, or the peak frame depth from `sys.setprofile`; `bc-value-1`/`-2` try 0 to 10 in the blank and only the key prints the target.
+- 15 multiple-choice keys: every option substituted into the blank and run (exactly one prints the target), or the run's outcome matched to the options (RecursionError, `None`, first function to return, traceback frame below `log`, call-count ratio constant at about 1.618 for `tree-calls-2`, only `total(n - 1)` terminates for `rc-progress-1`).
 - `bc-identify-1`: the only `return` line that does not call `fact`. `rc-trust-1`: SymPy says `5*24` equals `120`, and `math.factorial(5)` is 120.
 
 Rows a person must still look at:
