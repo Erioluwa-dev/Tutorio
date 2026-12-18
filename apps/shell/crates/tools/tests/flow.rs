@@ -568,6 +568,31 @@ async fn full_flow_outline_lesson_exercise_submit_grade() {
         .learner_state(contracts::CourseId(course.parse().expect("uuid")))
         .expect("state");
     assert_eq!(state2.concepts[0].state, MasteryState::Proficient);
+    drop(reopened);
+
+    // And as the shell sees it after quitting and starting again: a new tool server over the
+    // same data dir serves the same mastery, attempts and next step.
+    let Harness {
+        server,
+        client,
+        dir,
+        ..
+    } = h;
+    server.shutdown();
+    drop(client);
+    let h = Harness::open(dir).await;
+    let course_id = contracts::CourseId(course.parse().expect("uuid"));
+    let state3 = h.server.view.learner_state(course_id).expect("state");
+    assert_eq!(state3.concepts[0].state, MasteryState::Proficient);
+    let attempts = h
+        .server
+        .view
+        .attempts(contracts::ConceptId(c0.parse().expect("uuid")))
+        .expect("attempts");
+    assert_eq!(attempts.len(), 3);
+    let next = h.ok("next_action", json!({"course_id": course})).await;
+    assert_eq!(next["next_action"]["kind"], "teach");
+    assert_eq!(next["next_action"]["concept"], concepts[1]);
     h.server.shutdown();
 }
 
