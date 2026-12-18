@@ -12,7 +12,10 @@ import { AlsoToday, pickStartHere, SemesterTiles, StartHereCard, type TodayModul
 import "./today.css";
 import { ExamPlanCard } from "./_backend/exam-plan";
 import { ProgressNotices } from "./_backend/notices";
-import { loadSemesterStartHere } from "./_backend/semester-plan";
+import { loadSemesterPlan } from "./_backend/semester-plan";
+import { ReadinessRows, type ModuleReadiness } from "../_components/readiness";
+import { collectReminders, type ReminderInput } from "@/lib/reminders";
+import { TodayReminders } from "./reminders-view";
 
 export const dynamic = "force-dynamic";
 
@@ -142,11 +145,24 @@ export default async function DashboardPage() {
   const semesterUnits = semesterModules.reduce((n, e) => n + (e.module.units ?? 0), 0);
   const start = pickStartHere(dashboard, modules);
   let examPick = null;
+  let readiness: ModuleReadiness[] = [];
+  let exams: ReminderInput["exams"] = [];
   if (mods.status === "fulfilled") {
-    try { examPick = await loadSemesterStartHere(getDb(), getModules(), userId, new Date()); }
+    try {
+      const plan = await loadSemesterPlan(getDb(), getModules(), userId, new Date());
+      examPick = plan.startHere;
+      readiness = plan.readiness;
+      exams = plan.exams.map(({ module, exam }) => ({ moduleId: module.id, code: module.code, examAt: exam.examAt }));
+    }
     catch (error) { console.error(JSON.stringify({ event: "dashboard.semester_plan_failed", message: error instanceof Error ? error.message : "unknown" })); }
   }
   const showExamPick = examPick !== null && (start.kind === "idle" || start.kind === "semester" || start.kind === "upload");
+  const reminders = collectReminders({
+    now: new Date(now),
+    dueReviews: dashboard?.dueReviews ?? [],
+    exams,
+    streak: dashboard?.progress.streak ?? null,
+  });
   const hasCourses = dashboard !== null && dashboard.courses.length > 0;
 
   return (
@@ -170,6 +186,8 @@ export default async function DashboardPage() {
         <div className="today-main">
           {dashboard === null && <LoadError />}
           {showExamPick && examPick !== null ? <ExamPlanCard pick={examPick} /> : <StartHereCard start={start} />}
+          <TodayReminders reminders={reminders} />
+          <ReadinessRows items={readiness} />
           {dashboard !== null && <AlsoToday dashboard={dashboard} start={start} now={now} />}
           {start.kind !== "semester" && mods.status === "fulfilled" && <SemesterTiles modules={modules} />}
 

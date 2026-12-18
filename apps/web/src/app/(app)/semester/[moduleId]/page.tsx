@@ -4,9 +4,11 @@ import { MATERIAL_KINDS, MATERIAL_KIND_LABELS } from "@tutorio/core";
 import { getModule } from "@tutorio/db";
 import { ALLOWED_MIME_TYPES, UPLOAD_NOTICE, type MaterialView } from "@tutorio/learning";
 import { unitsLabel } from "@/lib/semester-actions";
-import { getAuth, getDb, getMaterials } from "@/lib/server";
+import { getAuth, getDb, getMaterials, getModules } from "@/lib/server";
 import { UploadForm } from "../../_components/material-forms";
 import { MaterialItem } from "../../_components/material-item";
+import { ReadinessSummary, type ModuleReadiness } from "../../_components/readiness";
+import { loadModuleReadiness } from "../../dashboard/_backend/semester-plan";
 import { BackButton, Icon } from "../../_components/row-icons";
 import { EnrolToggleForm } from "../../_components/semester-forms";
 import { moduleSections } from "./_backend/sections";
@@ -34,6 +36,11 @@ export default async function ModuleMaterialsPage({ params }: { params: Promise<
   if (uploads === null || mod === null) notFound();
   const enrolled = await getMaterials().isEnrolled(session.user.id, moduleId);
   const backend = await renderModuleSections(moduleSections, moduleId, session.user.id);
+  let readiness: ModuleReadiness | null = null;
+  if (enrolled) {
+    try { readiness = await loadModuleReadiness(getDb(), getModules(), session.user.id, moduleId, new Date()); }
+    catch (error) { console.error(JSON.stringify({ event: "module.readiness_failed", message: error instanceof Error ? error.message : "unknown" })); }
+  }
 
   const groups = MATERIAL_KINDS.map((kind) => ({ kind, items: uploads.filter((u: MaterialView) => u.kind === kind) })).filter((g) => g.items.length > 0);
   const facts = [mod.code, unitsLabel(mod.units), ...(mod.kind === null ? [] : [mod.kind === "compulsory" ? "Compulsory" : "Elective"])].join(" · ");
@@ -51,6 +58,7 @@ export default async function ModuleMaterialsPage({ params }: { params: Promise<
         )}
       </header>
       <h1>{mod.title}</h1>
+      {readiness !== null && <ReadinessSummary code={readiness.code} readiness={readiness.readiness} />}
 
       {!enrolled && (
         <section className="panel module-left" aria-labelledby="not-enrolled">

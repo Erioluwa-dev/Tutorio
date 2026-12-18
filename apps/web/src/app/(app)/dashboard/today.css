@@ -39,3 +39,7 @@
 
 .today-new .help { margin: 0 0 var(--s-3); }
 .today-side .stat-row { margin: 0; }
+
+.reminder-row { display: flex; align-items: stretch; gap: var(--s-2); }
+.reminder-row .row-link { flex: 1; min-width: 0; }
+.reminder-dismiss { flex: none; align-self: center; padding-inline: 0.75rem; }
