@@ -52,6 +52,7 @@ const question = (over: Partial<QuestionView> = {}): QuestionView => ({
   hints: [],
   maxHintLevel: 5,
   acceptsWorking: false,
+  check: { status: "verified", checks: ["The answer was recomputed, or the program run in the sandbox"] },
   ...over,
 });
 
@@ -371,10 +372,11 @@ describe("V-003 session layout", () => {
     expect(html).toMatch(/<button type="button" class="btn btn-secondary btn-block rung-btn">[\s\S]*?Show hint 1: A nudge about where to look<\/span><span class="cost">Your answer still counts as your own<\/span><\/span><\/button>/);
   });
 
-  test("a question shows only the chip it has data for, never an invented source or answer status", () => {
-    const html = renderToStaticMarkup(<PracticeQuestion view={practice(question())} />);
+  test("a question shows only the chips it has data for: never an invented source, and the status it really has (P-002)", () => {
+    const html = renderToStaticMarkup(<PracticeQuestion view={practice(question({ check: { status: "unkeyed", checks: [] } }))} />);
     expect(html).toContain('<li class="q-chip">Short answer</li>');
-    expect(html).not.toMatch(/past question|verified/i);
+    expect(html).not.toMatch(/past question|key-status-verified/i);
+    expect(html).toContain("No answer yet");
   });
 
   test("the feedback card is tinted by outcome and still says the outcome in words", () => {
@@ -408,7 +410,7 @@ describe("V-003 session layout", () => {
 const feedback = (over: Partial<FeedbackView> = {}): FeedbackView => ({
   kind: "feedback",
   ...base({ stage: "Feedback" }),
-  question: { id: "q1", prompt: "What does fact(0) return?" },
+  question: { id: "q1", prompt: "What does fact(0) return?", check: { status: "proposed", checks: ["An independent solve agreed with the answer"] } },
   yourAnswer: "0",
   hintLevelUsed: 0,
   outcome: "incorrect",
@@ -553,5 +555,28 @@ describe("review results", () => {
     expect(html).toContain("Review finished");
     expect(html).toContain("Back to your dashboard");
     expect(html).not.toContain("Finish review");
+  });
+});
+
+describe("How we checked this (P-002)", () => {
+  test("a practice question shows its answer status and the checks it passed", () => {
+    const html = renderToStaticMarkup(<PracticeQuestion view={practice(question())} />);
+    expect(html).toContain("key-status-verified");
+    expect(html).toContain("Verified");
+    expect(html).toContain("How we checked this");
+    expect(html).toContain("The answer was recomputed, or the program run in the sandbox");
+    expect(html).toContain('aria-haspopup="dialog"');
+  });
+
+  test("feedback shows the status too, with the unverified caveat for a proposed key", () => {
+    const html = renderToStaticMarkup(<Feedback view={feedback()} />);
+    expect(html).toContain("key-status-proposed");
+    expect(html).toContain("How we checked this");
+    expect(html).toContain("An independent solve agreed with the answer");
+  });
+
+  test("a disputed question says so in words", () => {
+    const html = renderToStaticMarkup(<PracticeQuestion view={practice(question({ check: { status: "disputed", checks: [] } }))} />);
+    expect(html).toContain("Disputed");
   });
 });
