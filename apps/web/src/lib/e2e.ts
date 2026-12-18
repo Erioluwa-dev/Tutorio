@@ -140,7 +140,23 @@ function e2eProviders(): Provider[] {
           evidence: [], confidence: 0.9, identified_uncertainties: [], recommended_next_action: "",
         };
       }
-      if (req.schemaName === "teacher_notes") {
+      // Notes are written by sub-agents (A-010): a planner outline, one writer per section, then an editor whose output
+      // has the same shape as the single teacher call, which is still the fallback.
+      if (req.schemaName === "notes_planner") {
+        return contract({
+          sections: [
+            { heading: "Calling a function", covers: "What happens when a function is called with arguments.", terms: ["argument"], notation: [] },
+            { heading: "Returning a value", covers: "How return sends a value back and what happens without it.", terms: ["return", "None"], notation: [] },
+          ],
+        });
+      }
+      if (req.schemaName === "notes_writer") {
+        return contract({
+          explanation: "A function runs its body with the values you pass in and can send one value back with return.",
+          key_ideas: ["Calling a function runs its body.", "return ends the function and gives back a value."],
+        });
+      }
+      if (req.schemaName === "teacher_notes" || req.schemaName === "notes_editor") {
         return contract({
           tldr: "A function takes inputs, does some work and gives back a value with return.",
           key_ideas: ["Calling a function runs its body with the values you pass in." + (hasExcerpts ? " [1]" : ""), "return sends a value back to the caller and ends the function.", "A function with no return gives back None."],
