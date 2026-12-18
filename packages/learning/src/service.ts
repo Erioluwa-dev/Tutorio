@@ -446,7 +446,8 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
     const mastery: MasteryMap = await masteryMap(db, ctx.userId);
     for (const id of touched) {
       const extra = preview !== null && preview.conceptId === id ? [preview.attempt] : [];
-      mastery[id] = (await computeFor(db, ctx.userId, id, false, extra)).result.state;
+      // Capped like the stored result, so the route matches the state the diagnostic records.
+      mastery[id] = (await computeFor(db, ctx.userId, id, false, extra, true)).result.state;
     }
     const target = ctx.stored.targetConceptId;
     const toTeaching = step(ctx.stored.state, { type: "diagnostic_complete" });
@@ -784,11 +785,11 @@ export function createLearningService(opts: LearningServiceOptions): LearningSer
         ])].sort();
         await lockMasteryRecordsTx(tx, userId, diagnosticConcepts);
         for (const id of diagnosticConcepts.filter((id) => (diag?.items ?? []).some((i) => i.conceptId === id))) {
-          await applyFor(env, tx, userId, id, false);
+          await applyFor(env, tx, userId, id, false, true);
         }
         const rec = prerequisiteOfferRecommendation(next) ?? recommend(ctx.curriculum, ctx.stored.targetConceptId, await masteryMap(tx, userId));
         await storeRecommendation(tx, userId, sessionId, rec);
-        if (next.taught !== undefined) await applyFor(env, tx, userId, next.taught, true);
+        if (next.taught !== undefined) await applyFor(env, tx, userId, next.taught, true, true);
         return { state: next.state, ext: next.ext, value: undefined };
       }
 
