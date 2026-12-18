@@ -60,8 +60,8 @@ export type QuizDraft = z.infer<typeof quizDraftSchema>;
 const squash = (s: string): string => s.replace(/\s+/g, " ").trim().toLowerCase();
 
 /**
- * Keeps a drafted question only when its quote appears in the passage it cites, it names a real topic, and no earlier kept
- * question has the same wording. Returns the prompt and the topic's id; the answer is left to background checking.
+ * Keeps a drafted question only when its quote appears in the passage it cites, its prompt does not contain that quote,
+ * it names a real topic, and no earlier kept question has the same wording. Returns the prompt and the topic's id; the answer is left to background checking.
  */
 export function keepGroundedQuestions(
   drafts: readonly QuizDraft[],
@@ -78,6 +78,8 @@ export function keepGroundedQuestions(
     if (source === undefined || conceptId === undefined || prompt === "" || quote.length < MIN_QUOTE_CHARS) continue;
     if (!squash(source.text).includes(quote)) continue;
     const key = squash(prompt);
+    // A prompt that contains its own source quote hands the learner the answer before they try.
+    if (key.includes(quote)) continue;
     if (seen.has(key)) continue;
     seen.add(key);
     kept.push({ prompt, conceptIds: [conceptId] });

@@ -99,6 +99,18 @@ describe("keepGroundedQuestions", () => {
     );
     expect(kept).toEqual([{ prompt: "What is a base case?", conceptIds: ["t1"] }]);
   });
+
+  test("drops a question whose prompt gives away its own source quote, whatever the spacing or case", () => {
+    const kept = keepGroundedQuestions(
+      [
+        { chunk: 1, concept: 1, prompt: "True or false: a base case is the input that NEEDS  no\nrecursive call?", quote: "needs no recursive call" },
+        { chunk: 2, concept: 1, prompt: "What must each recursive call do?", quote: "must move closer to a base case" },
+      ],
+      CHUNKS,
+      ["t1"],
+    );
+    expect(kept).toEqual([{ prompt: "What must each recursive call do?", conceptIds: ["t1"] }]);
+  });
 });
 
 describe("study_pack.build job", () => {
