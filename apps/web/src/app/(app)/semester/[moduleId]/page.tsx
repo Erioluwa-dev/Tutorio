@@ -13,7 +13,7 @@ import { BackButton, Icon } from "../../_components/row-icons";
 import { EnrolToggleForm } from "../../_components/semester-forms";
 import { moduleSections } from "./_backend/sections";
 import { MostTestedSection } from "./_backend/most-tested";
-import { deleteModuleMaterialAction, makeModuleFlashcardsAction, uploadModuleMaterialAction } from "./actions";
+import { deleteModuleMaterialAction, makeModuleFlashcardsAction, makeModuleStudyPackAction, uploadModuleMaterialAction } from "./actions";
 import { renderModuleSections } from "./module-sections";
 import "./module.css";
 
@@ -142,6 +142,7 @@ export default async function ModuleMaterialsPage({ params }: { params: Promise<
                   showKind={false}
                   headingLevel={4}
                   flashcards={{ action: makeModuleFlashcardsAction.bind(null, moduleId, u.id), deckHref: `/semester/${moduleId}/flashcards` }}
+                  studyPack={{ action: makeModuleStudyPackAction.bind(null, moduleId, u.id) }}
                 />
               ))}
             </ul>

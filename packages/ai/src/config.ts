@@ -140,6 +140,8 @@ export const ROLE_LIMITS: Readonly<Record<string, RoleLimits>> = {
   "timetable.extract": { maxOutputTokens: 4_000, maxInputTokens: 16_000 },
   // Flashcards from one batch of an upload's passages (P-005).
   "flashcards.write": { maxOutputTokens: 4_000, maxInputTokens: 16_000 },
+  // A short quiz from one upload's passages (P-006).
+  "study_pack.quiz": { maxOutputTokens: 2_000, maxInputTokens: 16_000 },
   "past_paper.extract": { maxOutputTokens: 8_000, maxInputTokens: 32_000 },
   "past.explain": { maxOutputTokens: 2_000, maxInputTokens: 12_000 },
   // Assignments.

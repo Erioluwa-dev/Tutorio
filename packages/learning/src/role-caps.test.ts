@@ -10,6 +10,7 @@ import { NOTES_EDITOR_ROLE } from "./tier-routing";
 import { PAST_EXPLAIN_ROLE, PAPER_EXTRACT_ROLE } from "./past-papers/agents";
 import { TIMETABLE_EXTRACT_ROLE } from "./semester/handler";
 import { FLASHCARD_ROLE } from "./flashcards";
+import { STUDY_PACK_QUIZ_ROLE } from "./study-pack";
 import type { LlmGateway } from "./types";
 
 const Reply = z.object({ confidence: z.number() });
@@ -80,7 +81,7 @@ describe("job token budget reaches every call (A-006)", () => {
 
 describe("the role table", () => {
   test("has a row for every runtime role, with a positive ceiling and input limit", () => {
-    const extras = ["module.linker", PAST_EXPLAIN_ROLE, PAPER_EXTRACT_ROLE, TIMETABLE_EXTRACT_ROLE, FLASHCARD_ROLE, "audit.verifier", "teaching.rubric_judge", "tutor.sycophancy_judge", NOTES_PLANNER_ROLE, NOTES_WRITER_ROLE, NOTES_EDITOR_ROLE];
+    const extras = ["module.linker", PAST_EXPLAIN_ROLE, PAPER_EXTRACT_ROLE, TIMETABLE_EXTRACT_ROLE, FLASHCARD_ROLE, STUDY_PACK_QUIZ_ROLE, "audit.verifier", "teaching.rubric_judge", "tutor.sycophancy_judge", NOTES_PLANNER_ROLE, NOTES_WRITER_ROLE, NOTES_EDITOR_ROLE];
     for (const role of [...ALL_RUNTIME_ROLES, ...extras]) {
       const row = ROLE_LIMITS[role];
       expect(row, role).toBeDefined();

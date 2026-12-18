@@ -25,3 +25,4 @@ export { createRegradeJobHandlers, createRegradeSweep, createRegradeHandler, JOB
 export { createModuleSheetService, type ModuleSheetService, type ModuleSheetView } from "./notes/sheets";
 export * from "./semester";
 export * from "./flashcards";
+export * from "./study-pack";

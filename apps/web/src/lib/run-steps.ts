@@ -68,6 +68,11 @@ export const STAGE_WORDS: Readonly<Record<string, StageWords>> = {
   notes_plan: { title: "Planning the notes", doing: "Choosing the headings and terms", done: "Notes planned" },
   notes_section: { title: "Writing the sections", doing: "Writing each section", done: "Wrote {n} of {total} sections" },
   notes_fallback: { title: "Writing the notes another way", doing: "One section needed a second go", done: "Finished the remaining sections" },
+  pack_notes: { title: "Writing your revision notes", doing: "Putting the notes for this module together", done: "Revision notes ready" },
+  pack_notes_skipped: { title: "Revision notes", doing: "Checking for notes", done: "Notes come with module files, so this step was skipped" },
+  pack_quiz: { title: "Writing a practice quiz", doing: "Drafting questions from your file", done: "Wrote {total} practice questions" },
+  pack_quiz_skipped: { title: "Practice quiz", doing: "Checking for quiz material", done: "No topics found for a quiz yet, so this step was skipped" },
+  pack_flashcards: { title: "Making flashcards", doing: "Turning your file into cards", done: "Made {total} flashcards" },
 };
 
 const GENERIC: StageWords = { title: "Working on your course", doing: "Still working", done: "Done" };

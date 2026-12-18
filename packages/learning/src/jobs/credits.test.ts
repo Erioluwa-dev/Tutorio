@@ -10,6 +10,7 @@ import { runAgent, type Env, type Scope } from "../env";
 import { JOB_KEYS_MARK_SCHEME, JOB_KEYS_RESOLVE } from "../keys/pipeline";
 import { JOB_BUILD_COURSE } from "../course-job";
 import { JOB_BUILD_FLASHCARDS } from "../flashcards";
+import { JOB_BUILD_STUDY_PACK } from "../study-pack";
 import { JOB_BUILD_MAP, JOB_GENERATE_CONCEPT, JOB_MAP_CHUNKS } from "../modules/env";
 import { JOB_LINK_MODULES } from "../modules/links";
 import { JOB_EXTRACT_PAPER } from "../past-papers/env";
@@ -42,7 +43,7 @@ const ledger = async (db: Db, now: Date) => (await listCreditEvents(db, "alice",
 describe("credit estimates (A-008)", () => {
   test("one table, every estimate a whole number that fits the smallest window", () => {
     const smallest = Math.min(...CREDIT_WINDOWS.map((w) => w.limit));
-    const kinds = [JOB_BUILD_MAP, JOB_GENERATE_CONCEPT, JOB_MAP_CHUNKS, JOB_EXTRACT_PAPER, JOB_KEYS_RESOLVE, JOB_KEYS_MARK_SCHEME, JOB_KEYS_REGRADE, JOB_LINK_MODULES, JOB_BUILD_COURSE, JOB_BUILD_FLASHCARDS];
+    const kinds = [JOB_BUILD_MAP, JOB_GENERATE_CONCEPT, JOB_MAP_CHUNKS, JOB_EXTRACT_PAPER, JOB_KEYS_RESOLVE, JOB_KEYS_MARK_SCHEME, JOB_KEYS_REGRADE, JOB_LINK_MODULES, JOB_BUILD_COURSE, JOB_BUILD_FLASHCARDS, JOB_BUILD_STUDY_PACK];
     expect(Object.keys(JOB_CREDIT_ESTIMATE).sort()).toEqual([...kinds].sort());
     for (const [kind, credits] of Object.entries(JOB_CREDIT_ESTIMATE)) {
       expect(Number.isInteger(credits) && credits > 0 && credits <= smallest).toBe(true);

@@ -6,6 +6,7 @@ import { revalidatePath } from "next/cache";
 import { withUser, type FormState, type Outcome } from "@/lib/learning-actions";
 import { deleteMaterialFlow, uploadMaterialFlow } from "@/lib/materials-actions";
 import { makeFlashcardsFlow } from "@/lib/flashcard-actions";
+import { makeStudyPackFlow } from "@/lib/study-pack-actions";
 import { getAuth, getDb, getMaterials } from "@/lib/server";
 
 async function authed<T>(run: (userId: string) => Promise<Outcome<T>>): Promise<Outcome<T>> {
@@ -31,5 +32,12 @@ export async function deleteMaterialAction(courseId: string, uploadId: string): 
 export async function makeFlashcardsAction(courseId: string, uploadId: string): Promise<FormState> {
   const outcome = await authed((userId) => makeFlashcardsFlow(getDb(), userId, uploadId, new Date()));
   revalidatePath(`/courses/${courseId}/flashcards`);
+  return outcome.ok ? { error: null, jobId: outcome.value.jobId } : { error: outcome.message };
+}
+
+/** Queues a study pack (notes, a practice quiz, flashcards) for one of the student's uploads; it must be theirs and ready. */
+export async function makeStudyPackAction(courseId: string, uploadId: string): Promise<FormState> {
+  const outcome = await authed((userId) => makeStudyPackFlow(getDb(), userId, uploadId, new Date()));
+  revalidatePath(`/courses/${courseId}/materials`);
   return outcome.ok ? { error: null, jobId: outcome.value.jobId } : { error: outcome.message };
 }
