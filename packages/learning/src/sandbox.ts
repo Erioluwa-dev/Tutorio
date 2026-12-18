@@ -77,14 +77,19 @@ for (const w of wheels) {
 }
 process.stdout.write("READY\n");
 const fresh = py.globals.get("dict");
+// Python buffers text printed without a newline; flushing after every program keeps it with that program.
+const flushStdout = py.runPython("import sys\nsys.stdout.flush");
+const drain = () => { try { flushStdout(); } catch { capped = true; } };
 const results = [];
 for (const code of programs) {
   out = "";
   capped = false;
   try {
     py.runPython(code, { globals: fresh() });
+    drain();
     results.push(capped ? { ok: false, error: "timed out or crashed" } : { ok: true, stdout: out });
   } catch (e) {
+    drain();
     results.push(capped ? { ok: false, error: "timed out or crashed" } : { ok: false, error: String(e).split("\n").filter(Boolean).slice(-1)[0] ?? "error" });
   }
 }
