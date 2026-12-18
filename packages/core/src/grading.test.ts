@@ -70,3 +70,50 @@ describe("compareAnswer", () => {
     expect(gradeDeterministic(q, "9.8 m/s2")).toEqual({ kind: "graded", outcome: "incorrect" });
   });
 });
+
+describe("O-008 grading attacks", () => {
+  test("invisible characters and fullwidth or minus-sign lookalikes do not change an exact answer", () => {
+    expect(compareAnswer("Paris", "Paris\u200b")).toBe(true);
+    expect(compareAnswer("Paris", "\ufeffParis")).toBe(true);
+    expect(compareAnswer("Paris", "\uff30\uff41\uff52\uff49\uff53")).toBe(true);
+    expect(compareAnswer("10", "\uff11\uff10")).toBe(true);
+    expect(compareAnswer("-5", "\u22125")).toBe(true);
+    expect(compareAnswer("9.8 m/s2", "9.8\u200b m/s2", { allowUnits: true })).toBe(true);
+  });
+
+  test("homoglyphs from another script are not the same answer", () => {
+    // Cyrillic a in "Paris": a different string, never silently accepted.
+    expect(compareAnswer("Paris", "P\u0430ris")).toBe(false);
+  });
+
+  test("numeric formats: exponent and sign forms match, other notations do not", () => {
+    expect(compareAnswer("1000", "1e3")).toBe(true);
+    expect(compareAnswer("1000", "1E3")).toBe(true);
+    expect(compareAnswer("2", "+2.0")).toBe(true);
+    expect(compareAnswer("0.5", "1/2")).toBe(false);
+    expect(compareAnswer("2", "0x2")).toBe(false);
+    expect(compareAnswer("2", "Infinity")).toBe(false);
+    expect(compareAnswer("1e400", "Infinity")).toBe(false);
+  });
+
+  test("trailing units: unknown or mismatched units never earn credit", () => {
+    expect(compareAnswer("5", "5 m")).toBe(false);
+    expect(compareAnswer("5", "5 foo", { allowUnits: true })).toBe(false);
+    expect(compareAnswer("5 m", "5 kg", { allowUnits: true })).toBe(false);
+    expect(compareAnswer("5 m", "5 metres", { allowUnits: true })).toBe(true);
+  });
+
+  test("multiple choice: the option letter is graded, option text or decorated letters are not", () => {
+    const q: Question = { ...base, answer_type: "multiple_choice", expected_answer: "B", options: [{ id: "A", text: "x" }, { id: "B", text: "y" }] };
+    expect(outcome(q, " b ")).toEqual({ kind: "graded", outcome: "correct" });
+    expect(outcome(q, "y")).toEqual({ kind: "graded", outcome: "incorrect" });
+    expect(outcome(q, "(B)")).toEqual({ kind: "graded", outcome: "incorrect" });
+    expect(outcome(q, "A or B")).toEqual({ kind: "graded", outcome: "incorrect" });
+  });
+
+  test("empty and oversized answers never match a key", () => {
+    expect(outcome(base, "")).toEqual({ kind: "graded", outcome: "incorrect" });
+    expect(outcome(base, "\u200b")).toEqual({ kind: "graded", outcome: "incorrect" });
+    expect(outcome(base, `Hello World ${"x".repeat(4000)}`)).toEqual({ kind: "graded", outcome: "incorrect" });
+  });
+});
