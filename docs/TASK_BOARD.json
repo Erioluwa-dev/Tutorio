@@ -1219,7 +1219,7 @@
         "H-010",
         "H-011"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Review core learning loop"
     },
     {
@@ -1229,7 +1229,7 @@
       "depends_on": [
         "O-006"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Attack mastery logic"
     },
     {
@@ -1240,7 +1240,7 @@
         "O-006",
         "C-002"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Attack grading reliability"
     },
     {
@@ -1250,7 +1250,7 @@
       "depends_on": [
         "O-006"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Attack prompt-injection and answer-leakage risks"
     },
     {
@@ -1260,7 +1260,7 @@
       "depends_on": [
         "O-006"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Review UX against learning principles"
     },
     {

@@ -449,20 +449,32 @@ The Scout may fix isolated issues only when:
 ### O-006
 Review core learning loop.
 
+Done 18 December 2026 with O-007: the loop's rules were attacked with tests (`packages/core/src/mastery-attack.test.ts`, 22 tests) and all held except the diagnostic cap below. The fake-mode walkthrough (Q-005) passes all 39 steps again after the fake provider learned the A-010 notes roles.
+
 ### O-007
 Attack mastery logic.
+
+Done 18 December 2026. Held: repeated variant groups never reach PROFICIENT; PROFICIENT needs a correct, unhinted transfer; "I don't know" counts as incorrect; proposed, disputed and unkeyed keys never change mastery and are never served; MASTERED needs 7 days (7×24 hours, not calendar days); reviews at 7, 21, 60 days; recovery after REGRESSED only returns to PROFICIENT; every change writes a mastery event; flashcards and unverified study-pack questions never count. Broken and fixed: a diagnostic could award PROFICIENT, MASTERED or recovery when a correct transfer (for example from a mock) was already on record; diagnostic evaluation is now capped at DEVELOPING (`cap_at_developing` in `computeMastery`, `packages/learning/src/diagnostic-cap.test.ts`). Open for the owner: diagnostic answers still count as evidence at the next step, so prior transfer plus diagnostic answers can reach PROFICIENT right after the diagnostic; the existing acceptance test treats this as intended.
 
 ### O-008
 Attack grading reliability.
 
+Done 18 December 2026. Fixed: zero-width characters, fullwidth letters and digits and the Unicode minus no longer make a right exact answer wrong; an Evaluator reply that marks one criterion both met and not met no longer awards credit (the criterion escalates, then counts as ungraded). Held: Cyrillic lookalikes, 1e3 and +2.0, rejected 1/2, 0x2 and Infinity, unit mismatches, multiple-choice letter vs option text, empty and over-long answers, replies claiming full marks without verdicts, extra keys. Open for the owner: the default absolute tolerance (1e-9) accepts 0 for very small expected values such as 6.63e-34; "1,000" is marked wrong against 1000 because the comma is ambiguous.
+
 ### O-009
 Attack prompt-injection and answer-leakage risks.
+
+Done 18 December 2026. Fixed: runs of five or more `<` left a live fence marker (fence and the photo-of-working cleaner); the hint and tutor leak check missed answers disguised with zero-width or fullwidth characters and missed a named multiple-choice letter ("the answer is (B)"); a study-pack question whose prompt contains its own source quote is now dropped in code. Tested: fence markers and "ignore previous instructions" in an upload stay fenced and neutralised for flashcards and study packs; "How we checked this" never carries the answer; grades are computed in code, so an injected reply cannot award credit.
 
 ### O-010
 Review UX against learning principles.
 
+Done 18 December 2026. Fixed: flashcards ask for recall before showing the answer and label the rating question; Today rows stay readable at 320px; a 0% readiness reads "Start building readiness for MTH101"; a finished study pack points to the flashcards and its steps list is named correctly; no-cards-due shows the next due date; the session summary date is in words. Recommended, not done (owner decisions): explain why an answer is wrong in "Not quite" feedback; merge the two report buttons in feedback; a calmer colour for the full-solution warning; better module-map concept blurbs; "0 of 1 used" and "No hints used yet" say the same thing; move focus to the flashcard answer when shown.
+
 ### O-011
 Approve or reject MVP readiness.
+
+Evidence as of 18 December 2026: typecheck, lint and every package's tests pass; the Q-005 walkthrough passes 39 of 39 steps and the Phase 9 walk passes at 390px and 320px; O-006 to O-010 are done with the findings above. Still open before a go: Q-001 real model ids, Q-002 real-model prompt run, Q-004 and C-001 human key and rubric review, G-009 and E-016 human benchmark review, no real-phone install of the PWA, and the owner questions listed under O-007, O-008 and O-010. The decision is the owner's.
 
 ---
 
