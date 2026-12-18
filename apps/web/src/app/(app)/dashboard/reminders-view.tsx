@@ -32,8 +32,9 @@ export function ReminderList({ reminders, onDismiss }: { reminders: readonly Rem
               </span>
               <span className="row-link-action">{reminder.action}</span>
             </Link>
+            {/* An icon button keeps the row's text readable at phone width; the label carries the meaning. */}
             <button type="button" className="btn btn-quiet btn-sm reminder-dismiss" aria-label={`Dismiss for today: ${reminder.title}`} onClick={() => { onDismiss(reminder.id); }}>
-              Dismiss
+              <Icon name="close" />
             </button>
           </li>
         ))}

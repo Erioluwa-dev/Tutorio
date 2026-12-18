@@ -40,6 +40,9 @@
 .today-new .help { margin: 0 0 var(--s-3); }
 .today-side .stat-row { margin: 0; }
 
-.reminder-row { display: flex; align-items: stretch; gap: var(--s-2); }
-.reminder-row .row-link { flex: 1; min-width: 0; }
-.reminder-dismiss { flex: none; align-self: center; padding-inline: 0.75rem; }
+/* The row is the card, so dismiss sits inside it rather than beside it. */
+.reminder-row { display: flex; align-items: center; gap: var(--s-1); padding-right: var(--s-2); border: 1px solid var(--line); border-radius: var(--r-l); background: var(--surface); }
+.reminder-row:hover { border-color: var(--line-strong); }
+.reminder-row .row-link { flex: 1; min-width: 0; border: 0; background: transparent; }
+.reminder-dismiss { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 2.75rem; min-height: 2.75rem; padding: 0; }
+.reminder-dismiss svg { width: 1.125rem; height: 1.125rem; }
