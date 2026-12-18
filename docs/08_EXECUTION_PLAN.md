@@ -597,6 +597,8 @@ Built 18 December 2026 (P-001 to P-006). As built: readiness weights come from t
 ### P-007
 Phase 9 review: merge both tracks, wire due flashcards into P-004 reminders, run typecheck, lint, the full test suite and a browser walkthrough at 390px, and record results.
 
+Done 18 December 2026. Due flashcards are a Today reminder that opens the busiest deck. Typecheck and lint pass everywhere; tests pass in every package except 26 in `packages/learning`, the same 26 that fail on a7d4077 (sandbox wheels from a blocked CDN, and the prompt check's verifier-family rule). A fake-mode browser walk at 390px and 320px covered sign-up, enrolment, an exam date, a PDF upload, the course map, readiness, a study pack (notes, 1 quiz question, 2 flashcards), deck and review, Today reminders, "How we checked this" and the offline page: every step passed, no horizontal scroll, no page errors. Screenshots are in `docs/e2e-2026-12-18-phase9/`. Fixed during the walk: flashcard and study-pack jobs now start at once instead of waiting for the cron; the study-pack button's spoken name contains its visible text; the module header wraps at phone width; reminder dismiss sits inside its card; step counts read in the singular for one. Open: the Q-005 walkthrough (`bun run --cwd apps/web e2e`) stops at step 27 waiting for "Key ideas" on study notes; it does the same on a7d4077, so it predates Phase 9. The PWA has not been installed on a real phone.
+
 ---
 
 ## Parallelization rules
