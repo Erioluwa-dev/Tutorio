@@ -302,6 +302,21 @@ pub enum AttemptTarget {
     ExamItem { exam: ExamId, index: usize },
 }
 
+/// A submission snapshotted when the learner pressed submit, waiting to be graded. Logged as
+/// `EventBody::SubmissionMade` so a restart does not lose it.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct Submission {
+    pub target: AttemptTarget,
+    pub concept: ConceptId,
+    /// The rubric the agent must judge, if the task has one.
+    pub rubric: Option<Rubric>,
+    pub is_code: bool,
+    pub mode: GradingMode,
+    pub hints_used: u8,
+    pub tests: Option<TestRun>,
+    pub submitted_at: OffsetDateTime,
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Attempt {
     pub id: AttemptId,
@@ -406,6 +421,11 @@ pub enum EventBody {
     HintShown {
         exercise: ExerciseId,
         level: u8,
+    },
+    /// The learner submitted work; it waits for `grade_submission`. A later submission for the
+    /// same target replaces it, and an `AttemptGraded` for the target clears it.
+    SubmissionMade {
+        submission: Box<Submission>,
     },
     AttemptGraded {
         attempt: Box<Attempt>,

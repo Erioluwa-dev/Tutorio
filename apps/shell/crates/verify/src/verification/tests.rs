@@ -631,3 +631,43 @@ fn missing_toolchain_message_is_actionable() {
         "{msg}"
     );
 }
+
+/// The bubblewrap path: when bwrap works on this host, tests must run under it, with no
+/// network and a read-only filesystem outside the run's own temp dir.
+#[tokio::test]
+async fn bubblewrap_sandbox_blocks_network_and_outside_writes() {
+    if skip_without(Language::Python) {
+        return;
+    }
+    if crate::runner::bwrap_usable().is_none() {
+        eprintln!("skipping: bubblewrap is not installed or not usable here");
+        return;
+    }
+    let files = vec![f(
+        "test_sandbox.py",
+        r#"import socket, unittest
+class T(unittest.TestCase):
+    def test_no_network(self):
+        s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        s.settimeout(2)
+        with self.assertRaises(OSError):
+            s.connect(('1.1.1.1', 53))
+    def test_system_is_read_only(self):
+        with self.assertRaises(OSError):
+            open('/usr/tutorio_sandbox_probe', 'w')
+    def test_work_dir_is_writable(self):
+        with open('probe.txt', 'w') as fh:
+            fh.write('ok')
+"#,
+    )];
+    let out = run_tests(Language::Python, &files, &tight(20))
+        .await
+        .expect("run");
+    assert_eq!(out.sandbox, crate::Sandbox::Bubblewrap);
+    assert_eq!(
+        (out.run.passed, out.run.failed, out.run.timed_out),
+        (3, 0, false),
+        "{}",
+        out.run.output
+    );
+}
