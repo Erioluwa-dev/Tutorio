@@ -72,3 +72,24 @@ describe("leaksAnswer", () => {
     expect(leaksAnswer(exact("a end"), "the last line is a end")).toBe(true);
   });
 });
+
+describe("O-009 leak check against disguised answers", () => {
+  const q: Question = {
+    id: "q", concept_ids: ["c"], variant_group: "g", difficulty: 1, answer_type: "exact_value",
+    prompt: "p", expected_answer: "42", is_transfer: false, source: "authored",
+  };
+  const word: Question = { ...q, expected_answer: "Paris" };
+
+  test("plain, word-form and case-changed answers are caught", () => {
+    expect(leaksAnswer(q, "The answer is 42.")).toBe(true);
+    expect(leaksAnswer(q, "It comes to forty-two.")).toBe(true);
+    expect(leaksAnswer(word, "It is PARIS.")).toBe(true);
+  });
+
+  test("zero-width marks and fullwidth characters do not hide the answer", () => {
+    expect(leaksAnswer(q, "The answer is 4\u200b2.")).toBe(true);
+    expect(leaksAnswer(q, "The answer is \uff14\uff12.")).toBe(true);
+    expect(leaksAnswer(word, "It is P\u200baris.")).toBe(true);
+    expect(leaksAnswer(word, "It is \uff30aris.")).toBe(true);
+  });
+});

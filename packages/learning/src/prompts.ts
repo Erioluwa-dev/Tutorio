@@ -13,9 +13,9 @@ const DATA_RULE =
 
 const STYLE = "Write for a beginner. Be concise: no essays. Respond only with the requested JSON object.";
 
-/** Strips marker-like sequences so data cannot close its own fence. */
-function neutralize(text: string): string {
-  return text.replaceAll("<<<", "< < <").replaceAll(">>>", "> > >");
+/** Spaces out every run of three or more angle brackets, so data cannot open or close a fence of its own. */
+export function neutralize(text: string): string {
+  return text.replace(/<{3,}|>{3,}/g, (run) => Array.from(run).join(" "));
 }
 
 export function fence(label: string, text: string): string {
