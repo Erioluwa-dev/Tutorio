@@ -4,7 +4,7 @@ use std::collections::HashMap;
 
 use contracts::{
     Attempt, AttemptTarget, ConceptId, ContractError, Course, CourseId, EventBody, Exam, ExamId,
-    Exercise, ExerciseId, ExerciseRole, LearnerState, Lesson, NextAction, Outcome,
+    Exercise, ExerciseId, ExerciseRole, LearnerState, Lesson, NextAction, Outcome, Submission,
 };
 use engine::{ConceptInput, EvidenceAttempt};
 use time::OffsetDateTime;
@@ -19,6 +19,8 @@ pub(crate) struct Projection {
     attempts: HashMap<ConceptId, Vec<Attempt>>,
     misconceptions: HashMap<ConceptId, Vec<OpenMisconception>>,
     hints: HashMap<ExerciseId, u8>,
+    /// Submissions not yet graded, at most one per target.
+    pending: Vec<Submission>,
 }
 
 struct OpenMisconception {
@@ -78,7 +80,12 @@ impl Projection {
                 let slot = self.hints.entry(*exercise).or_insert(0);
                 *slot = (*slot).max(*level);
             }
+            EventBody::SubmissionMade { submission } => {
+                self.pending.retain(|p| p.target != submission.target);
+                self.pending.push((**submission).clone());
+            }
             EventBody::AttemptGraded { attempt } => {
+                self.pending.retain(|p| p.target != attempt.target);
                 self.attempts
                     .entry(attempt.concept)
                     .or_default()
@@ -137,6 +144,17 @@ impl Projection {
 
     pub(crate) fn exam(&self, id: ExamId) -> Option<&Exam> {
         self.exams.values().flatten().find(|e| e.id == id)
+    }
+
+    pub(crate) fn pending_submission(&self, target: &AttemptTarget) -> Option<&Submission> {
+        self.pending.iter().find(|p| &p.target == target)
+    }
+
+    /// Ungraded submissions, oldest first.
+    pub(crate) fn pending_submissions(&self) -> Vec<Submission> {
+        let mut v = self.pending.clone();
+        v.sort_by_key(|p| p.submitted_at);
+        v
     }
 
     pub(crate) fn hints_shown(&self, id: ExerciseId) -> u8 {
