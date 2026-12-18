@@ -1,8 +1,8 @@
-import { compareAnswer, type MisconceptionType, type Question } from "@tutorio/core";
+import { cleanTyping, compareAnswer, type MisconceptionType, type Question } from "@tutorio/core";
 
 /** Same normalization as core's deterministic grader, so catalog matching agrees with grading. */
 export function normalize(s: string): string {
-  return s.trim().replace(/\s+/g, " ").toLowerCase();
+  return cleanTyping(s).trim().replace(/\s+/g, " ").toLowerCase();
 }
 
 function equivalent(a: string, b: string): boolean {

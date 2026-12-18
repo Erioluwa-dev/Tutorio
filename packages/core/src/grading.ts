@@ -13,7 +13,7 @@ const INVISIBLE = /[\u200b-\u200d\u2060\ufeff]/g;
 const FULLWIDTH = /[\uff01-\uff5e]/g;
 
 /** Keyboard and copy-paste artefacts that never change an answer: zero-width marks, fullwidth ASCII, the Unicode minus. */
-function cleanTyping(s: string): string {
+export function cleanTyping(s: string): string {
   return s
     .replace(INVISIBLE, "")
     .replace(FULLWIDTH, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
