@@ -100,12 +100,12 @@ pub fn toolchain_available(language: Language) -> bool {
 /// bwrap is only used if a trivial sandboxed command works: some hosts ship it but forbid
 /// unprivileged user namespaces, and a broken sandbox would fail every task.
 #[cfg(windows)]
-fn bwrap_usable() -> Option<PathBuf> {
+pub(crate) fn bwrap_usable() -> Option<PathBuf> {
     None
 }
 
 #[cfg(unix)]
-fn bwrap_usable() -> Option<PathBuf> {
+pub(crate) fn bwrap_usable() -> Option<PathBuf> {
     static USABLE: std::sync::OnceLock<Option<PathBuf>> = std::sync::OnceLock::new();
     USABLE
         .get_or_init(|| {
