@@ -4,6 +4,7 @@ import type {
   AnswerType,
   CodeLanguage,
   DailyGoal,
+  KeyStatus,
   EvidenceSummary,
   LearningGoal,
   MathChecker,
@@ -103,6 +104,12 @@ export interface Progress {
   concept: { position: number; total: number };
 }
 
+/** A question's answer status and the checks it passed (P-002). Never carries the answer. */
+export interface QuestionCheck {
+  status: KeyStatus;
+  checks: string[];
+}
+
 /** Never carries expected_answer or rubric. */
 export interface QuestionView {
   id: string;
@@ -121,6 +128,8 @@ export interface QuestionView {
   codeLanguage?: CodeLanguage;
   /** Exact-value SQL keys are TSV result sets and need multiline, case-sensitive entry. */
   sqlOutput?: boolean;
+  /** The answer status and checks passed, for the badge and the "How we checked this" sheet (P-002). */
+  check: QuestionCheck;
 }
 
 export interface AttemptEvidence {
@@ -209,7 +218,7 @@ export interface PracticeQuestionView extends ViewBase {
 
 export interface FeedbackView extends ViewBase {
   kind: "feedback";
-  question: { id: string; prompt: string };
+  question: { id: string; prompt: string; check: QuestionCheck };
   /** What the student answered, shown back to them (a multiple-choice answer is the option's text). */
   yourAnswer: string | null;
   /** Highest hint level used on this question. */

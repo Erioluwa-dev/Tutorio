@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { authClient } from "@/lib/auth-client";
+import { clearOfflineCachesInBrowser } from "@/lib/offline-cache";
 
 export function SignOutButton() {
   const router = useRouter();
@@ -16,6 +17,8 @@ export function SignOutButton() {
         setError(authError.message ?? "Could not sign out.");
         return;
       }
+      // P-003: a shared phone keeps none of this student's saved notes.
+      await clearOfflineCachesInBrowser();
       router.push("/sign-in");
       router.refresh();
     } catch {
