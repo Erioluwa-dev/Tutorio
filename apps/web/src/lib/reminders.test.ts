@@ -9,6 +9,7 @@ import {
   reminderDismissKey,
   streakAtRiskSource,
   dueReviewsSource,
+  flashcardsDueSource,
   type ReminderInput,
   type ReminderSource,
 } from "./reminders";
@@ -16,7 +17,7 @@ import {
 const now = new Date("2026-01-01T12:00:00Z");
 
 function input(over: Partial<ReminderInput> = {}): ReminderInput {
-  return { now, dueReviews: [], exams: [], streak: null, ...over };
+  return { now, dueReviews: [], exams: [], streak: null, dueFlashcardDecks: [], ...over };
 }
 
 function memoryStorage(): Pick<Storage, "getItem" | "setItem"> {
@@ -50,14 +51,25 @@ describe("reminder sources", () => {
     expect(streakAtRiskSource(input({ streak: { current: 4, atRisk: true } }))[0]).toMatchObject({ id: "streak", title: "Keep your 4-day streak" });
   });
 
+  test("due flashcards give one reminder with the total, opening the deck with the most due", () => {
+    expect(flashcardsDueSource(input())).toEqual([]);
+    const [reminder] = flashcardsDueSource(input({ dueFlashcardDecks: [
+      { href: "/courses/c1/flashcards", count: 3 },
+      { href: "/semester/m1/flashcards", count: 9 },
+    ] }));
+    expect(reminder).toMatchObject({ id: "flashcards", title: "12 flashcards due", href: "/semester/m1/flashcards" });
+    expect(flashcardsDueSource(input({ dueFlashcardDecks: [{ href: "/x", count: 1 }] }))[0]?.title).toBe("1 flashcard due");
+  });
+
   test("the default sources are the single list collected, in order", () => {
-    expect(DEFAULT_REMINDER_SOURCES).toEqual([dueReviewsSource, examCountdownSource, streakAtRiskSource]);
+    expect(DEFAULT_REMINDER_SOURCES).toEqual([dueReviewsSource, flashcardsDueSource, examCountdownSource, streakAtRiskSource]);
     const all = collectReminders(input({
       dueReviews: [{ conceptId: "a", conceptName: "A" }],
+      dueFlashcardDecks: [{ href: "/courses/c1/flashcards", count: 2 }],
       exams: [{ moduleId: "m", code: "MTH101", examAt: new Date("2026-01-03T08:00:00Z") }],
       streak: { current: 2, atRisk: true },
     }));
-    expect(all.map((r) => r.id)).toEqual(["reviews", "exam:m", "streak"]);
+    expect(all.map((r) => r.id)).toEqual(["reviews", "flashcards", "exam:m", "streak"]);
   });
 
   test("an added source joins the list", () => {
