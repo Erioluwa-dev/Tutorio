@@ -52,7 +52,7 @@ Approve final technical plan, including:
 ## Phase 0b — Content
 
 ### C-001
-Author the recursion curriculum seed: concepts, prerequisites, question bank (with variant groups and transfer items), rubrics, authored hints, misconception catalog. Architect drafts; a human reviews every answer key.
+Author the recursion curriculum seed: concepts, prerequisites, question bank (with variant groups and transfer items), rubrics, authored hints, misconception catalog. Architect drafts; a human reviews every answer key. Pre-check 18 December 2026: 57 of 61 keys were recomputed in the sandbox and all match (`HUMAN_REVIEW_SHEETS.md`); the person still signs off every key and rubric. Flagged for the reviewer: `rc-transfer-2`'s `shorter` criterion may fail a correct reverse that shortens by 2 per call.
 
 ### C-002
 Author the golden evaluation dataset for recursion (see `06_EVALUATION.md`). Must include human-written items, not only model-generated ones.
@@ -165,7 +165,7 @@ Diagnostic answers only steer. Diagnostics never use transfer items, so (since P
 Top up a generated question bank when it runs low. When practice for a generated concept is close to exhausted, generate and verify more questions instead of ending the concept.
 
 ### G-009
-Benchmark generated courses for programming and math. Golden set of topic requests; score concept maps, key correctness and rubric quality against human review; gate enabling further domains on the result. The harness and gates are in `06_EVALUATION.md`; the run against real models and the key review are the remaining human steps.
+Benchmark generated courses for programming and math. Golden set of topic requests; score concept maps, key correctness and rubric quality against human review; gate enabling further domains on the result. The harness and gates are in `06_EVALUATION.md`; the run against real models and the key review are the remaining human steps. The review pre-check needs `benchmark-results/review.model.csv` from the real-model run, which is not in the repository.
 
 ### G-010
 Sandboxed execution to verify generated code questions. Run generated code in a sandbox to compute the key instead of relying on the independent solve. Moved forward from Phase 6.
@@ -524,7 +524,7 @@ Claude Code CLI driver over stream-json with only the tutor MCP tools, the learn
 ratatui app: pick an agent, request a course, read lessons, open exercise workspaces, submit, see progress; a demo driver that needs no CLI.
 
 ### X-009
-Review both halves against D-38; end-to-end run with a real agent: course, lesson, verified exercise, graded attempt, mastery persists across restarts. Open: real-CLI runs (Claude, Codex, OpenCode, Gemini) are untested; ACP was written without the spec reachable, so permission `kind` for MCP tools and the auth flow need checking against real agents; ACP agents need their own read-only or sandbox settings, since some run built-in reads without a permission request; bubblewrap path untested; pending submissions are in memory only.
+Review both halves against D-38; end-to-end run with a real agent: course, lesson, verified exercise, graded attempt, mastery persists across restarts. Done 18 December 2026: `cargo test --workspace` passes (205 tests) and clippy is clean; the full flow test (course, lesson, verified exercise, graded attempt) now restarts the tool server over the same data dir and checks mastery, attempts and next action persist; pending submissions are events in the log (`SubmissionMade`, cleared by `AttemptGraded`) and survive a restart; the bubblewrap path is tested (sandbox used, no network, `/usr` read-only, work dir writable; run as root only). The Demo agent was driven end to end in a terminal: the flow works, but Demo keeps its data in memory (`FakeWorld`), so Demo progress is lost on restart; moving Demo onto the real tool server is an owner decision. Seen in that run: a "Course created." notice lands mid-sentence in the agent's streamed text, and the footer still says "Submitting..." after the result shows. Open: real-CLI runs (Claude, Codex, OpenCode, Gemini) need signed-in CLIs; ACP was written without the spec reachable, so permission `kind` for MCP tools and the auth flow need checking against real agents; ACP agents need their own read-only or sandbox settings, since some run built-in reads without a permission request; bubblewrap without root is untested.
 
 ---
 
