@@ -1,0 +1,17 @@
+/* P-003 offline page. Phone first: one column, large tap targets. */
+.offline-page {
+  display: grid;
+  gap: var(--s-4);
+  max-width: 36rem;
+  margin: 0 auto;
+  padding: var(--s-6) var(--s-4);
+}
+.offline-page h1 { margin: 0; }
+.offline-page .btn { min-height: 44px; }
+.offline-notes {
+  display: grid;
+  gap: var(--s-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
