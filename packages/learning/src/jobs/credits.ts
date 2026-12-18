@@ -21,6 +21,8 @@ export const JOB_CREDIT_ESTIMATE: Readonly<Record<string, number>> = {
   "module.link": 40,
   // A whole new-topic course: a plan, questions for each concept and their checks. The largest job a student starts.
   "course.build": 400,
+  // One fast-tier call over an upload's passages (P-005).
+  "flashcards.build": 60,
 };
 
 export function creditEstimateFor(kind: string): number | null {

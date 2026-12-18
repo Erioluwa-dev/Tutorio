@@ -22,6 +22,7 @@ import {
   createModuleSheetService,
   type ModuleSheetService,
   createPastPaperJobHandlers,
+  createFlashcardJobHandlers,
   createPastPaperService,
   createPastPaperSweep,
   createPastPaperUploadHandler,
@@ -375,4 +376,11 @@ export function getTimetableHandler(): MaterialKindHandler {
 }
 export const getPastPaperUploadHandler = (): MaterialKindHandler => getPastPaperParts().upload;
 export const getPastPaperJobs = (): Record<string, JobHandler> => getPastPaperParts().jobs;
+
+let flashcardJobs: Record<string, JobHandler> | undefined;
+/** The `flashcards.build` handler (P-005). */
+export function getFlashcardJobs(): Record<string, JobHandler> {
+  flashcardJobs ??= createFlashcardJobHandlers({ db: getDb(), gateway: getAi().gateway, now: () => new Date(), runs: getAi().runs, onTelemetryError });
+  return flashcardJobs;
+}
 export const getPastPaperSweep = (): JobSweep => getPastPaperParts().sweep;

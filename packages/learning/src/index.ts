@@ -24,3 +24,4 @@ export * from "./keys";
 export { createRegradeJobHandlers, createRegradeSweep, createRegradeHandler, JOB_KEYS_REGRADE, REGRADE_SWEEP, REGRADE_BATCH, REGRADE_EVALUATOR_CALLS, type RegradeDeps } from "./regrade/handler";
 export { createModuleSheetService, type ModuleSheetService, type ModuleSheetView } from "./notes/sheets";
 export * from "./semester";
+export * from "./flashcards";
