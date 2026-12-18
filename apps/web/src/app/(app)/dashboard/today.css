@@ -46,3 +46,10 @@
 .reminder-row .row-link { flex: 1; min-width: 0; border: 0; background: transparent; }
 .reminder-dismiss { flex: none; display: inline-flex; align-items: center; justify-content: center; min-width: 2.75rem; min-height: 2.75rem; padding: 0; }
 .reminder-dismiss svg { width: 1.125rem; height: 1.125rem; }
+
+/* At 320px the icon tile, action label and dismiss button left the title one word per line; drop the decorative tile
+   and tighten the padding so the words get the width. */
+@media (max-width: 22.5rem) {
+  .today-rows .row-link-icon { display: none; }
+  .today-rows .row-link { padding-inline: var(--s-3); gap: var(--s-2); }
+}

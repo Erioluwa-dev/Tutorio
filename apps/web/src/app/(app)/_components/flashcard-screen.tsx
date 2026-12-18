@@ -6,6 +6,14 @@ import "./flashcards.css";
 
 type Action = (prev: FormState, form: FormData) => Promise<FormState>;
 
+/** With nothing due, say when the next card comes back so the student knows when to return. */
+export function nothingDueLine(deck: readonly Pick<FlashcardRow, "dueAt">[], now: Date): string {
+  const upcoming = deck.map((c) => c.dueAt).filter((d) => d > now);
+  if (upcoming.length === 0) return "Nothing due right now. Come back later.";
+  const next = upcoming.reduce((a, b) => (b < a ? b : a));
+  return `Nothing due right now. Your next card is due ${next.toLocaleDateString("en-GB")}.`;
+}
+
 /**
  * The deck and review screen shared by a topic course and a semester module: the next due card, then every card in
  * the deck. Reviews only reschedule cards; they never change mastery.
@@ -50,7 +58,7 @@ export function FlashcardScreen({
             No cards yet. Open <a href={materialsHref}>your materials</a> and press &ldquo;Make flashcards&rdquo; on a file.
           </p>
         ) : card === null ? (
-          <p>Nothing due right now. Come back later.</p>
+          <p>{nothingDueLine(deck, now)}</p>
         ) : (
           <>
             <p className="help">

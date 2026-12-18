@@ -15,6 +15,12 @@ describe("run steps (student view)", () => {
     expect(html).toContain("Getting started");
   });
 
+  test("a caller can name the list for what it builds", () => {
+    const html = renderToStaticMarkup(<RunSteps run={base} failure={null} label="Study pack steps" />);
+    expect(html).toContain('aria-label="Study pack steps"');
+    expect(html).not.toContain("Course building steps");
+  });
+
   test("shows plain-language step rows with their state as words", () => {
     const html = render({
       steps: [
