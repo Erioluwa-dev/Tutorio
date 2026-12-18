@@ -12,7 +12,8 @@ import { AlsoToday, pickStartHere, SemesterTiles, StartHereCard, type TodayModul
 import "./today.css";
 import { ExamPlanCard } from "./_backend/exam-plan";
 import { ProgressNotices } from "./_backend/notices";
-import { loadSemesterStartHere } from "./_backend/semester-plan";
+import { loadSemesterPlan } from "./_backend/semester-plan";
+import { ReadinessRows, type ModuleReadiness } from "../_components/readiness";
 
 export const dynamic = "force-dynamic";
 
@@ -142,8 +143,13 @@ export default async function DashboardPage() {
   const semesterUnits = semesterModules.reduce((n, e) => n + (e.module.units ?? 0), 0);
   const start = pickStartHere(dashboard, modules);
   let examPick = null;
+  let readiness: ModuleReadiness[] = [];
   if (mods.status === "fulfilled") {
-    try { examPick = await loadSemesterStartHere(getDb(), getModules(), userId, new Date()); }
+    try {
+      const plan = await loadSemesterPlan(getDb(), getModules(), userId, new Date());
+      examPick = plan.startHere;
+      readiness = plan.readiness;
+    }
     catch (error) { console.error(JSON.stringify({ event: "dashboard.semester_plan_failed", message: error instanceof Error ? error.message : "unknown" })); }
   }
   const showExamPick = examPick !== null && (start.kind === "idle" || start.kind === "semester" || start.kind === "upload");
@@ -170,6 +176,7 @@ export default async function DashboardPage() {
         <div className="today-main">
           {dashboard === null && <LoadError />}
           {showExamPick && examPick !== null ? <ExamPlanCard pick={examPick} /> : <StartHereCard start={start} />}
+          <ReadinessRows items={readiness} />
           {dashboard !== null && <AlsoToday dashboard={dashboard} start={start} now={now} />}
           {start.kind !== "semester" && mods.status === "fulfilled" && <SemesterTiles modules={modules} />}
 
