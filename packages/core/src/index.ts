@@ -30,3 +30,4 @@ export * from "./semester-plan";
 export * from "./readiness";
 export * from "./run-event";
 export * from "./credits";
+export * from "./flashcard";
