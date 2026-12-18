@@ -5,7 +5,8 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { withUser, type FormState, type Outcome } from "@/lib/learning-actions";
 import { deleteMaterialFlow, uploadMaterialFlow } from "@/lib/materials-actions";
-import { getAuth, getMaterials } from "@/lib/server";
+import { makeFlashcardsFlow } from "@/lib/flashcard-actions";
+import { getAuth, getDb, getMaterials } from "@/lib/server";
 
 async function authed<T>(run: (userId: string) => Promise<Outcome<T>>): Promise<Outcome<T>> {
   const result = await withUser(async () => getAuth().api.getSession({ headers: await headers() }), run);
@@ -24,4 +25,11 @@ export async function deleteMaterialAction(courseId: string, uploadId: string): 
   const outcome = await authed((userId) => deleteMaterialFlow(getMaterials(), userId, uploadId));
   revalidatePath(`/courses/${courseId}/materials`);
   return { error: outcome.ok ? null : outcome.message };
+}
+
+/** Queues flashcards for one of the student's uploads; the upload must be theirs and ready. */
+export async function makeFlashcardsAction(courseId: string, uploadId: string): Promise<FormState> {
+  const outcome = await authed((userId) => makeFlashcardsFlow(getDb(), userId, uploadId, new Date()));
+  revalidatePath(`/courses/${courseId}/flashcards`);
+  return outcome.ok ? { error: null, jobId: outcome.value.jobId } : { error: outcome.message };
 }

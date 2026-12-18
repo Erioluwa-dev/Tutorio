@@ -11,7 +11,7 @@ import { BackButton, Icon } from "../../_components/row-icons";
 import { EnrolToggleForm } from "../../_components/semester-forms";
 import { moduleSections } from "./_backend/sections";
 import { MostTestedSection } from "./_backend/most-tested";
-import { deleteModuleMaterialAction, uploadModuleMaterialAction } from "./actions";
+import { deleteModuleMaterialAction, makeModuleFlashcardsAction, uploadModuleMaterialAction } from "./actions";
 import { renderModuleSections } from "./module-sections";
 import "./module.css";
 
@@ -43,6 +43,9 @@ export default async function ModuleMaterialsPage({ params }: { params: Promise<
       <header className="module-head">
         <BackButton href="/semester" label="Back to My semester" />
         <p className="module-facts">{facts}</p>
+        <a href={`/semester/${moduleId}/flashcards`} className="btn btn-secondary btn-sm">
+          Flashcards
+        </a>
         {enrolled && (
           <a href="#upload" className="btn btn-secondary btn-sm">
             <Icon name="upload" />
@@ -130,6 +133,7 @@ export default async function ModuleMaterialsPage({ params }: { params: Promise<
                   showConceptLinks={false}
                   showKind={false}
                   headingLevel={4}
+                  flashcards={{ action: makeModuleFlashcardsAction.bind(null, moduleId, u.id), deckHref: `/semester/${moduleId}/flashcards` }}
                 />
               ))}
             </ul>

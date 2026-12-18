@@ -1,0 +1,18 @@
+/* Flashcard deck and review (P-005). Phone first: one card fills the column; ratings wrap to two per row at 390px. */
+.flashcards-page { display: grid; gap: var(--s-4); }
+.flashcard { border: 1px solid var(--line); border-radius: var(--r-l); background: var(--surface); padding: var(--s-4); display: grid; gap: var(--s-2); }
+.flashcard > * { margin: 0; }
+.flashcard-label { font-size: var(--t-sm); color: var(--ink-2); font-weight: 600; }
+.flashcard-front { font-size: 1.15rem; font-weight: 600; overflow-wrap: anywhere; }
+.flashcard-back { overflow-wrap: anywhere; }
+.flashcard-reveal { justify-self: stretch; min-height: 2.75rem; }
+.flashcard-source { margin: 0; padding: var(--s-2) var(--s-3); border-left: 3px solid var(--line-strong); background: var(--surface-2); border-radius: 0 var(--r-l) var(--r-l) 0; }
+.flashcard-source blockquote { margin: 0; overflow-wrap: anywhere; }
+.flashcard-source figcaption { font-size: var(--t-sm); color: var(--ink-2); margin-top: var(--s-1); }
+.flashcard-ratings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-2); }
+.flashcard-ratings .btn { min-height: 2.75rem; }
+@media (min-width: 30rem) { .flashcard-ratings { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+.flashcard-deck { list-style: none; padding: 0; margin: 0; display: grid; gap: var(--s-2); }
+.flashcard-deck li { border: 1px solid var(--line); border-radius: var(--r-l); padding: var(--s-2) var(--s-3); background: var(--surface); }
+.flashcard-deck li p { margin: 0; overflow-wrap: anywhere; }
+.flashcard-deck .flashcard-due { font-size: var(--t-sm); color: var(--ink-2); }
