@@ -22,7 +22,7 @@ describe("flashcard review", () => {
 
   test("make study pack names the file it acts on and shows no steps before it is pressed", () => {
     const html = renderToStaticMarkup(<MakeStudyPackButton action={action} fileName="notes.pdf" />);
-    expect(html).toContain('aria-label="Make a study pack from notes.pdf"');
+    expect(html).toContain('aria-label="Make study pack from notes.pdf"');
     expect(html).toContain("Make study pack");
     expect(html).not.toContain("practice quiz");
   });

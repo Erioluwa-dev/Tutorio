@@ -100,7 +100,7 @@ export function MakeStudyPackButton({ action, fileName }: { action: () => Promis
   const jobId = typeof state.jobId === "string" ? state.jobId : null;
   return (
     <form action={formAction}>
-      <button type="submit" className="btn btn-secondary btn-sm" disabled={pending || jobId !== null} aria-label={`Make a study pack from ${fileName}`}>
+      <button type="submit" className="btn btn-secondary btn-sm" disabled={pending || jobId !== null} aria-label={`Make study pack from ${fileName}`}>
         {pending ? "Starting..." : "Make study pack"}
       </button>
       {state.error ? (
