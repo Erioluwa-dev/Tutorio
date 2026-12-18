@@ -60,6 +60,7 @@ export async function computeFor(
   conceptId: string,
   taught: boolean,
   extra: MasteryAttempt[] = [],
+  capAtDeveloping = false,
 ): Promise<MasteryComputation> {
   const record = await getMasteryRecord(db, userId, conceptId);
   const current = record?.state ?? "UNKNOWN";
@@ -69,6 +70,7 @@ export async function computeFor(
     current_state: current,
     taught: taught || current !== "UNKNOWN",
     attempts,
+    ...(capAtDeveloping && { cap_at_developing: true }),
   });
   return {
     result,
@@ -77,9 +79,10 @@ export async function computeFor(
   };
 }
 
-export async function applyFor(env: Env, db: Db, userId: string, conceptId: string, taught: boolean): Promise<MasteryResult> {
+/** `diagnostic`: a diagnostic answer only steers the plan, so the evaluation is capped at DEVELOPING (README rule). */
+export async function applyFor(env: Env, db: Db, userId: string, conceptId: string, taught: boolean, diagnostic = false): Promise<MasteryResult> {
   await lockMasteryRecordsTx(db, userId, [conceptId]);
-  const { result, counted, nextReviewAt: due } = await computeFor(db, userId, conceptId, taught);
+  const { result, counted, nextReviewAt: due } = await computeFor(db, userId, conceptId, taught, [], diagnostic);
   await applyMasteryResult(db, userId, conceptId, result, env.now(), counted);
   // Passing a review keeps the state at MASTERED (no event), so the schedule is written on every evaluation.
   await setNextReview(db, userId, conceptId, due === null ? null : new Date(due));
