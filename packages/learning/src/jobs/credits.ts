@@ -23,6 +23,8 @@ export const JOB_CREDIT_ESTIMATE: Readonly<Record<string, number>> = {
   "course.build": 400,
   // One fast-tier call over an upload's passages (P-005).
   "flashcards.build": 60,
+  // Notes, a short quiz and a deck from one upload (P-006): the revision sheet, one quiz call and the flashcards call.
+  "study_pack.build": 240,
 };
 
 export function creditEstimateFor(kind: string): number | null {
