@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
 import type { FormState } from "@/lib/form-state";
-import { FlashcardReview, MakeFlashcardsButton } from "./flashcard-forms";
+import { FlashcardReview, MakeFlashcardsButton, MakeStudyPackButton } from "./flashcard-forms";
 
 const action = async (): Promise<FormState> => Promise.resolve({ error: null });
 const card = { id: "f1", front: "What is a base case?", back: "The input with no recursive call.", sourceQuote: "needs no recursive call", fileName: "notes.pdf", page: 2 };
@@ -18,5 +18,12 @@ describe("flashcard review", () => {
   test("make flashcards names the file it acts on", () => {
     const html = renderToStaticMarkup(<MakeFlashcardsButton action={action} fileName="notes.pdf" deckHref="/x" />);
     expect(html).toContain('aria-label="Make flashcards from notes.pdf"');
+  });
+
+  test("make study pack names the file it acts on and shows no steps before it is pressed", () => {
+    const html = renderToStaticMarkup(<MakeStudyPackButton action={action} fileName="notes.pdf" />);
+    expect(html).toContain('aria-label="Make a study pack from notes.pdf"');
+    expect(html).toContain("Make study pack");
+    expect(html).not.toContain("practice quiz");
   });
 });

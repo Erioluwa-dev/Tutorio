@@ -1,13 +1,15 @@
 "use client";
 
+import type { KeyStatus } from "@tutorio/core";
 import { useActionState } from "react";
+import { KeyStatusBadge, UnverifiedKeyNotice } from "../../../../_backend/key-status-badge";
 import { AiNotice } from "../../../../_components/ai-notice";
 import { StudyButton } from "../../_backend/map-controls";
 import { checkAssignmentWorkingAction, draftAssignmentFeedbackAction, getAssignmentHintAction, getSimilarAssignmentQuestionAction, showWorkedSolutionAction, submitAssignmentAction } from "../actions";
 
 type State<T> = { ok: true; value: T } | { ok: false; message: string } | null;
 
-export function AssignmentQuestion({ moduleId, assignmentId, questionId, prompt, options, helpMode, helpAlreadyViewed, hintsUsed, questionNumber = 1, initialSolution = null }: { moduleId: string; assignmentId: string; questionId: string; prompt: string; options: { id: string; text: string }[] | null; helpMode: boolean; helpAlreadyViewed: boolean; hintsUsed: number; questionNumber?: number; initialSolution?: State<{ steps: string[]; finalAnswer: string | null; verified: boolean }> }) {
+export function AssignmentQuestion({ moduleId, assignmentId, questionId, prompt, options, helpMode, helpAlreadyViewed, hintsUsed, questionNumber = 1, initialSolution = null, keyStatus = null }: { moduleId: string; assignmentId: string; questionId: string; prompt: string; options: { id: string; text: string }[] | null; helpMode: boolean; helpAlreadyViewed: boolean; hintsUsed: number; questionNumber?: number; initialSolution?: State<{ steps: string[]; finalAnswer: string | null; verified: boolean }>; keyStatus?: KeyStatus | null }) {
   const [answer, submit, pending] = useActionState(async (_: State<{ attemptId: string; outcome: string; countsTowardProgress: boolean; notices: string[] }>, form: FormData) => submitAssignmentAction(moduleId, assignmentId, questionId, form), null);
   const [solution, showSolution, solutionPending] = useActionState(async (_: State<{ steps: string[]; finalAnswer: string | null; verified: boolean }>, _form: FormData) => showWorkedSolutionAction(moduleId, assignmentId, questionId), initialSolution);
   const [hint, requestHint, hintPending] = useActionState(async (state: unknown, form: FormData) => getAssignmentHintAction(assignmentId, questionId, state, form), null);
@@ -16,8 +18,9 @@ export function AssignmentQuestion({ moduleId, assignmentId, questionId, prompt,
   const [similar, trySimilar, similarPending] = useActionState(async (state: unknown, form: FormData) => getSimilarAssignmentQuestionAction(assignmentId, questionId, state, form), null);
 
   return <article className="panel assignment-question">
-    <p className="assignment-eyebrow">Question {questionNumber}</p>
+    <p className="assignment-eyebrow">Question {questionNumber} <KeyStatusBadge status={keyStatus} /></p>
     <h2>{prompt}</h2>
+    <UnverifiedKeyNotice status={keyStatus} />
     {options?.length ? <ul className="assignment-options">{options.map((option) => <li key={option.id}><strong>{option.id}.</strong> {option.text}</li>)}</ul> : null}
 
     {helpMode || helpAlreadyViewed ? <>

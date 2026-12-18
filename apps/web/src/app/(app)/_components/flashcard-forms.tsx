@@ -2,6 +2,7 @@
 
 import { useActionState, useState } from "react";
 import { initialFormState, type FormState } from "@/lib/form-state";
+import { JobRunSteps } from "./run-steps";
 import "./flashcards.css";
 
 type Action = (prev: FormState, form: FormData) => Promise<FormState>;
@@ -84,6 +85,34 @@ export function MakeFlashcardsButton({ action, fileName, deckHref }: { action: (
           <p className="material-note" role="status">
             Making cards in the background. <a href={deckHref}>Open flashcards</a>
           </p>
+        )
+      )}
+    </form>
+  );
+}
+
+/**
+ * "Make study pack" on a ready upload: queues notes, a practice quiz and flashcards in one go, then follows the job's
+ * steps in plain words. The action returns the job id on success.
+ */
+export function MakeStudyPackButton({ action, fileName }: { action: () => Promise<FormState>; fileName: string }) {
+  const [state, formAction, pending] = useActionState(() => action(), initialFormState);
+  const jobId = typeof state.jobId === "string" ? state.jobId : null;
+  return (
+    <form action={formAction}>
+      <button type="submit" className="btn btn-secondary btn-sm" disabled={pending || jobId !== null} aria-label={`Make a study pack from ${fileName}`}>
+        {pending ? "Starting..." : "Make study pack"}
+      </button>
+      {state.error ? (
+        <p role="alert" className="error">
+          {state.error}
+        </p>
+      ) : (
+        jobId !== null && (
+          <div className="material-note" role="status">
+            <p>Making your notes, a practice quiz and flashcards. Quiz answers stay practice only until they are checked.</p>
+            <JobRunSteps key={jobId} jobId={jobId} />
+          </div>
         )
       )}
     </form>

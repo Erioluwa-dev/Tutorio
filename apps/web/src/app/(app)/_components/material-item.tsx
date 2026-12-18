@@ -1,7 +1,7 @@
 import { MATERIAL_KIND_LABELS } from "@tutorio/core";
 import { materialMessage, type MaterialView } from "@tutorio/learning";
 import type { FormState } from "@/lib/form-state";
-import { MakeFlashcardsButton } from "./flashcard-forms";
+import { MakeFlashcardsButton, MakeStudyPackButton } from "./flashcard-forms";
 import { DeleteButton } from "./material-forms";
 
 const STATUS_LABEL = { processing: "Processing", ready: "Ready", failed: "Failed" } as const;
@@ -19,6 +19,7 @@ export function MaterialItem({
   showKind,
   headingLevel = 3,
   flashcards,
+  studyPack,
 }: {
   upload: MaterialView;
   downloadHref: string;
@@ -31,6 +32,8 @@ export function MaterialItem({
   headingLevel?: 3 | 4;
   /** "Make flashcards" for a ready file: the action that queues the job, and where the deck lives. */
   flashcards?: { action: () => Promise<FormState>; deckHref: string };
+  /** "Make study pack" for a ready file: the action that queues notes, a quiz and flashcards as one job. */
+  studyPack?: { action: () => Promise<FormState> };
 }) {
   const Heading = headingLevel === 3 ? "h3" : "h4";
   return (
@@ -56,6 +59,7 @@ export function MaterialItem({
           </a>
         )}
         {u.status === "ready" && flashcards !== undefined && <MakeFlashcardsButton action={flashcards.action} fileName={u.fileName} deckHref={flashcards.deckHref} />}
+        {u.status === "ready" && studyPack !== undefined && <MakeStudyPackButton action={studyPack.action} fileName={u.fileName} />}
         <DeleteButton action={deleteAction} fileName={u.fileName} />
       </div>
     </li>
