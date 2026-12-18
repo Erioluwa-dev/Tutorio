@@ -30,6 +30,15 @@ describe("readiness view", () => {
     expect(readinessMeta({ status: "ready", percent: 0, daysLeft: 1, boost: { conceptId: "a", name: "A", gain: 1 } })).toBe("Exam in 1 day · Biggest boost: A (+1 point)");
   });
 
+  test("at 0% the headline names the start, not a verdict", () => {
+    const zero = { status: "ready" as const, percent: 0, daysLeft: 5, boost: { conceptId: "k1", name: "Sets", gain: 6 } };
+    const html = renderToStaticMarkup(<ReadinessRows items={[{ moduleId: "m1", code: "MTH101", readiness: zero }]} />);
+    expect(html).toContain("Start building readiness for MTH101");
+    expect(html).not.toContain("0% ready");
+    expect(html).toContain("Biggest boost: Sets (+6 points)");
+    expect(renderToStaticMarkup(<ReadinessSummary code="MTH101" readiness={zero} />)).toContain("Start building readiness for MTH101");
+  });
+
   test("module page shows the score, or nothing without an upcoming exam", () => {
     expect(renderToStaticMarkup(<ReadinessSummary code="MTH101" readiness={ready} />)).toContain("You&#x27;re 62% ready for MTH101");
     expect(renderToStaticMarkup(<ReadinessSummary code="MTH101" readiness={{ status: "no_exam" }} />)).toBe("");
