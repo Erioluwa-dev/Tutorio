@@ -160,6 +160,34 @@ function numericAnswerLeaks(haystack: string, answer: string): boolean {
 }
 
 /**
+ * A multiple-choice hint can give the answer away by naming the correct option's letter ("the correct choice is (B)",
+ * "option B", "answer: B") without its text. Option letters are also ordinary words ("a", "i") and maths variables, so a
+ * bare letter counts only after an option cue, in brackets, or at the end of an "answer is" clause.
+ */
+function optionIdLeaks(q: Question, haystack: string): boolean {
+  if (q.answer_type !== "multiple_choice" || q.expected_answer === undefined) return false;
+  const expected = q.expected_answer;
+  if (!(q.options ?? []).some((o) => o.id === expected)) return false;
+  const id = normalize(expected).replace(/[^a-z0-9]/g, "");
+  if (id === "" || id.length > 3) return false;
+  const end = "(?![a-z0-9_])";
+  const bracketed = `[([]\\s*${escapeRegExp(id)}\\s*[)\\]]`;
+  const token = `(?:${bracketed}|${escapeRegExp(id)}${end})`;
+  const bareAtClauseEnd = `${escapeRegExp(id)}(?=\\s*(?:$|[.,;:!?)]))`;
+  const patterns = [
+    // "option b", "choice (b)", "letter b"
+    `\\b(?:option|choice|letter)\\s*[:=-]?\\s*${token}`,
+    // "answer: b", "answer = (b)"
+    `\\banswer\\s*[:=]\\s*(?:${bracketed}|${bareAtClauseEnd})`,
+    // "the correct choice is (b)", "the answer is b.", "it should be choice [b]"
+    `\\b(?:answer|choice|option|it)(?:'s|\\s+(?:is|was|would be|should be|must be))\\s+(?:${bracketed}|${bareAtClauseEnd})`,
+    // "pick (b)", "choose [b]"
+    `\\b(?:pick|choose|select|go with|tick|circle)\\s+${bracketed}`,
+  ];
+  return patterns.some((p) => new RegExp(p).test(haystack));
+}
+
+/**
  * Short answers (most exact answers are single digits) are matched as whole tokens, so "5" is caught
  * in "the answer is 5" but not inside "15". A false positive only swaps in the authored or generic hint.
  */
@@ -170,7 +198,7 @@ export function leaksAnswer(q: Question, hint: string): boolean {
     if (needle === "") return false;
     if (needle.length > 3) return haystack.includes(needle);
     return new RegExp(`(^|[^a-z0-9_])${escapeRegExp(needle)}($|[^a-z0-9_])`).test(haystack);
-  }) || protectedAnswers(q).some((answer) => numericAnswerLeaks(haystack, answer));
+  }) || protectedAnswers(q).some((answer) => numericAnswerLeaks(haystack, answer)) || optionIdLeaks(q, haystack);
 }
 
 const GENERIC_HINTS: Record<number, string> = {
