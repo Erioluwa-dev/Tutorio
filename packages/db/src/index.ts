@@ -49,3 +49,5 @@ export * from "./schema/job-events";
 export * from "./repo/job-events";
 export * from "./schema/credit-events";
 export * from "./repo/credit-events";
+export * from "./schema/flashcards";
+export * from "./repo/flashcards";
