@@ -98,13 +98,23 @@ export function MakeFlashcardsButton({ action, fileName, deckHref }: { action: (
   );
 }
 
+/** The next step once a study pack is made: recall comes first, so it points at the flashcards. */
+export function StudyPackReady({ deckHref }: { deckHref: string }) {
+  return (
+    <p>
+      Your study pack is ready. <a href={deckHref}>Start with the flashcards</a>
+    </p>
+  );
+}
+
 /**
  * "Make study pack" on a ready upload: queues notes, a practice quiz and flashcards in one go, then follows the job's
  * steps in plain words. The action returns the job id on success.
  */
-export function MakeStudyPackButton({ action, fileName }: { action: () => Promise<FormState>; fileName: string }) {
+export function MakeStudyPackButton({ action, fileName, deckHref }: { action: () => Promise<FormState>; fileName: string; deckHref?: string }) {
   const [state, formAction, pending] = useActionState(() => action(), initialFormState);
   const jobId = typeof state.jobId === "string" ? state.jobId : null;
+  const [ended, setEnded] = useState<string | null>(null);
   return (
     <form action={formAction}>
       <button type="submit" className="btn btn-secondary btn-sm" disabled={pending || jobId !== null} aria-label={`Make study pack from ${fileName}`}>
@@ -118,7 +128,8 @@ export function MakeStudyPackButton({ action, fileName }: { action: () => Promis
         jobId !== null && (
           <div className="material-note" role="status">
             <p>Making your notes, a practice quiz and flashcards. Quiz answers stay practice only until they are checked.</p>
-            <JobRunSteps key={jobId} jobId={jobId} />
+            <JobRunSteps key={jobId} jobId={jobId} label="Study pack steps" onEnd={setEnded} />
+            {ended === "succeeded" && deckHref !== undefined && <StudyPackReady deckHref={deckHref} />}
           </div>
         )
       )}

@@ -59,7 +59,7 @@ export function MaterialItem({
           </a>
         )}
         {u.status === "ready" && flashcards !== undefined && <MakeFlashcardsButton action={flashcards.action} fileName={u.fileName} deckHref={flashcards.deckHref} />}
-        {u.status === "ready" && studyPack !== undefined && <MakeStudyPackButton action={studyPack.action} fileName={u.fileName} />}
+        {u.status === "ready" && studyPack !== undefined && <MakeStudyPackButton action={studyPack.action} fileName={u.fileName} {...(flashcards !== undefined && { deckHref: flashcards.deckHref })} />}
         <DeleteButton action={deleteAction} fileName={u.fileName} />
       </div>
     </li>
