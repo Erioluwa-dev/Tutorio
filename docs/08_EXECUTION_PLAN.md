@@ -592,6 +592,8 @@ Flashcards with spaced repetition: a `flashcard` and `flashcard_review` table (u
 ### P-006
 One-tap study pack: after an upload is processed, one action builds notes, a short quiz and a flashcard deck from it as one background job with visible steps (A-001 run events) and a credit hold (A-008). Unverified questions are labelled and practice-only until background checking verifies them. Target: first usable output within about 60 seconds on the fake provider path.
 
+Built 18 December 2026 (P-001 to P-006). As built: readiness weights come from the blueprint `weight` (which already blends past-paper mark share), and days left only gate the score (`no_exam`, `exam_passed`, `ready`), never change it. A hand-written question with no key status shows as verified ("Written by the course author"), matching `keyCountsForMastery`. Flashcards read at most about 36,000 characters of an upload. A study pack for a course upload makes flashcards only (course notes stay locked until DEVELOPING and extracted questions need a module); a module upload gets notes, quiz and flashcards. Open: no browser check at 390px or 320px, no install test on a real phone.
+
 ### P-007
 Phase 9 review: merge both tracks, wire due flashcards into P-004 reminders, run typecheck, lint, the full test suite and a browser walkthrough at 390px, and record results.
 

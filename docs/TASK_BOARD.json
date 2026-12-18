@@ -1535,7 +1535,7 @@
       "owner": "builder",
       "phase": 9,
       "depends_on": [],
-      "status": "todo",
+      "status": "done",
       "title": "Exam readiness score per module"
     },
     {
@@ -1543,7 +1543,7 @@
       "owner": "builder",
       "phase": 9,
       "depends_on": [],
-      "status": "todo",
+      "status": "done",
       "title": "Answer status badge and 'How we checked this' sheet"
     },
     {
@@ -1551,7 +1551,7 @@
       "owner": "builder",
       "phase": 9,
       "depends_on": [],
-      "status": "todo",
+      "status": "done",
       "title": "Installable web app with offline study notes"
     },
     {
@@ -1561,7 +1561,7 @@
       "depends_on": [
         "P-001"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "In-app reminders on Today"
     },
     {
@@ -1569,7 +1569,7 @@
       "owner": "builder",
       "phase": 9,
       "depends_on": [],
-      "status": "todo",
+      "status": "done",
       "title": "Flashcards with spaced repetition"
     },
     {
@@ -1579,7 +1579,7 @@
       "depends_on": [
         "P-005"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "One-tap study pack from an upload"
     },
     {
