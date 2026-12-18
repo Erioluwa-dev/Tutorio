@@ -474,7 +474,7 @@ Done 18 December 2026. Fixed: flashcards ask for recall before showing the answe
 ### O-011
 Approve or reject MVP readiness.
 
-Evidence as of 18 December 2026: typecheck, lint and every package's tests pass; the Q-005 walkthrough passes 39 of 39 steps and the Phase 9 walk passes at 390px and 320px; O-006 to O-010 are done with the findings above. Still open before a go: Q-001 real model ids, Q-002 real-model prompt run, Q-004 and C-001 human key and rubric review, G-009 and E-016 human benchmark review, no real-phone install of the PWA, and the owner questions listed under O-007, O-008 and O-010. The decision is the owner's.
+Evidence as of 18 December 2026: typecheck, lint and every package's tests pass; the Q-005 walkthrough passes 39 of 39 steps with no axe findings (`docs/E2E_VALIDATION_2026-12-18.json`; one earlier run caught a momentary missing `<title>` mid-update in dev mode, which two reruns did not repeat) and the Phase 9 walk passes at 390px and 320px; O-006 to O-010 are done with the findings above. Still open before a go: Q-001 real model ids, Q-002 real-model prompt run, Q-004 and C-001 human key and rubric review, G-009 and E-016 human benchmark review, no real-phone install of the PWA, and the owner questions listed under O-007, O-008 and O-010. The decision is the owner's.
 
 ---
 
