@@ -8,6 +8,7 @@ import { deleteMaterialFlow, uploadMaterialFlow } from "@/lib/materials-actions"
 import { makeFlashcardsFlow } from "@/lib/flashcard-actions";
 import { makeStudyPackFlow } from "@/lib/study-pack-actions";
 import { getAuth, getDb, getMaterials } from "@/lib/server";
+import { kickJobs } from "@/lib/material-handlers";
 
 async function authed<T>(run: (userId: string) => Promise<Outcome<T>>): Promise<Outcome<T>> {
   const result = await withUser(async () => getAuth().api.getSession({ headers: await headers() }), run);
@@ -31,6 +32,7 @@ export async function deleteMaterialAction(courseId: string, uploadId: string): 
 /** Queues flashcards for one of the student's uploads; the upload must be theirs and ready. */
 export async function makeFlashcardsAction(courseId: string, uploadId: string): Promise<FormState> {
   const outcome = await authed((userId) => makeFlashcardsFlow(getDb(), userId, uploadId, new Date()));
+  if (outcome.ok) kickJobs();
   revalidatePath(`/courses/${courseId}/flashcards`);
   return outcome.ok ? { error: null, jobId: outcome.value.jobId } : { error: outcome.message };
 }
@@ -38,6 +40,7 @@ export async function makeFlashcardsAction(courseId: string, uploadId: string): 
 /** Queues a study pack (notes, a practice quiz, flashcards) for one of the student's uploads; it must be theirs and ready. */
 export async function makeStudyPackAction(courseId: string, uploadId: string): Promise<FormState> {
   const outcome = await authed((userId) => makeStudyPackFlow(getDb(), userId, uploadId, new Date()));
+  if (outcome.ok) kickJobs();
   revalidatePath(`/courses/${courseId}/materials`);
   return outcome.ok ? { error: null, jobId: outcome.value.jobId } : { error: outcome.message };
 }
