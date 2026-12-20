@@ -1039,6 +1039,7 @@ impl Study {
             .iter()
             .filter(|item| item["generated"] == true)
             .count();
+        let exam = self.exam_readiness(&concepts, &title, now);
         json!({
             "courseId": course, "title": title, "topic": self.topic, "examDate": self.exam_date,
             "targetPercent": self.target_percent, "familiarity": self.familiarity, "universityLevel": self.university_level, "syllabus": self.syllabus,
@@ -1096,8 +1097,59 @@ impl Study {
             "next": next,
             "readiness": {"percent": percent, "covered": covered, "total": concepts.len(),
                 "roadmapTotal": self.roadmap.len(), "roadmapGenerated": roadmap_generated,
-                "targetPercent": self.target_percent, "familiarity": self.familiarity, "universityLevel": self.university_level, "examDate": self.exam_date},
+                "targetPercent": self.target_percent, "familiarity": self.familiarity, "universityLevel": self.university_level, "examDate": self.exam_date,
+                "exam": exam},
         })
+    }
+
+    /// D-001: the P-001 rule over the course's topics. Each study guide counts with its mastery;
+    /// each roadmap topic without a guide yet counts as not started. Weights are equal, since
+    /// Dev Mode has no past-paper mark shares.
+    fn exam_readiness(
+        &self,
+        concepts: &[(&Concept, MasteryState, Option<OffsetDateTime>, usize)],
+        title: &str,
+        now: OffsetDateTime,
+    ) -> Value {
+        let mut topics: Vec<_> = concepts
+            .iter()
+            .map(|(concept, state, _, _)| readiness::ReadinessConcept {
+                concept_id: Some(concept.id),
+                name: concept.title.clone(),
+                weight: 1.0,
+                state: *state,
+            })
+            .collect();
+        topics.extend(
+            self.roadmap
+                .iter()
+                .filter(|item| {
+                    !self
+                        .concepts
+                        .iter()
+                        .any(|c| normalized(&c.title) == normalized(&item.title))
+                })
+                .map(|item| readiness::ReadinessConcept {
+                    concept_id: None,
+                    name: item.title.clone(),
+                    weight: 1.0,
+                    state: MasteryState::Unknown,
+                }),
+        );
+        let studied = concepts
+            .iter()
+            .filter(|(concept, _, _, attempts)| concept.studied || *attempts > 0)
+            .count();
+        let exam = self
+            .exam_date
+            .as_deref()
+            .and_then(|date| Date::parse(date, format_description!("[year]-[month]-[day]")).ok());
+        let result = readiness::exam_readiness(exam, &topics, now.date());
+        let line = readiness::readiness_line(title, &result);
+        let mut value = serde_json::to_value(result).unwrap_or(Value::Null);
+        value["line"] = json!(line);
+        value["coverage"] = json!({"studied": studied, "total": topics.len()});
+        value
     }
 
     fn next_ungenerated_roadmap(&self) -> Option<(usize, &RoadmapItem)> {
@@ -1433,7 +1485,7 @@ pub fn today_views(workspace: &Workspace) -> StudyResult<Vec<Value>> {
         let reviewed = json!(reviews);
         views.push(json!({"courseId":id,"next":view["next"].take(),"reviewAt":reviewed,
             "conceptCount":study.concepts.len(),"active":!study.concepts.is_empty() || !study.activities.is_empty(),
-            "examDate":study.exam_date}));
+            "examDate":study.exam_date,"readiness":view["readiness"]["exam"].take()}));
     }
     Ok(views)
 }
@@ -2111,6 +2163,47 @@ mod tests {
                 now,
             )
             .unwrap();
+    }
+
+    #[test]
+    fn course_view_scores_exam_readiness_over_studied_topics() {
+        let mut study = pilot();
+        let now = OffsetDateTime::UNIX_EPOCH;
+        let course = CourseId::new();
+        let first = study.concepts[0].clone();
+        let total = study.concepts.len() + 1;
+        assert_eq!(
+            study.view(course, "STA101".into(), now)["readiness"]["exam"]["status"],
+            "no_exam"
+        );
+        study.exam_date = Some("1970-01-11".into());
+        study.roadmap.push(RoadmapItem {
+            title: "A topic with no guide yet".into(),
+            summary: String::new(),
+            subtopics: Vec::new(),
+        });
+        let view = study.view(course, "STA101".into(), now);
+        let exam = &view["readiness"]["exam"];
+        assert_eq!(exam["status"], "ready");
+        assert_eq!(exam["percent"], 0);
+        assert_eq!(exam["daysLeft"], 10);
+        assert_eq!(exam["line"], "You're 0% ready for STA101");
+        assert_eq!(exam["boost"]["conceptId"], json!(first.id));
+        assert_eq!(exam["boost"]["name"], json!(first.title));
+        assert_eq!(exam["coverage"], json!({"studied": 0, "total": total}));
+        study
+            .apply(Action::RecordStudy { concept_id: first.id }, now)
+            .unwrap();
+        let view = study.view(course, "STA101".into(), now);
+        assert_eq!(
+            view["readiness"]["exam"]["coverage"],
+            json!({"studied": 1, "total": total})
+        );
+        study.exam_date = Some("1969-12-31".into());
+        assert_eq!(
+            study.view(course, "STA101".into(), now)["readiness"]["exam"]["status"],
+            "exam_passed"
+        );
     }
 
     #[test]
