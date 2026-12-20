@@ -1,4 +1,5 @@
 pub mod agents;
+pub mod pack;
 pub mod peers;
 mod protected;
 
@@ -537,6 +538,51 @@ Saved guide: {guide}"
         Ok(())
     })?;
     study::change(workspace, course, None)
+}
+
+/// Makes a study pack for one topic: its study guide (unless saved), practice quiz and flashcards, as one run.
+/// Each part is verified exactly as when it is made on its own.
+pub async fn build_study_pack(
+    workspace: &Workspace,
+    course: contracts::CourseId,
+    concept_id: Option<contracts::ConceptId>,
+    subtopic: Option<String>,
+) -> CouncilResult<Value> {
+    let topic = study::pack_topic(workspace, course, concept_id, subtopic.as_deref())?;
+    let existing = pack::Existing { guide: topic.concept_id.is_some(), quiz: topic.quiz, flashcards: topic.flashcards };
+    let mut steps = PackSteps { workspace, course, title: topic.title.clone(), concept_id: topic.concept_id };
+    pack::run(&topic.title, existing, &mut steps).await?;
+    study::change(workspace, course, None)
+}
+
+struct PackSteps<'a> {
+    workspace: &'a Workspace,
+    course: contracts::CourseId,
+    title: String,
+    concept_id: Option<contracts::ConceptId>,
+}
+
+impl PackSteps<'_> {
+    fn concept(&self) -> CouncilResult<contracts::ConceptId> {
+        self.concept_id.ok_or_else(|| "The study guide was not saved.".to_owned())
+    }
+}
+
+impl pack::Steps for PackSteps<'_> {
+    async fn run(&mut self, part: pack::Part) -> CouncilResult<()> {
+        let (workspace, course) = (self.workspace, self.course);
+        match part {
+            pack::Part::Notes => {
+                generate(workspace, course, Some(self.title.clone())).await?;
+                self.concept_id = study::pack_topic(workspace, course, None, Some(&self.title))?.concept_id;
+                self.concept().map(drop)
+            }
+            pack::Part::Quiz => {
+                generate_assessment(workspace, course, self.concept()?, study::Assessment::Quiz).await.map(drop)
+            }
+            pack::Part::Flashcards => generate_flashcards(workspace, course, self.concept()?).await.map(drop),
+        }
+    }
 }
 
 /// Questions checked in one blind-solving request.

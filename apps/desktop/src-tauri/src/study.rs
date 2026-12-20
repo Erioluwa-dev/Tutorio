@@ -126,6 +126,13 @@ pub enum Action {
     GenerateFlashcards {
         concept_id: ConceptId,
     },
+    /// Notes, a practice quiz and flashcards for one study topic: a saved guide, or a roadmap topic by title.
+    BuildStudyPack {
+        #[serde(default)]
+        concept_id: Option<ConceptId>,
+        #[serde(default)]
+        subtopic: Option<String>,
+    },
     RecordStudy {
         concept_id: ConceptId,
     },
@@ -752,7 +759,7 @@ impl Study {
                 self.refresh_course_mock();
             }
             Action::PlanRoadmap | Action::Generate { .. } | Action::GenerateAssessment { .. } | Action::ReviewWritten { .. }
-            | Action::GenerateFlashcards { .. } => {
+            | Action::GenerateFlashcards { .. } | Action::BuildStudyPack { .. } => {
                 return Err("The selected tutor could not generate a study plan.".into());
             }
             Action::RecordStudy { concept_id } => {
@@ -1761,6 +1768,49 @@ pub fn flashcard_source(
     let text = [&concept.summary, &concept.body, &concept.example]
         .iter().filter(|part| !part.trim().is_empty()).map(|part| part.as_str()).collect::<Vec<_>>().join("\n\n");
     Ok((concept.title.clone(), text))
+}
+
+/// What one study topic already has, for a study pack: its title, its saved guide (if any), and whether that
+/// guide already has a practice quiz and flashcards. The topic is a saved guide or a roadmap topic by title.
+pub struct PackTopic {
+    pub title: String,
+    pub concept_id: Option<ConceptId>,
+    pub quiz: bool,
+    pub flashcards: bool,
+}
+
+pub fn pack_topic(
+    workspace: &Workspace,
+    course_id: CourseId,
+    concept_id: Option<ConceptId>,
+    subtopic: Option<&str>,
+) -> StudyResult<PackTopic> {
+    let course = workspace.course(course_id)?;
+    let connection = workspace.connection()?;
+    let study = read(&connection, course_id, course.title)?;
+    let concept = match concept_id {
+        Some(id) => Some(study.concepts.iter().find(|item| item.id == id).ok_or("This study topic was removed.")?),
+        None => {
+            let title = subtopic.ok_or("Choose a study topic for the study pack.")?;
+            study.concepts.iter().find(|item| normalized(&item.title) == normalized(title))
+        }
+    };
+    let title = match concept {
+        Some(concept) => concept.title.clone(),
+        None => study.roadmap.iter().find(|item| Some(normalized(&item.title)) == subtopic.map(normalized))
+            .map(|item| item.title.clone()).ok_or("Choose a topic from the course roadmap.")?,
+    };
+    let Some(concept) = concept else {
+        return Ok(PackTopic { title, concept_id: None, quiz: false, flashcards: false });
+    };
+    let decks = flashcards::decks(&connection, &course_id.to_string(), OffsetDateTime::now_utc())?;
+    let flashcards = decks.iter().any(|deck| deck["concept_id"] == concept.id.to_string());
+    Ok(PackTopic {
+        title,
+        concept_id: Some(concept.id),
+        quiz: assessment_exists(&study, concept.id, Assessment::Quiz),
+        flashcards,
+    })
 }
 
 /// Saves the tutor's flashcards for one study topic, keeping only cards that quote its saved notes.
