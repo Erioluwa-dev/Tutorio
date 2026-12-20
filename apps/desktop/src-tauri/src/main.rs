@@ -85,8 +85,36 @@ async fn study_action(
         study::Action::ReviewWritten { attempt_id } => {
             run_events::within("review_written", council::review_written(&workspace, course_id, attempt_id)).await
         }
+        study::Action::GenerateFlashcards { concept_id } => {
+            run_events::within("generate_flashcards", council::generate_flashcards(&workspace, course_id, concept_id))
+                .await
+        }
         action => study::change(&workspace, course_id, Some(action)),
     }
+}
+
+#[tauri::command]
+async fn flashcard_decks(workspace: State<'_, Workspace>, course_id: CourseId) -> Result<serde_json::Value, String> {
+    study::flashcard_decks(&workspace, course_id)
+}
+
+#[tauri::command]
+async fn next_flashcard(
+    workspace: State<'_, Workspace>,
+    course_id: CourseId,
+    concept_id: ConceptId,
+) -> Result<serde_json::Value, String> {
+    study::next_flashcard(&workspace, course_id, concept_id)
+}
+
+#[tauri::command]
+async fn rate_flashcard(
+    workspace: State<'_, Workspace>,
+    course_id: CourseId,
+    card_id: i64,
+    rating: study::flashcards::Rating,
+) -> Result<serde_json::Value, String> {
+    study::rate_flashcard(&workspace, course_id, card_id, rating)
 }
 
 #[tauri::command]
@@ -243,6 +271,9 @@ fn main() {
             study_view,
             study_today,
             study_action,
+            flashcard_decks,
+            next_flashcard,
+            rate_flashcard,
             upload_study_images,
             open_notes_pdf,
             save_notes_pdf,

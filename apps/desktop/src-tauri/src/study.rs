@@ -1,6 +1,7 @@
 mod pilot;
 mod readiness;
 mod sql;
+pub mod flashcards;
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -121,6 +122,9 @@ pub enum Action {
     },
     ReviewWritten {
         attempt_id: AttemptId,
+    },
+    GenerateFlashcards {
+        concept_id: ConceptId,
     },
     RecordStudy {
         concept_id: ConceptId,
@@ -747,7 +751,8 @@ impl Study {
                 self.activities = activities;
                 self.refresh_course_mock();
             }
-            Action::PlanRoadmap | Action::Generate { .. } | Action::GenerateAssessment { .. } | Action::ReviewWritten { .. } => {
+            Action::PlanRoadmap | Action::Generate { .. } | Action::GenerateAssessment { .. } | Action::ReviewWritten { .. }
+            | Action::GenerateFlashcards { .. } => {
                 return Err("The selected tutor could not generate a study plan.".into());
             }
             Action::RecordStudy { concept_id } => {
@@ -1434,7 +1439,8 @@ fn timestamp_at(at: i64) -> Option<String> {
 pub fn init(connection: &Connection) -> StudyResult<()> {
     connection.execute_batch(
         "CREATE TABLE IF NOT EXISTS desktop_study (course_id TEXT PRIMARY KEY, document TEXT NOT NULL);",
-    ).map_err(storage)
+    ).map_err(storage)?;
+    flashcards::init(connection)
 }
 
 pub fn change(
@@ -1740,6 +1746,73 @@ pub fn assessment_reference(
         "summary": concept.summary,
         "body": concept.body,
     }))
+}
+
+/// A study topic's saved notes as flashcard source material: its title and the notes text cards must quote.
+pub fn flashcard_source(
+    workspace: &Workspace,
+    course_id: CourseId,
+    concept_id: ConceptId,
+) -> StudyResult<(String, String)> {
+    let course = workspace.course(course_id)?;
+    let study = read(&workspace.connection()?, course_id, course.title)?;
+    let concept = study.concepts.iter().find(|item| item.id == concept_id)
+        .ok_or("Save a study guide for this topic before making flashcards.")?;
+    let text = [&concept.summary, &concept.body, &concept.example]
+        .iter().filter(|part| !part.trim().is_empty()).map(|part| part.as_str()).collect::<Vec<_>>().join("\n\n");
+    Ok((concept.title.clone(), text))
+}
+
+/// Saves the tutor's flashcards for one study topic, keeping only cards that quote its saved notes.
+pub fn install_flashcards(
+    workspace: &Workspace,
+    course_id: CourseId,
+    concept_id: ConceptId,
+    artifacts: &[Value],
+) -> StudyResult<usize> {
+    let (title, notes) = flashcard_source(workspace, course_id, concept_id)?;
+    let cards = flashcards::quoted_cards(artifacts, &title, &notes)?;
+    let mut connection = workspace.connection()?;
+    flashcards::add_cards(&mut connection, &course_id.to_string(), &concept_id.to_string(), &cards, OffsetDateTime::now_utc())
+}
+
+/// The course's flashcard decks, one per study topic that has cards, titled from the saved guides.
+pub fn flashcard_decks(workspace: &Workspace, course_id: CourseId) -> StudyResult<Value> {
+    let course = workspace.course(course_id)?;
+    let connection = workspace.connection()?;
+    let study = read(&connection, course_id, course.title.clone())?;
+    let mut decks = flashcards::decks(&connection, &course_id.to_string(), OffsetDateTime::now_utc())?;
+    for deck in &mut decks {
+        let title = study.concepts.iter().find(|item| deck["concept_id"] == item.id.to_string())
+            .map(|item| item.title.clone());
+        deck["title"] = json!(title.unwrap_or_else(|| "Removed topic".into()));
+    }
+    let topics: Vec<Value> = study.concepts.iter()
+        .map(|item| json!({"concept_id": item.id.to_string(), "title": item.title})).collect();
+    Ok(json!({"course_id": course_id.to_string(), "title": course.title, "decks": decks, "topics": topics}))
+}
+
+/// The next due card in one study topic's deck, or when its next card is due.
+pub fn next_flashcard(workspace: &Workspace, course_id: CourseId, concept_id: ConceptId) -> StudyResult<Value> {
+    let mut next = flashcards::next_due(
+        &workspace.connection()?, &course_id.to_string(), &concept_id.to_string(), OffsetDateTime::now_utc(),
+    )?;
+    let decks = flashcard_decks(workspace, course_id)?;
+    next["deck"] = decks["decks"].as_array().into_iter().flatten()
+        .find(|deck| deck["concept_id"] == concept_id.to_string()).cloned().unwrap_or(Value::Null);
+    Ok(next)
+}
+
+/// Records one recall rating for a card in this course and returns the card's next due time.
+pub fn rate_flashcard(
+    workspace: &Workspace,
+    course_id: CourseId,
+    card_id: i64,
+    rating: flashcards::Rating,
+) -> StudyResult<Value> {
+    workspace.course(course_id)?;
+    let mut connection = workspace.connection()?;
+    flashcards::record(&mut connection, &course_id.to_string(), card_id, rating, OffsetDateTime::now_utc())
 }
 
 impl GeneratedPlan {
