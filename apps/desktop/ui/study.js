@@ -805,6 +805,18 @@ elements['assessment-generation-confirm'].addEventListener('click', () => {
   });
 });
 
+// One run: the study guide (unless saved), a practice quiz and flashcards. Flashcards are the next step after.
+function makeStudyPack(topic, title) {
+  void changeStudy([{ type: 'build_study_pack', ...topic }], {
+    pending: `Making a study pack for “${title}”: notes, quiz, then flashcards…`,
+    success: `Study pack for “${title}” is ready. Review flashcards next.`,
+    applied() {
+      const concept = study.view?.concepts?.find((item) => item.id === topic.conceptId || item.title === title);
+      if (concept) void openFlashcards(concept.id);
+    },
+  });
+}
+
 function renderRoadmap() {
   const view = study.view;
   const roadmap = view.roadmap ?? [];
@@ -844,6 +856,9 @@ function renderRoadmap() {
         });
       }, item === nextPending ? 'primary' : 'secondary');
     header.append(copy, action);
+    if (!item.generated) {
+      header.append(surfaceButton('Make study pack', () => makeStudyPack({ subtopic: item.title }, item.title), 'secondary'));
+    }
     card.append(header);
     if (item.summary) {
       card.append(richNode('p', item.summary, 'learning-copy'));
@@ -966,6 +981,7 @@ function renderNotes() {
       surfaceButton('Save concept guide PDF', () => void handleNotesPdf('save', concept.id)),
       surfaceButton('Make flashcards', () => makeFlashcards(concept)),
       surfaceButton('Review flashcards', () => void openFlashcards(concept.id)),
+      surfaceButton('Make study pack', () => makeStudyPack({ conceptId: concept.id }, concept.title)),
       surfaceButton('Mark studied', () => {
         void changeStudy([{ type: 'record_study', conceptId: concept.id }], {
           pending: 'Recording study…',
