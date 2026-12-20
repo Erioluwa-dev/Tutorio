@@ -375,6 +375,7 @@ async function refreshTodayRecommendation() {
       description: view.next.description,
       actionLabel: studyActionLabel(view, view.conceptCount),
       urgency: [review, examCountdown(days)].filter(Boolean).join(' · '),
+      readiness: examReadinessText(view.readiness, course.title),
     };
   }
   renderTodayHero();
@@ -1454,6 +1455,15 @@ function daysUntil(examDate) {
   return Number.isFinite(end) ? Math.round((end - start) / 86400000) : null;
 }
 
+/** D-001: "You're 62% ready for <course>" plus the topic that would raise it most, or null without a live exam. */
+function examReadinessText(readiness, courseTitle) {
+  if (readiness?.status !== 'ready') return null;
+  const focus = readiness.boost
+    ? `Work on ${readiness.boost.name} next: up to ${readiness.boost.gain} more points.`
+    : readiness.percent === 100 ? 'Every topic is mastered. Keep up your reviews.' : '';
+  return { line: `You're ${readiness.percent}% ready for ${courseTitle}`, focus };
+}
+
 function examCountdown(days) {
   if (days === null) return '';
   if (days < 0) return 'Exam date passed';
@@ -1484,6 +1494,14 @@ function renderReadiness() {
   progress.value = readiness.percent;
   progress.setAttribute('aria-label', 'Current readiness');
   card.append(metrics, progress);
+  const examScore = examReadinessText(readiness.exam, state.currentCourse?.title ?? view.title);
+  if (examScore) {
+    const score = node('div', undefined, 'exam-readiness');
+    score.id = 'readiness-exam-score';
+    score.append(node('h3', examScore.line));
+    if (examScore.focus) score.append(node('p', examScore.focus, 'learning-copy'));
+    card.prepend(score);
+  }
   const exam = node('section', undefined, 'learning-card');
   exam.id = 'readiness-exam';
   exam.append(node('h3', 'Exam date'));

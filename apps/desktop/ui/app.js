@@ -149,6 +149,9 @@ function renderTodayHero() {
     : 'Create a course to start keeping notes and ideas in one place.');
   elements['hero-urgency'].textContent = recommendation?.urgency ?? '';
   elements['hero-urgency'].hidden = !recommendation?.urgency;
+  const readiness = recommendation?.readiness;
+  elements['hero-readiness'].textContent = readiness ? [`${readiness.line}.`, readiness.focus].filter(Boolean).join(' ') : '';
+  elements['hero-readiness'].hidden = !readiness;
   elements['hero-action-label'].textContent = recommendation?.actionLabel ?? (current ? 'Open course' : 'Create a course');
 }
 

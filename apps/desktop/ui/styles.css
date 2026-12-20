@@ -289,6 +289,7 @@ h1 {
 .hero h3 { margin-top: 14px; color: var(--forest); font-size: 18px; line-height: 1.35; overflow-wrap: anywhere; }
 .hero h3:not([hidden]) + p { margin-top: 5px; }
 .hero-copy > p.hero-urgency { margin: -8px 0 18px; color: #765325; font-size: 13px; font-weight: 650; }
+.hero-copy > p.hero-readiness { margin: -8px 0 18px; color: var(--forest); font-size: 13px; font-weight: 650; }
 .hero .button { padding-inline: 15px 12px; }
 .hero-art { position: relative; align-self: center; justify-self: center; width: 205px; height: 185px; }
 .art-orbit {
@@ -511,6 +512,8 @@ kbd { padding: 1px 4px; border: 1px solid #dce0d4; border-radius: 4px; backgroun
 .readiness-metrics span, .readiness-metrics strong { display: block; }
 .readiness-metrics strong { color: var(--forest); font-family: var(--serif); font-size: clamp(29px, 4vw, 43px); font-weight: 400; letter-spacing: -0.035em; }
 .readiness-metrics span { color: var(--muted); font-size: 13px; }
+.exam-readiness { margin-bottom: 18px; }
+.exam-readiness h3 { margin: 0 0 6px; color: var(--forest); font-family: var(--serif); font-size: 22px; font-weight: 400; }
 .learning-card progress { width: 100%; height: 11px; border: 0; border-radius: 99px; accent-color: var(--forest); }
 .learning-card progress::-webkit-progress-bar { border-radius: 99px; background: #d8e3d2; }
 .learning-card progress::-webkit-progress-value { border-radius: 99px; background: var(--forest); }
