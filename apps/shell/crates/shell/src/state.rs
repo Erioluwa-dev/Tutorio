@@ -251,6 +251,8 @@ pub struct App {
     pub home_sel: usize,
     pub form: CourseForm,
     pub items: Vec<ChatItem>,
+    /// Index in `items` of the agent text block still being streamed this turn.
+    streaming: Option<usize>,
     pub input: Input,
     /// Lines scrolled up from the bottom of the chat; 0 follows new text.
     pub chat_scroll: usize,
@@ -285,6 +287,7 @@ impl App {
             home_sel: 0,
             form: CourseForm::default(),
             items: Vec::new(),
+            streaming: None,
             input: Input::default(),
             chat_scroll: 0,
             busy: false,
@@ -446,9 +449,20 @@ impl App {
             AgentEvent::Started { .. } => {}
             AgentEvent::Text { delta } => {
                 self.thinking = false;
-                match self.items.last_mut() {
+                // Keep appending to the block being streamed even if notes landed after it, so a
+                // note never splits a sentence; anything else (tool, error, user) ends the block.
+                let open = self.streaming.filter(|&i| {
+                    matches!(self.items.get(i), Some(ChatItem::Agent(_)))
+                        && self.items[i + 1..]
+                            .iter()
+                            .all(|it| matches!(it, ChatItem::Note(_)))
+                });
+                match open.and_then(|i| self.items.get_mut(i)) {
                     Some(ChatItem::Agent(s)) => s.push_str(&delta),
-                    _ => self.items.push(ChatItem::Agent(delta)),
+                    _ => {
+                        self.items.push(ChatItem::Agent(delta));
+                        self.streaming = Some(self.items.len() - 1);
+                    }
                 }
             }
             AgentEvent::Thought { .. } => self.thinking = true,
@@ -483,6 +497,7 @@ impl App {
     }
 
     fn end_turn(&mut self, fx: &mut Vec<Effect>) {
+        self.streaming = None;
         self.busy = false;
         self.thinking = false;
         if let Some(next) = self.queued.pop_front() {
@@ -1157,6 +1172,31 @@ mod tests {
             text: "think".into(),
         });
         assert_eq!(app.exercise.as_ref().map(|e| e.hints.len()), Some(1));
+    }
+
+    #[test]
+    fn a_note_never_splits_a_streamed_agent_message() {
+        let mut app = ready_app();
+        app.update(Msg::Agent(AgentEvent::Text {
+            delta: "Your course is ".into(),
+        }));
+        app.update(Msg::CourseReady(contracts::CourseId::new()));
+        app.update(Msg::Agent(AgentEvent::Text {
+            delta: "ready to go.".into(),
+        }));
+        assert_eq!(app.items.len(), 2, "items: {:?}", app.items);
+        assert!(matches!(&app.items[0], ChatItem::Agent(s) if s == "Your course is ready to go."));
+        assert!(matches!(&app.items[1], ChatItem::Note(n) if n == "Course created."));
+        // After the turn ends, the next turn's text starts a new block below the note.
+        app.update(Msg::Agent(AgentEvent::TurnEnded {
+            stop_reason: "end_turn".into(),
+            cost_usd: None,
+        }));
+        app.update(Msg::Agent(AgentEvent::Text {
+            delta: "Next".into(),
+        }));
+        assert_eq!(app.items.len(), 3);
+        assert!(matches!(&app.items[2], ChatItem::Agent(s) if s == "Next"));
     }
 
     #[test]
