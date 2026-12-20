@@ -1638,7 +1638,7 @@
       "depends_on": [
         "D-004"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Study pack in Dev Mode"
     },
     {
