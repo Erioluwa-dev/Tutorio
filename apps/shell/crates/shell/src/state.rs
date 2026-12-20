@@ -242,6 +242,8 @@ pub enum Effect {
     Quit,
 }
 
+const SUBMITTING: &str = "Submitting...";
+
 pub struct App {
     pub screen: Screen,
     pub choices: Vec<AgentChoice>,
@@ -251,6 +253,8 @@ pub struct App {
     pub home_sel: usize,
     pub form: CourseForm,
     pub items: Vec<ChatItem>,
+    /// Index in `items` of the agent text block still being streamed this turn.
+    streaming: Option<usize>,
     pub input: Input,
     /// Lines scrolled up from the bottom of the chat; 0 follows new text.
     pub chat_scroll: usize,
@@ -285,6 +289,7 @@ impl App {
             home_sel: 0,
             form: CourseForm::default(),
             items: Vec::new(),
+            streaming: None,
             input: Input::default(),
             chat_scroll: 0,
             busy: false,
@@ -308,6 +313,13 @@ impl App {
         match self.agent {
             AgentState::Ready(k) | AgentState::Starting(k) => Some(label(k)),
             AgentState::None => None,
+        }
+    }
+
+    /// Drop the "Submitting..." notice once the submission has an answer; other notices stay.
+    fn clear_submitting(&mut self) {
+        if self.notice.as_deref() == Some(SUBMITTING) {
+            self.notice = None;
         }
     }
 
@@ -387,13 +399,18 @@ impl App {
             Msg::ExamReady { workspace } => {
                 self.note(format!("Exam ready in {}", workspace.display()));
             }
-            Msg::Rejected { what, reason } => self.note(format!("Rejected {what}: {reason}")),
+            Msg::Rejected { what, reason } => {
+                self.clear_submitting();
+                self.note(format!("Rejected {what}: {reason}"));
+            }
             Msg::Submitted { target, tests } => {
+                self.clear_submitting();
                 self.screen = Screen::Chat;
                 self.note(format!("Submitted. {}", tests_summary(tests.as_ref())));
                 self.send_to_agent(submission_message(&target, tests.as_ref()), &mut fx);
             }
             Msg::GradedLoaded(a) => {
+                self.clear_submitting();
                 self.note(format!("Graded: {}", outcome_label(a.outcome)));
                 if let Some(ex) = self.exercise.as_mut() {
                     ex.result = Some(*a);
@@ -446,9 +463,20 @@ impl App {
             AgentEvent::Started { .. } => {}
             AgentEvent::Text { delta } => {
                 self.thinking = false;
-                match self.items.last_mut() {
+                // Keep appending to the block being streamed even if notes landed after it, so a
+                // note never splits a sentence; anything else (tool, error, user) ends the block.
+                let open = self.streaming.filter(|&i| {
+                    matches!(self.items.get(i), Some(ChatItem::Agent(_)))
+                        && self.items[i + 1..]
+                            .iter()
+                            .all(|it| matches!(it, ChatItem::Note(_)))
+                });
+                match open.and_then(|i| self.items.get_mut(i)) {
                     Some(ChatItem::Agent(s)) => s.push_str(&delta),
-                    _ => self.items.push(ChatItem::Agent(delta)),
+                    _ => {
+                        self.items.push(ChatItem::Agent(delta));
+                        self.streaming = Some(self.items.len() - 1);
+                    }
                 }
             }
             AgentEvent::Thought { .. } => self.thinking = true,
@@ -483,6 +511,7 @@ impl App {
     }
 
     fn end_turn(&mut self, fx: &mut Vec<Effect>) {
+        self.streaming = None;
         self.busy = false;
         self.thinking = false;
         if let Some(next) = self.queued.pop_front() {
@@ -775,7 +804,7 @@ impl App {
         match k.code {
             KeyCode::Char('e') => fx.push(Effect::OpenEditor(ex.workspace.clone())),
             KeyCode::Char('s') => {
-                self.notice = Some("Submitting...".into());
+                self.notice = Some(SUBMITTING.into());
                 fx.push(Effect::Ui(FromUi::Submit {
                     target: AttemptTarget::Exercise { id: ex.exercise.id },
                 }));
@@ -1130,6 +1159,81 @@ mod tests {
             cost_usd: None,
         }));
         assert!(matches!(fx.as_slice(), [Effect::SendAgent(_)]));
+    }
+
+    #[test]
+    fn a_note_never_splits_a_streamed_agent_message() {
+        let mut app = ready_app();
+        app.update(Msg::Agent(AgentEvent::Text {
+            delta: "Your course is ".into(),
+        }));
+        app.update(Msg::CourseReady(contracts::CourseId::new()));
+        app.update(Msg::Agent(AgentEvent::Text {
+            delta: "ready to go.".into(),
+        }));
+        assert_eq!(app.items.len(), 2, "items: {:?}", app.items);
+        assert!(matches!(&app.items[0], ChatItem::Agent(s) if s == "Your course is ready to go."));
+        assert!(matches!(&app.items[1], ChatItem::Note(n) if n == "Course created."));
+        // After the turn ends, the next turn's text starts a new block below the note.
+        app.update(Msg::Agent(AgentEvent::TurnEnded {
+            stop_reason: "end_turn".into(),
+            cost_usd: None,
+        }));
+        app.update(Msg::Agent(AgentEvent::Text {
+            delta: "Next".into(),
+        }));
+        assert_eq!(app.items.len(), 3);
+        assert!(matches!(&app.items[2], ChatItem::Agent(s) if s == "Next"));
+    }
+
+    fn graded_attempt(id: contracts::ExerciseId) -> Attempt {
+        Attempt {
+            id: contracts::AttemptId::new(),
+            target: AttemptTarget::Exercise { id },
+            concept: contracts::ConceptId::new(),
+            mode: contracts::GradingMode::Learning,
+            submitted_at: time::OffsetDateTime::UNIX_EPOCH,
+            hints_used: 0,
+            tests: None,
+            judgement: None,
+            outcome: contracts::Outcome::Correct,
+        }
+    }
+
+    #[test]
+    fn submitting_notice_clears_when_the_result_arrives() {
+        let submit = |app: &mut App| {
+            let ex = demo_exercise();
+            let id = ex.id;
+            app.update(Msg::ExerciseLoaded {
+                exercise: Box::new(ex),
+                workspace: PathBuf::from("/tmp/ws"),
+            });
+            app.update(key(KeyCode::Char('s')));
+            assert_eq!(app.notice.as_deref(), Some("Submitting..."));
+            id
+        };
+        // Submitted clears it.
+        let mut app = ready_app();
+        let id = submit(&mut app);
+        app.update(Msg::Submitted {
+            target: AttemptTarget::Exercise { id },
+            tests: None,
+        });
+        assert_ne!(app.notice.as_deref(), Some("Submitting..."));
+        // A grade clears it.
+        let mut app = ready_app();
+        let id = submit(&mut app);
+        app.update(Msg::GradedLoaded(Box::new(graded_attempt(id))));
+        assert_ne!(app.notice.as_deref(), Some("Submitting..."));
+        // A rejected submission clears it.
+        let mut app = ready_app();
+        submit(&mut app);
+        app.update(Msg::Rejected {
+            what: "submission".into(),
+            reason: "no files".into(),
+        });
+        assert_ne!(app.notice.as_deref(), Some("Submitting..."));
     }
 
     #[test]
