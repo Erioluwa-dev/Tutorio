@@ -242,6 +242,8 @@ pub enum Effect {
     Quit,
 }
 
+const SUBMITTING: &str = "Submitting...";
+
 pub struct App {
     pub screen: Screen,
     pub choices: Vec<AgentChoice>,
@@ -311,6 +313,13 @@ impl App {
         match self.agent {
             AgentState::Ready(k) | AgentState::Starting(k) => Some(label(k)),
             AgentState::None => None,
+        }
+    }
+
+    /// Drop the "Submitting..." notice once the submission has an answer; other notices stay.
+    fn clear_submitting(&mut self) {
+        if self.notice.as_deref() == Some(SUBMITTING) {
+            self.notice = None;
         }
     }
 
@@ -390,13 +399,18 @@ impl App {
             Msg::ExamReady { workspace } => {
                 self.note(format!("Exam ready in {}", workspace.display()));
             }
-            Msg::Rejected { what, reason } => self.note(format!("Rejected {what}: {reason}")),
+            Msg::Rejected { what, reason } => {
+                self.clear_submitting();
+                self.note(format!("Rejected {what}: {reason}"));
+            }
             Msg::Submitted { target, tests } => {
+                self.clear_submitting();
                 self.screen = Screen::Chat;
                 self.note(format!("Submitted. {}", tests_summary(tests.as_ref())));
                 self.send_to_agent(submission_message(&target, tests.as_ref()), &mut fx);
             }
             Msg::GradedLoaded(a) => {
+                self.clear_submitting();
                 self.note(format!("Graded: {}", outcome_label(a.outcome)));
                 if let Some(ex) = self.exercise.as_mut() {
                     ex.result = Some(*a);
@@ -790,7 +804,7 @@ impl App {
         match k.code {
             KeyCode::Char('e') => fx.push(Effect::OpenEditor(ex.workspace.clone())),
             KeyCode::Char('s') => {
-                self.notice = Some("Submitting...".into());
+                self.notice = Some(SUBMITTING.into());
                 fx.push(Effect::Ui(FromUi::Submit {
                     target: AttemptTarget::Exercise { id: ex.exercise.id },
                 }));
@@ -1148,6 +1162,81 @@ mod tests {
     }
 
     #[test]
+    fn a_note_never_splits_a_streamed_agent_message() {
+        let mut app = ready_app();
+        app.update(Msg::Agent(AgentEvent::Text {
+            delta: "Your course is ".into(),
+        }));
+        app.update(Msg::CourseReady(contracts::CourseId::new()));
+        app.update(Msg::Agent(AgentEvent::Text {
+            delta: "ready to go.".into(),
+        }));
+        assert_eq!(app.items.len(), 2, "items: {:?}", app.items);
+        assert!(matches!(&app.items[0], ChatItem::Agent(s) if s == "Your course is ready to go."));
+        assert!(matches!(&app.items[1], ChatItem::Note(n) if n == "Course created."));
+        // After the turn ends, the next turn's text starts a new block below the note.
+        app.update(Msg::Agent(AgentEvent::TurnEnded {
+            stop_reason: "end_turn".into(),
+            cost_usd: None,
+        }));
+        app.update(Msg::Agent(AgentEvent::Text {
+            delta: "Next".into(),
+        }));
+        assert_eq!(app.items.len(), 3);
+        assert!(matches!(&app.items[2], ChatItem::Agent(s) if s == "Next"));
+    }
+
+    fn graded_attempt(id: contracts::ExerciseId) -> Attempt {
+        Attempt {
+            id: contracts::AttemptId::new(),
+            target: AttemptTarget::Exercise { id },
+            concept: contracts::ConceptId::new(),
+            mode: contracts::GradingMode::Learning,
+            submitted_at: time::OffsetDateTime::UNIX_EPOCH,
+            hints_used: 0,
+            tests: None,
+            judgement: None,
+            outcome: contracts::Outcome::Correct,
+        }
+    }
+
+    #[test]
+    fn submitting_notice_clears_when_the_result_arrives() {
+        let submit = |app: &mut App| {
+            let ex = demo_exercise();
+            let id = ex.id;
+            app.update(Msg::ExerciseLoaded {
+                exercise: Box::new(ex),
+                workspace: PathBuf::from("/tmp/ws"),
+            });
+            app.update(key(KeyCode::Char('s')));
+            assert_eq!(app.notice.as_deref(), Some("Submitting..."));
+            id
+        };
+        // Submitted clears it.
+        let mut app = ready_app();
+        let id = submit(&mut app);
+        app.update(Msg::Submitted {
+            target: AttemptTarget::Exercise { id },
+            tests: None,
+        });
+        assert_ne!(app.notice.as_deref(), Some("Submitting..."));
+        // A grade clears it.
+        let mut app = ready_app();
+        let id = submit(&mut app);
+        app.update(Msg::GradedLoaded(Box::new(graded_attempt(id))));
+        assert_ne!(app.notice.as_deref(), Some("Submitting..."));
+        // A rejected submission clears it.
+        let mut app = ready_app();
+        submit(&mut app);
+        app.update(Msg::Rejected {
+            what: "submission".into(),
+            reason: "no files".into(),
+        });
+        assert_ne!(app.notice.as_deref(), Some("Submitting..."));
+    }
+
+    #[test]
     fn exercise_keys_emit_ui_and_editor_effects() {
         let mut app = ready_app();
         let ex = demo_exercise();
@@ -1172,31 +1261,6 @@ mod tests {
             text: "think".into(),
         });
         assert_eq!(app.exercise.as_ref().map(|e| e.hints.len()), Some(1));
-    }
-
-    #[test]
-    fn a_note_never_splits_a_streamed_agent_message() {
-        let mut app = ready_app();
-        app.update(Msg::Agent(AgentEvent::Text {
-            delta: "Your course is ".into(),
-        }));
-        app.update(Msg::CourseReady(contracts::CourseId::new()));
-        app.update(Msg::Agent(AgentEvent::Text {
-            delta: "ready to go.".into(),
-        }));
-        assert_eq!(app.items.len(), 2, "items: {:?}", app.items);
-        assert!(matches!(&app.items[0], ChatItem::Agent(s) if s == "Your course is ready to go."));
-        assert!(matches!(&app.items[1], ChatItem::Note(n) if n == "Course created."));
-        // After the turn ends, the next turn's text starts a new block below the note.
-        app.update(Msg::Agent(AgentEvent::TurnEnded {
-            stop_reason: "end_turn".into(),
-            cost_usd: None,
-        }));
-        app.update(Msg::Agent(AgentEvent::Text {
-            delta: "Next".into(),
-        }));
-        assert_eq!(app.items.len(), 3);
-        assert!(matches!(&app.items[2], ChatItem::Agent(s) if s == "Next"));
     }
 
     #[test]
