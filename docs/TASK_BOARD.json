@@ -1602,7 +1602,7 @@
       "owner": "builder",
       "phase": 10,
       "depends_on": [],
-      "status": "todo",
+      "status": "done",
       "title": "Exam readiness in Dev Mode"
     },
     {
@@ -1628,7 +1628,7 @@
       "owner": "builder",
       "phase": 10,
       "depends_on": [],
-      "status": "todo",
+      "status": "done",
       "title": "Flashcards in Dev Mode"
     },
     {
