@@ -112,6 +112,38 @@ pub fn init(connection: &Connection) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
+/// Most cards one `create_flashcards` call may write.
+pub const FLASHCARD_MAX: usize = 30;
+/// Longest front, back or quote.
+pub const FLASHCARD_TEXT_MAX: usize = 1000;
+
+/// The cards from the tutor's `create_flashcards` draft for this topic whose quote appears in the topic's saved
+/// notes (whitespace normalised). Cards whose quote is not found are dropped; an error if none survive.
+pub fn quoted_cards(artifacts: &[Value], title: &str, notes: &str) -> Result<Vec<NewCard>, String> {
+    let draft = artifacts.iter().rev()
+        .find(|item| item["kind"] == "create_flashcards" && item["draft"]["title"] == title)
+        .map(|item| &item["draft"])
+        .ok_or("The tutor did not write flashcards for this topic.")?;
+    let cards: Vec<NewCard> = serde_json::from_value(draft["cards"].clone())
+        .map_err(|_| "The tutor returned incomplete flashcards.")?;
+    let notes = squash(notes);
+    let kept: Vec<NewCard> = cards.into_iter()
+        .filter(|card| {
+            let quote = squash(&card.quote);
+            !quote.is_empty() && !card.front.trim().is_empty() && !card.back.trim().is_empty() && notes.contains(&quote)
+        })
+        .take(FLASHCARD_MAX)
+        .collect();
+    if kept.is_empty() {
+        return Err("None of the flashcards quoted the saved notes, so none were kept. Try again.".into());
+    }
+    Ok(kept)
+}
+
+fn squash(text: &str) -> String {
+    text.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct NewCard {
     pub front: String,
@@ -387,5 +419,22 @@ mod tests {
         let next = next_due(&db, "course", "topic", NOW).unwrap();
         assert!(next["card"].is_null());
         assert_eq!(next["next_due_at"], "2026-12-22T10:00:00Z");
+    }
+
+    #[test]
+    fn only_cards_quoting_the_notes_survive() {
+        let notes = "## Sampling\n\nA sample is a\n  subset of the population.";
+        let artifacts = [json!({"kind": "create_flashcards", "draft": {"title": "Sampling", "cards": [
+            {"front": "What is a sample?", "back": "A subset", "quote": "A sample is a subset of the population."},
+            {"front": "Invented?", "back": "Yes", "quote": "Samples are always random."},
+        ]}})];
+        let kept = quoted_cards(&artifacts, "Sampling", notes).unwrap();
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].front, "What is a sample?");
+        assert!(quoted_cards(&artifacts, "Other topic", notes).is_err());
+        let none = [json!({"kind": "create_flashcards", "draft": {"title": "Sampling", "cards": [
+            {"front": "Invented?", "back": "Yes", "quote": "Samples are always random."},
+        ]}})];
+        assert!(quoted_cards(&none, "Sampling", notes).is_err());
     }
 }

@@ -85,6 +85,10 @@ async fn study_action(
         study::Action::ReviewWritten { attempt_id } => {
             run_events::within("review_written", council::review_written(&workspace, course_id, attempt_id)).await
         }
+        study::Action::GenerateFlashcards { concept_id } => {
+            run_events::within("generate_flashcards", council::generate_flashcards(&workspace, course_id, concept_id))
+                .await
+        }
         action => study::change(&workspace, course_id, Some(action)),
     }
 }
