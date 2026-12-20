@@ -536,7 +536,7 @@ Saved guide: {guide}"
         record(council, "Flashcards created", &format!("{saved} flashcards for {title}."), "completed", &roles.lead);
         Ok(())
     })?;
-    study::flashcard_decks(workspace, course)
+    study::change(workspace, course, None)
 }
 
 /// Questions checked in one blind-solving request.

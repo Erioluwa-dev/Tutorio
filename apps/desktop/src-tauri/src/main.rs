@@ -94,6 +94,30 @@ async fn study_action(
 }
 
 #[tauri::command]
+async fn flashcard_decks(workspace: State<'_, Workspace>, course_id: CourseId) -> Result<serde_json::Value, String> {
+    study::flashcard_decks(&workspace, course_id)
+}
+
+#[tauri::command]
+async fn next_flashcard(
+    workspace: State<'_, Workspace>,
+    course_id: CourseId,
+    concept_id: ConceptId,
+) -> Result<serde_json::Value, String> {
+    study::next_flashcard(&workspace, course_id, concept_id)
+}
+
+#[tauri::command]
+async fn rate_flashcard(
+    workspace: State<'_, Workspace>,
+    course_id: CourseId,
+    card_id: i64,
+    rating: study::flashcards::Rating,
+) -> Result<serde_json::Value, String> {
+    study::rate_flashcard(&workspace, course_id, card_id, rating)
+}
+
+#[tauri::command]
 async fn upload_study_images(
     workspace: State<'_, Workspace>,
     images: Vec<ImageInput>,
@@ -247,6 +271,9 @@ fn main() {
             study_view,
             study_today,
             study_action,
+            flashcard_decks,
+            next_flashcard,
+            rate_flashcard,
             upload_study_images,
             open_notes_pdf,
             save_notes_pdf,

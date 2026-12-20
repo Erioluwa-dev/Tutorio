@@ -1739,6 +1739,29 @@ pub fn flashcard_decks(workspace: &Workspace, course_id: CourseId) -> StudyResul
     Ok(json!({"course_id": course_id.to_string(), "title": course.title, "decks": decks, "topics": topics}))
 }
 
+/// The next due card in one study topic's deck, or when its next card is due.
+pub fn next_flashcard(workspace: &Workspace, course_id: CourseId, concept_id: ConceptId) -> StudyResult<Value> {
+    let mut next = flashcards::next_due(
+        &workspace.connection()?, &course_id.to_string(), &concept_id.to_string(), OffsetDateTime::now_utc(),
+    )?;
+    let decks = flashcard_decks(workspace, course_id)?;
+    next["deck"] = decks["decks"].as_array().into_iter().flatten()
+        .find(|deck| deck["concept_id"] == concept_id.to_string()).cloned().unwrap_or(Value::Null);
+    Ok(next)
+}
+
+/// Records one recall rating for a card in this course and returns the card's next due time.
+pub fn rate_flashcard(
+    workspace: &Workspace,
+    course_id: CourseId,
+    card_id: i64,
+    rating: flashcards::Rating,
+) -> StudyResult<Value> {
+    workspace.course(course_id)?;
+    let mut connection = workspace.connection()?;
+    flashcards::record(&mut connection, &course_id.to_string(), card_id, rating, OffsetDateTime::now_utc())
+}
+
 impl GeneratedPlan {
     pub fn from_assessment(artifacts: &[Value], assessment: Assessment, title: &str) -> StudyResult<Self> {
         let draft = artifacts.iter().rev()

@@ -820,3 +820,10 @@ input { width: 100%; min-height: 43px; padding: 8px 11px; border: 1px solid #cbd
 }
 .outline-check { border-style: dashed; }
 .outline-check textarea { font-family: Consolas, 'Courier New', monospace; font-size: 13px; }
+
+/* Flashcards (D-004): deck list and recall-first review in a dialog. */
+.flashcard-dialog { width: min(640px, calc(100vw - 32px)); }
+.flashcard-body { display: grid; gap: 12px; }
+.flashcard-face { display: grid; gap: 8px; }
+.flashcard-front { color: var(--forest); font-family: var(--serif); font-size: 22px; font-weight: 400; line-height: 1.35; overflow-wrap: anywhere; }
+.flashcard-back { color: var(--ink); }

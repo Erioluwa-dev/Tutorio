@@ -963,6 +963,8 @@ function renderNotes() {
       surfaceButton('Find video explanations', () => void openConceptVideoSearch(concept.title)),
       surfaceButton('Open concept guide PDF', () => void handleNotesPdf('open', concept.id)),
       surfaceButton('Save concept guide PDF', () => void handleNotesPdf('save', concept.id)),
+      surfaceButton('Make flashcards', () => makeFlashcards(concept)),
+      surfaceButton('Review flashcards', () => void openFlashcards(concept.id)),
       surfaceButton('Mark studied', () => {
         void changeStudy([{ type: 'record_study', conceptId: concept.id }], {
           pending: 'Recording study…',
