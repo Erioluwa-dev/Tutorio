@@ -462,7 +462,9 @@ Saved guide: {lesson}"
     let (_, artifacts) = run_agent(workspace, &roles.lead, &prompt, Some(tool), &[]).await?;
     let mut plan = GeneratedPlan::from_assessment(&artifacts, assessment, title)?;
     let everything: Vec<_> = (0..count).collect();
-    let first_check = blind_check(workspace, checker, &plan, &everything).await;
+    let first_check = blind_check(workspace, checker, &plan, &everything)
+        .await
+        .map(|answers| plan.record_blind(checker, &everything, &answers));
     let mut repaired = 0;
     let disputed = match first_check {
         Ok(positions) if !positions.is_empty() => {
@@ -480,9 +482,9 @@ Lesson reference: {lesson}",
             );
             match run_agent(workspace, &roles.lead, &repair_prompt, Some("replace_questions"), &[]).await {
                 Ok((_, fixes)) => match plan.replace_questions(&fixes, &positions) {
-                    Ok(replaced) if replaced == positions => {
-                        blind_check(workspace, checker, &plan, &positions).await
-                    }
+                    Ok(replaced) if replaced == positions => blind_check(workspace, checker, &plan, &positions)
+                        .await
+                        .map(|answers| plan.record_blind(checker, &positions, &answers)),
                     Ok(_) => Err("The tutor did not fix every disputed question.".to_owned()),
                     Err(error) => Err(error),
                 },
@@ -589,13 +591,13 @@ impl pack::Steps for PackSteps<'_> {
 const CHECK_BATCH: usize = 20;
 
 /// Has the checker answer the given questions without the key, in up to four parallel batches, and
-/// returns the positions where its answer differs from the key.
+/// returns its answer for each position, in order (`None` where it gave none).
 async fn blind_check(
     workspace: &Workspace,
     checker: &str,
     plan: &GeneratedPlan,
     positions: &[usize],
-) -> CouncilResult<Vec<usize>> {
+) -> CouncilResult<Vec<Option<usize>>> {
     let size = positions.len().div_ceil(4).max(CHECK_BATCH.min(positions.len().max(1)));
     let batches: Vec<&[usize]> = positions.chunks(size.max(1)).collect();
     let batch = |index: usize| batches.get(index).copied().unwrap_or(&[]);
@@ -605,11 +607,11 @@ async fn blind_check(
         check_batch(workspace, checker, plan, batch(2)),
         check_batch(workspace, checker, plan, batch(3)),
     );
-    let mut disputed = a?;
-    disputed.extend(b?);
-    disputed.extend(c?);
-    disputed.extend(d?);
-    Ok(disputed)
+    let mut answers = a?;
+    answers.extend(b?);
+    answers.extend(c?);
+    answers.extend(d?);
+    Ok(answers)
 }
 
 async fn check_batch(
@@ -617,7 +619,7 @@ async fn check_batch(
     checker: &str,
     plan: &GeneratedPlan,
     positions: &[usize],
-) -> CouncilResult<Vec<usize>> {
+) -> CouncilResult<Vec<Option<usize>>> {
     if positions.is_empty() {
         return Ok(Vec::new());
     }
@@ -630,7 +632,7 @@ async fn check_batch(
     let reply = solve(workspace, checker, &prompt).await?;
     let checks = serde_json::from_str::<Vec<usize>>(agents::extract_json_payload(&reply))
         .map_err(|_| "The verifier returned invalid answers.")?;
-    Ok(plan.disagreements(positions, &checks))
+    Ok((0..positions.len()).map(|index| checks.get(index).copied()).collect())
 }
 
 pub async fn review_written(

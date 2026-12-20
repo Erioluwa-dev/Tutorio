@@ -1274,6 +1274,45 @@ function appendAssignmentImagePicker(field, questionId, index) {
   field.append(open, picker, detail, status, grid);
 }
 
+// D-002: answer status badge and the "How we checked this" dialog. The view carries only the
+// status and check labels, never the key or the checker's answer.
+const answerStatusText = {
+  verified: ['Verified', 'An independent checker solved this question without the answer key and reached the same answer.'],
+  disputed: ['Disputed', 'The independent checker reached a different answer, and the question has not been replaced yet.'],
+  unkeyed: ['Reviewed by rubric', 'This question has no fixed answer key. Your answer is graded against its criteria.'],
+  unchecked: ['Not blind-checked', 'This question was saved without an independent blind solve.'],
+};
+const answerChecksDialog = elements['answer-checks-dialog'];
+elements['answer-checks-close'].addEventListener('click', () => answerChecksDialog.close());
+
+function openAnswerChecks(answerStatus, number) {
+  const [label, detail] = answerStatusText[answerStatus.status] ?? answerStatusText.unchecked;
+  elements['answer-checks-title'].textContent = `How we checked question ${number}`;
+  elements['answer-checks-detail'].textContent = `${label}. ${detail}`;
+  const list = elements['answer-checks-list'];
+  list.replaceChildren(...answerStatus.checks.map((check) => {
+    const item = node('li', check.label, 'answer-check');
+    item.dataset.passed = String(check.passed);
+    item.prepend(node('span', check.passed ? 'Passed · ' : 'Not passed · ', 'answer-check-mark'));
+    return item;
+  }));
+  answerChecksDialog.showModal();
+}
+
+function answerStatusRow(question, number) {
+  const answerStatus = question.answerStatus;
+  if (!answerStatus) return null;
+  const row = node('div', undefined, 'answer-status-row');
+  const [label] = answerStatusText[answerStatus.status] ?? answerStatusText.unchecked;
+  const badge = node('span', label, 'answer-status');
+  badge.dataset.status = answerStatus.status;
+  const how = node('button', 'How we checked this', 'button button-secondary answer-status-how');
+  how.type = 'button';
+  how.addEventListener('click', () => openAnswerChecks(answerStatus, number));
+  row.append(badge, how);
+  return row;
+}
+
 function renderAnswerForm(panel, activity, attempt) {
   const form = node('form', undefined, 'learning-form answer-form');
   form.id = 'assessment-answer-form';
@@ -1291,6 +1330,8 @@ function renderAnswerForm(panel, activity, attempt) {
     const questionFigure = diagramFigure({ svg: question.diagramSvg }, `Diagram for question ${index + 1}`);
     if (questionFigure) field.append(questionFigure);
     field.append(node('p', points, 'learning-meta'));
+    const statusRow = answerStatusRow(question, index + 1);
+    if (statusRow) field.append(statusRow);
     if (question.choices.length) {
       for (const choice of question.choices) {
         const option = node('label', undefined, 'answer-choice');
@@ -1451,6 +1492,8 @@ function renderResults(panel, activity, attempt) {
       item.append(richNode('h5', question.prompt));
       const figure = diagramFigure({ svg: question.diagramSvg }, 'Question diagram');
       if (figure) item.append(figure);
+      const statusRow = answerStatusRow(question, activity.questions.indexOf(question) + 1);
+      if (statusRow) item.append(statusRow);
     }
     item.append(node('p', score, 'learning-kicker'), renderNoteBody(feedback.message));
     const answer = attempt.answers.find(({ questionId }) => questionId === feedback.questionId);
