@@ -1596,6 +1596,76 @@
       ],
       "status": "done",
       "title": "Review Phase 9 and merge both tracks"
+    },
+    {
+      "id": "D-001",
+      "owner": "builder",
+      "phase": 10,
+      "depends_on": [],
+      "status": "todo",
+      "title": "Exam readiness in Dev Mode"
+    },
+    {
+      "id": "D-002",
+      "owner": "builder",
+      "phase": 10,
+      "depends_on": [],
+      "status": "todo",
+      "title": "Answer status and \"How we checked this\" in Dev Mode"
+    },
+    {
+      "id": "D-003",
+      "owner": "builder",
+      "phase": 10,
+      "depends_on": [
+        "D-001"
+      ],
+      "status": "todo",
+      "title": "In-app reminders in Dev Mode"
+    },
+    {
+      "id": "D-004",
+      "owner": "builder",
+      "phase": 10,
+      "depends_on": [],
+      "status": "todo",
+      "title": "Flashcards in Dev Mode"
+    },
+    {
+      "id": "D-005",
+      "owner": "builder",
+      "phase": 10,
+      "depends_on": [
+        "D-004"
+      ],
+      "status": "todo",
+      "title": "Study pack in Dev Mode"
+    },
+    {
+      "id": "D-006",
+      "owner": "builder",
+      "phase": 10,
+      "depends_on": [
+        "D-003",
+        "D-005"
+      ],
+      "status": "todo",
+      "title": "Port the O-006 to O-010 fixes that apply to Dev Mode"
+    },
+    {
+      "id": "D-007",
+      "owner": "architect",
+      "phase": 10,
+      "depends_on": [
+        "D-001",
+        "D-002",
+        "D-003",
+        "D-004",
+        "D-005",
+        "D-006"
+      ],
+      "status": "todo",
+      "title": "Review Phase 10 and merge both tracks"
     }
   ]
 }

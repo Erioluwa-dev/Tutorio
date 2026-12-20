@@ -613,6 +613,32 @@ Done 18 December 2026. Due flashcards are a Today reminder that opens the busies
 
 ---
 
+
+## Phase 10 — Dev Mode parity (Phase 9 and review fixes in the desktop app)
+
+Goal: the Dev Mode desktop app (`apps/desktop`) gets the Phase 9 features and the O-006 to O-010 fixes that apply to it. Dev Mode is Rust (Tauri) with a vanilla JS UI and shares the Shell's `engine`, `store` and `contracts` crates, not the web TypeScript packages, so each rule is ported to Rust with its own tests; the web rules and tests are the reference. Dev Mode has no credits and no server, so features that only exist for the web (the PWA, service-worker caching, credit holds) are not ported: the desktop app is already installed and offline. Reminders stay in-app (no OS notifications, no new dependency). Two tracks run in parallel: the **Today track** (D-001 to D-003) owns new modules `src-tauri/src/study/readiness.rs`, `study/reminders.rs`, `study/checks.rs` and `ui/today.js`; the **cards track** (D-004, D-005) owns `study/flashcards.rs`, the new authoring tool and `ui/flashcards.js`. Each track touches `study.rs`, `main.rs`, `study.js` and `index.html` only to register its module, command and view. D-006 follows both; D-007 closes the phase.
+
+### D-001
+Exam readiness in Dev Mode: a Rust port of the P-001 rule over the course's concepts (DEVELOPING, PROFICIENT, MASTERED weighted, only counted evidence), studied-topic coverage and days to the course's exam date, plus the one concept that would raise it most. Shown on Today and the course view as "You're 62% ready for <course>". No exam date: no score. Tests mirror the web cases.
+
+### D-002
+Answer status in Dev Mode: every scored question shows a badge (verified: the checker's blind answer matched the key; disputed: it did not and was not yet replaced; unkeyed) and a "How we checked this" sheet listing the checks it passed (structure, blind solve by the checker named, SQL or diagram check where used) without revealing the answer before grading. Uses the existing blind-solve and disagreement data; no new table.
+
+### D-003
+In-app reminders in Dev Mode: Today shows due spaced reviews, an exam countdown under 14 days, a streak at risk and due flashcards (once D-004 lands), computed from the local workspace, with dismiss stored in the workspace.
+
+### D-004
+Flashcards in Dev Mode: an SM-2 style schedule in Rust (same rules as `scheduleFlashcard`), cards and reviews in the local SQLite workspace, a lead authoring tool `create_flashcards` that writes cards from a study topic's notes, each card quoting the note text it comes from (cards whose quote is not in the notes are dropped). Deck and review views ask for recall before the answer, label the ratings and say when the next card is due.
+
+### D-005
+Study pack in Dev Mode: one action on a study topic that runs notes, a short quiz and flashcards as one run with nested steps in the Run pane, each part verified as it is today (quiz questions blind-solved by the checker). A finished pack offers the flashcards next.
+
+### D-006
+Port the O-006 to O-010 fixes that apply to Dev Mode, each with a test that fails first: exact answers ignore zero-width, fullwidth and Unicode-minus artefacts; contradictory checker or grader verdicts for one item are not trusted; uploaded and pasted text is fenced and long runs of angle brackets are neutralised before it reaches an agent; hints and feedback that leak the answer (including a multiple-choice letter, through zero-width or fullwidth disguises) are flagged; diagnostic evidence cannot move mastery past DEVELOPING if Dev Mode has a diagnostic. Record which items do not apply and why.
+
+### D-007
+Review Phase 10 and merge both tracks: `cargo test` and clippy for `apps/desktop/src-tauri`, the run-pane build, a walk of the UI through each new view, and a release build check as `desktop-release.yml` does.
+
 ## Parallelization rules
 
 Good parallelization:
