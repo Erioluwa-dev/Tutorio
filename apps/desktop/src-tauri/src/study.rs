@@ -1,4 +1,5 @@
 mod pilot;
+mod readiness;
 mod sql;
 
 use std::collections::{BTreeMap, HashSet};
