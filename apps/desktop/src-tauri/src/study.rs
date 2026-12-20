@@ -1,5 +1,6 @@
 mod pilot;
 mod sql;
+pub mod flashcards;
 
 use std::collections::{BTreeMap, HashSet};
 
