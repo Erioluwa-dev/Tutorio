@@ -4,6 +4,8 @@ mod agents;
 mod app;
 mod backend;
 mod demo;
+mod demo_content;
+#[cfg(test)]
 mod fake;
 mod markdown;
 mod prompt;
