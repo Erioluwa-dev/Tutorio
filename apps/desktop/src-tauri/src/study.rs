@@ -1,3 +1,4 @@
+mod checks;
 mod pilot;
 mod readiness;
 mod sql;
@@ -200,6 +201,9 @@ pub struct Question {
     feedback: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     diagram: Option<Value>,
+    /// D-002: the checker's blind solve, kept for the answer status. Never sent to the UI.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    check: Option<checks::CheckRecord>,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -400,6 +404,9 @@ struct GeneratedQuestion {
     choices: Vec<String>,
     correct_index: usize,
     feedback: String,
+    /// The checker's latest blind solve of this question, saved with it on install.
+    #[serde(skip)]
+    check: Option<checks::CheckRecord>,
 }
 
 impl GeneratedPlan {
@@ -557,6 +564,7 @@ impl GeneratedPlan {
     }
 
     /// Positions (in the order of `blind_subset(positions)`) whose key differs from the checker's answers.
+    #[cfg(test)]
     pub fn disagreements(&self, positions: &[usize], checks: &[usize]) -> Vec<usize> {
         let all: Vec<&GeneratedQuestion> = self.questions().collect();
         positions
@@ -567,6 +575,35 @@ impl GeneratedPlan {
             })
             .map(|(_, position)| *position)
             .collect()
+    }
+
+    /// Saves the checker's blind answers (in the order of `blind_subset(positions)`) on the
+    /// questions and returns the positions whose key differs from them.
+    pub fn record_blind(&mut self, checker: &str, positions: &[usize], answers: &[Option<usize>]) -> Vec<usize> {
+        for (index, position) in positions.iter().enumerate() {
+            if let Some(question) = self.question_mut(*position) {
+                let replaced = question.check.as_ref().is_some_and(|check| check.replaced);
+                question.check = Some(checks::CheckRecord {
+                    checker: checker.to_owned(),
+                    blind_answer: answers.get(index).copied().flatten(),
+                    replaced,
+                });
+            }
+        }
+        let all: Vec<&GeneratedQuestion> = self.questions().collect();
+        positions
+            .iter()
+            .filter(|position| {
+                all.get(**position).is_none_or(|question| {
+                    question.check.as_ref().and_then(|check| check.blind_answer) != Some(question.correct_index)
+                })
+            })
+            .copied()
+            .collect()
+    }
+
+    fn question_mut(&mut self, position: usize) -> Option<&mut GeneratedQuestion> {
+        self.concepts.iter_mut().flat_map(|concept| concept.questions.iter_mut()).nth(position)
     }
 
     /// The questions at the given positions in the tutor's original numbering (1-based), for a repair request.
@@ -605,13 +642,14 @@ impl GeneratedPlan {
                 if !question_ok(&question) {
                     return Err("A replacement question is incomplete or has duplicate choices.".into());
                 }
-                let mut offset = position;
-                for concept in &mut self.concepts {
-                    if offset < concept.questions.len() {
-                        concept.questions[offset] = question;
-                        break;
-                    }
-                    offset -= concept.questions.len();
+                let mut question = question;
+                if let Some(slot) = self.question_mut(position) {
+                    question.check = slot.check.take().map(|check| checks::CheckRecord {
+                        blind_answer: None,
+                        replaced: true,
+                        ..check
+                    });
+                    *slot = question;
                 }
                 replaced.push(position);
             }
@@ -1087,6 +1125,8 @@ impl Study {
                     .map(|question| json!({
                     "id": question.id, "prompt": question.prompt, "choices": question.choices, "points": question.points,
                     "hasDiagram": question.diagram.is_some(),
+                    // D-002: status and checks only; never the key or the checker's answer.
+                    "answerStatus": checks::answer_status(question),
                     // Drawings are sent only once an activity is started, to keep each refresh small.
                     "diagramSvg": question.diagram.as_ref()
                         .filter(|_| self.attempts.iter().any(|attempt| attempt.activity_id == activity.id))
@@ -1886,6 +1926,7 @@ pub fn install_assessment(
             Question {
                 id: format!("q{}", index + 1), prompt: question.prompt, choices: question.choices,
                 points: 1, key: Key::Exact(correct), feedback: question.feedback, diagram: question.diagram,
+                check: question.check,
             }
         }).collect();
         study.activities.push(Activity {
@@ -1968,6 +2009,7 @@ pub fn install_plan(
                             key: Key::Exact(correct),
                             feedback: question.feedback,
                             diagram: question.diagram,
+                            check: question.check,
                         }
                     })
                     .collect()
@@ -2004,6 +2046,7 @@ pub fn install_plan(
                     key: Key::Rubric(assignment.rubric),
                     feedback: "Add your answer before handing in the assignment.".into(),
                     diagram: None,
+                    check: None,
                 })
                 .collect();
             pilot::add_sets(
@@ -2564,6 +2607,28 @@ mod tests {
     }
 
     #[test]
+    fn blind_answers_are_recorded_and_replacements_marked() {
+        let mut plan = authored_plan("Circles", "Circle");
+        let all: Vec<usize> = (0..plan.question_count()).collect();
+        let mut answers = vec![Some(0); 80];
+        answers[79] = Some(1);
+        answers.truncate(79);
+        let disputed = plan.record_blind("Checker A", &all, &answers);
+        assert_eq!(disputed, [79]);
+        let first = plan.questions().next().unwrap().check.clone().unwrap();
+        assert_eq!(first, checks::CheckRecord { checker: "Checker A".into(), blind_answer: Some(0), replaced: false });
+        let fix = json!({"kind": "replace_questions", "draft": {"questions": [{
+            "number": 80, "prompt": "Is OA a radius?", "choices": ["Yes", "No"], "correct_index": 0, "feedback": "Fixed."
+        }]}});
+        assert_eq!(plan.replace_questions(&[fix], &disputed).unwrap(), [79]);
+        let last = plan.questions().last().unwrap().check.clone().unwrap();
+        assert!(last.replaced && last.blind_answer.is_none());
+        assert!(plan.record_blind("Checker A", &disputed, &[Some(0)]).is_empty());
+        let last = plan.questions().last().unwrap().check.clone().unwrap();
+        assert_eq!(last, checks::CheckRecord { checker: "Checker A".into(), blind_answer: Some(0), replaced: true });
+    }
+
+    #[test]
     fn generated_course_mock_scores_all_questions_for_each_concept() {
         let dir = tempfile::tempdir().unwrap();
         let workspace = Workspace::open(&dir.path().join("tutorio.db")).unwrap();
@@ -2904,8 +2969,19 @@ mod tests {
             "correct_index": 0, "feedback": "Use the net force."
         })).collect();
         let quiz = json!({"kind": "create_quiz", "draft": {"title": topic, "questions": questions}});
-        let plan = GeneratedPlan::from_assessment(&[quiz], assessment, topic).unwrap();
+        let mut plan = GeneratedPlan::from_assessment(&[quiz], assessment, topic).unwrap();
+        let all: Vec<usize> = (0..assessment.count()).collect();
+        let mut answers = vec![Some(0); assessment.count()];
+        answers[1] = Some(1);
+        assert_eq!(plan.record_blind("Checker A", &all, &answers), [1]);
         let view = install_assessment(&workspace, course, concept, assessment, plan).unwrap();
+        let shown = &view["activities"][0]["questions"];
+        assert_eq!(shown[0]["answerStatus"]["status"], "verified");
+        assert_eq!(shown[1]["answerStatus"]["status"], "disputed");
+        assert!(shown[0]["answerStatus"]["checks"].to_string().contains("Blind solve by Checker A"));
+        assert!(shown.as_array().unwrap().iter().all(|question| question["answerStatus"].as_object().unwrap().len() == 2
+            && question.get("key").is_none() && question.get("check").is_none()));
+        assert!(!view.to_string().contains("blind_answer") && !view.to_string().contains("correct_index"));
         assert_eq!(view["activities"].as_array().unwrap().len(), 1);
         assert_eq!(view["activities"][0]["kind"], "quiz");
         assert_eq!(view["activities"][0]["questionCount"], assessment.count());
