@@ -1382,7 +1382,8 @@ fn timestamp_at(at: i64) -> Option<String> {
 pub fn init(connection: &Connection) -> StudyResult<()> {
     connection.execute_batch(
         "CREATE TABLE IF NOT EXISTS desktop_study (course_id TEXT PRIMARY KEY, document TEXT NOT NULL);",
-    ).map_err(storage)
+    ).map_err(storage)?;
+    flashcards::init(connection)
 }
 
 pub fn change(
