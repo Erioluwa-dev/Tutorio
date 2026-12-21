@@ -4,7 +4,7 @@ mod sql;
 pub mod flashcards;
 pub mod reminders;
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 
 use contracts::{AttemptId, ConceptId, CourseId, MasteryState, Outcome};
 use engine::{EvidenceAttempt, compute_mastery};
@@ -12,7 +12,7 @@ use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use time::{
-    Date, Duration, OffsetDateTime, format_description::well_known::Rfc3339,
+    Date, Duration, OffsetDateTime, UtcOffset, format_description::well_known::Rfc3339,
     macros::format_description,
 };
 
@@ -1001,22 +1001,27 @@ impl Study {
         changed
     }
 
+    /// A concept's mastery, when its next spaced review is due, and how much evidence it has.
+    fn concept_review(&self, concept: &Concept, now: OffsetDateTime) -> (MasteryState, Option<OffsetDateTime>, usize) {
+        let evidence = self.evidence(concept.id);
+        let state = compute_mastery(concept.id, concept.studied, &evidence, Vec::new(), now);
+        let review_at = state.next_review_at.or_else(|| {
+            evidence
+                .iter()
+                .rev()
+                .find(|item| item.outcome == Outcome::Correct && item.hints_used == 0)
+                .map(|item| item.at + Duration::days(1))
+        });
+        (state.state, review_at, evidence.len())
+    }
+
     fn view(&self, course: CourseId, title: String, now: OffsetDateTime) -> Value {
         let concepts: Vec<_> = self
             .concepts
             .iter()
             .map(|concept| {
-                let evidence = self.evidence(concept.id);
-                let state =
-                    compute_mastery(concept.id, concept.studied, &evidence, Vec::new(), now);
-                let review_at = state.next_review_at.or_else(|| {
-                    evidence
-                        .iter()
-                        .rev()
-                        .find(|item| item.outcome == Outcome::Correct && item.hints_used == 0)
-                        .map(|item| item.at + Duration::days(1))
-                });
-                (concept, state.state, review_at, evidence.len())
+                let (state, review_at, attempts) = self.concept_review(concept, now);
+                (concept, state, review_at, attempts)
             })
             .collect();
         let covered = concepts
@@ -1448,7 +1453,8 @@ pub fn init(connection: &Connection) -> StudyResult<()> {
     connection.execute_batch(
         "CREATE TABLE IF NOT EXISTS desktop_study (course_id TEXT PRIMARY KEY, document TEXT NOT NULL);",
     ).map_err(storage)?;
-    flashcards::init(connection)
+    flashcards::init(connection)?;
+    reminders::init(connection)
 }
 
 pub fn change(
@@ -1467,8 +1473,8 @@ pub fn change(
     })
 }
 
-pub fn today_views(workspace: &Workspace) -> StudyResult<Vec<Value>> {
-    let connection = workspace.connection()?;
+/// Every course's saved study, skipping rows that no longer parse, with timed-out attempts expired.
+fn stored_studies(connection: &Connection, now: OffsetDateTime) -> StudyResult<Vec<(CourseId, Study)>> {
     let mut statement = connection
         .prepare("SELECT course_id, document FROM desktop_study")
         .map_err(storage)?;
@@ -1477,8 +1483,7 @@ pub fn today_views(workspace: &Workspace) -> StudyResult<Vec<Value>> {
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
         })
         .map_err(storage)?;
-    let now = OffsetDateTime::now_utc();
-    let mut views = Vec::new();
+    let mut studies = Vec::new();
     for row in rows {
         let (id, document) = row.map_err(storage)?;
         let Ok(id) = serde_json::from_value::<CourseId>(Value::String(id)) else {
@@ -1489,6 +1494,16 @@ pub fn today_views(workspace: &Workspace) -> StudyResult<Vec<Value>> {
         };
         study.roadmap = compact_legacy_roadmap(study.roadmap);
         study.expire(now);
+        studies.push((id, study));
+    }
+    Ok(studies)
+}
+
+pub fn today_views(workspace: &Workspace) -> StudyResult<Vec<Value>> {
+    let connection = workspace.connection()?;
+    let now = OffsetDateTime::now_utc();
+    let mut views = Vec::new();
+    for (id, study) in stored_studies(&connection, now)? {
         let mut view = study.view(id, study.topic.clone(), now);
         let reviews = view["concepts"]
             .as_array()
@@ -1502,6 +1517,75 @@ pub fn today_views(workspace: &Workspace) -> StudyResult<Vec<Value>> {
             "examDate":study.exam_date,"readiness":view["readiness"]["exam"].take()}));
     }
     Ok(views)
+}
+
+/// Today's reminders (D-003) from the local workspace, minus the ones the student dismissed.
+/// `utc_offset_minutes` is the device's offset, so "today" and the streak follow the student's calendar.
+pub fn today_reminders(workspace: &Workspace, utc_offset_minutes: i32) -> StudyResult<Vec<Value>> {
+    let connection = workspace.connection()?;
+    let now = OffsetDateTime::now_utc();
+    let offset = UtcOffset::from_whole_seconds(utc_offset_minutes.saturating_mul(60)).unwrap_or(UtcOffset::UTC);
+    reminders_at(workspace, &connection, now, offset)
+}
+
+fn reminders_at(
+    workspace: &Workspace,
+    connection: &Connection,
+    now: OffsetDateTime,
+    offset: UtcOffset,
+) -> StudyResult<Vec<Value>> {
+    let mut input = reminders::Input {
+        today: reminders::local_day(now, offset),
+        due_reviews: Vec::new(),
+        exams: Vec::new(),
+        due_decks: Vec::new(),
+        study_days: BTreeSet::new(),
+    };
+    for (id, study) in stored_studies(connection, now)? {
+        let course_title = workspace.course(id).map(|course| course.title).unwrap_or_else(|_| study.topic.clone());
+        let concepts = study
+            .concepts
+            .iter()
+            .filter(|concept| matches!(study.concept_review(concept, now).1, Some(at) if at <= now))
+            .map(|concept| concept.title.clone())
+            .collect();
+        input.due_reviews.push(reminders::DueReviews { course_id: id.to_string(), course_title: course_title.clone(), concepts });
+        if let Some(date) = study.exam_date.as_deref()
+            .and_then(|date| Date::parse(date, format_description!("[year]-[month]-[day]")).ok())
+        {
+            input.exams.push(reminders::Exam { course_id: id.to_string(), course_title, date });
+        }
+        input.study_days.extend(
+            study.attempts.iter()
+                .filter_map(|attempt| attempt.submitted_at)
+                .filter_map(|at| OffsetDateTime::from_unix_timestamp(at).ok())
+                .map(|at| reminders::local_day(at, offset)),
+        );
+        for deck in flashcards::decks(connection, &id.to_string(), now)? {
+            input.due_decks.push(reminders::DueDeck {
+                course_id: id.to_string(),
+                concept_id: deck["concept_id"].as_str().unwrap_or_default().to_string(),
+                count: deck["due"].as_u64().unwrap_or(0) as u32,
+            });
+        }
+    }
+    input.study_days.extend(
+        reminders::flashcard_review_times(connection)?
+            .into_iter()
+            .filter_map(|at| OffsetDateTime::from_unix_timestamp(at).ok())
+            .map(|at| reminders::local_day(at, offset)),
+    );
+    let dismissed = reminders::dismissed(connection)?;
+    Ok(reminders::collect(&input)
+        .into_iter()
+        .filter(|reminder| !dismissed.contains(&reminder.id))
+        .map(|reminder| json!(reminder))
+        .collect())
+}
+
+pub fn dismiss_reminder(workspace: &Workspace, id: &str) -> StudyResult<()> {
+    let connection = workspace.connection()?;
+    reminders::dismiss(&connection, id, OffsetDateTime::now_utc())
 }
 
 pub struct GenerationContext {
@@ -2479,6 +2563,49 @@ mod tests {
             }}),
         ])
         .unwrap()
+    }
+
+    #[test]
+    fn today_reminders_read_the_workspace_and_hide_dismissed_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = Workspace::open(&dir.path().join("tutorio.db")).unwrap();
+        let connection = workspace.connection().unwrap();
+        init(&connection).unwrap();
+        let course = workspace.create_course("Statistics").unwrap().id;
+        install_plan(&workspace, course, ("Statistics", "", &[]), authored_plan("Variance", "Spread")).unwrap();
+        let now = OffsetDateTime::now_utc();
+        let mut study = read(&connection, course, "Statistics".into()).unwrap();
+        study.exam_date = Some((now.date() + Duration::days(3)).to_string());
+        study.attempts.push(Attempt {
+            id: AttemptId::new(),
+            activity_id: study.activities[0].id.clone(),
+            status: Status::Submitted,
+            started_at: (now - Duration::days(1)).unix_timestamp(),
+            deadline: None,
+            submitted_at: Some((now - Duration::days(1)).unix_timestamp()),
+            answers: Vec::new(),
+            assisted: false,
+            score: Some(0),
+            max_score: 1,
+            feedback: Vec::new(),
+        });
+        connection
+            .execute(
+                "UPDATE desktop_study SET document = ?2 WHERE course_id = ?1",
+                params![course.to_string(), serde_json::to_string(&study).unwrap()],
+            )
+            .unwrap();
+
+        let found = reminders_at(&workspace, &connection, now, UtcOffset::UTC).unwrap();
+        let titles = found.iter().map(|reminder| reminder["title"].as_str().unwrap()).collect::<Vec<_>>();
+        assert_eq!(titles, ["Statistics exam in 3 days", "Keep your 1-day streak"]);
+        assert_eq!(found[0]["action"], json!({"view": "course", "courseId": course.to_string()}));
+
+        let exam_id = found[0]["id"].as_str().unwrap();
+        reminders::dismiss(&connection, exam_id, now).unwrap();
+        let left = reminders_at(&workspace, &connection, now, UtcOffset::UTC).unwrap();
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0]["title"], "Keep your 1-day streak");
     }
 
     #[test]

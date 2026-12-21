@@ -3,10 +3,11 @@
 //! Every id carries the day and the content it counts (due count, exam date), so a dismissal hides that
 //! reminder until the next day or until what it says changes.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 
+use rusqlite::{Connection, params};
 use serde::Serialize;
-use time::Date;
+use time::{Date, OffsetDateTime, UtcOffset};
 
 /// Exams this many days away or more get no countdown.
 const EXAM_WINDOW_DAYS: i64 = 14;
@@ -169,10 +170,81 @@ pub fn streak(days: &BTreeSet<Date>, today: Date) -> Option<Streak> {
     (current > 0).then_some(Streak { current, at_risk })
 }
 
+/// Dismissals older than this are pruned; every id carries its day, so they could never match again.
+const DISMISS_KEEP_DAYS: i64 = 30;
+
+pub fn init(connection: &Connection) -> Result<(), String> {
+    connection
+        .execute_batch(
+            "CREATE TABLE IF NOT EXISTS desktop_dismissed_reminders (
+                id TEXT PRIMARY KEY,
+                dismissed_at INTEGER NOT NULL
+            );",
+        )
+        .map_err(|error| error.to_string())
+}
+
+pub fn dismissed(connection: &Connection) -> Result<HashSet<String>, String> {
+    let mut statement = connection
+        .prepare("SELECT id FROM desktop_dismissed_reminders")
+        .map_err(|error| error.to_string())?;
+    let rows = statement.query_map([], |row| row.get::<_, String>(0)).map_err(|error| error.to_string())?;
+    rows.collect::<Result<_, _>>().map_err(|error| error.to_string())
+}
+
+pub fn dismiss(connection: &Connection, id: &str, now: OffsetDateTime) -> Result<(), String> {
+    let at = now.unix_timestamp();
+    connection
+        .execute(
+            "INSERT OR REPLACE INTO desktop_dismissed_reminders (id, dismissed_at) VALUES (?1, ?2)",
+            params![id, at],
+        )
+        .and_then(|_| {
+            connection.execute(
+                "DELETE FROM desktop_dismissed_reminders WHERE dismissed_at < ?1",
+                params![at - DISMISS_KEEP_DAYS * 24 * 60 * 60],
+            )
+        })
+        .map(|_| ())
+        .map_err(|error| error.to_string())
+}
+
+/// When each flashcard was rated; a rating counts as studying that day.
+pub fn flashcard_review_times(connection: &Connection) -> Result<Vec<i64>, String> {
+    let mut statement = connection
+        .prepare("SELECT reviewed_at FROM desktop_flashcard_reviews")
+        .map_err(|error| error.to_string())?;
+    let rows = statement.query_map([], |row| row.get::<_, i64>(0)).map_err(|error| error.to_string())?;
+    rows.collect::<Result<_, _>>().map_err(|error| error.to_string())
+}
+
+/// The student's calendar day for a moment, given their UTC offset.
+pub fn local_day(at: OffsetDateTime, offset: UtcOffset) -> Date {
+    at.to_offset(offset).date()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use time::macros::date;
+    use time::macros::{date, datetime, offset};
+
+    #[test]
+    fn dismissals_are_stored_and_old_ones_pruned() {
+        let connection = Connection::open_in_memory().unwrap();
+        init(&connection).unwrap();
+        init(&connection).unwrap();
+        dismiss(&connection, "old", datetime!(2026-01-01 0:00 UTC)).unwrap();
+        dismiss(&connection, "streak:2026-02-10:3", datetime!(2026-02-10 9:00 UTC)).unwrap();
+        dismiss(&connection, "streak:2026-02-10:3", datetime!(2026-02-10 9:05 UTC)).unwrap();
+        assert_eq!(dismissed(&connection).unwrap(), HashSet::from(["streak:2026-02-10:3".to_string()]));
+    }
+
+    #[test]
+    fn local_day_follows_the_student_offset() {
+        let at = datetime!(2026-01-01 23:30 UTC);
+        assert_eq!(local_day(at, offset!(UTC)), date!(2026 - 01 - 01));
+        assert_eq!(local_day(at, offset!(+1)), date!(2026 - 01 - 02));
+    }
 
     const TODAY: Date = date!(2026 - 01 - 01);
 
