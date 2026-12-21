@@ -1541,7 +1541,11 @@ function renderReadiness() {
   const actual = node('div');
   const target = node('div');
   const coverage = node('div');
-  actual.append(node('strong', `${readiness.percent}%`), node('span', 'Current readiness'));
+  // With an exam date the exam readiness score is the headline number; the guides-mastered share would contradict it.
+  const examPercent = typeof readiness.exam?.percent === 'number' ? readiness.exam.percent : null;
+  const shownPercent = examPercent ?? readiness.percent;
+  const shownLabel = examPercent === null ? 'Current readiness' : 'Exam readiness';
+  actual.append(node('strong', `${shownPercent}%`), node('span', shownLabel));
   target.append(node('strong', `${readiness.targetPercent}%`), node('span', 'Target score'));
   coverage.append(node('strong', `${readiness.covered} / ${readiness.total}`), node('span', 'Guides mastered'));
   metrics.append(actual, target, coverage);
@@ -1552,8 +1556,8 @@ function renderReadiness() {
   }
   const progress = node('progress');
   progress.max = 100;
-  progress.value = readiness.percent;
-  progress.setAttribute('aria-label', 'Current readiness');
+  progress.value = shownPercent;
+  progress.setAttribute('aria-label', shownLabel);
   card.append(metrics, progress);
   const examScore = examReadinessText(readiness.exam, state.currentCourse?.title ?? view.title);
   if (examScore) {

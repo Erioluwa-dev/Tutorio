@@ -134,7 +134,7 @@ pub fn exam_countdown(input: &Input) -> Vec<Reminder> {
             Some(Reminder {
                 id: format!("exam:{}:{}:{}", exam.course_id, exam.date, input.today),
                 title: format!("{} exam {when}", exam.course_title),
-                detail: "Practise the topics past papers test most.".into(),
+                detail: "Practise the topics you are least sure of first.".into(),
                 action_label: "Open",
                 action: Action::Course { course_id: exam.course_id.clone() },
             })
