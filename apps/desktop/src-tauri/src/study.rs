@@ -4,7 +4,7 @@ mod readiness;
 mod sql;
 pub mod flashcards;
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use contracts::{AttemptId, ConceptId, CourseId, MasteryState, Outcome};
 use engine::{EvidenceAttempt, compute_mastery};
@@ -1676,6 +1676,14 @@ pub fn written_submission(
     })
 }
 
+/// True when one criterion (repeated in the rubric) was judged both met and not met.
+fn contradictory_reviews(criteria: &[String], reviews: &[CriterionReview]) -> bool {
+    let mut verdicts: HashMap<String, bool> = HashMap::new();
+    criteria.iter().zip(reviews).any(|(criterion, review)| {
+        *verdicts.entry(normalized(criterion)).or_insert(review.met) != review.met
+    })
+}
+
 pub fn apply_written_review(
     workspace: &Workspace,
     course: CourseId,
@@ -1695,6 +1703,9 @@ pub fn apply_written_review(
         return Err(
             "The reviewer did not provide valid evidence for every rubric criterion.".into(),
         );
+    }
+    if contradictory_reviews(&submitted.criteria, &reviews) {
+        return Err("The reviewer judged the same rubric criterion two different ways.".into());
     }
     let met = reviews.iter().filter(|review| review.met).count();
     let points = (usize::from(submitted.points) * met / reviews.len()) as u16;
@@ -2299,6 +2310,17 @@ fn storage(_: impl std::fmt::Display) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn contradictory_verdicts_for_one_criterion_are_distrusted() {
+        use super::{contradictory_reviews, CriterionReview};
+        let review = |met| CriterionReview { met, evidence: String::new(), feedback: "f".into() };
+        let criteria: Vec<String> = ["Shows units", "Names the law", "shows  UNITS"].map(String::from).into();
+        assert!(contradictory_reviews(&criteria, &[review(true), review(false), review(false)]));
+        assert!(!contradictory_reviews(&criteria, &[review(true), review(false), review(true)]));
+        let distinct: Vec<String> = ["Shows units", "Names the law"].map(String::from).into();
+        assert!(!contradictory_reviews(&distinct, &[review(true), review(false)]));
+    }
+
     #[test]
     fn typed_answers_ignore_zero_width_fullwidth_and_unicode_minus() {
         use super::{typed_answer_matches, Key};
