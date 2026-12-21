@@ -77,32 +77,44 @@ async fn study_action(
     course_id: CourseId,
     action: study::Action,
 ) -> Result<serde_json::Value, String> {
+    run_study_action(&workspace, course_id, action).await
+}
+
+async fn run_study_action(
+    workspace: &Workspace,
+    course_id: CourseId,
+    action: study::Action,
+) -> Result<serde_json::Value, String> {
     // Each agent-driven action is one top-level run in Dev Mode; its lead and checker sessions nest under it.
+    // Agent runs are boxed: Tauri builds this future on the main thread's stack, and unboxed they overflowed it.
     match action {
         study::Action::PlanRoadmap => {
-            run_events::within("plan_roadmap", council::plan_roadmap(&workspace, course_id)).await
+            Box::pin(run_events::within("plan_roadmap", council::plan_roadmap(workspace, course_id))).await
         }
         study::Action::Generate { subtopic } => {
-            run_events::within("generate_notes", council::generate(&workspace, course_id, subtopic)).await
+            Box::pin(run_events::within("generate_notes", council::generate(workspace, course_id, subtopic))).await
         }
         study::Action::GenerateAssessment { concept_id, assessment } => {
-            run_events::within(
+            Box::pin(run_events::within(
                 "generate_assessment",
-                council::generate_assessment(&workspace, course_id, concept_id, assessment),
-            )
+                council::generate_assessment(workspace, course_id, concept_id, assessment),
+            ))
             .await
         }
         study::Action::ReviewWritten { attempt_id } => {
-            run_events::within("review_written", council::review_written(&workspace, course_id, attempt_id)).await
+            Box::pin(run_events::within("review_written", council::review_written(workspace, course_id, attempt_id))).await
         }
         study::Action::GenerateFlashcards { concept_id } => {
-            run_events::within("generate_flashcards", council::generate_flashcards(&workspace, course_id, concept_id))
-                .await
+            Box::pin(run_events::within(
+                "generate_flashcards",
+                council::generate_flashcards(workspace, course_id, concept_id),
+            ))
+            .await
         }
         study::Action::BuildStudyPack { concept_id, subtopic } => {
-            council::build_study_pack(&workspace, course_id, concept_id, subtopic).await
+            Box::pin(council::build_study_pack(workspace, course_id, concept_id, subtopic)).await
         }
-        action => study::change(&workspace, course_id, Some(action)),
+        action => study::change(workspace, course_id, Some(action)),
     }
 }
 
@@ -304,4 +316,44 @@ fn main() {
         ])
         .run(tauri::generate_context!())
         .expect("could not start Tutorio Dev Mode");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Tauri builds a command's future on the main thread's stack; a future this size overflowed it in a debug
+    /// build and crashed the app on Start. Agent runs are boxed so the command stays small.
+    #[test]
+    fn study_action_future_stays_small_enough_for_the_main_thread() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = Workspace::open(&dir.path().join("tutorio.db")).unwrap();
+        let course = workspace.create_course("Statistics").unwrap().id;
+        let future = run_study_action(&workspace, course, study::Action::PlanRoadmap);
+        let size = std::mem::size_of_val(&future);
+        assert!(size <= 4096, "study_action future is {size} bytes");
+    }
+
+    /// Tokio worker threads have 2 MiB stacks, and a debug build lays a future out on the stack before boxing it,
+    /// so every agent run must stay far below that. The study pack once reached 3.3 MB and crashed the app.
+    #[test]
+    fn agent_run_futures_fit_a_worker_thread_stack() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = Workspace::open(&dir.path().join("tutorio.db")).unwrap();
+        let course = workspace.create_course("Statistics").unwrap().id;
+        let concept = contracts::ConceptId::new();
+        let sizes = [
+            ("plan_roadmap", std::mem::size_of_val(&council::plan_roadmap(&workspace, course))),
+            ("generate", std::mem::size_of_val(&council::generate(&workspace, course, None))),
+            (
+                "generate_assessment",
+                std::mem::size_of_val(&council::generate_assessment(&workspace, course, concept, study::Assessment::Quiz)),
+            ),
+            ("generate_flashcards", std::mem::size_of_val(&council::generate_flashcards(&workspace, course, concept))),
+            ("build_study_pack", std::mem::size_of_val(&council::build_study_pack(&workspace, course, None, None))),
+        ];
+        for (name, size) in sizes {
+            assert!(size <= 128 * 1024, "{name} future is {size} bytes");
+        }
+    }
 }
