@@ -1620,7 +1620,7 @@
       "depends_on": [
         "D-001"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "In-app reminders in Dev Mode"
     },
     {
