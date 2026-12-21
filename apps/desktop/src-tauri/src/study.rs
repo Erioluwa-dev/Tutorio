@@ -2,6 +2,7 @@ mod pilot;
 mod readiness;
 mod sql;
 pub mod flashcards;
+pub mod reminders;
 
 use std::collections::{BTreeMap, HashSet};
 
