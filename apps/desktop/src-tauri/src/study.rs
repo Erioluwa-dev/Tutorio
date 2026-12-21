@@ -5,10 +5,10 @@ mod sql;
 pub mod flashcards;
 pub mod reminders;
 
-use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use contracts::{AttemptId, ConceptId, CourseId, MasteryState, Outcome};
-use engine::{EvidenceAttempt, compute_mastery};
+use engine::{EvidenceAttempt, compute_mastery_with_diagnostics};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -1042,7 +1042,15 @@ impl Study {
     /// A concept's mastery, when its next spaced review is due, and how much evidence it has.
     fn concept_review(&self, concept: &Concept, now: OffsetDateTime) -> (MasteryState, Option<OffsetDateTime>, usize) {
         let evidence = self.evidence(concept.id);
-        let state = compute_mastery(concept.id, concept.studied, &evidence, Vec::new(), now);
+        // A diagnostic finds gaps; on its own it never lifts a concept past DEVELOPING (O-007).
+        let state = compute_mastery_with_diagnostics(
+            concept.id,
+            concept.studied,
+            &evidence,
+            &self.diagnostic_attempts(),
+            Vec::new(),
+            now,
+        );
         let review_at = state.next_review_at.or_else(|| {
             evidence
                 .iter()
@@ -1358,6 +1366,19 @@ impl Study {
         )
     }
 
+    /// Attempts at a diagnostic: they only steer the plan, so their evaluation is capped at DEVELOPING.
+    fn diagnostic_attempts(&self) -> Vec<AttemptId> {
+        self.attempts
+            .iter()
+            .filter(|attempt| {
+                self.activities.iter().any(|activity| {
+                    activity.id == attempt.activity_id && activity.kind == Kind::Diagnostic
+                })
+            })
+            .map(|attempt| attempt.id)
+            .collect()
+    }
+
     fn evidence(&self, concept: ConceptId) -> Vec<EvidenceAttempt> {
         let mut evidence: Vec<_> = self
             .attempts
@@ -1412,6 +1433,32 @@ impl Study {
     }
 }
 
+/// Keyboard and copy-paste artefacts that never change an answer: zero-width
+/// marks, fullwidth ASCII and the Unicode minus.
+pub(crate) fn clean_typing(text: &str) -> String {
+    text.chars()
+        .filter(|c| !matches!(c, '\u{200b}'..='\u{200d}' | '\u{2060}' | '\u{feff}'))
+        .map(|c| match c {
+            '\u{ff01}'..='\u{ff5e}' => char::from_u32(c as u32 - 0xfee0).unwrap_or(c),
+            '\u{2212}' => '-',
+            _ => c,
+        })
+        .collect()
+}
+
+/// Compares a typed answer with an exact or numeric key.
+fn typed_answer_matches(key: &Key, text: &str) -> bool {
+    let cleaned = clean_typing(text);
+    let text = cleaned.trim();
+    match key {
+        Key::Exact(expected) => text.eq_ignore_ascii_case(clean_typing(expected).trim()),
+        Key::Number(expected) => text
+            .parse::<f64>()
+            .is_ok_and(|actual| (actual - expected).abs() <= 0.00001),
+        _ => false,
+    }
+}
+
 fn grade(attempt: &mut Attempt, activity: &Activity, status: Status, now: OffsetDateTime) {
     attempt.feedback = activity
         .questions
@@ -1424,18 +1471,8 @@ fn grade(attempt: &mut Attempt, activity: &Activity, status: Status, now: Offset
             let text = found_answer.map_or("", |answer| answer.text.trim());
             let has_images = found_answer.is_some_and(|answer| !answer.images.is_empty());
             let verdict = match &question.key {
-                Key::Exact(expected) => {
-                    if text.eq_ignore_ascii_case(expected.trim()) {
-                        Verdict::Correct
-                    } else {
-                        Verdict::Incorrect
-                    }
-                }
-                Key::Number(expected) => {
-                    if text
-                        .parse::<f64>()
-                        .is_ok_and(|actual| (actual - expected).abs() <= 0.00001)
-                    {
+                Key::Exact(_) | Key::Number(_) => {
+                    if typed_answer_matches(&question.key, text) {
                         Verdict::Correct
                     } else {
                         Verdict::Incorrect
@@ -1745,6 +1782,14 @@ pub fn written_submission(
     })
 }
 
+/// True when one criterion (repeated in the rubric) was judged both met and not met.
+fn contradictory_reviews(criteria: &[String], reviews: &[CriterionReview]) -> bool {
+    let mut verdicts: HashMap<String, bool> = HashMap::new();
+    criteria.iter().zip(reviews).any(|(criterion, review)| {
+        *verdicts.entry(normalized(criterion)).or_insert(review.met) != review.met
+    })
+}
+
 pub fn apply_written_review(
     workspace: &Workspace,
     course: CourseId,
@@ -1764,6 +1809,9 @@ pub fn apply_written_review(
         return Err(
             "The reviewer did not provide valid evidence for every rubric criterion.".into(),
         );
+    }
+    if contradictory_reviews(&submitted.criteria, &reviews) {
+        return Err("The reviewer judged the same rubric criterion two different ways.".into());
     }
     let met = reviews.iter().filter(|review| review.met).count();
     let points = (usize::from(submitted.points) * met / reviews.len()) as u16;
@@ -2369,6 +2417,34 @@ fn storage(_: impl std::fmt::Display) -> String {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn contradictory_verdicts_for_one_criterion_are_distrusted() {
+        use super::{contradictory_reviews, CriterionReview};
+        let review = |met| CriterionReview { met, evidence: String::new(), feedback: "f".into() };
+        let criteria: Vec<String> = ["Shows units", "Names the law", "shows  UNITS"].map(String::from).into();
+        assert!(contradictory_reviews(&criteria, &[review(true), review(false), review(false)]));
+        assert!(!contradictory_reviews(&criteria, &[review(true), review(false), review(true)]));
+        let distinct: Vec<String> = ["Shows units", "Names the law"].map(String::from).into();
+        assert!(!contradictory_reviews(&distinct, &[review(true), review(false)]));
+    }
+
+    #[test]
+    fn typed_answers_ignore_zero_width_fullwidth_and_unicode_minus() {
+        use super::{typed_answer_matches, Key};
+        let number = Key::Number(-3.5);
+        assert!(typed_answer_matches(&number, "-3.5"));
+        assert!(typed_answer_matches(&number, "\u{2212}3.5"));
+        assert!(typed_answer_matches(&number, "\u{2212}\u{ff13}.5\u{200b}"));
+        assert!(typed_answer_matches(&number, "\u{feff}-3.5\u{2060}"));
+        assert!(!typed_answer_matches(&number, "3.5"));
+        let exact = Key::Exact("Mitochondria".into());
+        assert!(typed_answer_matches(&exact, "mito\u{200d}chondria"));
+        assert!(typed_answer_matches(&exact, "\u{ff2d}itochondria"));
+        assert!(!typed_answer_matches(&exact, "mitochondrion"));
+        assert!(!typed_answer_matches(&exact, "\u{200b}"));
+        assert!(!typed_answer_matches(&Key::Rubric(vec![]), "anything"));
+    }
+
+    #[test]
     fn note_words_count_math_spans_once_and_skip_markup() {
         use super::note_words;
         assert_eq!(note_words("## The law\n\nForce $F = ma$ holds."), 5);
@@ -2455,6 +2531,22 @@ mod tests {
             study.view(course, "STA101".into(), now)["readiness"]["exam"]["status"],
             "exam_passed"
         );
+    }
+
+    #[test]
+    fn diagnostic_answers_cannot_lift_mastery_past_developing() {
+        let mut study = pilot();
+        let now = OffsetDateTime::UNIX_EPOCH;
+        let course = CourseId::new();
+        let id = study.concepts[0].id;
+        study.apply(Action::RecordStudy { concept_id: id }, now).unwrap();
+        answer(&mut study, "interval-quiz", "The interval estimates the average, not individual wait times", false, now);
+        answer(&mut study, "interval-diagnostic", "How often the procedure captures the parameter", false, now + Duration::seconds(1));
+        let view = study.view(course, "Statistics".into(), now + Duration::seconds(2));
+        assert_eq!(view["readiness"]["covered"], 0, "a diagnostic must not make the concept proficient");
+        answer(&mut study, "interval-practice", "Collecting a larger comparable sample", false, now + Duration::seconds(3));
+        let view = study.view(course, "Statistics".into(), now + Duration::seconds(4));
+        assert_eq!(view["readiness"]["covered"], 1);
     }
 
     #[test]
