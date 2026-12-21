@@ -1610,7 +1610,7 @@
       "owner": "builder",
       "phase": 10,
       "depends_on": [],
-      "status": "todo",
+      "status": "done",
       "title": "Answer status and \"How we checked this\" in Dev Mode"
     },
     {
