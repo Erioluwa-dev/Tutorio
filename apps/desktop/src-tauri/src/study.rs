@@ -1406,6 +1406,32 @@ impl Study {
     }
 }
 
+/// Keyboard and copy-paste artefacts that never change an answer: zero-width
+/// marks, fullwidth ASCII and the Unicode minus.
+pub(crate) fn clean_typing(text: &str) -> String {
+    text.chars()
+        .filter(|c| !matches!(c, '\u{200b}'..='\u{200d}' | '\u{2060}' | '\u{feff}'))
+        .map(|c| match c {
+            '\u{ff01}'..='\u{ff5e}' => char::from_u32(c as u32 - 0xfee0).unwrap_or(c),
+            '\u{2212}' => '-',
+            _ => c,
+        })
+        .collect()
+}
+
+/// Compares a typed answer with an exact or numeric key.
+fn typed_answer_matches(key: &Key, text: &str) -> bool {
+    let cleaned = clean_typing(text);
+    let text = cleaned.trim();
+    match key {
+        Key::Exact(expected) => text.eq_ignore_ascii_case(clean_typing(expected).trim()),
+        Key::Number(expected) => text
+            .parse::<f64>()
+            .is_ok_and(|actual| (actual - expected).abs() <= 0.00001),
+        _ => false,
+    }
+}
+
 fn grade(attempt: &mut Attempt, activity: &Activity, status: Status, now: OffsetDateTime) {
     attempt.feedback = activity
         .questions
@@ -1418,18 +1444,8 @@ fn grade(attempt: &mut Attempt, activity: &Activity, status: Status, now: Offset
             let text = found_answer.map_or("", |answer| answer.text.trim());
             let has_images = found_answer.is_some_and(|answer| !answer.images.is_empty());
             let verdict = match &question.key {
-                Key::Exact(expected) => {
-                    if text.eq_ignore_ascii_case(expected.trim()) {
-                        Verdict::Correct
-                    } else {
-                        Verdict::Incorrect
-                    }
-                }
-                Key::Number(expected) => {
-                    if text
-                        .parse::<f64>()
-                        .is_ok_and(|actual| (actual - expected).abs() <= 0.00001)
-                    {
+                Key::Exact(_) | Key::Number(_) => {
+                    if typed_answer_matches(&question.key, text) {
                         Verdict::Correct
                     } else {
                         Verdict::Incorrect
@@ -2283,6 +2299,23 @@ fn storage(_: impl std::fmt::Display) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn typed_answers_ignore_zero_width_fullwidth_and_unicode_minus() {
+        use super::{typed_answer_matches, Key};
+        let number = Key::Number(-3.5);
+        assert!(typed_answer_matches(&number, "-3.5"));
+        assert!(typed_answer_matches(&number, "\u{2212}3.5"));
+        assert!(typed_answer_matches(&number, "\u{2212}\u{ff13}.5\u{200b}"));
+        assert!(typed_answer_matches(&number, "\u{feff}-3.5\u{2060}"));
+        assert!(!typed_answer_matches(&number, "3.5"));
+        let exact = Key::Exact("Mitochondria".into());
+        assert!(typed_answer_matches(&exact, "mito\u{200d}chondria"));
+        assert!(typed_answer_matches(&exact, "\u{ff2d}itochondria"));
+        assert!(!typed_answer_matches(&exact, "mitochondrion"));
+        assert!(!typed_answer_matches(&exact, "\u{200b}"));
+        assert!(!typed_answer_matches(&Key::Rubric(vec![]), "anything"));
+    }
+
     #[test]
     fn note_words_count_math_spans_once_and_skip_markup() {
         use super::note_words;
