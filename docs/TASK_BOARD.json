@@ -1649,7 +1649,7 @@
         "D-003",
         "D-005"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Port the O-006 to O-010 fixes that apply to Dev Mode"
     },
     {
@@ -1664,7 +1664,7 @@
         "D-005",
         "D-006"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Review Phase 10 and merge both tracks"
     }
   ]
