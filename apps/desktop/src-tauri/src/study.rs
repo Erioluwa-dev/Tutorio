@@ -7,7 +7,7 @@ pub mod flashcards;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use contracts::{AttemptId, ConceptId, CourseId, MasteryState, Outcome};
-use engine::{EvidenceAttempt, compute_mastery};
+use engine::{EvidenceAttempt, compute_mastery_with_diagnostics};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -1044,8 +1044,14 @@ impl Study {
             .iter()
             .map(|concept| {
                 let evidence = self.evidence(concept.id);
-                let state =
-                    compute_mastery(concept.id, concept.studied, &evidence, Vec::new(), now);
+                let state = compute_mastery_with_diagnostics(
+                    concept.id,
+                    concept.studied,
+                    &evidence,
+                    &self.diagnostic_attempts(),
+                    Vec::new(),
+                    now,
+                );
                 let review_at = state.next_review_at.or_else(|| {
                     evidence
                         .iter()
@@ -1350,6 +1356,19 @@ impl Study {
             None,
             None,
         )
+    }
+
+    /// Attempts at a diagnostic: they only steer the plan, so their evaluation is capped at DEVELOPING.
+    fn diagnostic_attempts(&self) -> Vec<AttemptId> {
+        self.attempts
+            .iter()
+            .filter(|attempt| {
+                self.activities.iter().any(|activity| {
+                    activity.id == attempt.activity_id && activity.kind == Kind::Diagnostic
+                })
+            })
+            .map(|attempt| attempt.id)
+            .collect()
     }
 
     fn evidence(&self, concept: ConceptId) -> Vec<EvidenceAttempt> {
@@ -2425,6 +2444,22 @@ mod tests {
             study.view(course, "STA101".into(), now)["readiness"]["exam"]["status"],
             "exam_passed"
         );
+    }
+
+    #[test]
+    fn diagnostic_answers_cannot_lift_mastery_past_developing() {
+        let mut study = pilot();
+        let now = OffsetDateTime::UNIX_EPOCH;
+        let course = CourseId::new();
+        let id = study.concepts[0].id;
+        study.apply(Action::RecordStudy { concept_id: id }, now).unwrap();
+        answer(&mut study, "interval-quiz", "The interval estimates the average, not individual wait times", false, now);
+        answer(&mut study, "interval-diagnostic", "How often the procedure captures the parameter", false, now + Duration::seconds(1));
+        let view = study.view(course, "Statistics".into(), now + Duration::seconds(2));
+        assert_eq!(view["readiness"]["covered"], 0, "a diagnostic must not make the concept proficient");
+        answer(&mut study, "interval-practice", "Collecting a larger comparable sample", false, now + Duration::seconds(3));
+        let view = study.view(course, "Statistics".into(), now + Duration::seconds(4));
+        assert_eq!(view["readiness"]["covered"], 1);
     }
 
     #[test]
