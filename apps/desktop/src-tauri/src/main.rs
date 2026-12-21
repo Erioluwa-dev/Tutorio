@@ -62,6 +62,16 @@ async fn study_today(workspace: State<'_, Workspace>) -> Result<Vec<serde_json::
 }
 
 #[tauri::command]
+async fn today_reminders(workspace: State<'_, Workspace>, utc_offset_minutes: i32) -> Result<Vec<serde_json::Value>, String> {
+    study::today_reminders(&workspace, utc_offset_minutes)
+}
+
+#[tauri::command]
+async fn dismiss_reminder(workspace: State<'_, Workspace>, id: String) -> Result<(), String> {
+    study::dismiss_reminder(&workspace, &id)
+}
+
+#[tauri::command]
 async fn study_action(
     workspace: State<'_, Workspace>,
     course_id: CourseId,
@@ -273,6 +283,8 @@ fn main() {
             save_draft,
             study_view,
             study_today,
+            today_reminders,
+            dismiss_reminder,
             study_action,
             flashcard_decks,
             next_flashcard,

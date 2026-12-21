@@ -25,6 +25,8 @@ const state = {
   listRequest: 0,
   todayRequest: 0,
   todayRecommendation: null,
+  reminderRequest: 0,
+  reminders: [],
   draftRequest: 0,
   draftLoaded: false,
   savedContent: '',
@@ -155,6 +157,83 @@ function renderTodayHero() {
   elements['hero-action-label'].textContent = recommendation?.actionLabel ?? (current ? 'Open course' : 'Create a course');
 }
 
+// Reminders (D-003): due reviews, flashcards due, an exam under 14 days away and a streak at risk, computed by
+// the app from the local workspace. Each id carries its day and count, so a dismissal holds until that changes.
+async function loadReminders() {
+  const request = ++state.reminderRequest;
+  let reminders;
+  try {
+    reminders = await invoke('today_reminders', { utcOffsetMinutes: -new Date().getTimezoneOffset() });
+  } catch {
+    reminders = [];
+  }
+  if (request !== state.reminderRequest) return;
+  state.reminders = reminders;
+  renderReminders();
+}
+
+const reminderIcons = { course: 'book', flashcards: 'leaf', next: 'today' };
+
+function renderReminders() {
+  const list = elements['reminder-list'];
+  const focusedId = list.contains(document.activeElement) ? document.activeElement.closest('li')?.dataset.reminderId : null;
+  list.replaceChildren(...state.reminders.map((reminder) => {
+    const item = document.createElement('li');
+    item.className = 'reminder-card';
+    item.dataset.reminderId = reminder.id;
+    const copy = document.createElement('div');
+    copy.className = 'reminder-copy';
+    const title = document.createElement('p');
+    title.className = 'reminder-title';
+    title.textContent = reminder.title;
+    const detail = document.createElement('p');
+    detail.className = 'reminder-detail';
+    detail.textContent = reminder.detail;
+    copy.append(title, detail);
+    const action = document.createElement('button');
+    action.type = 'button';
+    action.className = 'button button-secondary reminder-action';
+    action.textContent = reminder.actionLabel;
+    action.addEventListener('click', () => void openReminder(reminder));
+    const dismiss = document.createElement('button');
+    dismiss.type = 'button';
+    dismiss.className = 'icon-button reminder-dismiss';
+    dismiss.setAttribute('aria-label', `Dismiss: ${reminder.title}`);
+    dismiss.title = 'Dismiss';
+    dismiss.append(icon('close'));
+    dismiss.addEventListener('click', () => void dismissReminder(reminder.id));
+    item.append(icon(reminderIcons[reminder.action.view] ?? 'today', 'reminder-mark'), copy, action, dismiss);
+    return item;
+  }));
+  elements['reminder-section'].hidden = state.reminders.length === 0;
+  if (focusedId) list.querySelector(`[data-reminder-id="${CSS.escape(focusedId)}"] .reminder-action`)?.focus();
+}
+
+async function dismissReminder(id) {
+  const index = state.reminders.findIndex((reminder) => reminder.id === id);
+  if (index < 0) return;
+  try {
+    await invoke('dismiss_reminder', { id });
+  } catch {
+    return;
+  }
+  state.reminders = state.reminders.filter((reminder) => reminder.id !== id);
+  renderReminders();
+  // Keep keyboard focus in the list: the next reminder's action, else the previous one's, else the page title.
+  const buttons = elements['reminder-list'].querySelectorAll('.reminder-action');
+  (buttons[index] ?? buttons[index - 1] ?? elements['today-title']).focus();
+}
+
+async function openReminder(reminder) {
+  const { action } = reminder;
+  if (action.view === 'next') {
+    elements['hero-action'].click();
+    return;
+  }
+  await openCourse(action.courseId);
+  if (action.view === 'flashcards' && study.courseId === action.courseId) await openFlashcards(action.conceptId);
+}
+
 function showCourseListStatus(message, canRetry = false) {
   elements['today-message'].textContent = message;
   elements['today-status'].hidden = !message;
@@ -171,7 +250,10 @@ async function loadCourses() {
     state.coursesLoaded = true;
     showCourseListStatus('');
     renderCourses();
-    if (state.location === 'today') void refreshTodayRecommendation();
+    if (state.location === 'today') {
+      void refreshTodayRecommendation();
+      void loadReminders();
+    }
   } catch {
     if (request !== state.listRequest) return;
     showCourseListStatus('Couldn’t load your courses.', true);
@@ -277,6 +359,7 @@ function showToday() {
   elements['today-title'].focus();
   window.scrollTo(0, 0);
   void refreshTodayRecommendation();
+  void loadReminders();
 }
 
 function saveDraft() {
@@ -366,8 +449,8 @@ async function transition(action) {
 }
 
 function openCourse(courseId, openNext = false) {
-  if (courseId === state.currentCourse?.id) return;
-  void transition(() => {
+  if (courseId === state.currentCourse?.id) return Promise.resolve();
+  return transition(() => {
     const course = state.courses.find(({ id }) => id === courseId);
     if (course) showCourse(course, openNext);
   });

@@ -358,6 +358,41 @@ h1 {
 .art-spark-top { top: 21px; right: 18px; clip-path: polygon(50% 0, 62% 39%, 100% 50%, 62% 61%, 50% 100%, 38% 61%, 0 50%, 38% 39%); }
 .art-spark-bottom { bottom: 29px; left: 11px; width: 9px; height: 9px; transform: rotate(45deg); border-radius: 2px; background: #8da680; }
 
+.reminders { margin-top: 29px; }
+.reminder-list { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.reminder-card {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 8px 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 11px;
+  background: var(--white);
+}
+.reminder-mark {
+  display: inline-grid;
+  place-items: center;
+  width: 37px;
+  height: 37px;
+  border-radius: 8px;
+  color: var(--forest);
+  background: #e9ece1;
+}
+.reminder-mark svg { width: 19px; height: 19px; }
+.reminder-copy { display: grid; gap: 3px; min-width: 0; }
+.reminder-copy p { margin: 0; }
+.reminder-title { color: var(--ink); font-weight: 650; }
+.reminder-detail { overflow: hidden; color: var(--muted); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
+.reminder-action { min-height: 44px; }
+.icon-button.reminder-dismiss { width: 44px; height: 44px; }
+.reminder-dismiss svg { width: 18px; height: 18px; }
+@media (max-width: 560px) {
+  .reminder-card { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .reminder-action { grid-column: 2; justify-self: start; }
+  .reminder-dismiss { grid-column: 3; grid-row: 1; }
+}
+
 .courses { margin-top: 29px; }
 .section-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; margin-bottom: 13px; }
 .section-heading h2 { color: var(--forest); font-family: var(--serif); font-size: 26px; font-weight: 400; letter-spacing: -0.03em; }
