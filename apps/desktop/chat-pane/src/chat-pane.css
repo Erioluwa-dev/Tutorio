@@ -1,33 +1,35 @@
-/* Chat column plus an empty canvas slot (K-004 fills it). Colours come from the app palette (ui/styles.css :root) in light
-   and from tutorioTheme's dark values in dark, so the pane matches the chat AgentChat draws inside it.
-   Contrast: ink #28382e on #fffefa 12.3:1; muted #5e6d60 on #fbfaf6 5.4:1; alert #a3001b on #fdecec 6.9:1;
-   dark text #f1ede3 on #121110 16:1; dark muted #c4beb0 on #121110 10:1; #12291c on lime #c8f169 11:1. */
+/* Chat column plus an empty canvas slot (K-004 fills it). White, black and grey, from the app palette (ui/styles.css
+   :root) in light and neutralTheme's dark values in dark, so the pane matches the chat AgentChat draws inside it. Hue is
+   kept for marked answers and errors.
+   Contrast: ink #0d0d0d on #ffffff 19.4:1; muted #5d5d5d on #ffffff 6.6:1, on #ececec 5.6:1; alert #a3001b on #fdecec
+   6.9:1; dark ink #ececec on #212121 13.6:1; dark muted #b4b4b4 on #2a2a2a 6.9:1. */
 .chat-pane {
-  --chat-bg: var(--paper, #fbfaf6);
-  --chat-surface: var(--white, #fffefa);
-  --chat-canvas: var(--sidebar, #f2f2e9);
-  --chat-ink: var(--ink, #28382e);
-  --chat-muted: var(--muted, #5e6d60);
-  --chat-line: var(--line, #dedfd4);
-  --chat-line-strong: #b9bcad;
-  --chat-primary: var(--forest, #214735);
-  --chat-on-primary: #fffefa;
-  --chat-focus: var(--focus, #396f54);
+  --chat-bg: var(--paper, #ffffff);
+  --chat-surface: var(--white, #ffffff);
+  --chat-canvas: var(--sidebar, #f9f9f9);
+  --chat-ink: var(--ink, #0d0d0d);
+  --chat-muted: var(--muted, #5d5d5d);
+  --chat-line: var(--line, #e5e5e5);
+  --chat-line-strong: #cfcfcf;
+  --chat-primary: var(--forest, #0d0d0d);
+  --chat-on-primary: #ffffff;
+  --chat-focus: var(--focus, #0d0d0d);
   --chat-alert-bg: #fdecec;
   --chat-alert-ink: #a3001b;
-  --chat-chip: #efeee6;
+  --chat-chip: #ececec;
   --chat-ok: #2b6a3c;
-  --chat-warn-bg: #fbefc8;
-  --chat-warn-ink: #6b4a00;
-  --chat-warn-line: #ecd48a;
+  --chat-warn-bg: #ececec;
+  --chat-warn-ink: #404040;
+  --chat-warn-line: #cfcfcf;
   /* Answer tile tints: a wash of the ok and alert inks over the surface. */
   --chat-good-tint: color-mix(in srgb, var(--chat-ok) 12%, var(--chat-surface));
   --chat-bad-tint: color-mix(in srgb, var(--chat-alert-ink) 9%, var(--chat-surface));
-  --chat-tile-bg: var(--forest, #214735);
-  --chat-tile-ink: #fffefa;
-  --chat-tile-sub: #d9e4d6;
-  --chat-mint: #c8f169;
-  --chat-scrim: rgb(18 17 16 / .28);
+  --chat-tile-bg: var(--forest, #0d0d0d);
+  --chat-tile-ink: #ffffff;
+  --chat-tile-sub: #d4d4d4;
+  /* The accent drawn on a --chat-tile-bg ground only; on the page or a surface it would vanish. */
+  --chat-mint: #ffffff;
+  --chat-scrim: rgb(0 0 0 / .28);
   --chat-serif: var(--serif, Georgia, 'Times New Roman', serif);
   --an-max-width: 640px;
   position: relative;
@@ -44,31 +46,31 @@
 }
 @media (prefers-color-scheme: dark) {
   .chat-pane {
-    --chat-bg: #121110;
-    --chat-surface: #1b1a17;
-    --chat-canvas: #181715;
-    --chat-ink: #f1ede3;
-    --chat-muted: #c4beb0;
-    --chat-line: #2c2a25;
-    --chat-line-strong: #4a463e;
-    --chat-primary: #c8f169;
-    --chat-on-primary: #12291c;
-    --chat-focus: #c8f169;
+    --chat-bg: #212121;
+    --chat-surface: #2a2a2a;
+    --chat-canvas: #262626;
+    --chat-ink: #ececec;
+    --chat-muted: #b4b4b4;
+    --chat-line: #383838;
+    --chat-line-strong: #4f4f4f;
+    --chat-primary: #ffffff;
+    --chat-on-primary: #0d0d0d;
+    --chat-focus: #ffffff;
     --chat-alert-bg: #3a1414;
     --chat-alert-ink: #ffc9c9;
-    --chat-chip: #2a2823;
+    --chat-chip: #383838;
     --chat-ok: #a9dc8c;
-    --chat-warn-bg: #3a2f10;
-    --chat-warn-ink: #f3d27a;
-    --chat-warn-line: #6b5520;
+    --chat-warn-bg: #383838;
+    --chat-warn-ink: #d9d9d9;
+    --chat-warn-line: #4f4f4f;
     /* Mixing the pale dark inks into the warm surface reads muddy brown and grey-green, so dark tints are set:
-       a clear deep green and a clear deep red. Ink #f1ede3 on #173322 12:1, on #3a1519 13:1; ok #a9dc8c on #173322 8.6:1;
+       a clear deep green and a clear deep red. Ink #ececec on #173322 12:1, on #3a1519 13:1; ok #a9dc8c on #173322 8.6:1;
        alert #ffc9c9 on #3a1519 11:1. */
     --chat-good-tint: #173322;
     --chat-bad-tint: #3a1519;
-    --chat-tile-bg: #23402c;
-    --chat-tile-ink: #f1ede3;
-    --chat-tile-sub: #d3e0cc;
+    --chat-tile-bg: #3d3d3d;
+    --chat-tile-ink: #ffffff;
+    --chat-tile-sub: #cfcfcf;
     --chat-scrim: rgb(0 0 0 / .5);
   }
 }
@@ -148,8 +150,8 @@
 .chat-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* ---------- K-004: goal header, card rows, setup canvas, bottom sheet.
-   Contrast: ok #2b6a3c on #fffefa 6.5:1; warn #6b4a00 on #fbefc8 7:1; tile ink #fffefa on #214735 10:1;
-   dark ok #a9dc8c on #1b1a17 11:1; dark warn #f3d27a on #3a2f10 9:1. Icons are drawn in CSS (no image assets under the CSP). */
+   Contrast: ok #2b6a3c on #ffffff 6.5:1; warn #404040 on #ececec 8.8:1; tile ink #ffffff on #0d0d0d 19.4:1;
+   dark ok #a9dc8c on #2a2a2a 9:1; dark warn #d9d9d9 on #383838 8.3:1. Icons are drawn in CSS (no image assets under the CSP). */
 .chat-pane[data-sheet] { grid-template-columns: minmax(0, 440px) minmax(0, 1fr); }
 
 /* Goal header: course in serif, days left with a calendar mark, a thin track, then readiness and target. */
@@ -166,10 +168,10 @@
    target, a tick at the target. Steps come from the shared :is(.plan-bar, .chat-goal-bar)[data-*-step] rules. */
 .chat-goal-bar { --plan-m: 0%; --plan-t: 0%; grid-area: bar; position: relative; height: 6px; border-radius: 3px; background: var(--chat-chip); }
 .chat-goal-bar-fill, .chat-goal-bar-gap { position: absolute; top: 0; bottom: 0; border-radius: 3px; }
-.chat-goal-bar-fill { left: 0; width: var(--plan-m); background: var(--chat-mint); }
+.chat-goal-bar-fill { left: 0; width: var(--plan-m); background: var(--chat-primary); }
 .chat-goal-bar-gap {
   left: var(--plan-m); width: calc(var(--plan-t) - var(--plan-m)); opacity: .7;
-  background: repeating-linear-gradient(135deg, var(--chat-mint) 0 3px, transparent 3px 6px);
+  background: repeating-linear-gradient(135deg, var(--chat-primary) 0 1px, transparent 1px 6px);
 }
 .chat-goal-bar-target { position: absolute; top: -4px; bottom: -4px; left: var(--plan-t); width: 2px; margin-left: -1px; border-radius: 1px; background: var(--chat-ink); }
 .chat-goal-readiness { grid-area: ready; min-width: 0; font-weight: 600; color: var(--chat-ink); }
@@ -228,7 +230,7 @@
 .setup-field { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
 .setup-field-head { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; gap: 2px 12px; }
 .setup-field label, .setup-label { font-size: 14px; font-weight: 600; color: var(--chat-ink); }
-.setup-hint { font-size: 12.5px; font-weight: 500; color: var(--chat-ok); }
+.setup-hint { font-size: 12.5px; font-weight: 500; color: var(--chat-muted); }
 .setup-control, .setup .setup-static {
   display: flex; align-items: center; box-sizing: border-box; width: 100%; min-height: 52px; padding: 0 16px;
   border: 1px solid var(--chat-line-strong); border-radius: 12px; background: var(--chat-bg); color: var(--chat-ink); font: inherit; font-size: 15.5px;
@@ -278,7 +280,7 @@ input.setup-control:focus-visible, .setup-target:focus-within { outline: 2px sol
 .setup-primary { min-width: 160px; border: 0; background: var(--chat-primary); color: var(--chat-on-primary); }
 .setup-actions button:disabled { cursor: default; opacity: .55; }
 .setup-secondary:disabled:hover { border-color: var(--chat-line-strong); }
-/* Dark: lime at reduced opacity reads as muddy olive, so a disabled primary goes neutral, like the disabled send button. */
+/* Dark: white at reduced opacity still reads as an active button, so a disabled primary goes neutral, like the disabled send button. */
 @media (prefers-color-scheme: dark) {
   .setup-actions .setup-primary:disabled {
     opacity: 1; background: var(--chat-chip); color: var(--chat-muted); box-shadow: inset 0 0 0 1px var(--chat-line-strong);
@@ -404,7 +406,7 @@ input.setup-control:focus-visible, .setup-target:focus-within { outline: 2px sol
   background: var(--chat-chip); font-family: inherit; font-size: 14px; font-weight: 700; color: var(--chat-ink);
 }
 .diag-option-text { flex: 1 1 auto; min-width: 0; font-size: 17px; line-height: 1.35; overflow-wrap: anywhere; }
-.setup-scale-opt.diag-option[aria-checked="true"] .setup-scale-n { background: var(--chat-mint); color: #12291c; }
+.setup-scale-opt.diag-option[aria-checked="true"] .setup-scale-n { background: var(--chat-mint); color: #0d0d0d; }
 .setup-scale-opt.diag-option:disabled { cursor: default; }
 .setup-scale-opt.diag-option:disabled:hover { border-color: var(--chat-line-strong); }
 .setup-scale-opt.diag-option:has(.diag-tag[data-tone="mine"]) {
@@ -473,28 +475,29 @@ input.setup-control:focus-visible, .setup-target:focus-within { outline: 2px sol
   .diag-seg[data-step="done"], .diag-seg[data-step="current"] { background: CanvasText; }
 }
 
-/* ---------- K-006: readiness and plan canvas. Reuses the setup shell. The hero sits on forest ground in both themes;
-   bars come from the stepped data-*-step attributes (no inline style). Mastery tints match the web app's --m-* pairs. */
+/* ---------- K-006: readiness and plan canvas. Reuses the setup shell. The hero sits on a dark ground in both themes;
+   bars come from the stepped data-*-step attributes (no inline style). Mastery is a
+   grey ramp, darker (lighter in dark) as it grows; the label carries the state. */
 .plan {
   --plan-on-forest: var(--chat-tile-ink);
   --plan-on-forest-sub: var(--chat-tile-sub);
   --plan-track: rgb(255 255 255 / .16);
   --plan-hatch: repeating-linear-gradient(135deg, var(--chat-mint) 0 3px, transparent 3px 6px);
-  --m-unknown-bg: #f2eee2; --m-unknown-fg: #3f3b33;
-  --m-introduced-bg: #fff3c4; --m-introduced-fg: #4a3a00;
-  --m-developing-bg: #ffe0b8; --m-developing-fg: #5a2d00;
-  --m-proficient-bg: #d3ecd0; --m-proficient-fg: #0f3d12;
-  --m-mastered-bg: #12291c; --m-mastered-fg: #f5f1e6;
-  --plan-today-bg: color-mix(in srgb, var(--chat-mint) 24%, var(--chat-surface));
+  --m-unknown-bg: #ffffff; --m-unknown-fg: #4a4a4a;
+  --m-introduced-bg: #ececec; --m-introduced-fg: #333333;
+  --m-developing-bg: #cfcfcf; --m-developing-fg: #1a1a1a;
+  --m-proficient-bg: #5d5d5d; --m-proficient-fg: #ffffff;
+  --m-mastered-bg: #0d0d0d; --m-mastered-fg: #ffffff;
+  --plan-today-bg: color-mix(in srgb, var(--chat-primary) 7%, var(--chat-surface));
 }
 @media (prefers-color-scheme: dark) {
   .plan {
-    --m-unknown-bg: #2c2a25; --m-unknown-fg: #d8d2c4;
-    --m-introduced-bg: #3a320f; --m-introduced-fg: #f7e7a4;
-    --m-developing-bg: #3d2a12; --m-developing-fg: #ffd3a1;
-    --m-proficient-bg: #173a1d; --m-proficient-fg: #bfe8bd;
-    --m-mastered-bg: #c8f169; --m-mastered-fg: #12291c;
-    --plan-today-bg: color-mix(in srgb, var(--chat-mint) 10%, var(--chat-surface));
+    --m-unknown-bg: #212121; --m-unknown-fg: #c8c8c8;
+    --m-introduced-bg: #3a3a3a; --m-introduced-fg: #dedede;
+    --m-developing-bg: #5a5a5a; --m-developing-fg: #ffffff;
+    --m-proficient-bg: #b4b4b4; --m-proficient-fg: #0d0d0d;
+    --m-mastered-bg: #ffffff; --m-mastered-fg: #0d0d0d;
+    --plan-today-bg: color-mix(in srgb, var(--chat-primary) 9%, var(--chat-surface));
   }
 }
 .plan-tile {
@@ -517,7 +520,7 @@ input.setup-control:focus-visible, .setup-target:focus-within { outline: 2px sol
   .plan-topics-section { grid-area: topics; }
 }
 
-/* Hero: forest ground, light text, mint accents. */
+/* Hero: dark ground, white text and bars. */
 .plan-hero {
   display: flex; flex-direction: column; gap: 14px; padding: 22px 24px; border-radius: 16px;
   background: var(--chat-tile-bg); color: var(--plan-on-forest);
@@ -708,7 +711,7 @@ input.setup-control:focus-visible, .setup-target:focus-within { outline: 2px sol
   display: flex; align-items: center; gap: 10px; margin-top: 18px; padding: 12px 18px; border-left: 4px solid var(--chat-muted);
   border-radius: 12px; background: var(--chat-canvas); font-size: 15px; font-weight: 700; color: var(--chat-ink);
 }
-.diag-saved::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 999px; background: var(--chat-ok); }
+.diag-saved::before { content: ""; flex: none; width: 8px; height: 8px; border-radius: 999px; background: var(--chat-ink); }
 
 @media (max-width: 899px) {
   .session .setup-head { flex-wrap: wrap; row-gap: 8px; }

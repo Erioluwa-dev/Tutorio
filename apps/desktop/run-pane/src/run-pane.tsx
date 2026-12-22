@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState, useSyncExternalStore, type SyntheticEvent } from "react"
-import { AgentChat, tutorioTheme } from "@tutorio/agent-ui"
+import { AgentChat, neutralTheme } from "@tutorio/agent-ui"
 import { ApprovalCard } from "@tutorio/agent-ui/tutorio"
 import { applyEvent, blindSolveMatches, buildMessages, traceStatus, type WireEvent } from "./events"
 import { createActivity, createResolver, watchApprovals, type Activity } from "./approvals"
@@ -21,7 +21,7 @@ export const NO_STEER: Steer = {
 export function TraceView({ events }: { events: readonly WireEvent[] }) {
   const messages = useMemo(() => buildMessages(events), [events])
   return (
-    <AgentChat messages={messages} onSend={noop} onStop={noop} status={traceStatus(events)} theme={tutorioTheme} colorMode="light" slots={{ InputBar: NoInput }} />
+    <AgentChat messages={messages} onSend={noop} onStop={noop} status={traceStatus(events)} theme={neutralTheme} colorMode="auto" slots={{ InputBar: NoInput }} />
   )
 }
 

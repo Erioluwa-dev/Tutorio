@@ -6,6 +6,7 @@ import {
   ApprovalCard,
   StudentStep,
   TaskTool,
+  neutralTheme,
   tutorioTheme,
   type CustomToolRendererProps,
   type UIMessage,
@@ -166,6 +167,15 @@ describe("5. ApprovalCard and StudentStep", () => {
 describe("theme", () => {
   test("light and dark define the same keys", () => {
     expect(Object.keys(tutorioTheme.dark).sort()).toEqual(Object.keys(tutorioTheme.light).sort())
+  })
+  test("the neutral theme covers the same keys and is grey outside errors and diffs", () => {
+    for (const mode of ["light", "dark"] as const) {
+      expect(Object.keys(neutralTheme[mode]).sort()).toEqual(Object.keys(tutorioTheme[mode]).sort())
+      for (const [key, value] of Object.entries(neutralTheme[mode])) {
+        if (/error|diff/.test(key)) continue
+        expect(`${key} ${value}`).toMatch(/#([0-9a-f]{2})\1\1$/)
+      }
+    }
   })
 })
 

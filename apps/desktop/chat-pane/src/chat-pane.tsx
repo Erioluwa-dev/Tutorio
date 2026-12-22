@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type SyntheticEvent, type KeyboardEvent, type ReactNode } from "react"
-import { AgentChat, tutorioTheme, type CustomToolRendererProps, type UIMessage } from "@tutorio/agent-ui"
+import { AgentChat, neutralTheme, type CustomToolRendererProps, type UIMessage } from "@tutorio/agent-ui"
 import { StudentStep, type StudentStepStatus } from "@tutorio/agent-ui/tutorio"
 import { errorText, followMessages, followSteps, loadChat, loadCourses, loadGoal, loadPlan, logUiEvent, sendChat, type ChatCard, type ChatMessage, type SessionCard, type ChatStep, type ChatView, type Course, type Goal, type Invoke, type Listen, type PlanView, type StepState } from "./host"
 import { PlanCanvas, PlanRef, readinessText } from "./plan-card"
@@ -286,7 +286,7 @@ export function ChatColumn({ state, scopeLabel, general = false, draft, onDraft,
   else body = (
     <CardThreadContext.Provider value={thread}>
       <StepsContext.Provider value={steps}>
-        <AgentChat messages={toUIMessages(state.messages, state.pending, state.live)} onSend={noop} onStop={noop} status={pending ? "submitted" : "ready"} theme={tutorioTheme} colorMode="auto" slots={{ InputBar: NoInput }} toolRenderers={toolRenderers} />
+        <AgentChat messages={toUIMessages(state.messages, state.pending, state.live)} onSend={noop} onStop={noop} status={pending ? "submitted" : "ready"} theme={neutralTheme} colorMode="auto" slots={{ InputBar: NoInput }} toolRenderers={toolRenderers} />
       </StepsContext.Provider>
     </CardThreadContext.Provider>
   )

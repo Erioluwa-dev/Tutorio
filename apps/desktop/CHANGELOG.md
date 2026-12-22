@@ -4,6 +4,8 @@
 
 Fixes two crashes in 0.5.7 (PR #13, chat-first Dev Mode).
 
+- **White, black and grey.** The cream, green and lime palette is gone from the app, note diagrams and exported PDFs, in
+  light and dark. Colour is left only on marked answers, errors and delete actions. The Run trace now follows dark mode.
 - **Save setup and Plan roadmap no longer crash the app.** `study_action` was one async function holding every agent
   action, so even Save setup built a 1,117,960-byte future on the main thread before any work ran, and the main
   thread's stack overflowed (`EXC_BAD_ACCESS` / `SIGABRT` in the stack-overflow handler). The run-step wrappers

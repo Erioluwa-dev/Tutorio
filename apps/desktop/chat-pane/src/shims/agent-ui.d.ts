@@ -15,7 +15,7 @@ export interface ChatTheme {
   dark: Record<string, string>
 }
 
-export const tutorioTheme: ChatTheme
+export const neutralTheme: ChatTheme
 
 export type ChatStatus = "ready" | "submitted" | "streaming" | "error"
 

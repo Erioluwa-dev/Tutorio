@@ -62,18 +62,18 @@ const NOTES_TEMPLATE: &str = r##"// Tutorio study notes template.
 
 #import "diagram.typ": diagram
 #let data = json("notes.json")
-#let ink = rgb("#28382e")
-#let accent = rgb("#214735")
-#let soft = rgb("#edf3eb")
-#let warm = rgb("#f8f5eb")
-#let warm-edge = rgb("#536a42")
-#let muted = rgb("#5e6d60")
-#let pen = rgb("#1d3f8f")
+#let ink = rgb("#0d0d0d")
+#let accent = rgb("#0d0d0d")
+#let soft = rgb("#f4f4f4")
+#let warm = rgb("#f7f7f7")
+#let warm-edge = rgb("#5d5d5d")
+#let muted = rgb("#5d5d5d")
+#let pen = rgb("#262626")
 #let hand = ("Patrick Hand", "Libertinus Serif", "New Computer Modern")
 #let squared-paper = tiling(size: (14pt, 14pt))[
-  #place(rect(width: 14pt, height: 14pt, fill: rgb("#fffdf6")))
-  #place(line(start: (0pt, 0pt), end: (14pt, 0pt), stroke: 0.4pt + rgb("#dbe4f0")))
-  #place(line(start: (0pt, 0pt), end: (0pt, 14pt), stroke: 0.4pt + rgb("#dbe4f0")))
+  #place(rect(width: 14pt, height: 14pt, fill: rgb("#ffffff")))
+  #place(line(start: (0pt, 0pt), end: (14pt, 0pt), stroke: 0.4pt + rgb("#e8e8e8")))
+  #place(line(start: (0pt, 0pt), end: (0pt, 14pt), stroke: 0.4pt + rgb("#e8e8e8")))
 ]
 
 #let md(content, use-math: true) = cmarker.render(
@@ -94,7 +94,7 @@ const NOTES_TEMPLATE: &str = r##"// Tutorio study notes template.
       #set text(8.5pt, fill: muted)
       #data.course #h(1fr) #data.kind
       #v(-0.6em)
-      #line(length: 100%, stroke: 0.4pt + rgb("#dedfd4"))
+      #line(length: 100%, stroke: 0.4pt + rgb("#e5e5e5"))
     ]
   },
   footer: context [
@@ -119,18 +119,18 @@ const NOTES_TEMPLATE: &str = r##"// Tutorio study notes template.
 #show quote.where(block: true): it => block(
   width: 100%,
   inset: (left: 12pt, y: 6pt),
-  stroke: (left: 2pt + rgb("#a9baa8")),
-  text(fill: rgb("#28382e"), style: "italic", it.body),
+  stroke: (left: 2pt + rgb("#a3a3a3")),
+  text(fill: rgb("#0d0d0d"), style: "italic", it.body),
 )
 #show raw: set text(font: "DejaVu Sans Mono", size: 9.5pt)
 #show raw.where(block: true): it => block(
-  fill: rgb("#f2f2e9"),
+  fill: rgb("#f4f4f4"),
   inset: 10pt,
   radius: 4pt,
   width: 100%,
   it,
 )
-#set table(stroke: 0.5pt + rgb("#dedfd4"), inset: 7pt)
+#set table(stroke: 0.5pt + rgb("#e5e5e5"), inset: 7pt)
 #show table.cell.where(y: 0): set text(weight: "bold")
 #set list(indent: 0.6em)
 #set enum(indent: 0.6em)
@@ -156,7 +156,7 @@ const NOTES_TEMPLATE: &str = r##"// Tutorio study notes template.
   fill: squared-paper,
   inset: (left: 20pt, right: 14pt, y: 12pt),
   radius: 3pt,
-  stroke: (left: 1.4pt + rgb("#e3898a"), rest: 0.5pt + rgb("#dbe4f0")),
+  stroke: (left: 1.4pt + rgb("#a3a3a3"), rest: 0.5pt + rgb("#e8e8e8")),
   breakable: true,
   spacing: 1.2em,
 )[
@@ -167,7 +167,7 @@ const NOTES_TEMPLATE: &str = r##"// Tutorio study notes template.
     font: hand, size: 15pt, weight: "regular", style: "normal", fill: pen,
     underline(stroke: 1pt + pen, offset: 3pt, it.body),
   ))
-  #show strong: it => highlight(fill: rgb("#fff1a8"), top-edge: 0.9em, it.body)
+  #show strong: it => highlight(fill: rgb("#e0e0e0"), top-edge: 0.9em, it.body)
   #show math.equation: set text(fill: pen)
   #text(17pt, underline(stroke: 1.2pt + pen, offset: 3.5pt)[Worked example])
   #v(0.3em)
@@ -175,7 +175,7 @@ const NOTES_TEMPLATE: &str = r##"// Tutorio study notes template.
 ]
 
 #if data.concepts.len() > 1 { v(2.6cm) }
-#box(fill: accent, radius: 5pt, inset: (x: 10pt, y: 5pt), text(15pt, fill: rgb("#fffefa"), weight: "bold", "Tutorio"))
+#box(fill: accent, radius: 5pt, inset: (x: 10pt, y: 5pt), text(15pt, fill: rgb("#ffffff"), weight: "bold", "Tutorio"))
 #h(0.65em)
 #text(9pt, fill: accent, tracking: 0.1em, weight: "bold", upper(data.kind))
 #v(0.3em)
@@ -183,7 +183,7 @@ const NOTES_TEMPLATE: &str = r##"// Tutorio study notes template.
 #v(0.25em)
 #text(10pt, fill: muted, data.generated)
 #v(0.6em)
-#line(length: 100%, stroke: 0.6pt + rgb("#dedfd4"))
+#line(length: 100%, stroke: 0.6pt + rgb("#e5e5e5"))
 #if data.concepts.len() > 1 {
   v(1em)
   outline(title: text(13pt)[Contents], depth: 1, indent: auto)
@@ -365,22 +365,22 @@ pub fn render_formula_svg(latex: &str) -> Option<String> {
 
 /// Display-math lines (`$$...$$`) in a note body, keyed by their trimmed LaTeX.
 pub fn body_math(markdown: &str) -> Vec<(String, String)> {
-    display_math_svgs(markdown, "#1f2f25", 80)
+    display_math_svgs(markdown, "#0d0d0d", 80)
 }
 
 /// Display-math lines (`$$...$$`) in a worked example, keyed by their trimmed LaTeX as the UI splits them.
 pub fn working_math(markdown: &str) -> Vec<(String, String)> {
-    display_math_svgs(markdown, "#1d3f8f", 60)
+    display_math_svgs(markdown, "#262626", 60)
 }
 
 /// Inline math (`$...$`) in a note body, rendered as compact inline SVGs.
 pub fn inline_math(markdown: &str) -> Vec<(String, String)> {
-    inline_math_svgs(markdown, "#1f2f25", 120)
+    inline_math_svgs(markdown, "#0d0d0d", 120)
 }
 
 /// Inline math (`$...$`) in a worked example, rendered in pen blue as a fallback for complex expressions.
 pub fn inline_math_pen(markdown: &str) -> Vec<(String, String)> {
-    inline_math_svgs(markdown, "#1d3f8f", 80)
+    inline_math_svgs(markdown, "#262626", 80)
 }
 
 fn display_math_svgs(markdown: &str, ink: &'static str, limit: usize) -> Vec<(String, String)> {
@@ -858,7 +858,7 @@ mod tests {
         assert_eq!(lines.len(), 1);
         assert_eq!(lines[0].0, r"\sqrt{n} = 2");
         assert!(lines[0].1.contains("<svg"));
-        assert!(lines[0].1.contains("#1d3f8f"));
+        assert!(lines[0].1.contains("#262626"));
         assert!(working_math("No display maths here, just $x$.").is_empty());
 
         let prose = "For force $\\vec{F} = m\\vec{a}$ costing $5 to $10, kinetic energy is $K = \\frac{1}{2}mv^2$, not `$raw$`, with:\n\n$$\\sum F_x = m a_x$$";

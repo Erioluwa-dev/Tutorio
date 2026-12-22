@@ -4,183 +4,184 @@
   font-display: swap;
 }
 
+/* White, black and grey only. Actions are near-black (white in dark); the one place hue is allowed is a state that must
+   not be missed: a marked answer, an error, a delete. --forest is the action colour: the name predates
+   this palette and is kept because the panes and open branches read it. */
 :root {
   color: var(--ink);
   background: var(--paper);
   font-family: 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
   font-size: 15px;
-  --ink: #28382e;
-  --forest: #214735;
-  --forest-hover: #163627;
-  --muted: #5e6d60;
-  --line: #dedfd4;
-  --paper: #fbfaf6;
-  --white: #fffefa;
-  --sidebar: #f2f2e9;
-  --focus: #396f54;
+  --ink: #0d0d0d;
+  --forest: #0d0d0d;
+  --forest-hover: #333333;
+  --muted: #5d5d5d;
+  --line: #e5e5e5;
+  --paper: #ffffff;
+  --white: #ffffff;
+  --sidebar: #f9f9f9;
+  --focus: #0d0d0d;
   --serif: Georgia, 'Times New Roman', serif;
   --hand: 'Patrick Hand', Noteworthy, 'Bradley Hand', 'Segoe Print', cursive;
-  --pen: #1d3f8f;
-  --grid: #dbe4f0;
-  --margin-red: #e3898a;
-  --heading: #214735;
-  --on-forest: white;
-  --brand-mark-ink: #f6f8e9;
-  --badge-line: #bcd0c1;
-  --badge-bg: #e3ede4;
-  --hover-tint: #e9ece1;
-  --hover-soft: #f0f2e9;
-  --hover-button: #eff2e9;
-  --current-line: #d7e3d4;
-  --current-bg: #e2eadd;
-  --storage-bg: #e5ebde;
-  --mark-line: #d5e1d1;
-  --mark-bg: #e7eee1;
-  --topbar: #fdfcf8;
-  --button-line: #d7dbce;
-  --disabled-line: #d3dbcd;
-  --disabled-ink: #556551;
-  --disabled-bg: #e5ebdf;
+  --pen: #262626;
+  --grid: #e8e8e8;
+  --margin-red: #a3a3a3;
+  --heading: #0d0d0d;
+  --on-forest: #ffffff;
+  --brand-mark-ink: #ffffff;
+  --badge-line: #d4d4d4;
+  --badge-bg: #f0f0f0;
+  --hover-tint: #ececec;
+  --hover-soft: #f4f4f4;
+  --hover-button: #f4f4f4;
+  --current-line: #e5e5e5;
+  --current-bg: #ececec;
+  --storage-bg: #ececec;
+  --mark-line: #e0e0e0;
+  --mark-bg: #f0f0f0;
+  --topbar: #ffffff;
+  --button-line: #d4d4d4;
+  --disabled-line: #e0e0e0;
+  --disabled-ink: #666666;
+  --disabled-bg: #ececec;
   --danger-ink: #8e342b;
   --danger-bg: #f8ebe6;
   --danger-hover: #f4e0d9;
   --error-ink: #96372c;
   --error-line: #e8c4b9;
   --error-bg: #fdf5f1;
-  --warn-ink: #765325;
-  --warn-bg: #f8efd9;
-  --saved-ink: #37634a;
-  --hero-line: #d8e2d0;
-  --hero-from: #eaf0df;
-  --hero-to: #e5ecda;
-  --hero-label: #45604b;
-  --hero-copy: #4f6252;
-  --orbit-line: #bccdb4;
-  --orbit: #dce8cb;
-  --orbit-clear: #dce8cb00;
-  --tile-hover-line: #b7c6b3;
-  --tile-hover-bg: #f3f6ed;
-  --placeholder: #687469;
-  --field-line: #cbd4c6;
-  --field-bg: #fff;
-  --kbd-line: #dce0d4;
-  --kbd-bg: #f5f5ec;
-  --track: #d8e3d2;
-  --rule: #e5e8dd;
-  --summary-bg: #edf3eb;
-  --toc-line: #dce3d5;
-  --toc-bg: #f6f8f1;
-  --chip-line: #ced8c8;
-  --code-line: #dfe3d6;
-  --code-ink: #1f3b2c;
-  --code-bg: #f2f4ec;
-  --table-rule: #e7e9df;
-  --table-head: #f3f6ee;
-  --callout-line: #7d967b;
-  --callout-bg: #f5f7ef;
-  --callout-warn-line: #b76b35;
-  --callout-warn-bg: #fcf4ec;
-  --callout-important-bg: #eef4ec;
-  --roadmap-line: #b8c8b3;
-  --roadmap-done-bg: #fbfdf9;
-  --notebook: #fffdf6;
-  --notebook-shadow: rgba(40, 56, 46, 0.08);
+  --warn-ink: #404040;
+  --warn-bg: #ececec;
+  --saved-ink: #404040;
+  --hero-line: #e5e5e5;
+  --hero-from: #f7f7f7;
+  --hero-to: #f0f0f0;
+  --hero-label: #5d5d5d;
+  --hero-copy: #4a4a4a;
+  --orbit-line: #d4d4d4;
+  --orbit: #e2e2e2;
+  --orbit-clear: #e2e2e200;
+  --tile-hover-line: #c4c4c4;
+  --tile-hover-bg: #f7f7f7;
+  --placeholder: #6b6b6b;
+  --field-line: #cfcfcf;
+  --field-bg: #ffffff;
+  --kbd-line: #dcdcdc;
+  --kbd-bg: #f4f4f4;
+  --track: #e0e0e0;
+  --rule: #e8e8e8;
+  --summary-bg: #f4f4f4;
+  --toc-line: #e0e0e0;
+  --toc-bg: #f9f9f9;
+  --chip-line: #d4d4d4;
+  --code-line: #e0e0e0;
+  --code-ink: #262626;
+  --code-bg: #f4f4f4;
+  --table-rule: #e8e8e8;
+  --table-head: #f4f4f4;
+  --callout-line: #8f8f8f;
+  --callout-bg: #f7f7f7;
+  --callout-warn-line: #0d0d0d;
+  --callout-warn-bg: #f0f0f0;
+  --callout-important-bg: #f4f4f4;
+  --roadmap-line: #c4c4c4;
+  --roadmap-done-bg: #fafafa;
+  --notebook: #ffffff;
+  --notebook-shadow: rgba(0, 0, 0, 0.06);
   --diagram-wash: rgba(255, 255, 255, 0.75);
-  --figure-paper: #fffdf6;
+  --figure-paper: #ffffff;
   --figure-wash: rgba(255, 255, 255, 0.7);
-  --highlight: #fff1a8;
-  --calc-bg: #eef2e9;
-  --dialog-line: #d2d9cb;
-  --dialog-shadow: #253c3035;
-  --scrim: #172d2361;
+  --highlight: #e0e0e0;
+  --calc-bg: #f0f0f0;
+  --dialog-line: #d4d4d4;
+  --dialog-shadow: #00000030;
+  --scrim: #00000061;
 }
 
-/* Dark: the chat pane's palette (chat-pane.css), so the shell and the pane read as one window. Surfaces are the warm
-   near-blacks (#121110 page, #1b1a17 surface, #181715 sidebar), ink #f1ede3, muted #c4beb0, accent lime #c8f169 with
-   #12291c on it, forest tiles #23402c. Headings take the ink, as the pane's serif headings do.
-   Contrast: ink on #121110 16.1:1, on #1b1a17 14.9:1; muted on #121110 10.2:1, on #1b1a17 9.4:1, on #181715 9.7:1;
-   placeholder #a39d90 on #1b1a17 6.4:1; lime on #23402c 8.8:1; #12291c on lime 11.9:1; hero copy #d3e0cc on #1f3526 9.6:1.
-   Figure images keep a light paper card: they are drawn in dark ink. */
+/* Dark: neutral greys (#212121 page, #171717 sidebar, #2a2a2a raised surface), shared with chat-pane.css so the shell and
+   the pane read as one window. Contrast: ink #ececec on #212121 13.6:1, on #2a2a2a 12.1:1; muted #b4b4b4 on #212121
+   7.8:1, on #2a2a2a 6.9:1; placeholder #a3a3a3 on #2a2a2a 5.7:1. Figure images keep a white card: they are drawn in dark
+   ink. */
 @media (prefers-color-scheme: dark) {
   :root {
-    --ink: #f1ede3;
-    --forest: #c8f169;
-    --forest-hover: #d6f68a;
-    --muted: #c4beb0;
-    --line: #2c2a25;
-    --paper: #121110;
-    --white: #1b1a17;
-    --sidebar: #181715;
-    --focus: #c8f169;
-    --pen: #a9c1ff;
-    --grid: #2a3140;
-    --margin-red: #b85a5b;
-    --heading: #f1ede3;
-    --on-forest: #12291c;
-    --brand-mark-ink: #12291c;
-    --badge-line: #355a40;
-    --badge-bg: #23402c;
-    --hover-tint: #2a2823;
-    --hover-soft: #2a2823;
-    --hover-button: #2a2823;
-    --current-line: #355a40;
-    --current-bg: #23402c;
-    --storage-bg: #23402c;
-    --mark-line: #355a40;
-    --mark-bg: #23402c;
-    --topbar: #151412;
-    --button-line: #4a463e;
-    --disabled-line: #2c2a25;
-    --disabled-ink: #8f897c;
-    --disabled-bg: #23221e;
+    --ink: #ececec;
+    --forest: #ffffff;
+    --forest-hover: #d9d9d9;
+    --muted: #b4b4b4;
+    --line: #383838;
+    --paper: #212121;
+    --white: #2a2a2a;
+    --sidebar: #171717;
+    --focus: #ffffff;
+    --pen: #dedede;
+    --grid: #363636;
+    --margin-red: #6e6e6e;
+    --heading: #ececec;
+    --on-forest: #0d0d0d;
+    --brand-mark-ink: #0d0d0d;
+    --badge-line: #4a4a4a;
+    --badge-bg: #303030;
+    --hover-tint: #2f2f2f;
+    --hover-soft: #303030;
+    --hover-button: #343434;
+    --current-line: #383838;
+    --current-bg: #303030;
+    --storage-bg: #303030;
+    --mark-line: #454545;
+    --mark-bg: #363636;
+    --topbar: #212121;
+    --button-line: #4a4a4a;
+    --disabled-line: #383838;
+    --disabled-ink: #9b9b9b;
+    --disabled-bg: #303030;
     --danger-ink: #ffc9c9;
     --danger-bg: #3a1414;
     --danger-hover: #4a1a1a;
     --error-ink: #ffc9c9;
     --error-line: #6b2a2a;
     --error-bg: #3a1414;
-    --warn-ink: #f3d27a;
-    --warn-bg: #3a2f10;
-    --saved-ink: #a9dc8c;
-    --hero-line: #2f4a36;
-    --hero-from: #1f3526;
-    --hero-to: #1b2f22;
-    --hero-label: #a9dc8c;
-    --hero-copy: #d3e0cc;
-    --orbit-line: #3d6347;
-    --orbit: #2a4a33;
-    --orbit-clear: #2a4a3300;
-    --tile-hover-line: #4a463e;
-    --tile-hover-bg: #23221e;
-    --placeholder: #a39d90;
-    --field-line: #4a463e;
-    --field-bg: #1b1a17;
-    --kbd-line: #4a463e;
-    --kbd-bg: #2a2823;
-    --track: #2c2a25;
-    --rule: #2c2a25;
-    --summary-bg: #1f3526;
-    --toc-line: #2c2a25;
-    --toc-bg: #181715;
-    --chip-line: #4a463e;
-    --code-line: #3a3832;
-    --code-ink: #d3e0cc;
-    --code-bg: #23221e;
-    --table-rule: #2c2a25;
-    --table-head: #1f1e1b;
-    --callout-line: #6f9a6c;
-    --callout-bg: #181715;
-    --callout-warn-line: #c48a4a;
-    --callout-warn-bg: #2a2210;
-    --callout-important-bg: #1f3526;
-    --roadmap-line: #4a463e;
-    --roadmap-done-bg: #171c14;
-    --notebook: #1b1a17;
+    --warn-ink: #d9d9d9;
+    --warn-bg: #383838;
+    --saved-ink: #d9d9d9;
+    --hero-line: #383838;
+    --hero-from: #2a2a2a;
+    --hero-to: #262626;
+    --hero-label: #b4b4b4;
+    --hero-copy: #c8c8c8;
+    --orbit-line: #4a4a4a;
+    --orbit: #383838;
+    --orbit-clear: #38383800;
+    --tile-hover-line: #5a5a5a;
+    --tile-hover-bg: #303030;
+    --placeholder: #a3a3a3;
+    --field-line: #4a4a4a;
+    --field-bg: #2a2a2a;
+    --kbd-line: #4a4a4a;
+    --kbd-bg: #303030;
+    --track: #424242;
+    --rule: #383838;
+    --summary-bg: #303030;
+    --toc-line: #383838;
+    --toc-bg: #262626;
+    --chip-line: #4a4a4a;
+    --code-line: #424242;
+    --code-ink: #dedede;
+    --code-bg: #171717;
+    --table-rule: #383838;
+    --table-head: #303030;
+    --callout-line: #8f8f8f;
+    --callout-bg: #262626;
+    --callout-warn-line: #ffffff;
+    --callout-warn-bg: #303030;
+    --callout-important-bg: #303030;
+    --roadmap-line: #5a5a5a;
+    --roadmap-done-bg: #262626;
+    --notebook: #2a2a2a;
     --notebook-shadow: rgba(0, 0, 0, 0.35);
     --diagram-wash: rgba(255, 255, 255, 0.04);
-    --highlight: #5a4a12;
-    --calc-bg: #1f1e1b;
-    --dialog-line: #4a463e;
+    --highlight: #4d4d4d;
+    --calc-bg: #303030;
+    --dialog-line: #4a4a4a;
     --dialog-shadow: #00000080;
     --scrim: rgb(0 0 0 / 0.5);
   }
@@ -468,10 +469,10 @@ h1 {
   height: 148px;
   padding: 4px 4px 6px 10px;
   transform: rotate(-13deg);
-  border: 1px solid #315242;
+  border: 1px solid #1a1a1a;
   border-radius: 8px 11px 11px 8px;
-  background: #52725b;
-  box-shadow: 0 9px 19px #385b3a28;
+  background: #333333;
+  box-shadow: 0 9px 19px #00000028;
 }
 .art-page {
   position: relative;
@@ -481,8 +482,8 @@ h1 {
   height: 100%;
   padding: 15px 13px 8px;
   border-radius: 3px 7px 7px 3px;
-  background: #faf3dc;
-  box-shadow: inset 3px 0 #e4dcc0;
+  background: #ffffff;
+  box-shadow: inset 3px 0 #e0e0e0;
 }
 .art-tab {
   position: absolute;
@@ -491,9 +492,9 @@ h1 {
   width: 14px;
   height: 29px;
   clip-path: polygon(0 0, 100% 0, 100% 100%, 50% 78%, 0 100%);
-  background: #aa7052;
+  background: #0d0d0d;
 }
-.art-rule { display: block; height: 2px; border-radius: 2px; background: #c8c4a3; }
+.art-rule { display: block; height: 2px; border-radius: 2px; background: #cfcfcf; }
 .art-rule-short { width: 73%; }
 .art-pencil {
   position: absolute;
@@ -503,20 +504,20 @@ h1 {
   height: 115px;
   transform: rotate(32deg);
   border-radius: 4px 4px 0 0;
-  background: linear-gradient(90deg, #9e6c37, #d9a861 40% 72%, #a9763e);
-  box-shadow: 2px 3px 4px #463c2025;
+  background: linear-gradient(90deg, #6b6b6b, #a8a8a8 40% 72%, #787878);
+  box-shadow: 2px 3px 4px #00000025;
 }
 .art-pencil::before, .art-pencil::after { position: absolute; display: block; width: 100%; content: ''; }
-.art-pencil::before { top: 0; height: 13px; border-radius: 4px 4px 0 0; background: #a76a53; }
+.art-pencil::before { top: 0; height: 13px; border-radius: 4px 4px 0 0; background: #404040; }
 .art-pencil::after {
   bottom: -13px;
   height: 13px;
   clip-path: polygon(0 0, 100% 0, 50% 100%);
-  background: linear-gradient(#d5b78a 66%, #4f4833 66%);
+  background: linear-gradient(#d4d4d4 66%, #262626 66%);
 }
-.art-spark { position: absolute; width: 19px; height: 19px; background: #a47843; }
+.art-spark { position: absolute; width: 19px; height: 19px; background: #8f8f8f; }
 .art-spark-top { top: 21px; right: 18px; clip-path: polygon(50% 0, 62% 39%, 100% 50%, 62% 61%, 50% 100%, 38% 61%, 0 50%, 38% 39%); }
-.art-spark-bottom { bottom: 29px; left: 11px; width: 9px; height: 9px; transform: rotate(45deg); border-radius: 2px; background: #8da680; }
+.art-spark-bottom { bottom: 29px; left: 11px; width: 9px; height: 9px; transform: rotate(45deg); border-radius: 2px; background: #b4b4b4; }
 
 .courses { margin-top: 29px; }
 .section-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; margin-bottom: 13px; }

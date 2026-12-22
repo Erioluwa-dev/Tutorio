@@ -7,8 +7,8 @@
 
 #import "@preview/mitex:0.2.7": mitext
 
-#let pen = rgb("#1d3f8f")
-#let pen-light = rgb("#1d3f8f").transparentize(55%)
+#let pen = rgb("#262626")
+#let pen-light = rgb("#262626").transparentize(55%)
 #let hand = ("Patrick Hand", "Libertinus Serif", "New Computer Modern")
 
 #let ink(w: 1.1, dash: none, paint: pen) = (paint: paint, thickness: w * 1pt, cap: "round", join: "round", dash: dash)
@@ -981,7 +981,7 @@
   let H = 2 * R + 30
   let c = (W / 2, H / 2)
   canvas(W, H, {
-    circle-at(c, 20, w: 1.3, fill: rgb("#fff1a8"))
+    circle-at(c, 20, w: 1.3, fill: rgb("#e0e0e0"))
     label-at(c, field(spec, "nucleus", field(spec, "symbol", "")), size: 11)
     for (i, count) in shells.enumerate() {
       let r = 34 + i * 22
