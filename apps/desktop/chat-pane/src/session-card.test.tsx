@@ -4,7 +4,7 @@ import { ChatColumn, type ColumnState } from "./chat-pane"
 import { advance, checkAndReload, checkAnswer, sessionFor, startDiagnostic, type DiagnosticSession } from "./diagnostic-card"
 import { loadChat, loadQuestion, toDeadline, type ChatMessage, type DiagnosticQuestion, type Invoke, type SessionCard, type SessionKind } from "./host"
 import { PlanCanvas } from "./plan-card"
-import { SessionCanvas, countdownText, isTimeUp, openToday, sessionSummaryText } from "./session-card"
+import { SessionCanvas, countdownText, isTimeUp, openToday, sessionSummaryText, takesOver } from "./session-card"
 
 const T = "2026-12-09T10:00:00Z"
 const noop = () => undefined
@@ -43,16 +43,16 @@ const canvas = (card: SessionCard, session: DiagnosticSession | null, notice: st
 describe("proposed session", () => {
   test("renders its kicker, title, topic and minutes by kind, with Start and Dismiss", () => {
     const today = canvas(proposedOf("today"), null)
-    expect(today).toContain("TODAY&#x27;S SESSION")
+    expect(today).toContain("Today&#x27;s session")
     expect(today).toContain("Hypothesis tests")
     expect(today).toContain("Topic: Regression")
     expect(today).toContain("45 min")
     expect(today).toContain(">Dismiss<")
     expect(today).toContain("Start</button>")
     expect(today).not.toContain("Timed.")
-    expect(canvas(proposedOf("practice"), null)).toContain(">PRACTICE<")
+    expect(canvas(proposedOf("practice"), null)).toContain(">Practice<")
     const mock = canvas(proposedOf("mock"), null)
-    expect(mock).toContain(">MOCK EXAM<")
+    expect(mock).toContain(">Mock exam<")
     expect(mock).toContain("Timed. No hints or feedback until you finish.")
   })
 
@@ -159,6 +159,12 @@ describe("thread rows", () => {
     return renderToStaticMarkup(<ChatColumn state={state} scopeLabel="STA111" draft="" onDraft={noop} onSend={noop} />)
   }
 
+  test("only a started mock takes over the pane", () => {
+    expect(takesOver(activeOf("mock"))).toBe(true)
+    expect(takesOver(proposedOf("mock"))).toBe(false)
+    expect(takesOver(activeOf("practice"))).toBe(false)
+  })
+
   test("proposed and active sessions read Kind · topic", () => {
     const html = column([proposedOf("practice"), { ...activeOf("mock"), id: 22 }])
     expect(html).toContain("Practice · Regression")
@@ -215,15 +221,13 @@ describe("thread rows", () => {
 })
 
 describe("start today's session", () => {
-  const planCard = { id: 5, kind: "plan" as const, state: "shown" as const, created: T }
-
   test("the plan's button is enabled once start_today is wired and calls it", () => {
-    const html = renderToStaticMarkup(<PlanCanvas card={planCard} view={null} notice={null} onClose={noop} onStartToday={noop} />)
+    const html = renderToStaticMarkup(<PlanCanvas view={null} notice={null} onClose={noop} onStartToday={noop} />)
     expect(html).toMatch(/<button type="button" class="setup-primary plan-start">.*Start today&#x27;s session/)
     expect(html).not.toContain("Coming next")
   })
 
-  test("success returns the confirmed session card, which opens in the canvas", async () => {
+  test("success returns the confirmed session card, which opens in the conversation", async () => {
     const card = activeOf("today")
     const { invoke, calls } = fakeInvoke(() => Promise.resolve(card))
     const outcome = await openToday(invoke, "c1")
@@ -231,7 +235,7 @@ describe("start today's session", () => {
     if (!outcome.ok) throw new Error(outcome.notice)
     expect(outcome.card.id).toBe(21)
     const html = canvas(outcome.card, null)
-    expect(html).toContain("TODAY&#x27;S SESSION")
+    expect(html).toContain("Today&#x27;s session")
     expect(html).toContain("Loading your question")
   })
 
@@ -239,7 +243,7 @@ describe("start today's session", () => {
     const { invoke } = fakeInvoke(() => Promise.reject(new Error("No plan yet. Set your weekly study hours first.")))
     const outcome = await openToday(invoke, "c1")
     expect(outcome).toEqual({ ok: false, notice: "No plan yet. Set your weekly study hours first." })
-    const html = renderToStaticMarkup(<PlanCanvas card={planCard} view={null} notice={outcome.ok ? null : outcome.notice} onClose={noop} onStartToday={noop} />)
+    const html = renderToStaticMarkup(<PlanCanvas view={null} notice={outcome.ok ? null : outcome.notice} onClose={noop} onStartToday={noop} />)
     expect(html).toContain('role="alert">No plan yet. Set your weekly study hours first.')
   })
 })

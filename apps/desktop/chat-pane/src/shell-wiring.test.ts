@@ -9,6 +9,7 @@ const read = (name: string) => readFileSync(join(ui, name), "utf8")
 const html = read("index.html")
 const app = read("app.js")
 const council = read("council.js")
+const study = read("study.js")
 
 /** The body of `function name() { ... }`, up to the next top-level closing brace. */
 function body(source: string, name: string): string {
@@ -49,24 +50,53 @@ describe("Chat view wiring in the Dev Mode shell", () => {
     expect(html).not.toMatch(/<style[\s>]/)
   })
 
-  test("showChat shows only the chat view and mounts the pane", () => {
-    const show = body(app, "showChat")
-    expect(show).toContain("state.location = 'chat'")
-    for (const view of ["today-view", "course-view", "council-view"]) expect(show).toContain(`elements['${view}'].hidden = true`)
-    expect(show).toContain("elements['chat-view'].hidden = false")
-    expect(show).toContain("window.TutorioChatPane?.mount(elements['chat-pane-root'])")
+  test("each view hides the others", () => {
+    expect(body(app, "showOnly")).toContain("for (const name of ['today', 'course', 'council', 'chat']) elements[`${name}-view`].hidden = name !== view")
+    expect(body(app, "showConversation")).toContain("showOnly('chat')")
+    expect(body(app, "showWorkspace")).toContain("showOnly('course')")
+    expect(body(app, "showToday")).toContain("showOnly('today')")
+    expect(body(council, "showCouncil")).toContain("showOnly('council')")
   })
 
-  test("Today, a course and Council each hide the chat view", () => {
-    expect(body(app, "showToday")).toContain("elements['chat-view'].hidden = true")
-    expect(body(app, "showCourse")).toContain("elements['chat-view'].hidden = true")
-    expect(body(council, "showCouncil")).toContain("elements['chat-view'].hidden = true")
+  test("a conversation mounts the pane with its course, the goal's slot and the shell's actions", () => {
+    expect(body(app, "showConversation")).toContain("mountChatPane()")
+    const mount = body(app, "mountChatPane")
+    expect(mount).toContain("window.TutorioChatPane?.mount(elements['chat-pane-root'], {")
+    expect(mount).toContain("courseId: state.currentCourse?.id ?? null")
+    expect(mount).toContain("header: elements['chat-goal-slot']")
+    expect(html).toContain('id="chat-goal-slot"')
   })
 
-  test("updateLocation marks Chat current and names it in the breadcrumb", () => {
+  test("a course opens on its conversation; its tabs are Chat, then the workspace panes", () => {
+    expect(body(app, "showCourse")).toMatch(/if \(!openNext\) \{\s*showConversation\(\)/)
+    const tabs = [...html.matchAll(/<button[^>]*id="tab-([a-z]+)"/g)].map((m) => m[1])
+    expect(tabs).toEqual(["chat", "draft", "study", "assessments", "readiness"])
+    expect(app).toMatch(/elements\['tab-chat'\]\.addEventListener\('click'/)
+  })
+
+  test("switching to a course's conversation keeps the draft; leaving the course still asks about it", () => {
+    expect(body(app, "openConversation")).toContain("transition(showConversation, { keepsDraft: true })")
+    expect(app).toContain("await prepareStudyDeparture() && (keepsDraft || await allowDeparture())")
+    expect(app).toMatch(/elements\['nav-chat'\][\s\S]{0,120}transition\(showChat\)/)
+  })
+
+  test("Study is re-read after the conversation, where the agent may have changed the course", () => {
+    expect(body(app, "showConversation")).toContain("study.stale = true")
+    expect(body(study, "showCoursePane")).toContain("if (study.stale) refreshStudy()")
+  })
+
+  test("updateLocation marks the general Chat current only while no course is open", () => {
     const update = body(app, "updateLocation")
     expect(update).toMatch(/for \(const page of \[[^\]]*'chat'[^\]]*\]\)/)
+    expect(update).toContain("page === state.location && !state.currentCourse")
     expect(update).toContain("chat: 'Chat'")
-    expect(app).toMatch(/elements\['nav-chat'\]\.addEventListener\('click'/)
+  })
+
+  test("every id the scripts read exists in the page", () => {
+    // buildChatStatus adds these at load.
+    const built = new Set(["chat-status", "chat-message", "retry-chat"])
+    const ids = new Set([...html.matchAll(/\sid="([^"]+)"/g)].map((m) => m[1]))
+    const read = [app, study, council].flatMap((source) => [...source.matchAll(/elements\['([^']+)'\]/g)].map((m) => m[1] ?? ""))
+    expect(read.filter((id) => !ids.has(id) && !built.has(id))).toEqual([])
   })
 })

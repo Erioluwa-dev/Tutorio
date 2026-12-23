@@ -285,6 +285,9 @@ window.__TAURI__ = {
         card = { ...card, state: "dismissed" };
         return { messages: courseThread(), notice: null };
       }
+      if (command === "load_draft") return { content: "", updatedAt: null };
+      if (command === "enable_close_confirmation") return null;
+      if (command === "study_today") return [];
       if (command === "log_ui_event") return "run-fake";
       // A run that never ends, for the composer's Stop and timeout.
       if (command === "chat_send" && String(args.text).includes("[hang]")) return new Promise(() => {});

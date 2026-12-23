@@ -11,7 +11,7 @@
   display: grid; gap: 12px; min-width: 0;
 }
 /* The box fits its rows and scrolls past the cap; the chat's own root is not taller than its content. */
-.run-pane-trace { max-height: min(60vh, 520px); overflow: auto; border: 1px solid var(--line, #e5e5e5); border-radius: 14px; background: var(--white, #ffffff); }
+.run-pane-trace { max-height: min(60vh, 520px); overflow: auto; border: 1px solid var(--line, #e5e5e5); border-radius: 20px; }
 .run-pane-trace .an-root { height: auto; min-height: 0; }
 /* The chat gives its last turn a min-height that fills the container so a new message can scroll to the top; a read-only trace has no use for it. */
 .run-pane-trace .an-message-list [style*="min-height"] { min-height: 0 !important; }
@@ -26,10 +26,10 @@
 .run-pane .an-approval-secondary { background: var(--white, #ffffff) !important; color: var(--ink, #0d0d0d) !important; border: 1px solid var(--muted, #5d5d5d) !important; }
 .run-pane .an-approval-actions button:disabled { opacity: 1; background: var(--sidebar, #f9f9f9) !important; color: var(--muted, #5d5d5d) !important; border-color: var(--line, #e5e5e5) !important; }
 .run-pane-reopen, .run-pane-steer { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-.run-pane-reopen label { font-size: 13px; font-weight: 600; }
-.run-pane input[type="text"] { flex: 1 1 200px; min-height: 40px; padding: 0 12px; border: 1px solid var(--line, #e5e5e5); border-radius: 10px; font: inherit; background: var(--white, #ffffff); color: inherit; }
+.run-pane-reopen label { font-size: 14px; font-weight: 500; }
+.run-pane input[type="text"] { flex: 1 1 200px; min-height: 40px; padding: 0 18px; border: 1px solid var(--field-line, #cfcfcf); border-radius: 999px; font: inherit; background: var(--field-bg, #ffffff); color: inherit; }
 .run-pane input[type="text"]:disabled { background: var(--sidebar, #f9f9f9); cursor: not-allowed; }
-.run-pane-reopen button, .run-pane-steer button { min-height: 40px; padding: 0 14px; border: 1px solid var(--line, #e5e5e5); border-radius: 10px; font: inherit; font-weight: 600; background: var(--white, #ffffff); color: inherit; cursor: pointer; }
+.run-pane-reopen button, .run-pane-steer button { min-height: 40px; padding: 0 18px; border: 1px solid var(--button-line, #d4d4d4); border-radius: 999px; font: inherit; font-size: 14px; font-weight: 500; background: transparent; color: inherit; cursor: pointer; }
 .run-pane-steer button:disabled { opacity: .5; cursor: not-allowed; }
 .run-pane-steer p { flex-basis: 100%; margin: 0; font-size: 13px; color: var(--muted, #5d5d5d); }
 .run-pane input:focus-visible, .run-pane button:focus-visible { outline: 2px solid var(--focus, #0d0d0d); outline-offset: 2px; }

@@ -19,6 +19,7 @@ const study = {
   timer: null,
   autosaveTimer: null,
   autosave: null,
+  stale: false,
 };
 
 function node(tag, text, className) {
@@ -175,10 +176,8 @@ function showCoursePane(pane, moveFocus = true) {
   study.pane = pane;
   for (const name of coursePanes) {
     elements[`pane-${name}`].hidden = name !== pane;
-    const tab = elements[`tab-${name}`];
-    if (name === pane) tab.setAttribute('aria-current', 'page');
-    else tab.removeAttribute('aria-current');
   }
+  markCourseTab();
   if (pane === 'draft') {
     elements['study-status'].hidden = true;
     clearInterval(study.timer);
@@ -190,6 +189,7 @@ function showCoursePane(pane, moveFocus = true) {
     elements['study-status'].hidden = !elements['study-message'].textContent;
     if (pane === 'assessments') refreshExamTimer();
     else clearInterval(study.timer);
+    if (study.stale) refreshStudy();
   } else {
     void loadStudy();
   }
@@ -199,7 +199,7 @@ function resetStudy(courseId) {
   clearInterval(study.timer);
   Object.assign(study, {
     courseId, view: null, loading: null, action: null, attemptId: null,
-    courseImages: [], answers: new Map(), answerImages: new Map(), assisted: false, timer: null,
+    courseImages: [], answers: new Map(), answerImages: new Map(), assisted: false, timer: null, stale: false,
   });
   showSetup(false);
   elements['study-configure'].reset();
@@ -228,6 +228,7 @@ function loadStudy() {
     .then((view) => {
       if (study.loading !== loading) return;
       study.view = view;
+      study.stale = false;
       surfaceStatus('study', '');
       renderSetup(view);
       showSetup(view.concepts.length === 0 && view.activities.length === 0 && !(view.roadmap?.length));
@@ -245,6 +246,17 @@ function loadStudy() {
     });
   study.loading = loading;
   return loading;
+}
+
+/** Re-reads the course without the loading state, after the learner was in its conversation. */
+function refreshStudy() {
+  study.stale = false;
+  void changeStudy([null], {
+    pending: 'Refreshing…',
+    restoreFocus: false,
+    // An open setup form may hold edits the learner has not saved yet.
+    applied() { if (elements['study-setup'].hidden) renderSetup(study.view); },
+  });
 }
 
 function setStudyBusy(busy) {
@@ -598,7 +610,7 @@ function renderCalloutBlock(lines, inlineOpts) {
   if (alertMatch) {
     const kind = alertMatch[1].toUpperCase();
     quote.dataset.callout = kind.toLowerCase();
-    quote.append(node('p', kind, 'note-callout-title'));
+    quote.append(node('p', labelFor(kind.toLowerCase()), 'note-callout-title'));
     const restFirst = alertMatch[2]?.trim();
     const remaining = [restFirst, ...stripped.slice(1)].filter((line) => line !== undefined && line.trim() !== '');
     if (remaining.length) {
@@ -835,13 +847,13 @@ function renderRoadmap() {
         const note = [...elements['study-concepts'].children].find((el) => el.dataset.conceptId === item.conceptId);
         note?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         note?.querySelector('h3')?.focus({ preventScroll: true });
-      }, 'secondary')
+      })
       : surfaceButton('Generate guide', () => {
         void changeStudy([{ type: 'generate', subtopic: item.title }], {
           pending: `Writing study guide “${item.title}”…`,
           success: `Study guide “${item.title}” is ready.`,
         });
-      }, item === nextPending ? 'primary' : 'secondary');
+      });
     header.append(copy, action);
     card.append(header);
     if (item.summary) {
@@ -1503,7 +1515,12 @@ function renderReadiness() {
 
 for (const pane of coursePanes) {
   elements[`tab-${pane}`].addEventListener('click', async () => {
-    if (pane === study.pane || state.transitioning || study.action) return;
+    if (state.transitioning) return;
+    if (state.location === 'chat') {
+      showWorkspace(pane);
+      return;
+    }
+    if (pane === study.pane || study.action) return;
     if (study.pane === 'assessments' && !await saveCurrentAttempt(false)) return;
     showCoursePane(pane);
   });

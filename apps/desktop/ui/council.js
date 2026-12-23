@@ -15,18 +15,10 @@ const pendingApprovals = {
 };
 
 function showCouncil() {
-  resetStudy(null);
+  setCurrentCourse(null);
   state.location = 'council';
-  state.currentCourse = null;
-  state.draftLoaded = false;
-  ++state.draftRequest;
-  elements['course-view'].hidden = true;
-  elements['today-view'].hidden = true;
-  elements['chat-view'].hidden = true;
-  elements['council-view'].hidden = false;
-  updateLocation();
+  showOnly('council');
   elements['council-title'].focus();
-  window.scrollTo(0, 0);
   // The Run pane is a React island (run-pane/run-pane.js, built from apps/desktop/run-pane); mount is idempotent.
   window.TutorioRunPane?.mount(document.getElementById('run-pane-root'));
   window.TutorioRunPane?.setActive(true);

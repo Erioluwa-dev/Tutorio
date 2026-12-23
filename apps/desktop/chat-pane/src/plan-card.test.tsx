@@ -1,9 +1,9 @@
 import { describe, expect, test } from "bun:test"
 import { renderToStaticMarkup } from "react-dom/server"
 import { ChatColumn, planAfter, type ColumnState } from "./chat-pane"
-import { loadChat, loadPlan, type ChatMessage, type Goal, type Invoke, type PlanCard, type PlanView } from "./host"
-import { PlanCanvas, PlanRef, barStep, gapPill, masteryStep, planRefMeta, readinessText } from "./plan-card"
-import { GoalHeader } from "./setup-card"
+import { loadChat, loadPlan, type ChatMessage, type Invoke, type PlanCard, type PlanView } from "./host"
+import { PlanCanvas, PlanRef, masteryStep, planRefMeta } from "./plan-card"
+import { barStep } from "./setup-card"
 
 const T = "2026-12-09T10:00:00Z"
 const card: PlanCard = { id: 9, kind: "plan", state: "shown", created: T }
@@ -34,7 +34,7 @@ const view: PlanView = {
 }
 const unmeasured: PlanView = { ...view, measuredPercent: null, measuredLabel: "Not measured yet", grade: null, gapPoints: null, verdict: "Take the diagnostic to see where you stand.", selfRatingNote: null }
 
-const canvas = (v: PlanView | null) => renderToStaticMarkup(<PlanCanvas card={card} view={v} notice={null} onClose={noop} />)
+const canvas = (v: PlanView | null) => renderToStaticMarkup(<PlanCanvas view={v} notice={null} onClose={noop} />)
 
 const isHandler = (value: unknown): value is () => void => typeof value === "function"
 
@@ -50,20 +50,18 @@ function fakeInvoke(answers: Record<string, unknown>) {
 describe("plan canvas", () => {
   test("renders plan_view: measured, verdict, self-rating note, topics, week items and total", () => {
     const html = canvas(view)
-    expect(html).toContain('<p class="setup-kicker">Readiness and plan</p>')
-    expect(html).toContain("Where you stand")
+    expect(html).toContain("Your plan")
     expect(html).toContain("48%")
     expect(html).toContain("You are 22 points short of an A.")
     expect(html).toContain("You rated yourself higher than the diagnostic measured.")
-    expect(html).toContain("Getting there")
-    expect(html).toContain("70% · A")
+    expect(html).toContain("Your target is 70%.")
     expect(html).toContain("Probability")
     expect(html).toContain("30% of exam")
     expect(html).toContain("Developing")
     expect(html).toContain("Work through least squares examples")
     expect(html).toContain("Mon")
     expect(html).toContain("45 min")
-    expect(html).toContain("Total 1 h 45 min")
+    expect(html).toContain("1 h 45 min of your ")
     expect(html).toContain('data-measured-step="50"')
     expect(html).toContain('data-target-step="70"')
   })
@@ -78,22 +76,14 @@ describe("plan canvas", () => {
   })
   test("not measured: the canvas says so and draws no measured bar", () => {
     const html = canvas(unmeasured)
-    expect(html).toContain("Not measured yet")
+    expect(html).toContain("Take the diagnostic to see where you stand.")
     expect(html).not.toContain("data-measured-step")
-    expect(html).not.toContain("points below your target")
+    expect(html).not.toContain("plan-measured")
   })
   test("no hours per week: the week shows the empty state", () => {
     const html = canvas({ ...view, hoursPerWeek: null, plan: [], totalMinutes: 0 })
     expect(html).toContain("Set your hours per week to get a plan")
-    expect(html).not.toContain("Total ")
-  })
-  test("gap pill: points to go, on target, not measured", () => {
-    expect(gapPill(22)).toEqual({ tone: "gap", text: "22 pts to target" })
-    expect(gapPill(0)).toEqual({ tone: "on-target", text: "On target" })
-    expect(gapPill(null)).toEqual({ tone: "unmeasured", text: "Not measured yet" })
-    expect(canvas(view)).toContain("22 pts to target")
-    expect(canvas({ ...view, gapPoints: 0 })).toContain("On target")
-    expect(canvas(unmeasured)).toMatch(/data-tone="unmeasured"[^>]*>.*Not measured yet/)
+    expect(html).not.toContain("plan-total")
   })
   test("start today's session is disabled when start_today is not wired", () => {
     const html = canvas(view)
@@ -112,38 +102,24 @@ describe("plan canvas", () => {
 
 describe("plan in the thread and header", () => {
   test("the thread row names measured and target", () => {
-    expect(planRefMeta(view)).toBe("Readiness and plan · Measured 48% · target 70%")
-    expect(planRefMeta(unmeasured)).toBe("Readiness and plan · Not measured yet · target 70%")
+    expect(planRefMeta(view)).toBe("Measured 48% · target 70%")
+    expect(planRefMeta(unmeasured)).toBe("Not measured yet · target 70%")
     expect(renderToStaticMarkup(<PlanRef view={view} onOpen={noop} />)).toContain("Measured 48% · target 70%")
   })
-  test("the thread row carries the plan's gauge icon", () => {
-    expect(renderToStaticMarkup(<PlanRef view={view} onOpen={noop} />)).toMatch(/<span class="chat-card-ref-icon" aria-hidden="true"><svg[^>]*lucide-gauge/)
-  })
-  test("the mastery legend runs to Mastered", () => {
-    expect(canvas(view)).toContain("Not tested → Introduced → Developing → Proficient → Mastered")
-  })
-  test("clicking the thread row opens the canvas for that card", () => {
-    const opened: number[] = []
-    const element = PlanRef({ view, onOpen: () => { opened.push(card.id) } })
-    const props: unknown = element.props
-    const onClick = typeof props === "object" && props !== null && "onClick" in props ? props.onClick : null
-    if (!isHandler(onClick)) throw new Error("no click handler")
-    onClick()
-    expect(opened).toEqual([9])
+  test("the thread row opens the plan", () => {
+    let opened = 0
+    const row = PlanRef({ view, onOpen: () => { opened += 1 } })
+    const props: unknown = row.props
+    const onOpen = typeof props === "object" && props !== null && "onOpen" in props ? props.onOpen : null
+    if (!isHandler(onOpen)) throw new Error("the row has nothing to open")
+    onOpen()
+    expect(opened).toBe(1)
   })
   test("a plan card message renders its row in the chat column", () => {
     const messages: ChatMessage[] = [{ id: 1, role: "agent", text: "Here is where you stand.", created: T, card, steps: [] }]
     const base: ColumnState = { loading: false, messages, pending: null, live: [], notice: null, error: null }
     const html = renderToStaticMarkup(<ChatColumn state={base} scopeLabel="STA111" draft="" onDraft={noop} onSend={noop} plan={view} />)
-    expect(html).toContain("Readiness and plan · Measured 48% · target 70%")
-  })
-  test("goal header: X% of Y% when measured, else Not measured yet", () => {
-    const goal: Goal = { title: "STA111", examDate: null, targetPercent: 70, targetGrade: "A", preparedness: 2, hoursPerWeek: 6 }
-    const today = new Date(T)
-    expect(readinessText(view)).toBe("48% of 70%")
-    expect(readinessText(unmeasured)).toBeNull()
-    expect(renderToStaticMarkup(<GoalHeader goal={goal} today={today} readiness={readinessText(view)} />)).toContain("Readiness: 48% of 70%")
-    expect(renderToStaticMarkup(<GoalHeader goal={goal} today={today} readiness={readinessText(unmeasured)} />)).toContain("Readiness: Not measured yet")
+    expect(html).toContain("Measured 48% · target 70%")
   })
   test("See results finds the plan card that followed the diagnostic", () => {
     const diag: ChatMessage = { id: 1, role: "agent", text: "d", created: T, steps: [], card: { id: 4, kind: "diagnostic", state: "confirmed", created: T, payload: { concepts: [], status: "complete", total: 1, answered: 1, results: [] } } }

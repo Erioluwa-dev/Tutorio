@@ -1,7 +1,8 @@
 import { describe, expect, test } from "bun:test"
 import { renderToStaticMarkup } from "react-dom/server"
-import { ChatColumn, toUIMessages, type ColumnState } from "./chat-pane"
+import { ChatColumn, courseSuggestions, homeSuggestions, returnedDraft, stepsSummary, toUIMessages, type ColumnState } from "./chat-pane"
 import { STEPS_EVENT, followSteps, loadChat, loadCourses, sendChat, type ChatMessage, type ChatStep, type Invoke, type Listen } from "./host"
+import { createShell } from "./shell"
 
 const T = "2026-12-09T10:00:00Z"
 const learner: ChatMessage = { id: 1, role: "learner", text: "What is a median?", created: T, card: null, steps: [] }
@@ -38,11 +39,11 @@ describe("chat column states", () => {
     expect(html).toContain("What is a median?")
     expect(html).toContain("The middle value once the data is sorted.")
   })
-  test("pending: the sent text shows, the composer is locked and the wait is announced", () => {
+  test("pending: the sent text shows, Send is replaced and the wait is announced; the learner can type ahead", () => {
     const html = render({ messages: [learner, agent], pending: "And the mode?" })
     expect(html).toContain("And the mode?")
     expect(html).toContain("Your study agent is replying")
-    expect(html).toMatch(/<textarea[^>]*disabled/)
+    expect(html).not.toMatch(/<textarea[^>]*disabled/)
     expect(html).toMatch(/<button[^>]*type="submit"[^>]*disabled/)
   })
   test("notice: the no-CLI fix message is shown as an alert", () => {
@@ -57,8 +58,68 @@ describe("chat column states", () => {
     expect(html).toContain('role="alert"')
     expect(html).toContain("Tutorio could not access your conversations.")
   })
-  test("an empty canvas slot sits beside the chat", () => {
-    expect(render({})).toContain('data-slot="canvas"')
+  test("a mock exam replaces the thread and the message box", () => {
+    const html = renderToStaticMarkup(<ChatColumn state={{ ...base, messages: [learner, agent] }} scopeLabel="STA111" draft="" onDraft={noop} onSend={noop} takeover={<p>Question 1</p>} />)
+    expect(html).toContain("Question 1")
+    expect(html).not.toContain("<textarea")
+    expect(html).not.toContain("What is a median?")
+  })
+  test("a conversation that is not showing stays rendered but hidden", () => {
+    const html = renderToStaticMarkup(<ChatColumn state={{ ...base, messages: [learner] }} scopeLabel="STA111" draft="half typed" onDraft={noop} onSend={noop} hidden />)
+    expect(html).toMatch(/^<div class="chat-pane" hidden=""/)
+    expect(html).toContain("half typed")
+  })
+})
+
+describe("ways to start", () => {
+  const courses = ["a", "b", "c", "d"].map((id) => ({ id, title: `Course ${id}` }))
+  test("the general conversation opens courses, at most three, or offers to add the first", () => {
+    const opened: string[] = []
+    const items = homeSuggestions(courses, (id) => { opened.push(id) }, noop)
+    expect(items.map((i) => i.label)).toEqual(["Course a", "Course b", "Course c"])
+    items[1]?.onPick()
+    expect(opened).toEqual(["b"])
+    let created = 0
+    homeSuggestions([], noop, () => { created += 1 })[0]?.onPick()
+    expect(created).toBe(1)
+  })
+  test("a course conversation sends exactly what the row says, and offers setup only without an exam date", () => {
+    const asked: string[] = []
+    const items = courseSuggestions(null, (text) => { asked.push(text) })
+    for (const item of items) item.onPick()
+    expect(asked).toEqual(items.map((i) => i.label))
+    expect(asked[0]).toBe("Help me set up my exam")
+    const ready = courseSuggestions({ title: "STA111", examDate: "2027-01-14", targetPercent: 70, targetGrade: "A", preparedness: 3, hoursPerWeek: 9 }, noop)
+    expect(ready.map((i) => i.label)).not.toContain("Help me set up my exam")
+  })
+  test("they show only while the conversation is empty", () => {
+    const suggestions = homeSuggestions(courses, noop, noop)
+    const column = (messages: ChatMessage[]) => renderToStaticMarkup(<ChatColumn state={{ ...base, messages }} scopeLabel="General" general draft="" onDraft={noop} onSend={noop} suggestions={suggestions} />)
+    expect(column([])).toContain("Course a")
+    expect(column([])).toContain("What are we studying today?")
+    expect(column([learner])).not.toContain("Course a")
+  })
+})
+
+describe("text handed back after a failed or stopped send", () => {
+  test("goes back as it was, ahead of anything typed meanwhile", () => {
+    expect(returnedDraft("Explain skewness", "")).toBe("Explain skewness")
+    expect(returnedDraft("Explain skewness", "and kurtosis")).toBe("Explain skewness\n\nand kurtosis")
+  })
+})
+
+describe("the shell's requests", () => {
+  test("each one names a conversation and counts as a new showing; none means the general one", () => {
+    const shell = createShell()
+    let told = 0
+    const stop = shell.subscribe(() => { told += 1 })
+    shell.show({ courseId: "c1" })
+    expect(shell.get()).toMatchObject({ courseId: "c1", shown: 1 })
+    shell.show({})
+    expect(shell.get()).toMatchObject({ courseId: null, shown: 2 })
+    stop()
+    shell.show({ courseId: "c2" })
+    expect(told).toBe(2)
   })
 })
 
@@ -121,14 +182,23 @@ describe("step rows (K-003)", () => {
     expect(html).toContain("Working")
     expect(html).toContain("Done")
     expect(html).toContain("Failed")
-    expect(html).toContain('data-an-state="error"')
+    expect(html).toContain('data-state="failed"')
   })
   test("messages without steps draw no step rows", () => {
-    expect(render({ messages: [learner, agent] })).not.toContain("an-student-step")
+    expect(render({ messages: [learner, agent] })).not.toContain("chat-steps")
   })
   test("live steps show under the pending message while the run works", () => {
     const html = render({ messages: [learner, agent], pending: "And the mode?", live: [firstStep] })
     expect(html.indexOf("Read your course")).toBeGreaterThan(html.indexOf("And the mode?"))
+  })
+  test("finished steps fold into one line that names them, repeats once and any failure", () => {
+    expect(stepsSummary([firstStep])).toBe("Read your course")
+    expect(stepsSummary(steps)).toBe("Read your course, used a Tutorio tool and checked your goal (1 failed)")
+    expect(stepsSummary([firstStep, firstStep])).toBe("Read your course")
+    const many = ["One", "Two", "Three", "Four", "Five"].map((title): ChatStep => ({ title, detail: "", state: "done" }))
+    expect(stepsSummary(many)).toBe("One, two, three and 2 more")
+    expect(render({ messages: [learner, agentWithSteps] })).toContain("<details")
+    expect(render({ messages: [learner], pending: "More?", live: [firstStep] })).not.toContain("<details")
   })
   test("no tool names reach the markup", () => {
     const html = render({ messages: [learner, agentWithSteps], pending: "More?", live: steps })

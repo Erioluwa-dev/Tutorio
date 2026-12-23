@@ -21,7 +21,7 @@ const oldWebKit = path.join(here, "old-webkit.js")
 const out = process.env.JOURNEY_SHOTS ?? "/tmp/claude-0/s/319360076642/scratchpad/k009"
 mkdirSync(out, { recursive: true })
 
-// The default window (tauri.conf.json) and the minimum one; the pane is narrow (bottom sheet) below 900px.
+// The default window (tauri.conf.json) and the minimum one; below 1020px the plan covers the thread instead of sitting beside it.
 const sizes = { wide: { width: 1120, height: 660 }, narrow: { width: 720, height: 560 } }
 const schemes = ["light", "dark"]
 const TARGET = "80"
@@ -29,41 +29,41 @@ const STEP_MS = 10_000
 
 const expect = async (cond, what) => { if (!(await cond)) throw new Error(what) }
 
-// Opens a card from its thread row unless the canvas already shows it.
-async function openFromThread(page, canvasReady, refTitle) {
-  if (await canvasReady.isVisible()) return
-  await page.locator(".chat-card-ref", { hasText: refTitle }).last().click()
-  await canvasReady.waitFor({ timeout: STEP_MS })
-}
+// Conversations opened earlier stay mounted but hidden, so every lookup is limited to the one showing.
+const shown = (page) => page.locator(".chat-pane:visible")
+const composer = (page) => shown(page).getByLabel("Message your study agent")
+
+const STA111 = "STA111 Descriptive Statistics"
+const openCourse = (page, title) => page.locator("#course-navigation button", { hasText: title }).click()
 
 // After the journey: the general conversation, where the fake answers every send.
 const extras = [
   ["send-twice", async (page) => {
-    await page.selectOption(".chat-picker select", { label: "General" })
-    const box = page.getByLabel("Message your study agent")
-    const replies = page.locator(".chat-body", { hasText: "variance and standard deviation" })
+    await page.locator("#nav-chat").click()
+    const box = composer(page)
+    const replies = shown(page).locator(".chat-body", { hasText: "variance and standard deviation" })
     for (const text of ["What is a quartile?", "And a decile?"]) {
       await box.waitFor({ timeout: STEP_MS })
       await expect(box.isEnabled(), "the message box stayed disabled after a reply")
       await box.fill(text)
-      await page.getByRole("button", { name: "Send" }).click()
-      await page.locator(".chat-body", { hasText: text }).waitFor({ timeout: STEP_MS })
+      await shown(page).getByRole("button", { name: "Send" }).click()
+      await shown(page).locator(".chat-body", { hasText: text }).waitFor({ timeout: STEP_MS })
       await page.getByRole("status").filter({ hasText: "replying" }).waitFor({ state: "detached", timeout: STEP_MS }).catch(() => undefined)
-      await page.locator(".chat-pending").waitFor({ state: "detached", timeout: STEP_MS })
+      await shown(page).locator(".chat-pending").waitFor({ state: "detached", timeout: STEP_MS })
     }
     await replies.waitFor({ timeout: STEP_MS })
-    const pane = await page.locator("#chat-pane-root .chat-pane").count()
+    const pane = await page.locator("#chat-pane-root .chat-pane:visible").count()
     await expect(pane === 1, "the chat pane went blank")
     return "sent two messages in a row; both replies arrived and the pane stayed drawn"
   }],
   ["stop", async (page) => {
-    const box = page.getByLabel("Message your study agent")
+    const box = composer(page)
     await box.fill("[hang] Explain skewness")
-    await page.getByRole("button", { name: "Send" }).click()
-    const stop = page.getByRole("button", { name: "Stop" })
+    await shown(page).getByRole("button", { name: "Send" }).click()
+    const stop = shown(page).getByRole("button", { name: "Stop" })
     await stop.waitFor({ timeout: STEP_MS })
     await stop.click()
-    await page.locator(".chat-pending").waitFor({ state: "detached", timeout: STEP_MS })
+    await shown(page).locator(".chat-pending").waitFor({ state: "detached", timeout: STEP_MS })
     await expect(box.isEnabled(), "the message box is still disabled after Stop")
     const draft = await box.inputValue()
     await expect(draft === "[hang] Explain skewness", `the draft was not returned: "${draft}"`)
@@ -73,24 +73,25 @@ const extras = [
 
 const steps = [
   ["chat", async (page) => {
-    await page.selectOption(".chat-picker select", { label: "STA111 Descriptive Statistics" })
-    const box = page.getByLabel("Message your study agent")
+    await openCourse(page, STA111)
+    const box = composer(page)
     await box.click()
     await box.pressSequentially("Help me prep for STA111, my exam is in January", { delay: 5 })
-    await page.getByRole("button", { name: "Send" }).click()
+    await shown(page).getByRole("button", { name: "Send" }).click()
     const live = page.getByRole("list", { name: "What your study agent is doing" })
     await live.waitFor({ timeout: STEP_MS })
-    const reply = page.locator(".chat-body", { hasText: "I filled in your exam details" })
+    const reply = shown(page).locator(".chat-body", { hasText: "I filled in your exam details" })
     await reply.waitFor({ timeout: STEP_MS })
+    await shown(page).locator(".chat-steps-done summary").last().click()
     const done = page.getByRole("list", { name: "What your study agent did" }).last()
     const rows = await done.locator("li").count()
     await expect(rows === 3, `expected 3 finished agent steps, saw ${rows}`)
     return `sent a message, saw the agent's steps run and ${rows} finished steps with the reply`
   }],
   ["setup", async (page) => {
-    const canvas = page.locator("section.setup:not(.diagnostic):not(.session)")
-    await openFromThread(page, canvas, "Exam setup")
-    const goal = page.locator(".chat-goal-target")
+    const canvas = shown(page).locator(".chat-live-card section.setup:not(.diagnostic):not(.session)")
+    await canvas.waitFor({ timeout: STEP_MS })
+    const goal = page.locator("#chat-goal-slot .chat-goal")
     const before = (await goal.textContent()) ?? ""
     const target = canvas.getByLabel("Target score", { exact: true })
     await target.click()
@@ -100,14 +101,14 @@ const steps = [
     await expect((await canvas.locator(".setup-target-grade").textContent()) === "Grade A", "grade did not follow the target")
     return { before, shot: async () => {
       await canvas.getByRole("button", { name: "Confirm" }).click()
-      await page.locator(".chat-goal-target", { hasText: `Target ${TARGET}% · A` }).waitFor({ timeout: STEP_MS })
+      await page.locator("#chat-goal-slot .chat-goal", { hasText: `Target ${TARGET}%,` }).waitFor({ timeout: STEP_MS })
       await page.locator(".chat-card-line", { hasText: /./ }).first().waitFor({ timeout: STEP_MS })
-      return `opened the setup card, set the target to ${TARGET}%, confirmed; goal header "${before}" -> "Target ${TARGET}% · A"`
+      return `set the target to ${TARGET}% in the setup card, confirmed; goal "${before}" -> "${(await goal.textContent()) ?? ""}"`
     } }
   }],
   ["diagnostic", async (page) => {
     const start = page.getByRole("button", { name: "Start diagnostic" })
-    await openFromThread(page, start, "Diagnostic")
+    await start.waitFor({ timeout: STEP_MS })
     await start.click()
     // Right, wrong (the mean, not the median), right: as the fake's comments expect.
     const picks = ["The total of all frequencies up to and including that class", "15.1", "Standard deviation"]
@@ -126,13 +127,18 @@ const steps = [
     return `started the diagnostic, answered 3 questions, results: ${score}`
   }],
   ["plan", async (page) => {
-    // The plan card arrives with the last diagnostic comment.
-    const ref = page.locator(".plan-ref")
-    await ref.waitFor({ timeout: STEP_MS })
-    // Narrow windows show the canvas as a sheet over the thread: close the results to reach the plan row.
-    if ((page.viewportSize()?.width ?? 0) < 900) await page.locator("section.diagnostic").getByRole("button", { name: "Close", exact: true }).click()
+    // The plan card arrives with the last diagnostic comment; its row and the goal button open the same plan.
+    const row = shown(page).locator(".chat-card-ref", { hasText: "Your plan" })
+    await row.waitFor({ timeout: STEP_MS })
+    await row.click()
     const verdict = page.locator(".plan-verdict")
-    if (!(await verdict.isVisible())) { await ref.last().click(); await verdict.waitFor({ timeout: STEP_MS }) }
+    await verdict.waitFor({ timeout: STEP_MS })
+    await page.getByRole("button", { name: "Close plan" }).click()
+    await verdict.waitFor({ state: "detached", timeout: STEP_MS })
+    const pill = page.locator("#chat-goal-slot .chat-goal")
+    await pill.click()
+    await verdict.waitFor({ timeout: STEP_MS })
+    await expect((await pill.getAttribute("aria-expanded")) === "true", "the goal button does not say the plan is open")
     const text = (await verdict.textContent()) ?? ""
     await expect(text.includes(`${Number(TARGET) - 48} points short of an A`), `verdict does not follow the target: "${text}"`)
     const days = await page.locator(".plan-week > li").count()
@@ -153,6 +159,31 @@ const steps = [
     await canvas.locator(".diag-feedback").waitFor({ timeout: STEP_MS })
     return `started today's session ("${title}"), answered the first question and saw its feedback`
   }],
+  ["workspace", async (page) => {
+    // A half-typed message and an unsaved draft both survive moving between the course's tabs, without a save prompt.
+    const box = composer(page)
+    await box.fill("Half a thought")
+    await page.locator("#tab-draft").click()
+    const draft = page.locator("#draft-content")
+    await draft.waitFor({ timeout: STEP_MS })
+    await draft.fill("Unsaved line")
+    await page.locator("#tab-chat").click()
+    await box.waitFor({ timeout: STEP_MS })
+    await expect(!(await page.locator("#dirty-dialog").isVisible()), "switching to the conversation asked about the draft")
+    await expect((await box.inputValue()) === "Half a thought", "the typed message was lost")
+    // Leaving the course does ask; Keep editing goes back to the draft.
+    await page.locator("#nav-today").click()
+    await page.locator("#keep-editing").click()
+    await draft.waitFor({ timeout: STEP_MS })
+    await expect((await draft.inputValue()) === "Unsaved line", "the draft was lost")
+    await page.locator("#nav-chat").click()
+    await page.locator("#discard-draft").click()
+    await expect((await composer(page).inputValue()) === "", "the general conversation shows the course's message")
+    await openCourse(page, STA111)
+    await expect((await composer(page).inputValue()) === "Half a thought", "the course's typed message was lost")
+    await composer(page).fill("")
+    return "typed text and an unsaved draft survived switching tabs; leaving the course asked first"
+  }],
 ]
 
 async function walk(browser, size, scheme, legacy = false) {
@@ -169,7 +200,8 @@ async function walk(browser, size, scheme, legacy = false) {
   try {
     await page.goto(shell)
     try {
-      await page.locator(".chat-picker select option", { hasText: "STA111" }).waitFor({ state: "attached", timeout: STEP_MS })
+      await page.locator("#course-navigation button", { hasText: "STA111" }).waitFor({ timeout: STEP_MS })
+      await composer(page).waitFor({ timeout: STEP_MS })
     } catch (e) {
       const why = errors.length ? errors.join("; ") : String(e.message).split("\n")[0]
       return { lines: [`FAIL ${label} 0 open: the chat pane did not draw: ${why}`], failed: true }
@@ -223,9 +255,9 @@ async function boundaryCheck(browser) {
   const page = await context.newPage()
   try {
     await page.goto(shell.replace("state=journey", "state=empty"))
-    await page.locator(".chat-picker select").waitFor({ timeout: STEP_MS })
-    await page.getByLabel("Message your study agent").fill("What is a median?")
-    await page.getByRole("button", { name: "Send" }).click()
+    await composer(page).waitFor({ timeout: STEP_MS })
+    await composer(page).fill("What is a median?")
+    await shown(page).getByRole("button", { name: "Send" }).click()
     const crashed = page.locator(".chat-crashed")
     await crashed.waitFor({ timeout: STEP_MS })
     await expect(crashed.getByText("Chat hit an error").isVisible(), "the boundary did not say the chat hit an error")
@@ -235,8 +267,8 @@ async function boundaryCheck(browser) {
     await expect(logged.some((e) => e.kind === "chat_pane_error" && e.detail.includes("Invalid regular expression")), `the error was not logged: ${JSON.stringify(logged)}`)
     await page.evaluate(() => { window.__fault = false })
     await page.getByRole("button", { name: "Reload chat" }).click()
-    await page.locator(".chat-body", { hasText: "variance and standard deviation" }).waitFor({ timeout: STEP_MS })
-    await expect((await page.getByLabel("Message your study agent").isEnabled()), "the message box is disabled after Reload chat")
+    await shown(page).locator(".chat-body", { hasText: "variance and standard deviation" }).waitFor({ timeout: STEP_MS })
+    await expect((await composer(page).isEnabled()), "the message box is disabled after Reload chat")
     return { lines: ["ok   boundary: a throwing renderer showed \"Chat hit an error\", was logged as chat_pane_error, and Reload chat brought the thread back"], failed: false }
   } catch (e) {
     return { lines: [`FAIL boundary: ${String(e.message).split("\n")[0]}`], failed: true }
@@ -248,19 +280,16 @@ async function boundaryCheck(browser) {
 const browser = await chromium.launch()
 let failed = false
 try {
-  for (const size of Object.keys(sizes)) {
-    for (const scheme of schemes) {
-      const run = await walk(browser, size, scheme)
-      for (const line of run.lines) console.log(line)
-      failed ||= run.failed
-    }
+  // Each walk has its own browser context, so they run side by side.
+  const runs = await Promise.all([
+    ...Object.keys(sizes).flatMap((size) => schemes.map((scheme) => walk(browser, size, scheme))),
+    walk(browser, "wide", "light", true),
+    boundaryCheck(browser),
+  ])
+  for (const run of runs) {
+    for (const line of run.lines) console.log(line)
+    failed ||= run.failed
   }
-  const legacy = await walk(browser, "wide", "light", true)
-  for (const line of legacy.lines) console.log(line)
-  failed ||= legacy.failed
-  const caught = await boundaryCheck(browser)
-  for (const line of caught.lines) console.log(line)
-  failed ||= caught.failed
 } finally {
   await browser.close()
 }

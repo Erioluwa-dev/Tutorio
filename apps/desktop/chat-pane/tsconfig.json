@@ -5,8 +5,7 @@
     "lib": ["ES2023", "DOM", "DOM.Iterable"],
     "types": ["bun"],
     "paths": {
-      "@tutorio/agent-ui": ["./src/shims/agent-ui.d.ts"],
-      "@tutorio/agent-ui/tutorio": ["./src/shims/agent-ui.d.ts"]
+      "@tutorio/agent-ui": ["./src/shims/agent-ui.d.ts"]
     }
   },
   "include": ["src", "vite.config.ts"]

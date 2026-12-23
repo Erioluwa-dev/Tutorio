@@ -188,7 +188,7 @@ describe("diagnostics in the thread and header", () => {
 
   test("proposed and active diagnostics show a reference row", () => {
     expect(thread(proposed)).toContain("Diagnostic · STA111")
-    expect(thread(proposed)).toContain("Opened in canvas")
+    expect(thread(proposed)).toContain("Waiting for you to start")
     expect(thread(activeCard)).toContain("1 of 3 answered")
   })
 
@@ -200,14 +200,14 @@ describe("diagnostics in the thread and header", () => {
     ] } }
     const html = thread(complete)
     expect(html).toContain("Diagnostic · 2 of 3 correct")
-    expect(html).not.toContain("Opened in canvas")
+    expect(html).not.toContain("chat-card-ref")
   })
 
-  test("the goal header reads Measuring · N of M while a diagnostic is active", () => {
+  test("the goal header reads Measuring, N of M while a diagnostic is active", () => {
     const goal = { title: "STA111", examDate: null, targetPercent: 70, targetGrade: "A", preparedness: 3, hoursPerWeek: 9 }
     const measuring = measuringFor(activeCard, sessionFor(activeCard.id, q1))
     expect(measuring).toEqual({ answered: 1, total: 3 })
-    expect(renderToStaticMarkup(<GoalHeader goal={goal} today={new Date(T)} measuring={measuring} />)).toContain("Measuring · 1 of 3")
+    expect(renderToStaticMarkup(<GoalHeader goal={goal} today={new Date(T)} measuring={measuring} onToggle={noop} />)).toContain("Measuring, 1 of 3")
     expect(measuringFor(proposed, null)).toBeNull()
   })
 })

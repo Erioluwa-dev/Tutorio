@@ -1,11 +1,12 @@
-import { createContext, useCallback, useContext, useEffect, useId, useMemo, useRef, useState, type SyntheticEvent, type KeyboardEvent, type ReactNode } from "react"
+import { createContext, useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode, type Ref, type SyntheticEvent } from "react"
+import { createPortal } from "react-dom"
 import { AgentChat, neutralTheme, type CustomToolRendererProps, type UIMessage } from "@tutorio/agent-ui"
-import { StudentStep, type StudentStepStatus } from "@tutorio/agent-ui/tutorio"
-import { errorText, followMessages, followSteps, loadChat, loadCourses, loadGoal, loadPlan, logUiEvent, sendChat, type ChatCard, type ChatMessage, type SessionCard, type ChatStep, type ChatView, type Course, type Goal, type Invoke, type Listen, type PlanView, type StepState } from "./host"
-import { PlanCanvas, PlanRef, readinessText } from "./plan-card"
-import { CANVAS_TITLE_ID, CardRef, CardSummary, GoalHeader, SetupCanvas, confirmSetup, dismissSetup, draftFrom, type SetupDraft, type SetupOutcome } from "./setup-card"
+import { errorText, followMessages, followSteps, loadChat, loadCourses, loadGoal, loadPlan, logUiEvent, sendChat, type ChatCard, type ChatMessage, type ChatStep, type ChatView, type Course, type Goal, type Invoke, type Listen, type PlanView, type SessionCard, type StepState } from "./host"
+import { PlanCanvas, PlanRef } from "./plan-card"
+import { CardRef, CardSummary, GoalHeader, SetupCanvas, confirmSetup, dismissSetup, draftFrom, type SetupDraft, type SetupOutcome } from "./setup-card"
 import { DiagnosticCanvas, DiagnosticRef, DiagnosticSummary, advance, checkAndReload, diagnosticOpen, measuringFor, openQuestion, sessionFor, startDiagnostic, type DiagnosticSession } from "./diagnostic-card"
-import { SessionCanvas, SessionRef, SessionSummary, isTimeUp, openToday, sessionOpen } from "./session-card"
+import { SessionCanvas, SessionRef, SessionSummary, isTimeUp, openToday, sessionOpen, takesOver } from "./session-card"
+import type { Shell } from "./shell"
 
 /** Mirrors chat.rs MAX_MESSAGE_CHARS so the textarea stops where the backend would refuse. */
 const MAX_MESSAGE_CHARS = 4000
@@ -55,9 +56,6 @@ export function toUIMessages(messages: readonly ChatMessage[], pending: string |
   return ui
 }
 
-/** main.tsx fires this when app.js shows Chat again, so a course created meanwhile appears in the picker. */
-export const CHAT_SHOWN = "tutorio:chat-shown"
-
 const noop = () => undefined
 // The pane draws its own composer below the chat (it keeps the draft across a failed send); AgentChat's is switched off.
 const NoInput = () => null
@@ -78,20 +76,43 @@ function SendIcon() {
   )
 }
 
-function Greeting({ scopeLabel, general }: { scopeLabel: string; general: boolean }) {
+/** A way to begin, listed under the message box while a conversation is empty. */
+export interface Suggestion {
+  label: string
+  note?: string
+  onPick: () => void
+}
+
+const GENERAL_COURSES = 3
+
+/** The general conversation starts from the learner's courses; with none yet, from creating one. */
+export function homeSuggestions(courses: readonly Course[], onOpenCourse: (courseId: string) => void, onCreateCourse: () => void): Suggestion[] {
+  if (courses.length === 0) return [{ label: "Add your first course", onPick: onCreateCourse }]
+  return courses.slice(0, GENERAL_COURSES).map((c) => ({ label: c.title, note: "Open course", onPick: () => { onOpenCourse(c.id) } }))
+}
+
+/** A course conversation starts from things to ask; what the row says is what gets sent. */
+export function courseSuggestions(goal: Goal | null, onAsk: (text: string) => void): Suggestion[] {
+  const setUp = goal === null || goal.examDate === null
+  const asks = [...(setUp ? ["Help me set up my exam"] : []), "Test me to see where I stand", "What should I study next?"]
+  return asks.map((label) => ({ label, onPick: () => { onAsk(label) } }))
+}
+
+function Suggestions({ items }: { items: readonly Suggestion[] }) {
   return (
-    <div className="chat-greeting">
-      <span className="chat-avatar" aria-hidden="true">T</span>
-      <div>
-        <p className="chat-greeting-title">Hi, I'm your study agent.</p>
-        <p>
-          {general
-            ? "This is your general conversation. Ask about studying, planning your week, or anything you're stuck on. Pick a course above to talk about one course."
-            : `Ask me anything about ${scopeLabel}: a topic you're stuck on, what to revise next, or how a question works.`}
-        </p>
-      </div>
-    </div>
+    <ul className="chat-suggestions" aria-label="Ways to start">
+      {items.map((s) => (
+        <li key={s.label}>
+          <button type="button" onClick={s.onPick}><span>{s.label}</span>{s.note ? <span className="chat-suggestion-note">{s.note}</span> : null}</button>
+        </li>
+      ))}
+    </ul>
   )
+}
+
+/** The learner's unsent text goes back in the box ahead of anything they typed while they waited. */
+export function returnedDraft(sent: string, typed: string): string {
+  return typed.trim() === "" ? sent : `${sent}\n\n${typed}`
 }
 
 interface ComposerProps {
@@ -105,6 +126,14 @@ interface ComposerProps {
 
 function Composer({ draft, pending, onDraft, onSend, onStop }: ComposerProps) {
   const id = useId()
+  const box = useRef<HTMLTextAreaElement>(null)
+  // Grows with the text up to the CSS max-height, then scrolls.
+  useLayoutEffect(() => {
+    const el = box.current
+    if (!el) return
+    el.style.height = "auto"
+    if (el.scrollHeight > 0) el.style.height = `${String(el.scrollHeight)}px`
+  }, [draft])
   const submit = (event: SyntheticEvent) => {
     event.preventDefault()
     onSend()
@@ -121,11 +150,11 @@ function Composer({ draft, pending, onDraft, onSend, onStop }: ComposerProps) {
       <label className="chat-sr" htmlFor={id}>Message your study agent</label>
       <textarea
         id={id}
-        rows={2}
+        ref={box}
+        rows={1}
         value={draft}
         maxLength={MAX_MESSAGE_CHARS}
-        placeholder="Ask your study agent"
-        disabled={pending}
+        placeholder="Ask anything"
         onChange={(event) => { onDraft(event.target.value) }}
         onKeyDown={onKeyDown}
       />
@@ -155,60 +184,89 @@ interface ColumnProps {
   onDraft: (text: string) => void
   onSend: () => void
   onStop?: () => void
-  picker?: ReactNode
-  /** The goal header, pinned above chat and canvas. */
+  /** Another conversation (or another view) is showing: kept mounted so its reply and typed text are not lost. */
+  hidden?: boolean
+  /** The course's goal, when the shell gives it no place in the top bar. */
   goal?: ReactNode
-  /** What the canvas shows; empty when nothing is open. */
-  canvas?: ReactNode
-  /** Narrow windows: the canvas is a bottom sheet, so the chat keeps room for its minimised header. */
-  sheet?: boolean
+  /** The card the learner is working on, at the end of the thread. */
+  card?: ReactNode
+  /** Its id, so the thread does not also draw a row for it. */
+  cardId?: number | null
+  /** Changes whenever the card shows something new to look at. */
+  cardStage?: string
+  /** The plan, beside the thread. */
+  panel?: ReactNode
+  /** A mock exam: drawn in place of the thread and the message box. */
+  takeover?: ReactNode
+  suggestions?: readonly Suggestion[]
   onOpenCard?: (cardId: number) => void
   /** plan_view for this course, for the plan card's thread row; null while it loads or in the general conversation. */
   plan?: PlanView | null
+  rootRef?: Ref<HTMLDivElement>
 }
 
 interface CardThread {
   cards: ReadonlyMap<number, ChatCard>
   scopeLabel: string
   plan: PlanView | null
+  /** The card drawn at the end of the thread; its own message shows nothing for it. */
+  workingOn: number | null
   onOpen: (cardId: number) => void
 }
 
-const CardThreadContext = createContext<CardThread>({ cards: new Map(), scopeLabel: "", plan: null, onOpen: noop })
+const CardThreadContext = createContext<CardThread>({ cards: new Map(), scopeLabel: "", plan: null, workingOn: null, onOpen: noop })
 
 /** Steps by message key (`m<id>`, or PENDING_KEY for the run still working). */
 const StepsContext = createContext<ReadonlyMap<string, readonly ChatStep[]>>(new Map())
 
-const STEPS_LEAD_PX = 72
+const STEP_STATE: Record<StepState, string> = { running: "Working", done: "Done", failed: "Failed" }
+const SUMMARY_STEPS = 3
 
-const STEP_STATUS: Record<StepState, StudentStepStatus> = { running: "streaming", done: "success", failed: "error" }
+const lowerFirst = (text: string) => `${text.charAt(0).toLowerCase()}${text.slice(1)}`
 
-function TickIcon() {
-  return (
-    <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
-      <path d="m5 12 5 5 9-10" />
-    </svg>
-  )
+/** The finished run in one line: "Read your course, checked your exam date and proposed a setup". */
+export function stepsSummary(steps: readonly ChatStep[]): string {
+  const titles = [...new Set(steps.map((s) => s.title))].map((t, i) => (i === 0 ? t : lowerFirst(t)))
+  const extra = titles.length - SUMMARY_STEPS
+  const parts = extra > 0 ? [...titles.slice(0, SUMMARY_STEPS), `${String(extra)} more`] : titles
+  const line = parts.length > 1 ? `${parts.slice(0, -1).join(", ")} and ${parts.at(-1) ?? ""}` : (parts[0] ?? "")
+  const failed = steps.filter((s) => s.state === "failed").length
+  return failed > 0 ? `${line} (${String(failed)} failed)` : line
 }
 
-function StepsPart({ input }: CustomToolRendererProps) {
-  const all = useContext(StepsContext)
-  const steps = typeof input.stepsOf === "string" ? all.get(input.stepsOf) : undefined
-  if (!steps || steps.length === 0) return null
+function StepList({ steps, label }: { steps: readonly ChatStep[]; label: string }) {
   return (
-    <ol className="chat-steps" aria-label={input.stepsOf === PENDING_KEY ? "What your study agent is doing" : "What your study agent did"}>
+    <ol className="chat-steps" aria-label={label}>
       {steps.map((s, i) => (
         // Steps only grow or change state in place, so call order is a stable key.
-        <li key={i}><StudentStep icon={<TickIcon />} title={s.title} detail={s.detail} status={STEP_STATUS[s.state]} /></li>
+        <li key={i} data-state={s.state}>
+          <span>{s.title}</span>
+          {s.detail ? <span className="chat-step-detail">{s.detail}</span> : null}
+          <span className={s.state === "failed" ? "chat-step-state" : "chat-sr"}>{STEP_STATE[s.state]}</span>
+        </li>
       ))}
     </ol>
   )
 }
 
+/** While the run works its steps are listed as they happen; with the reply they fold into one line that opens. */
+function StepsPart({ input }: CustomToolRendererProps) {
+  const all = useContext(StepsContext)
+  const steps = typeof input.stepsOf === "string" ? all.get(input.stepsOf) : undefined
+  if (!steps || steps.length === 0) return null
+  if (input.stepsOf === PENDING_KEY) return <StepList steps={steps} label="What your study agent is doing" />
+  return (
+    <details className="chat-steps-done">
+      <summary><span>{stepsSummary(steps)}</span></summary>
+      <StepList steps={steps} label="What your study agent did" />
+    </details>
+  )
+}
+
 function CardPart({ input }: CustomToolRendererProps) {
-  const { cards, scopeLabel, plan, onOpen } = useContext(CardThreadContext)
+  const { cards, scopeLabel, plan, workingOn, onOpen } = useContext(CardThreadContext)
   const card = typeof input.cardId === "number" ? cards.get(input.cardId) : undefined
-  if (!card) return null
+  if (!card || card.id === workingOn) return null
   if (card.kind === "plan") return <PlanRef view={plan} onOpen={() => { onOpen(card.id) }} />
   if (card.kind === "session") {
     return sessionOpen(card) ? <SessionRef card={card} onOpen={() => { onOpen(card.id) }} /> : <SessionSummary card={card} />
@@ -222,95 +280,110 @@ function CardPart({ input }: CustomToolRendererProps) {
 
 const toolRenderers = { [CARD_TOOL]: CardPart, [STEPS_TOOL]: StepsPart }
 
-/** The newest message element in AgentChat's list: the last child of the last turn. */
-function newestItem(body: HTMLElement): Element | null {
-  const turns = body.querySelector(".an-message-list > div")?.lastElementChild
-  return turns?.lastElementChild?.lastElementChild ?? null
+const LEAD_PX = 16
+
+/** Scrolls so everything from `start` to the end of the thread shows; when that is too tall, `start` sits at the top. */
+function reveal(scroller: HTMLElement, start: Element | null): void {
+  const toEnd = scroller.scrollHeight - scroller.clientHeight
+  const toStart = start ? scroller.scrollTop + start.getBoundingClientRect().top - scroller.getBoundingClientRect().top - LEAD_PX : toEnd
+  scroller.scrollTop = Math.min(toStart, toEnd)
 }
 
-/** The chat column and the canvas beside it. Stateless so every state renders in tests. */
-export function ChatColumn({ state, scopeLabel, general = false, draft, onDraft, onSend, onStop, picker, goal, canvas, sheet = false, onOpenCard = noop, plan = null }: ColumnProps) {
+/** The newest turn in AgentChat's list (the learner's message and what followed) and the newest message in it. */
+function newest(scroller: HTMLElement): { turn: Element | null; item: Element | null } {
+  const turn = scroller.querySelector(".an-message-list > div")?.lastElementChild ?? null
+  return { turn, item: turn?.lastElementChild?.lastElementChild ?? turn }
+}
+
+/** One conversation: the thread in a centred column with the message box under it. Stateless so every state renders in tests. */
+export function ChatColumn({ state, scopeLabel, general = false, draft, onDraft, onSend, onStop, hidden = false, goal, card, cardId = null, cardStage = "", panel, takeover, suggestions = [], onOpenCard = noop, plan = null, rootRef }: ColumnProps) {
   const pending = state.pending !== null
   const alert = state.error ?? state.notice
   const thread = useMemo<CardThread>(() => ({
     cards: new Map(state.messages.flatMap((m) => (m.card ? [[m.card.id, m.card] as const] : []))),
     scopeLabel,
     plan,
+    workingOn: cardId,
     onOpen: onOpenCard,
-  }), [state.messages, scopeLabel, plan, onOpenCard])
+  }), [state.messages, scopeLabel, plan, cardId, onOpenCard])
   const steps = useMemo(() => new Map<string, readonly ChatStep[]>([
     ...state.messages.flatMap((m) => (m.steps.length > 0 ? [[messageKey(m), m.steps] as const] : [])),
     [PENDING_KEY, state.live],
   ]), [state.messages, state.live])
-  // .chat-body is the scroller (AgentChat's list grows inside it and pads the last turn to full height), so bring the
-  // newest step rows up under the learner's message; the reply then follows below them. A thread without steps is left as is.
-  const bodyRef = useRef<HTMLDivElement>(null)
-  const newestHasSteps = state.pending !== null ? state.live.length > 0 : (state.messages.at(-1)?.steps.length ?? 0) > 0
-  useEffect(() => {
-    const el = bodyRef.current
-    const rows = el && newestHasSteps ? Array.from(el.querySelectorAll(".chat-steps")).at(-1) : undefined
-    if (!el || !rows) return
-    const offset = rows.getBoundingClientRect().top - el.getBoundingClientRect().top
-    // Room for the learner's message bubble above the rows.
-    el.scrollTop += offset - STEPS_LEAD_PX
-    // If the reply's end (often its card row) still sits under the composer, go further, but never so far that the
-    // step rows leave the top.
-    const end = newestItem(el)
-    if (!end) return
-    const view = el.getBoundingClientRect()
-    const below = end.getBoundingClientRect().bottom - view.bottom
-    const room = rows.getBoundingClientRect().top - view.top
-    if (below > 0 && room > 0) el.scrollTop += Math.min(below, room)
-  }, [state.messages, state.live, state.pending, newestHasSteps])
-  // Any other new item (a card row such as a started session, a plain reply) is brought into view above the composer.
-  // Not scrollHeight: the last turn's padding runs far below it. Only on growth: re-reads that keep the count leave the
+  const uiMessages = useMemo(() => toUIMessages(state.messages, state.pending, state.live), [state.messages, state.pending, state.live])
+
+  // Follows the conversation like a chat app: to the end when a thread opens, to the learner's message when they send or
+  // get their reply, to the new message when a comment lands. Only on growth: a re-read that keeps the count leaves the
   // learner's scroll position alone.
-  const itemCount = state.messages.length + (pending ? 1 : 0)
-  const seenCount = useRef(itemCount)
+  const bodyRef = useRef<HTMLDivElement>(null)
+  const count = state.loading || hidden || takeover ? null : state.messages.length + (pending ? 1 : 0)
+  const seen = useRef<number | null>(null)
+  const answersLearner = pending || state.messages.at(-2)?.role === "learner"
   useEffect(() => {
-    const grew = itemCount > seenCount.current
-    seenCount.current = itemCount
+    const before = seen.current
+    seen.current = count
     const el = bodyRef.current
-    if (!el || !grew || newestHasSteps) return
-    const item = newestItem(el)
-    if (!item) return
-    const box = item.getBoundingClientRect()
-    const view = el.getBoundingClientRect()
-    if (box.top >= view.top && box.bottom <= view.bottom) return
-    // Bottom-align a short item; a tall one shows from its top.
-    el.scrollTop += box.height > view.height ? box.top - view.top : box.bottom - view.bottom
-  }, [itemCount, newestHasSteps])
-  let body: ReactNode
+    if (!el || count === null || (before !== null && count <= before)) return
+    const { turn, item } = newest(el)
+    reveal(el, before === null ? null : answersLearner ? turn : item)
+  }, [count, answersLearner])
+  const liveCount = state.live.length
+  useEffect(() => {
+    if (bodyRef.current && liveCount > 0) reveal(bodyRef.current, newest(bodyRef.current).turn)
+  }, [liveCount])
+  // The card moved on: a new card or question shows from its top; a marked answer shows its verdict and Next, at the end.
+  const cardRef = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    if (bodyRef.current && cardStage !== "") reveal(bodyRef.current, cardStage.endsWith(MARKED) ? null : cardRef.current)
+  }, [cardStage])
+
+  const empty = !state.loading && state.messages.length === 0 && !pending && !card
+  let body: ReactNode = null
   if (state.loading) body = <p className="chat-quiet">Loading your conversation…</p>
-  else if (state.messages.length === 0 && !pending) body = <Greeting scopeLabel={scopeLabel} general={general} />
-  else body = (
-    <CardThreadContext.Provider value={thread}>
-      <StepsContext.Provider value={steps}>
-        <AgentChat messages={toUIMessages(state.messages, state.pending, state.live)} onSend={noop} onStop={noop} status={pending ? "submitted" : "ready"} theme={neutralTheme} colorMode="auto" slots={{ InputBar: NoInput }} toolRenderers={toolRenderers} />
-      </StepsContext.Provider>
-    </CardThreadContext.Provider>
-  )
+  else if (empty) {
+    body = (
+      <div className="chat-greeting">
+        <h2>{general ? "What are we studying today?" : `Let's study ${scopeLabel}`}</h2>
+      </div>
+    )
+  } else if (uiMessages.length > 0) {
+    body = (
+      <CardThreadContext.Provider value={thread}>
+        <StepsContext.Provider value={steps}>
+          {/* Always "ready": the wait has its own line below, where screen readers hear it. */}
+          <AgentChat messages={uiMessages} onSend={noop} onStop={noop} status="ready" theme={neutralTheme} colorMode="auto" slots={{ InputBar: NoInput }} toolRenderers={toolRenderers} />
+        </StepsContext.Provider>
+      </CardThreadContext.Provider>
+    )
+  }
   return (
-    <div className="chat-pane" data-goal={goal ? true : undefined} data-sheet={sheet || undefined}>
-      {goal}
-      <section className="chat-column" aria-label={`Conversation: ${scopeLabel}`}>
-        {picker ? <header className="chat-head">{picker}</header> : null}
-        <div className="chat-body" ref={bodyRef}>{body}</div>
-        {alert ? <p className="chat-alert" role="alert">{alert}</p> : null}
-        {/* Always rendered so screen readers hear the change; a reply can take minutes, so the wait is visible too. */}
-        <p className={pending ? "chat-pending" : "chat-sr"} role="status">
-          {pending ? <><span className="chat-pending-dot" aria-hidden="true" />Your study agent is replying…</> : ""}
-        </p>
-        <Composer draft={draft} pending={pending} onDraft={onDraft} onSend={onSend} onStop={onStop} />
-      </section>
-      {canvas
-        ? <div className="chat-canvas" data-slot="canvas" data-open="">{canvas}</div>
-        : <div className="chat-canvas" data-slot="canvas" aria-hidden="true" />}
+    <div className="chat-pane" ref={rootRef} hidden={hidden} data-empty={empty || undefined}>
+      {takeover ? <div className="chat-takeover">{takeover}</div> : (
+        <>
+          <section className="chat-column" aria-label={`Conversation: ${scopeLabel}`}>
+            {goal}
+            <div className="chat-body" ref={bodyRef}>
+              {body}
+              {/* Always rendered so screen readers hear the change; a reply can take minutes, so the wait is visible too. */}
+              <p className={pending ? "chat-pending" : "chat-sr"} role="status">
+                {pending ? <><span className="chat-pending-dot" aria-hidden="true" />Your study agent is replying…</> : ""}
+              </p>
+              {card ? <div className="chat-live-card" ref={cardRef}>{card}</div> : null}
+            </div>
+            {alert ? <p className="chat-alert" role="alert">{alert}</p> : null}
+            <Composer draft={draft} pending={pending} onDraft={onDraft} onSend={onSend} onStop={onStop} />
+            {empty && suggestions.length > 0 ? <Suggestions items={suggestions} /> : null}
+          </section>
+          {panel ? <aside className="chat-panel" aria-label="Your plan">{panel}</aside> : null}
+        </>
+      )}
     </div>
   )
 }
 
 const EMPTY: ColumnState = { loading: true, messages: [], pending: null, live: [], notice: null, error: null }
+/** Ends a cardStage whose answer has been marked or saved. */
+const MARKED = ":marked"
 
 /** Re-reads this conversation each time an agent comment lands in it; comments for other conversations are ignored. */
 export function followThread(listen: Listen, invoke: Invoke, courseId: string | null, onView: (view: ChatView) => void): () => void {
@@ -323,50 +396,90 @@ export function planAfter(messages: readonly ChatMessage[], cardId: number): num
   return plans.at(-1) ?? null
 }
 
-/** `listen` is window.__TAURI__.event.listen; without it the steps still arrive with the reply. */
-export function ChatPane({ invoke, listen = null }: { invoke: Invoke; listen?: Listen | null }) {
-  const pickerId = useId()
+interface AppProps {
+  invoke: Invoke
+  /** window.__TAURI__.event.listen; without it the steps still arrive with the reply. */
+  listen: Listen | null
+  shell: Shell
+}
+
+/**
+ * Every conversation opened so far, with the one app.js asked for showing. The others stay mounted, so a reply still on
+ * its way, a half-typed message and a half-answered question are there when the learner comes back.
+ */
+export function ChatApp({ invoke, listen, shell }: AppProps) {
+  const request = useSyncExternalStore(shell.subscribe, shell.get)
   const [courses, setCourses] = useState<Course[]>([])
-  const [scope, setScope] = useState<string | null>(null)
+  const [opened, setOpened] = useState<readonly (string | null)[]>([request.courseId])
+  if (!opened.includes(request.courseId)) setOpened([...opened, request.courseId])
+  useEffect(() => {
+    loadCourses(invoke).then(setCourses, () => { setCourses([]) })
+  }, [invoke, request.shown])
+  return opened.map((scope) => (
+    <ChatPane key={scope ?? ""} invoke={invoke} listen={listen} scope={scope} active={scope === request.courseId} shown={request.shown} courses={courses}
+      header={request.header} onOpenCourse={request.onOpenCourse} onCreateCourse={request.onCreateCourse} />
+  ))
+}
+
+interface PaneProps extends Omit<AppProps, "shell"> {
+  /** The course this conversation is about; null for the general one. Fixed for the life of the pane. */
+  scope: string | null
+  active: boolean
+  shown: number
+  courses: readonly Course[]
+  header: HTMLElement | null
+  onOpenCourse: (courseId: string) => void
+  onCreateCourse: () => void
+}
+
+function ChatPane({ invoke, listen, scope, active, shown, courses, header, onOpenCourse, onCreateCourse }: PaneProps) {
   const [state, setState] = useState<ColumnState>(EMPTY)
   const [draft, setDraft] = useState("")
-  // A reply or load that lands after the learner switched conversation must not be drawn into the new one.
-  const scopeRef = useRef<string | null>(null)
   const [goal, setGoal] = useState<Goal | null>(null)
   const [cardDraft, setCardDraft] = useState<{ cardId: number; draft: SetupDraft } | null>(null)
   const [cardBusy, setCardBusy] = useState(false)
   const [cardNotice, setCardNotice] = useState<string | null>(null)
-  const [collapsed, setCollapsed] = useState(false)
   const [session, setSession] = useState<DiagnosticSession | null>(null)
   const [plan, setPlan] = useState<PlanView | null>(null)
-  // The plan card the learner opened; plan cards are only shown, so the canvas holds one only on request.
-  const [openPlan, setOpenPlan] = useState<number | null>(null)
+  const [planOpen, setPlanOpen] = useState(false)
+  const [planNotice, setPlanNotice] = useState<string | null>(null)
   // The session start_today returned (K-007): opened on request, and drawn from this copy until the thread has it.
   const [started, setStarted] = useState<SessionCard | null>(null)
+  const rootRef = useRef<HTMLDivElement>(null)
 
-  useEffect(() => {
-    const refresh = () => { loadCourses(invoke).then(setCourses, () => { setCourses([]) }) }
-    refresh()
-    window.addEventListener(CHAT_SHOWN, refresh)
-    return () => { window.removeEventListener(CHAT_SHOWN, refresh) }
-  }, [invoke])
+  // The send the pane is waiting on. Stop and the timeout retire it, so its late answer cannot clear a newer send or
+  // bring back an alert; it still updates the thread, as the reply was stored.
+  const sendSeq = useRef(0)
+  // The learner's text while a send is pending, for Stop and the timeout to hand back.
+  const pendingText = useRef<string | null>(null)
+  const replyTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const clearReplyTimer = () => {
+    if (replyTimer.current !== null) clearTimeout(replyTimer.current)
+    replyTimer.current = null
+  }
+  useEffect(() => clearReplyTimer, [])
 
+  // Read when the conversation first opens and each time it is shown again: a guide, a setup or an exam date may have
+  // changed in another view. A failed re-read leaves what is drawn.
+  const loaded = useRef(false)
+  const visit = active ? shown : null
+  // Opening a conversation puts the cursor in the message box, as in any chat app. A mock exam has none.
   useEffect(() => {
-    scopeRef.current = scope
-    setState(EMPTY)
-    setGoal(null)
-    setCardNotice(null)
-    setCardBusy(false)
-    setSession(null)
-    setPlan(null)
-    setOpenPlan(null)
-    setStarted(null)
-    if (scope !== null) loadGoal(invoke, scope).then((g) => { if (scopeRef.current === scope) setGoal(g) }, () => { setGoal(null) })
+    if (visit !== null) rootRef.current?.querySelector<HTMLElement>(".chat-composer textarea")?.focus()
+  }, [visit])
+  useEffect(() => {
+    if (visit === null) return
+    const seq = sendSeq.current
+    if (scope !== null) loadGoal(invoke, scope).then(setGoal, noop)
     loadChat(invoke, scope).then(
-      (view) => { if (scopeRef.current === scope) setState({ ...EMPTY, loading: false, messages: view.messages }) },
-      (error: unknown) => { if (scopeRef.current === scope) setState({ ...EMPTY, loading: false, error: errorText(error) }) },
+      (view) => {
+        loaded.current = true
+        // A send that began meanwhile brings its own, newer thread.
+        if (sendSeq.current === seq) setState((s) => ({ ...s, loading: false, messages: view.messages }))
+      },
+      (error: unknown) => { if (!loaded.current) setState((s) => ({ ...s, loading: false, error: errorText(error) })) },
     )
-  }, [invoke, scope])
+  }, [invoke, scope, visit])
 
   // Live steps for this conversation's run; rows only show while a send is pending, and the reply carries the final list.
   useEffect(() => {
@@ -377,28 +490,8 @@ export function ChatPane({ invoke, listen = null }: { invoke: Invoke; listen?: L
   // An agent comment that lands outside a send (K-005): re-read the thread so its message and card appear.
   useEffect(() => {
     if (!listen) return undefined
-    const forScope = scope
-    return followThread(listen, invoke, scope, (view) => {
-      if (scopeRef.current === forScope) setState((s) => ({ ...s, loading: false, messages: view.messages }))
-    })
+    return followThread(listen, invoke, scope, (view) => { setState((s) => ({ ...s, loading: false, messages: view.messages })) })
   }, [listen, invoke, scope])
-
-  // The send the pane is waiting on. Stop, the timeout and a change of conversation retire it, so its late answer
-  // cannot clear a newer send or bring back an alert; it still updates the thread, as the reply was stored.
-  const sendSeq = useRef(0)
-  // The learner's text while a send is pending, for Stop and the timeout to hand back.
-  const pendingText = useRef<string | null>(null)
-  const replyTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const clearReplyTimer = () => {
-    if (replyTimer.current !== null) clearTimeout(replyTimer.current)
-    replyTimer.current = null
-  }
-  useEffect(() => clearReplyTimer, [])
-  useEffect(() => {
-    sendSeq.current += 1
-    pendingText.current = null
-    clearReplyTimer()
-  }, [scope])
 
   const giveUp = useCallback((kind: "chat_send_stopped" | "chat_send_timeout") => {
     const text = pendingText.current
@@ -406,30 +499,27 @@ export function ChatPane({ invoke, listen = null }: { invoke: Invoke; listen?: L
     pendingText.current = null
     sendSeq.current += 1
     clearReplyTimer()
-    setDraft((d) => (d.trim() === "" ? text : d))
+    setDraft((d) => returnedDraft(text, d))
     setState((s) => ({ ...s, pending: null, live: [], notice: kind === "chat_send_stopped" ? STOPPED_NOTICE : TIMED_OUT_NOTICE, error: null }))
     logUiEvent(invoke, kind, "")
   }, [invoke])
   const stop = useCallback(() => { giveUp("chat_send_stopped") }, [giveUp])
 
-  const send = useCallback(() => {
-    const text = draft.trim()
-    if (text === "" || state.pending !== null) return
-    const sentFor = scope
+  const ask = (text: string) => {
+    if (text === "" || pendingText.current !== null) return
     const seq = ++sendSeq.current
-    const current = () => sendSeq.current === seq && scopeRef.current === sentFor
-    setDraft("")
+    const current = () => sendSeq.current === seq
     pendingText.current = text
     setState((s) => ({ ...s, pending: text, live: [], notice: null, error: null }))
     clearReplyTimer()
     replyTimer.current = setTimeout(() => { if (current()) giveUp("chat_send_timeout") }, REPLY_TIMEOUT_MS)
-    sendChat(invoke, sentFor, text).then(
+    sendChat(invoke, scope, text).then(
       (view) => {
         if (current()) {
           clearReplyTimer()
           pendingText.current = null
           setState({ loading: false, messages: view.messages, pending: null, live: [], notice: view.notice, error: null })
-        } else if (scopeRef.current === sentFor) {
+        } else {
           setState((s) => (s.pending === null ? { ...s, messages: view.messages } : s))
         }
       },
@@ -438,44 +528,42 @@ export function ChatPane({ invoke, listen = null }: { invoke: Invoke; listen?: L
         clearReplyTimer()
         pendingText.current = null
         // Input and storage errors store nothing, so the learner gets their text back to fix or resend.
-        setDraft(text)
+        setDraft((d) => returnedDraft(text, d))
         setState((s) => ({ ...s, pending: null, live: [], error: errorText(error) }))
       },
     )
-  }, [draft, giveUp, invoke, scope, state.pending])
+  }
+  const send = () => {
+    const text = draft.trim()
+    if (text === "" || pendingText.current !== null) return
+    setDraft("")
+    ask(text)
+  }
 
-  const scopeLabel = courses.find((c) => c.id === scope)?.title ?? "General"
-  const picker = (
-    <div className="chat-picker">
-      <label htmlFor={pickerId}>Conversation</label>
-      <select id={pickerId} value={scope ?? ""} disabled={state.pending !== null} onChange={(event) => { setScope(event.target.value === "" ? null : event.target.value) }}>
-        <option value="">General</option>
-        {courses.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}
-      </select>
-    </div>
-  )
-  // Readiness for the header and the plan card: read again whenever a plan card arrives, as each one follows new results.
+  // Readiness for the top bar and the plan: read again whenever a plan card arrives, as each one follows new results.
   const planKey = state.messages.flatMap((m) => (m.card?.kind === "plan" ? [String(m.card.id)] : [])).join(",")
   useEffect(() => {
-    if (scope === null) return undefined
+    if (scope === null || visit === null) return undefined
     let live = true
-    loadPlan(invoke, scope).then((view) => { if (live) setPlan(view) }, () => { if (live) setPlan(null) })
+    loadPlan(invoke, scope).then(
+      (view) => { if (live) { setPlan(view); setPlanNotice(null) } },
+      (error: unknown) => { if (live) { setPlan(null); setPlanNotice(errorText(error)) } },
+    )
     return () => { live = false }
-  }, [invoke, scope, planKey])
+  }, [invoke, scope, planKey, visit])
+
+  const scopeLabel = scope === null ? "General" : (courses.find((c) => c.id === scope)?.title ?? goal?.title ?? "this course")
   const cards = [...state.messages].reverse().flatMap((m) => (m.card ? [m.card] : []))
-  // The canvas holds the plan card the learner opened, else the newest card that still needs the learner: a proposal, a
-  // diagnostic under way, or the one whose results they are looking at.
-  const opened = openPlan === null ? undefined : cards.find((c) => c.kind === "plan" && c.id === openPlan)
+  // The card being worked on: the session the learner opened, else the newest card that still needs them (a proposal, a
+  // question set under way, or the one whose results they are looking at).
   const startedCard = started === null ? undefined : (cards.find((c) => c.id === started.id) ?? started)
-  const active = opened ?? startedCard ?? cards.find((c) =>
+  const working = (startedCard?.state === "dismissed" ? undefined : startedCard) ?? cards.find((c) =>
     c.state === "proposed" || ((c.kind === "diagnostic" || c.kind === "session") && c.state === "confirmed" && (c.payload.status === "active" || session?.cardId === c.id))) ?? null
-  const setupDraft = active?.kind === "setup" ? (cardDraft?.cardId === active.id ? cardDraft.draft : draftFrom(active.payload)) : null
+  const setupDraft = working?.kind === "setup" ? (cardDraft?.cardId === working.id ? cardDraft.draft : draftFrom(working.payload)) : null
   const runCard = <O extends { ok: boolean }>(run: Promise<O>, apply: (outcome: O) => void) => {
-    const sentFor = scope
     setCardBusy(true)
     setCardNotice(null)
     void run.then((outcome) => {
-      if (scopeRef.current !== sentFor) return
       setCardBusy(false)
       apply(outcome)
     })
@@ -487,8 +575,8 @@ export function ChatPane({ invoke, listen = null }: { invoke: Invoke; listen?: L
       if (outcome.result.goal) setGoal(outcome.result.goal)
     })
   }
-  // A diagnostic already under way when the pane opens: fetch the question to answer now.
-  const resumeId = (active?.kind === "diagnostic" || active?.kind === "session") && active.state === "confirmed" && active.payload.status === "active" && session?.cardId !== active.id ? active.id : null
+  // A question set already under way when the conversation opens: fetch the question to answer now.
+  const resumeId = (working?.kind === "diagnostic" || working?.kind === "session") && working.state === "confirmed" && working.payload.status === "active" && session?.cardId !== working.id ? working.id : null
   useEffect(() => {
     if (resumeId === null) return undefined
     let live = true
@@ -502,68 +590,57 @@ export function ChatPane({ invoke, listen = null }: { invoke: Invoke; listen?: L
   // The thread's copy of a card after an answer, so its row says how many are answered.
   const showThread = (messages: ChatMessage[]) => { setState((s) => ({ ...s, messages })) }
   const reloadThread = (then: (view: ChatView) => void = noop) => {
-    const forScope = scope
-    loadChat(invoke, forScope).then(
+    loadChat(invoke, scope).then(
       (view) => {
-        if (scopeRef.current !== forScope) return
         setState((s) => ({ ...s, messages: view.messages }))
         then(view)
       },
-      (error: unknown) => { if (scopeRef.current === forScope) setCardNotice(errorText(error)) },
+      (error: unknown) => { setCardNotice(errorText(error)) },
     )
   }
   const messages = state.messages
   const openCard = useCallback((cardId: number) => {
-    const plans = messages.some((m) => m.card?.kind === "plan" && m.card.id === cardId)
-    setOpenPlan(plans ? cardId : null)
+    const picked = messages.find((m) => m.card?.id === cardId)?.card
+    if (picked?.kind === "plan") {
+      setPlanOpen(true)
+      return
+    }
     // A session row opens that session, even when a newer card also waits.
-    const picked = messages.find((m) => m.card?.kind === "session" && m.card.id === cardId)?.card
     setStarted(picked?.kind === "session" ? picked : null)
-    setCollapsed(false)
-    document.getElementById(CANVAS_TITLE_ID)?.focus()
   }, [messages])
-  // A plan opened from the thread replaces what the canvas held, so its title takes focus once drawn.
+  // The panel opens on request only, so its title takes focus; on Close, focus goes back to the button that opens it.
+  const planWasOpen = useRef(false)
   useEffect(() => {
-    if (openPlan !== null) document.getElementById(CANVAS_TITLE_ID)?.focus()
-  }, [openPlan])
-  let canvas: ReactNode = null
-  if (active?.kind === "plan") {
-    canvas = (
-      <PlanCanvas card={active} view={plan} notice={cardNotice}
-        onClose={() => { setOpenPlan(null) }}
-        busy={cardBusy}
-        onStartToday={scope === null ? undefined : () => {
-          runCard(openToday(invoke, scope), (outcome) => {
-            if (!outcome.ok) { setCardNotice(outcome.notice); return }
-            setOpenPlan(null)
-            setSession(null)
-            setStarted(outcome.card)
-            reloadThread()
-          })
-        }}
-        collapsed={collapsed} onToggle={() => { setCollapsed((c) => !c) }} />
+    if (planOpen) rootRef.current?.querySelector<HTMLElement>(".chat-panel [data-card-title]")?.focus()
+    else if (planWasOpen.current && document.activeElement === document.body) (header ?? rootRef.current)?.querySelector<HTMLElement>(".chat-goal")?.focus()
+    planWasOpen.current = planOpen
+  }, [planOpen, header])
+
+  const live = working && session?.cardId === working.id ? session : null
+  const stage = working === null ? "" : `${String(working.id)}:${working.state}:${String(live?.question?.index ?? (live?.finished ? "done" : ""))}${live?.feedback ? MARKED : ""}`
+  const startQuestions = (cardId: number) => {
+    runCard(startDiagnostic(invoke, cardId), (outcome) => {
+      if (!outcome.ok) { setCardNotice(outcome.notice); return }
+      setState((s) => ({ ...s, messages: outcome.result.messages }))
+      setSession(sessionFor(cardId, outcome.question))
+    })
+  }
+  const answer = (text: string) => { setSession((s) => (s ? { ...s, answer: text } : s)) }
+  let card: ReactNode = null
+  if (working?.kind === "setup" && setupDraft) {
+    card = (
+      <SetupCanvas card={working} courseTitle={scopeLabel} draft={setupDraft} busy={cardBusy} notice={cardNotice}
+        examFromCourse={goal !== null && goal.examDate !== null && goal.examDate === working.payload.examDate}
+        onDraft={(next) => { setCardDraft({ cardId: working.id, draft: next }) }}
+        onConfirm={() => { settleCard(confirmSetup(invoke, working.id, setupDraft)) }}
+        onDismiss={() => { settleCard(dismissSetup(invoke, working.id)) }} />
     )
-  } else if (active?.kind === "setup" && setupDraft) {
-    canvas = (
-      <SetupCanvas card={active} courseTitle={scopeLabel} draft={setupDraft} busy={cardBusy} notice={cardNotice}
-        examFromCourse={goal !== null && goal.examDate !== null && goal.examDate === active.payload.examDate}
-        onDraft={(next) => { setCardDraft({ cardId: active.id, draft: next }) }}
-        onConfirm={() => { settleCard(confirmSetup(invoke, active.id, setupDraft)) }}
-        onDismiss={() => { settleCard(dismissSetup(invoke, active.id)) }}
-        collapsed={collapsed} onToggle={() => { setCollapsed((c) => !c) }} />
-    )
-  } else if (active?.kind === "diagnostic") {
-    canvas = (
-      <DiagnosticCanvas card={active} courseTitle={scopeLabel} session={session} busy={cardBusy} notice={cardNotice}
-        onStart={() => {
-          runCard(startDiagnostic(invoke, active.id), (outcome) => {
-            if (!outcome.ok) { setCardNotice(outcome.notice); return }
-            setState((s) => ({ ...s, messages: outcome.result.messages }))
-            setSession(sessionFor(active.id, outcome.question))
-          })
-        }}
-        onDismiss={() => { settleCard(dismissSetup(invoke, active.id)) }}
-        onAnswer={(answer) => { setSession((s) => (s ? { ...s, answer } : s)) }}
+  } else if (working?.kind === "diagnostic") {
+    card = (
+      <DiagnosticCanvas card={working} courseTitle={scopeLabel} session={session} busy={cardBusy} notice={cardNotice}
+        onStart={() => { startQuestions(working.id) }}
+        onDismiss={() => { settleCard(dismissSetup(invoke, working.id)) }}
+        onAnswer={answer}
         onCheck={() => {
           if (!session || cardBusy) return
           runCard(checkAndReload(invoke, session, scope), (outcome) => {
@@ -578,32 +655,17 @@ export function ChatPane({ invoke, listen = null }: { invoke: Invoke; listen?: L
           setSession(next)
           setCardNotice(null)
           // The last answer completed the card on the backend; re-read it for the results and the thread's summary.
-          // A finished diagnostic adds a plan card: See results then opens that instead of the bare score.
-          if (next.finished) {
-            const diagnosticId = active.id
-            reloadThread((view) => {
-              const planId = planAfter(view.messages, diagnosticId)
-              if (planId === null) return
-              setOpenPlan(planId)
-              setSession(null)
-            })
-          }
+          // A finished diagnostic adds a plan card: See results then opens the plan beside the score.
+          if (next.finished) reloadThread((view) => { if (planAfter(view.messages, working.id) !== null) setPlanOpen(true) })
         }}
-        onClose={() => { setSession(null) }}
-        collapsed={collapsed} onToggle={() => { setCollapsed((c) => !c) }} />
+        onClose={() => { setSession(null) }} />
     )
-  } else if (active?.kind === "session") {
-    canvas = (
-      <SessionCanvas card={active} session={session} busy={cardBusy} notice={cardNotice}
-        onStart={() => {
-          runCard(startDiagnostic(invoke, active.id), (outcome) => {
-            if (!outcome.ok) { setCardNotice(outcome.notice); return }
-            setState((s) => ({ ...s, messages: outcome.result.messages }))
-            setSession(sessionFor(active.id, outcome.question))
-          })
-        }}
-        onDismiss={() => { settleCard(dismissSetup(invoke, active.id)) }}
-        onAnswer={(answer) => { setSession((s) => (s ? { ...s, answer } : s)) }}
+  } else if (working?.kind === "session") {
+    card = (
+      <SessionCanvas card={working} session={session} busy={cardBusy} notice={cardNotice}
+        onStart={() => { startQuestions(working.id) }}
+        onDismiss={() => { settleCard(dismissSetup(invoke, working.id)) }}
+        onAnswer={answer}
         onCheck={() => {
           if (!session || cardBusy) return
           runCard(checkAndReload(invoke, session, scope), (outcome) => {
@@ -627,12 +689,34 @@ export function ChatPane({ invoke, listen = null }: { invoke: Invoke; listen?: L
           setCardNotice(null)
           if (next.finished) reloadThread()
         }}
-        onClose={() => { setSession(null); setStarted(null) }}
-        collapsed={collapsed} onToggle={() => { setCollapsed((c) => !c) }} />
+        onClose={() => { setSession(null); setStarted(null) }} />
     )
   }
-  const measuring = active?.kind === "diagnostic" ? measuringFor(active, session) : null
-  const header = goal && scope !== null ? <GoalHeader goal={goal} today={new Date()} measuring={measuring} readiness={readinessText(plan)} measuredPercent={plan?.measuredPercent ?? null} /> : null
-  return <ChatColumn state={state} scopeLabel={scopeLabel} general={scope === null} draft={draft} onDraft={setDraft} onSend={send} onStop={stop} picker={picker}
-    goal={header} canvas={canvas} sheet={canvas !== null} onOpenCard={openCard} plan={plan} />
+  const takeover = working?.kind === "session" && takesOver(working) ? card : null
+  const panel = planOpen && scope !== null ? (
+    <PlanCanvas view={plan} notice={planNotice} busy={cardBusy}
+      onClose={() => { setPlanOpen(false) }}
+      onStartToday={() => {
+        setPlanNotice(null)
+        runCard(openToday(invoke, scope), (outcome) => {
+          if (!outcome.ok) { setPlanNotice(outcome.notice); return }
+          setPlanOpen(false)
+          setSession(null)
+          setStarted(outcome.card)
+          reloadThread()
+        })
+      }} />
+  ) : null
+  const measuring = working?.kind === "diagnostic" ? measuringFor(working, session) : null
+  const goalButton = goal && scope !== null && !takeover
+    ? <GoalHeader goal={goal} today={new Date()} measuring={measuring} measuredPercent={plan?.measuredPercent ?? null} open={planOpen} onToggle={() => { setPlanOpen((o) => !o) }} />
+    : null
+  const suggestions = scope === null ? homeSuggestions(courses, onOpenCourse, onCreateCourse) : courseSuggestions(goal, ask)
+  return (
+    <>
+      {header && active && goalButton ? createPortal(goalButton, header) : null}
+      <ChatColumn rootRef={rootRef} hidden={!active} state={state} scopeLabel={scopeLabel} general={scope === null} draft={draft} onDraft={setDraft} onSend={send} onStop={stop}
+        goal={header ? null : goalButton} card={takeover ? null : card} cardId={working?.id ?? null} cardStage={stage} panel={panel} takeover={takeover} suggestions={suggestions} onOpenCard={openCard} plan={plan} />
+    </>
+  )
 }

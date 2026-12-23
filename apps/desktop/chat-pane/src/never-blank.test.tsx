@@ -55,7 +55,7 @@ function renderCanvas(card: ChatCard, plan: unknown): string {
     case "session":
       return renderToStaticMarkup(<SessionCanvas card={card} session={null} busy={false} notice={null} {...handlers} now={Date.parse(T)} />)
     case "plan":
-      return renderToStaticMarkup(<PlanCanvas card={card} view={toPlanView(plan)} notice={null} onClose={noop} />)
+      return renderToStaticMarkup(<PlanCanvas view={toPlanView(plan)} notice={null} onClose={noop} />)
   }
 }
 

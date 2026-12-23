@@ -3,8 +3,8 @@ import { readFileSync } from "node:fs"
 import { join } from "node:path"
 import { renderToStaticMarkup } from "react-dom/server"
 import { ChatColumn, type ColumnState } from "./chat-pane"
-import type { ChatCard, ChatMessage, Invoke } from "./host"
-import { CardRef, CardSummary, GoalHeader, SetupCanvas, confirmSetup, daysLeft, dismissSetup, draftFrom, goalBar, gradeFor, payloadFrom, type SetupDraft } from "./setup-card"
+import type { ChatCard, ChatMessage, Invoke, Goal } from "./host"
+import { CardSummary, GoalHeader, SetupCanvas, confirmSetup, daysLeft, dismissSetup, draftFrom, goalText, gradeFor, payloadFrom, type SetupDraft } from "./setup-card"
 
 const T = "2026-12-09T10:00:00Z"
 const proposed: ChatCard = { id: 7, kind: "setup", payload: { examDate: "2027-01-14", targetPercent: 65, preparedness: 2, hoursPerWeek: 9 }, state: "proposed", created: T }
@@ -95,8 +95,12 @@ describe("cards in the thread", () => {
   const thread = (card: ChatCard) =>
     renderToStaticMarkup(<ChatColumn state={{ ...base, messages: [agent(card)] }} scopeLabel="STA111" draft="" onDraft={noop} onSend={noop} onOpenCard={noop} />)
 
-  test("a proposed card shows an Opened in canvas reference row", () => {
-    expect(thread(proposed)).toContain("Opened in canvas")
+  test("a proposed card shows a row that opens it, unless it is the card being worked on", () => {
+    expect(thread(proposed)).toContain("Waiting for your OK")
+    const state = { ...base, messages: [agent(proposed)] }
+    const html = renderToStaticMarkup(<ChatColumn state={state} scopeLabel="STA111" draft="" onDraft={noop} onSend={noop} cardId={proposed.id} card={<p>The form</p>} />)
+    expect(html).not.toContain("Waiting for your OK")
+    expect(html.indexOf("The form")).toBeGreaterThan(html.indexOf("I proposed a goal."))
   })
   test("confirmed and dismissed cards render as one-line summaries", () => {
     const confirmed = renderToStaticMarkup(<CardSummary card={{ ...proposed, state: "confirmed", payload: { ...proposed.payload, targetPercent: 70 } }} />)
@@ -105,70 +109,45 @@ describe("cards in the thread", () => {
     expect(confirmed).toContain("Target 70% · A")
     expect(renderToStaticMarkup(<CardSummary card={{ ...proposed, state: "dismissed" }} />)).toContain("Setup dismissed")
     expect(thread({ ...proposed, state: "confirmed" })).toContain("Setup confirmed")
-    expect(thread({ ...proposed, state: "confirmed" })).not.toContain("Opened in canvas")
+    expect(thread({ ...proposed, state: "confirmed" })).not.toContain("chat-card-ref")
   })
 })
 
-describe("setup semantics and icons", () => {
+describe("setup semantics", () => {
   test("the read-only course is a labelled group, not a labelled paragraph", () => {
     const html = canvas(draftFrom(proposed.payload))
     expect(html).toMatch(/<div class="setup-field" role="group" aria-labelledby="([^"]+)-course-l">/)
     expect(html).not.toMatch(/<p class="setup-static" aria-labelledby/)
   })
-  test("the canvas tile, the thread row and the days-left mark are lucide icons", () => {
-    expect(canvas(draftFrom(proposed.payload))).toMatch(/<span class="setup-tile" aria-hidden="true"><svg[^>]*lucide-target/)
-    expect(renderToStaticMarkup(<CardRef courseTitle="STA111" onOpen={noop} />)).toMatch(/<span class="chat-card-ref-icon" aria-hidden="true"><svg[^>]*lucide-target/)
-    const header = renderToStaticMarkup(<GoalHeader goal={{ title: "STA111", examDate: "2027-01-14", targetPercent: 70, targetGrade: "A", preparedness: 3, hoursPerWeek: 9 }} today={new Date(T)} />)
-    expect(header).toMatch(/<span class="chat-goal-days"><svg(?=[^>]*aria-hidden="true")[^>]*lucide-calendar/)
-  })
 })
 
 describe("goal header", () => {
   const today = new Date("2026-12-09T10:00:00Z")
-  test("course, days left, target with its grade, readiness not measured yet", () => {
-    const html = renderToStaticMarkup(<GoalHeader goal={{ title: "STA111", examDate: "2027-01-14", targetPercent: 70, targetGrade: "A", preparedness: 3, hoursPerWeek: 9 }} today={today} />)
-    expect(html).toContain("STA111")
-    expect(html).toContain("36 days left")
-    expect(html).toContain("Target 70% · A")
-    expect(html).toContain("Not measured yet")
+  const goal: Goal = { title: "STA111", examDate: "2027-01-14", targetPercent: 70, targetGrade: "A", preparedness: 3, hoursPerWeek: 9 }
+  test("one line: the target until something is measured, then how ready; always the days left", () => {
+    expect(goalText(goal, today, null, null)).toBe("Target 70%, 36 days left")
+    expect(goalText(goal, today, null, 48)).toBe("48% ready, 36 days left")
+    expect(goalText({ ...goal, examDate: null }, today, null, 0)).toBe("0% ready, no exam date yet")
+    expect(goalText(goal, today, { answered: 1, total: 3 }, 48)).toBe("Measuring, 1 of 3")
   })
-  test("days left counts calendar days and handles no date, today and past", () => {
+  test("days left counts calendar days and handles today", () => {
     expect(daysLeft("2026-12-10", today)).toBe(1)
     expect(daysLeft("2026-12-09", today)).toBe(0)
-    const none = renderToStaticMarkup(<GoalHeader goal={{ title: "X", examDate: null, targetPercent: 50, targetGrade: "C", preparedness: 1, hoursPerWeek: 1 }} today={today} />)
-    expect(none).toContain("No exam date yet")
+  })
+  test("a button that says whether the plan is open; the ring is filled only by a measured result", () => {
+    const measured = renderToStaticMarkup(<GoalHeader goal={goal} today={today} measuredPercent={50} open onToggle={noop} />)
+    expect(measured).toContain('aria-expanded="true"')
+    expect(measured).toContain('stroke-dasharray="25.1 50.3"')
+    const none = renderToStaticMarkup(<GoalHeader goal={goal} today={today} onToggle={noop} />)
+    expect(none).toContain('aria-expanded="false"')
+    expect(none).not.toContain("chat-goal-ring-fill")
   })
 })
 
-describe("goal header readiness bar", () => {
-  const today = new Date("2026-12-09T10:00:00Z")
-  const goal = { title: "STA111", examDate: "2027-01-14", targetPercent: 70, targetGrade: "A", preparedness: 3, hoursPerWeek: 9 }
-  test("goalBar steps the fill, the gap up to the target and the target tick", () => {
-    expect(goalBar(48, 70)).toEqual({ fill: 50, gap: 20, target: 70 })
-    expect(goalBar(null, 70)).toEqual({ fill: null, gap: 0, target: 70 })
-    expect(goalBar(85, 70)).toEqual({ fill: 85, gap: 0, target: 70 })
-    expect(goalBar(70, 72)).toEqual({ fill: 70, gap: 0, target: 70 })
-    expect(goalBar(-4, 140)).toEqual({ fill: 0, gap: 100, target: 100 })
-  })
-  test("the header carries the stepped widths as data attributes, with spans only where they have width", () => {
-    const measured = renderToStaticMarkup(<GoalHeader goal={goal} today={today} measuredPercent={48} />)
-    expect(measured).toContain('<span class="chat-goal-bar" aria-hidden="true" data-measured-step="50" data-target-step="70">')
-    expect(measured).toContain('class="chat-goal-bar-fill"')
-    expect(measured).toContain('class="chat-goal-bar-gap"')
-    const none = renderToStaticMarkup(<GoalHeader goal={goal} today={today} />)
-    expect(none).toContain('<span class="chat-goal-bar" aria-hidden="true" data-target-step="70">')
-    expect(none).not.toContain("chat-goal-bar-fill")
-    expect(none).not.toContain("chat-goal-bar-gap")
-    const reached = renderToStaticMarkup(<GoalHeader goal={goal} today={today} measuredPercent={90} />)
-    expect(reached).toContain('class="chat-goal-bar-fill"')
-    expect(reached).not.toContain("chat-goal-bar-gap")
-  })
-  test("every step the bar can carry has a width rule shared with the plan bar", () => {
-    const css = readFileSync(join(import.meta.dir, "chat-pane.css"), "utf8")
-    expect(css).not.toContain(".chat-goal::after")
-    for (let step = 0; step <= 100; step += 5) {
-      expect(css).toContain(`:is(.plan-bar, .chat-goal-bar)[data-measured-step="${String(step)}"] { --plan-m: ${String(step)}%; }`)
-      expect(css).toContain(`:is(.plan-bar, .chat-goal-bar)[data-target-step="${String(step)}"] { --plan-t: ${String(step)}%; }`)
-    }
-  })
+test("every step the plan bar can carry has a width rule", () => {
+  const css = readFileSync(join(import.meta.dir, "chat-pane.css"), "utf8")
+  for (let step = 0; step <= 100; step += 5) {
+    expect(css).toContain(`.plan-bar[data-measured-step="${String(step)}"] { --plan-m: ${String(step)}%; }`)
+    expect(css).toContain(`.plan-bar[data-target-step="${String(step)}"] { --plan-t: ${String(step)}%; }`)
+  }
 })

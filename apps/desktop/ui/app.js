@@ -4,18 +4,12 @@ const elements = Object.fromEntries(
   [...document.querySelectorAll('[id]')].map((element) => [element.id, element]),
 );
 const iconPaths = {
-  arrow: '<path d="M4 12h15m-6-6 6 6-6 6"/>',
-  book: '<path d="M12 5.5C9.5 3.8 6 3.5 3 4.5V19c3-1 6.5-.7 9 1 2.5-1.7 6-2 9-1V4.5c-3-1-6.5-.7-9 1zm0 0V20"/>',
   chat: '<path d="M5 5h14a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2h-7l-5 4v-4H5a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Z"/><path d="M8 10h8m-8 3h5"/>',
   chevron: '<path d="m9 5 7 7-7 7"/>',
   close: '<path d="m6 6 12 12M18 6 6 18"/>',
   council: '<circle cx="12" cy="7" r="3"/><path d="M7 20v-2a5 5 0 0 1 10 0v2M4 18v-2a4 4 0 0 1 2-3.5M20 18v-2a4 4 0 0 0-2-3.5"/>',
-  device: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8m-4-4v4"/>',
-  leaf: '<path d="M19.5 4.5c-9-.5-14 3-14 8.5 0 3 2 5 5 5 5.5 0 9-5 9-13.5ZM4 20l9-9"/>',
-  pen: '<path d="m13.5 6.5 4 4M4 20l4.5-1 11-11a2.8 2.8 0 0 0-4-4l-11 11L4 20Z"/>',
   panel: '<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
   plus: '<path d="M12 5v14M5 12h14"/>',
-  save: '<path d="M5 3h12l4 4v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2Z"/><path d="M7 3v6h10V3M7 21v-7h10v7"/>',
   today: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M7 3v4m10-4v4M3 10h18m-14 5h4"/>',
 };
 
@@ -84,15 +78,28 @@ function isDirty() {
   return state.draftLoaded && !draftInput.readOnly && draftInput.value !== state.savedContent;
 }
 
+// A course's conversation and its workspace panes share one row of tabs.
+function markCourseTab() {
+  const current = state.location === 'chat' ? 'chat' : study.pane;
+  for (const tab of elements['course-tabs'].children) {
+    if (tab.id === `tab-${current}`) tab.setAttribute('aria-current', 'page');
+    else tab.removeAttribute('aria-current');
+  }
+}
+
 function updateLocation() {
   const pageTitles = { council: 'Council', chat: 'Chat' };
   const title = state.currentCourse?.title ?? pageTitles[state.location] ?? 'Today';
-  elements['breadcrumb-current'].textContent = title;
+  elements['location-title'].textContent = title;
+  elements['location-title'].title = title;
+  elements['course-tabs'].hidden = !state.currentCourse;
+  elements['chat-goal-slot'].hidden = state.location !== 'chat';
+  markCourseTab();
   // council.js loads after this file; its hook is absent until then.
   globalThis.syncCouncilPresence?.();
   for (const page of ['today', 'chat', 'council']) {
     const button = elements[`nav-${page}`];
-    if (page === state.location) button.setAttribute('aria-current', 'page');
+    if (page === state.location && !state.currentCourse) button.setAttribute('aria-current', 'page');
     else button.removeAttribute('aria-current');
   }
 
@@ -129,26 +136,28 @@ function renderCourses() {
     const navTitle = document.createElement('span');
     navTitle.className = 'course-nav-title';
     navTitle.textContent = course.title;
-    navButton.append(icon('book'), navTitle);
+    // Shown in place of the title while the sidebar is an icon rail.
+    const initial = document.createElement('span');
+    initial.className = 'course-nav-initial';
+    initial.setAttribute('aria-hidden', 'true');
+    initial.textContent = [...course.title][0]?.toUpperCase() ?? '';
+    navButton.append(initial, navTitle);
     navButton.addEventListener('click', () => openCourse(course.id));
     navigation.append(navButton);
 
-    const tile = document.createElement('button');
-    tile.type = 'button';
-    tile.className = 'course-tile';
-    tile.dataset.courseId = course.id;
-    const copy = document.createElement('span');
-    copy.className = 'tile-copy';
+    const row = document.createElement('button');
+    row.type = 'button';
+    row.className = 'course-row';
+    row.dataset.courseId = course.id;
     const title = document.createElement('span');
-    title.className = 'tile-title';
+    title.className = 'course-row-title';
     title.textContent = course.title;
     const meta = document.createElement('span');
-    meta.className = 'tile-meta';
+    meta.className = 'course-row-meta';
     meta.textContent = course.hasDraft ? 'Draft saved' : 'Ready to start';
-    copy.append(title, meta);
-    tile.append(icon('book', 'course-mark'), copy, icon('chevron', 'tile-arrow'));
-    tile.addEventListener('click', () => openCourse(course.id));
-    grid.append(tile);
+    row.append(title, meta);
+    row.addEventListener('click', () => openCourse(course.id));
+    grid.append(row);
   }
 
   if (focusedCourse) {
@@ -175,7 +184,7 @@ function renderTodayHero() {
     : 'Create a course to start keeping notes and ideas in one place.');
   elements['hero-urgency'].textContent = recommendation?.urgency ?? '';
   elements['hero-urgency'].hidden = !recommendation?.urgency;
-  elements['hero-action-label'].textContent = recommendation?.actionLabel ?? (current ? 'Open course' : 'Create a course');
+  elements['hero-action'].textContent = recommendation?.actionLabel ?? (current ? 'Open course' : 'Create a course');
 }
 
 function showCourseListStatus(message, canRetry = false) {
@@ -271,59 +280,80 @@ async function loadDraft(courseId) {
   }
 }
 
-function showCourse(course, openNext = false) {
-  state.currentCourse = course;
-  state.location = 'course';
-  elements['today-view'].hidden = true;
-  elements['council-view'].hidden = true;
-  elements['chat-view'].hidden = true;
-  elements['course-view'].hidden = false;
-  elements['course-title'].textContent = course.title;
-  resetStudy(course.id);
+function showOnly(view) {
+  for (const name of ['today', 'course', 'council', 'chat']) elements[`${name}-view`].hidden = name !== view;
   updateLocation();
-  void loadDraft(course.id);
-  elements['course-title'].focus();
   window.scrollTo(0, 0);
-  if (openNext) {
-    showCoursePane('study');
-    void study.loading?.then((view) => {
-      if (view && study.view === view && study.pane === 'study') openStudyRecommendation(view);
-    });
+}
+
+// Everything the app holds about the open course, or nothing. The course's draft and study work stay loaded while its
+// conversation shows, so switching tabs does not ask to save the draft or lose the learner's place.
+function setCurrentCourse(course) {
+  resetStudy(course?.id ?? null);
+  state.currentCourse = course;
+  state.draftLoaded = false;
+  if (course) {
+    elements['course-title'].textContent = course.title;
+    void loadDraft(course.id);
+  } else {
+    ++state.draftRequest;
   }
 }
 
+/** Opens a course: on its conversation, or on its recommended next step in Study. */
+function showCourse(course, openNext = false) {
+  setCurrentCourse(course);
+  if (!openNext) {
+    showConversation();
+    return;
+  }
+  showWorkspace('study');
+  void study.loading?.then((view) => {
+    if (view && study.view === view && study.pane === 'study') openStudyRecommendation(view);
+  });
+}
+
+/** Shows one of the open course's workspace panes. */
+function showWorkspace(pane) {
+  state.location = 'course';
+  showOnly('course');
+  showCoursePane(pane);
+}
+
 function showToday() {
-  resetStudy(null);
+  setCurrentCourse(null);
   state.location = 'today';
-  state.currentCourse = null;
-  state.draftLoaded = false;
-  ++state.draftRequest;
-  elements['course-view'].hidden = true;
-  elements['council-view'].hidden = true;
-  elements['chat-view'].hidden = true;
-  elements['today-view'].hidden = false;
-  updateLocation();
+  showOnly('today');
   elements['today-title'].focus();
-  window.scrollTo(0, 0);
   void refreshTodayRecommendation();
 }
 
-function showChat() {
-  resetStudy(null);
+/** Shows the open course's conversation, or the general one when no course is open. */
+function showConversation() {
   state.location = 'chat';
-  state.currentCourse = null;
-  state.draftLoaded = false;
-  ++state.draftRequest;
-  elements['course-view'].hidden = true;
-  elements['today-view'].hidden = true;
-  elements['council-view'].hidden = true;
-  elements['chat-view'].hidden = false;
-  updateLocation();
+  clearInterval(study.timer);
+  // The agent may change the course from here, so Study reads it again when it is next shown.
+  study.stale = true;
+  elements['chat-title'].textContent = state.currentCourse?.title ?? 'Chat';
+  showOnly('chat');
   elements['chat-title'].focus();
-  window.scrollTo(0, 0);
-  // The Chat pane is a React island (chat-pane/chat-pane.js, built from apps/desktop/chat-pane).
-  // The first call mounts it; later calls refresh its course list.
-  window.TutorioChatPane?.mount(elements['chat-pane-root']);
+  mountChatPane();
+}
+
+function showChat() {
+  setCurrentCourse(null);
+  showConversation();
+}
+
+// The Chat pane is a React island (chat-pane/chat-pane.js, built from apps/desktop/chat-pane). The first call mounts it;
+// each call names the conversation to show and re-reads it.
+function mountChatPane() {
+  window.TutorioChatPane?.mount(elements['chat-pane-root'], {
+    courseId: state.currentCourse?.id ?? null,
+    header: elements['chat-goal-slot'],
+    onOpenCourse: openCourse,
+    onCreateCourse: openCreate,
+  });
 }
 
 function saveDraft() {
@@ -389,20 +419,21 @@ async function allowDeparture() {
       setCreateError('Your draft could not be saved. Try again or cancel to return to the draft.');
       elements['submit-create'].focus();
     } else {
-      if (study.pane !== 'draft') showCoursePane('draft', false);
-      draftInput.focus();
+      showWorkspace('draft');
     }
+  } else if (state.location === 'chat') {
+    showWorkspace('draft');
   } else {
     activeElement?.focus();
   }
   return false;
 }
 
-async function transition(action) {
+async function transition(action, { keepsDraft = false } = {}) {
   if (state.transitioning) return;
   state.transitioning = true;
   try {
-    if (await prepareStudyDeparture() && await allowDeparture()) await action();
+    if (await prepareStudyDeparture() && (keepsDraft || await allowDeparture())) await action();
   } finally {
     state.transitioning = false;
     if (state.closePending) {
@@ -413,11 +444,19 @@ async function transition(action) {
 }
 
 function openCourse(courseId, openNext = false) {
-  if (courseId === state.currentCourse?.id) return;
+  if (courseId === state.currentCourse?.id) {
+    if (state.location !== 'chat') openConversation();
+    return;
+  }
   void transition(() => {
     const course = state.courses.find(({ id }) => id === courseId);
     if (course) showCourse(course, openNext);
   });
+}
+
+/** From a workspace pane to the same course's conversation: answers in progress are saved, the draft stays as it is. */
+function openConversation() {
+  void transition(showConversation, { keepsDraft: true });
 }
 
 function openCreate() {
@@ -485,6 +524,7 @@ async function requestClose() {
     } catch {
       const message = 'Couldn’t close Tutorio. Try closing it again.';
       if (createDialog.open) setCreateError(message);
+      else if (state.location === 'chat') showCourseListStatus(message);
       else if (state.location === 'council') surfaceStatus('council', message, { error: true });
       else if (state.currentCourse && study.pane !== 'draft') surfaceStatus('study', message, { error: true });
       else if (state.currentCourse) setDraftStatus(message, 'error');
@@ -549,9 +589,12 @@ elements['nav-today'].addEventListener('click', () => {
   if (state.location !== 'today') void transition(showToday);
 });
 elements['nav-chat'].addEventListener('click', () => {
-  if (state.location !== 'chat') void transition(showChat);
+  if (state.location !== 'chat' || state.currentCourse) void transition(showChat);
 });
-for (const id of ['nav-create', 'top-create']) elements[id].addEventListener('click', openCreate);
+elements['nav-create'].addEventListener('click', openCreate);
+elements['tab-chat'].addEventListener('click', () => {
+  if (state.location !== 'chat') openConversation();
+});
 elements['hero-action'].addEventListener('click', () => {
   const recommendation = state.todayRecommendation;
   const course = recommendation?.course ?? state.courses[0];
@@ -565,7 +608,7 @@ elements['retry-courses'].addEventListener('click', () => {
 elements['retry-chat'].addEventListener('click', () => {
   elements['chat-title'].focus();
   void loadCourses().then(() => {
-    if (state.location === 'chat' && state.coursesLoaded) window.TutorioChatPane?.mount(elements['chat-pane-root']);
+    if (state.location === 'chat' && state.coursesLoaded) mountChatPane();
   });
 });
 elements['retry-draft'].addEventListener('click', () => {

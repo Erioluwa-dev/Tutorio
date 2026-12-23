@@ -1,13 +1,13 @@
 import { useId, type SyntheticEvent } from "react"
-import { ArrowRight, CircleCheck, CircleX, Code, ListChecks, Play } from "lucide-react"
+import { ArrowRight, CircleCheck, CircleX, Code } from "lucide-react"
 import { answerQuestion, confirmDiagnostic, errorText, loadChat, loadQuestion, type AnswerFeedback, type CardResult, type ChatMessage, type DiagnosticCard, type DiagnosticQuestion, type Invoke } from "./host"
-import { CANVAS_TITLE_ID, type Measuring } from "./setup-card"
+import { OpenRow, type Measuring } from "./setup-card"
 
-// K-005: the diagnostic the agent proposes opens in the canvas. The learner starts or dismisses it, then answers one
+// K-005: the diagnostic the agent proposes runs inside the conversation. The learner starts or dismisses it, then answers one
 // question at a time; code marks each answer and says why. The pane never holds a key before the answer is marked:
 // diagnostic_current sends no expected answer, and the card's `items` are not read.
 
-/** Where the learner is in a started diagnostic. ChatPane owns it; the canvas only draws it. */
+/** Where the learner is in a started diagnostic. ChatPane owns it; the card only draws it. */
 export interface DiagnosticSession {
   cardId: number
   /** The question being answered; null while it loads, and once the last one is done. */
@@ -118,17 +118,10 @@ export function verdictText(question: DiagnosticQuestion, feedback: AnswerFeedba
 const correctCount = (card: DiagnosticCard) => card.payload.results.filter((r) => r.correct).length
 const totalOf = (card: DiagnosticCard) => card.payload.total || card.payload.results.length
 
-/** A diagnostic still to start or finish, in the thread: points at the canvas. */
+/** A diagnostic still to start or finish, in the thread, when another card is the one being worked on. */
 export function DiagnosticRef({ card, courseTitle, onOpen }: { card: DiagnosticCard; courseTitle: string; onOpen: () => void }) {
   const meta = card.state === "proposed" ? "Waiting for you to start" : `${String(card.payload.answered)} of ${String(card.payload.total)} answered`
-  return (
-    <button type="button" className="chat-card-ref" onClick={onOpen}>
-      <span className="chat-card-ref-icon" aria-hidden="true"><ListChecks size={18} /></span>
-      <span className="chat-card-ref-kicker">Opened in canvas</span>
-      <span className="chat-card-ref-title">{`Diagnostic · ${courseTitle}`}</span>
-      <span className="chat-card-ref-meta">{meta}</span>
-    </button>
-  )
+  return <OpenRow title={`Diagnostic · ${courseTitle}`} meta={meta} onOpen={onOpen} />
 }
 
 /** A finished or dismissed diagnostic in the thread: one line. */
@@ -157,8 +150,6 @@ interface DiagnosticCanvasProps {
   onCheck: () => void
   onNext: () => void
   onClose: () => void
-  collapsed?: boolean
-  onToggle?: () => void
 }
 
 function MarkedTag({ label, tone }: { label: string; tone: "mine" | "key" }) {
@@ -245,7 +236,7 @@ function CompleteBody({ card }: { card: DiagnosticCard }) {
   if (card.payload.status !== "complete") return <p className="setup-lede">Saving your results…</p>
   return (
     <div className="setup-form">
-      <p className="diag-score"><ListChecks aria-hidden="true" size={18} />{`${String(correctCount(card))} of ${String(totalOf(card))} correct`}</p>
+      <p className="diag-score">{`${String(correctCount(card))} of ${String(totalOf(card))} correct`}</p>
       <ol className="diag-results">
         {card.payload.results.map((r, i) => (
           <li key={i} data-correct={r.correct}>
@@ -259,15 +250,17 @@ function CompleteBody({ card }: { card: DiagnosticCard }) {
   )
 }
 
-/** Stateless so every state renders in tests; ChatPane owns the session. Reuses the setup canvas shell. */
-export function DiagnosticCanvas({ card, courseTitle, session, busy, notice, onStart, onDismiss, onAnswer, onCheck, onNext, onClose, collapsed = false, onToggle }: DiagnosticCanvasProps) {
+/** Stateless so every state renders in tests; ChatPane owns the session. Reuses the setup card shell. */
+export function DiagnosticCanvas({ card, courseTitle, session, busy, notice, onStart, onDismiss, onAnswer, onCheck, onNext, onClose }: DiagnosticCanvasProps) {
+  const titleId = useId()
   const live = session?.cardId === card.id ? session : null
   const proposed = card.state === "proposed"
   // A live session decides: the comment after the last answer reloads the card as complete before See results.
   const complete = !proposed && (live ? live.finished : card.payload.status === "complete")
   const question = complete ? null : (live?.question ?? null)
   let title: string
-  let status: string
+  // The question form says how far along it is, so the header does not repeat it.
+  let status: string | null = null
   let body
   let actions
   if (proposed) {
@@ -285,7 +278,7 @@ export function DiagnosticCanvas({ card, courseTitle, session, busy, notice, onS
     actions = (
       <>
         <button type="button" className="setup-secondary" disabled={busy} onClick={onDismiss}>Dismiss</button>
-        <button type="button" className="setup-primary" disabled={busy} onClick={onStart}><Play aria-hidden="true" size={16} />Start diagnostic</button>
+        <button type="button" className="setup-primary" disabled={busy} onClick={onStart}>Start diagnostic</button>
       </>
     )
   } else if (complete) {
@@ -295,7 +288,6 @@ export function DiagnosticCanvas({ card, courseTitle, session, busy, notice, onS
     actions = <button type="button" className="setup-primary" onClick={onClose}>Close</button>
   } else if (question && live) {
     title = `${courseTitle} check-in`
-    status = `${String(question.index + 1)} of ${String(question.total)}`
     body = <QuestionBody question={question} session={live} busy={busy} onAnswer={onAnswer} onCheck={onCheck} />
     actions = live.feedback
       ? <button type="button" className="setup-primary" onClick={onNext}>{live.feedback.next ? "Next question" : "See results"}<ArrowRight aria-hidden="true" size={16} /></button>
@@ -306,21 +298,14 @@ export function DiagnosticCanvas({ card, courseTitle, session, busy, notice, onS
     body = <p className="setup-lede">Loading your question…</p>
     actions = null
   }
-  const toggleLabel = collapsed ? "Expand diagnostic" : "Minimise diagnostic"
   return (
-    <section className="setup diagnostic" aria-labelledby={CANVAS_TITLE_ID} data-collapsed={collapsed || undefined} data-card={card.id}>
-      {onToggle ? (
-        <button type="button" className="setup-grab" onClick={onToggle} aria-expanded={!collapsed} aria-label={toggleLabel}>
-          <span className="setup-grab-bar" aria-hidden="true" />
-        </button>
-      ) : null}
+    <section className="setup diagnostic" aria-labelledby={titleId} data-card={card.id}>
       <header className="setup-head">
-        <span className="diag-tile" aria-hidden="true"><ListChecks size={20} /></span>
         <div className="setup-titles">
           <p className="setup-kicker">{question && live ? "Diagnostic" : `Diagnostic · ${courseTitle} check-in`}</p>
-          <h2 id={CANVAS_TITLE_ID} className="setup-title" tabIndex={-1} title={title}>{title}</h2>
+          <h2 id={titleId} data-card-title="" className="setup-title" tabIndex={-1} title={title}>{title}</h2>
         </div>
-        <span className="setup-status" data-tone={question && live ? "count" : undefined}>{status}</span>
+        {status ? <span className="setup-status">{status}</span> : null}
       </header>
       <div className="setup-scroll">{body}</div>
       {notice ? <p className="setup-notice" role="alert">{notice}</p> : null}

@@ -1,8 +1,7 @@
-import { Calendar, Target } from "lucide-react"
 import { useId, type KeyboardEvent, type SyntheticEvent } from "react"
 import { confirmCard, dismissCard, errorText, type CardResult, type Goal, type Invoke, type SetupCard, type SetupPayload } from "./host"
 
-// K-004 (D-40): the goal setup the agent proposes opens in the canvas beside the chat. The learner edits it, then
+// K-004 (D-40): the goal setup the agent proposes sits in the conversation as a form. The learner edits it, then
 // confirms or dismisses it; only a confirm changes the study record, and what is saved is the learner's version.
 
 /** Mirrors study.rs validate_goal so the stepper and target stop where the backend would refuse. */
@@ -77,10 +76,10 @@ export function daysLeft(examDate: string, today: Date): number {
 }
 
 function daysText(examDate: string | null, today: Date): string {
-  if (examDate === null) return "No exam date yet"
+  if (examDate === null) return "no exam date yet"
   const days = daysLeft(examDate, today)
-  if (days < 0) return "Exam date passed"
-  if (days === 0) return "Exam today"
+  if (days < 0) return "exam date passed"
+  if (days === 0) return "exam today"
   return days === 1 ? "1 day left" : `${String(days)} days left`
 }
 
@@ -95,38 +94,27 @@ export function barStep(percent: number): number {
   return Math.min(100, Math.max(0, Math.round(percent / 5) * 5))
 }
 
-/** The goal header's bar, in stepped percent of its width: the measured fill, the hatched gap from the fill up to the
- *  target (0 once the target is reached) and the target tick. Nothing measured: no fill and no gap, only the tick. */
-export interface GoalBar {
-  fill: number | null
-  gap: number
-  target: number
+const RING_LENGTH = 2 * Math.PI * 8
+
+/** One line for the top bar: how ready the learner is (or their target, until something is measured) and the days left. */
+export function goalText(goal: Goal, today: Date, measuring: Measuring | null, measuredPercent: number | null): string {
+  const days = daysText(goal.examDate, today)
+  if (measuring) return `Measuring, ${String(measuring.answered)} of ${String(measuring.total)}`
+  if (measuredPercent === null) return `Target ${String(goal.targetPercent)}%, ${days}`
+  return `${String(measuredPercent)}% ready, ${days}`
 }
 
-export function goalBar(measuredPercent: number | null, targetPercent: number): GoalBar {
-  const target = barStep(targetPercent)
-  if (measuredPercent === null) return { fill: null, gap: 0, target }
-  const fill = barStep(measuredPercent)
-  return { fill, gap: Math.max(0, target - fill), target }
-}
-
-/** Pinned above chat and canvas for a course conversation. Readiness is measured from K-006 on. */
-export function GoalHeader({ goal, today, measuring = null, readiness = null, measuredPercent = null }: { goal: Goal; today: Date; measuring?: Measuring | null; readiness?: string | null; measuredPercent?: number | null }) {
-  const bar = goalBar(measuredPercent, goal.targetPercent)
+/** The course's goal at a glance, in the top bar. It opens and closes the plan panel. */
+export function GoalHeader({ goal, today, measuring = null, measuredPercent = null, open = false, onToggle }: { goal: Goal; today: Date; measuring?: Measuring | null; measuredPercent?: number | null; open?: boolean; onToggle: () => void }) {
+  const filled = RING_LENGTH * Math.min(100, Math.max(0, measuredPercent ?? 0)) / 100
   return (
-    <header className="chat-goal" aria-label="Your goal">
-      <strong className="chat-goal-course">{goal.title}</strong>
-      <span className="chat-goal-days"><Calendar aria-hidden="true" size={14} />{daysText(goal.examDate, today)}</span>
-      <span className="chat-goal-bar" aria-hidden="true" data-measured-step={bar.fill ?? undefined} data-target-step={bar.target}>
-        {bar.fill === null ? null : <span className="chat-goal-bar-fill" />}
-        {bar.gap > 0 ? <span className="chat-goal-bar-gap" /> : null}
-        <span className="chat-goal-bar-target" />
-      </span>
-      <span className="chat-goal-target">{`Target ${String(goal.targetPercent)}% · ${goal.targetGrade}`}</span>
-      <span className="chat-goal-readiness" data-measuring={measuring ? true : undefined}>
-        {measuring ? `Measuring · ${String(measuring.answered)} of ${String(measuring.total)}` : `Readiness: ${readiness ?? "Not measured yet"}`}
-      </span>
-    </header>
+    <button type="button" className="chat-goal" aria-expanded={open} title="Your plan" onClick={onToggle}>
+      <svg className="chat-goal-ring" viewBox="0 0 20 20" width="18" height="18" fill="none" strokeWidth="3" aria-hidden="true" focusable="false">
+        <circle cx="10" cy="10" r="8" className="chat-goal-ring-track" />
+        {filled > 0 ? <circle cx="10" cy="10" r="8" className="chat-goal-ring-fill" strokeDasharray={`${filled.toFixed(1)} ${RING_LENGTH.toFixed(1)}`} transform="rotate(-90 10 10)" /> : null}
+      </svg>
+      <span className="chat-goal-text">{goalText(goal, today, measuring, measuredPercent)}</span>
+    </button>
   )
 }
 
@@ -139,19 +127,19 @@ export function CardSummary({ card }: { card: SetupCard }) {
   return <p className="chat-card-line" data-state={card.state}>{text}</p>
 }
 
-/** A proposed card in the thread: points at the canvas, where the card itself is. */
-export function CardRef({ courseTitle, onOpen }: { courseTitle: string; onOpen: () => void }) {
+/** A card in the thread that is not the one being worked on: one row that opens it. */
+export function OpenRow({ title, meta, onOpen }: { title: string; meta: string; onOpen: () => void }) {
   return (
     <button type="button" className="chat-card-ref" onClick={onOpen}>
-      <span className="chat-card-ref-icon" aria-hidden="true"><Target size={18} /></span>
-      <span className="chat-card-ref-kicker">Opened in canvas</span>
-      <span className="chat-card-ref-title">{`Exam setup · ${courseTitle}`}</span>
-      <span className="chat-card-ref-meta">Waiting for your OK</span>
+      <span className="chat-card-ref-title">{title}</span>
+      <span className="chat-card-ref-meta">{meta}</span>
     </button>
   )
 }
 
-export const CANVAS_TITLE_ID = "chat-canvas-title"
+export function CardRef({ courseTitle, onOpen }: { courseTitle: string; onOpen: () => void }) {
+  return <OpenRow title={`Exam setup · ${courseTitle}`} meta="Waiting for your OK" onOpen={onOpen} />
+}
 
 interface SetupCanvasProps {
   card: SetupCard
@@ -164,14 +152,12 @@ interface SetupCanvasProps {
   onDraft: (draft: SetupDraft) => void
   onConfirm: () => void
   onDismiss: () => void
-  /** Narrow windows: the canvas is a bottom sheet the learner can minimise. */
-  collapsed?: boolean
-  onToggle?: () => void
 }
 
 /** Stateless so every state renders in tests; ChatPane owns the draft. */
-export function SetupCanvas({ card, courseTitle, draft, busy, notice, examFromCourse, onDraft, onConfirm, onDismiss, collapsed = false, onToggle }: SetupCanvasProps) {
+export function SetupCanvas({ card, courseTitle, draft, busy, notice, examFromCourse, onDraft, onConfirm, onDismiss }: SetupCanvasProps) {
   const id = useId()
+  const titleId = `${id}-title`
   const target = /^\d{1,3}$/.test(draft.target) ? Number(draft.target) : 0
   const submit = (event: SyntheticEvent) => {
     event.preventDefault()
@@ -189,19 +175,12 @@ export function SetupCanvas({ card, courseTitle, draft, busy, notice, examFromCo
     radios[next - 1]?.focus()
   }
   const setHours = (hours: number) => { onDraft({ ...draft, hours: Math.min(HOURS_MAX, Math.max(HOURS_MIN, hours)) }) }
-  const toggleLabel = collapsed ? "Expand setup" : "Minimise setup"
   return (
-    <section className="setup" aria-labelledby={CANVAS_TITLE_ID} data-collapsed={collapsed || undefined} data-card={card.id}>
-      {onToggle ? (
-        <button type="button" className="setup-grab" onClick={onToggle} aria-expanded={!collapsed} aria-label={toggleLabel}>
-          <span className="setup-grab-bar" aria-hidden="true" />
-        </button>
-      ) : null}
+    <section className="setup" aria-labelledby={titleId} data-card={card.id}>
       <header className="setup-head">
-        <span className="setup-tile" aria-hidden="true"><Target size={20} /></span>
         <div className="setup-titles">
           <p className="setup-kicker">Exam setup</p>
-          <h2 id={CANVAS_TITLE_ID} className="setup-title" tabIndex={-1} title={`Set up ${courseTitle}`}>{`Set up ${courseTitle}`}</h2>
+          <h2 id={titleId} data-card-title="" className="setup-title" tabIndex={-1} title={`Set up ${courseTitle}`}>{`Set up ${courseTitle}`}</h2>
         </div>
         <span className="setup-status">Needs your OK</span>
       </header>
