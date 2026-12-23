@@ -1,15 +1,19 @@
+mod checks;
 mod pilot;
+mod readiness;
 mod sql;
+pub mod flashcards;
+pub mod reminders;
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use contracts::{AttemptId, ConceptId, CourseId, MasteryState, Outcome};
-use engine::{EvidenceAttempt, compute_mastery};
+use engine::{EvidenceAttempt, compute_mastery_with_diagnostics};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use time::{
-    Date, Duration, OffsetDateTime, format_description::well_known::Rfc3339,
+    Date, Duration, OffsetDateTime, UtcOffset, format_description::well_known::Rfc3339,
     macros::format_description,
 };
 
@@ -130,6 +134,16 @@ pub enum Action {
     ReviewWritten {
         attempt_id: AttemptId,
     },
+    GenerateFlashcards {
+        concept_id: ConceptId,
+    },
+    /// Notes, a practice quiz and flashcards for one study topic: a saved guide, or a roadmap topic by title.
+    BuildStudyPack {
+        #[serde(default)]
+        concept_id: Option<ConceptId>,
+        #[serde(default)]
+        subtopic: Option<String>,
+    },
     RecordStudy {
         concept_id: ConceptId,
     },
@@ -204,6 +218,9 @@ pub struct Question {
     feedback: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     diagram: Option<Value>,
+    /// D-002: the checker's blind solve, kept for the answer status. Never sent to the UI.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    check: Option<checks::CheckRecord>,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -409,6 +426,9 @@ struct GeneratedQuestion {
     choices: Vec<String>,
     correct_index: usize,
     feedback: String,
+    /// The checker's latest blind solve of this question, saved with it on install.
+    #[serde(skip)]
+    check: Option<checks::CheckRecord>,
 }
 
 impl GeneratedPlan {
@@ -566,6 +586,7 @@ impl GeneratedPlan {
     }
 
     /// Positions (in the order of `blind_subset(positions)`) whose key differs from the checker's answers.
+    #[cfg(test)]
     pub fn disagreements(&self, positions: &[usize], checks: &[usize]) -> Vec<usize> {
         let all: Vec<&GeneratedQuestion> = self.questions().collect();
         positions
@@ -576,6 +597,35 @@ impl GeneratedPlan {
             })
             .map(|(_, position)| *position)
             .collect()
+    }
+
+    /// Saves the checker's blind answers (in the order of `blind_subset(positions)`) on the
+    /// questions and returns the positions whose key differs from them.
+    pub fn record_blind(&mut self, checker: &str, positions: &[usize], answers: &[Option<usize>]) -> Vec<usize> {
+        for (index, position) in positions.iter().enumerate() {
+            if let Some(question) = self.question_mut(*position) {
+                let replaced = question.check.as_ref().is_some_and(|check| check.replaced);
+                question.check = Some(checks::CheckRecord {
+                    checker: checker.to_owned(),
+                    blind_answer: answers.get(index).copied().flatten(),
+                    replaced,
+                });
+            }
+        }
+        let all: Vec<&GeneratedQuestion> = self.questions().collect();
+        positions
+            .iter()
+            .filter(|position| {
+                all.get(**position).is_none_or(|question| {
+                    question.check.as_ref().and_then(|check| check.blind_answer) != Some(question.correct_index)
+                })
+            })
+            .copied()
+            .collect()
+    }
+
+    fn question_mut(&mut self, position: usize) -> Option<&mut GeneratedQuestion> {
+        self.concepts.iter_mut().flat_map(|concept| concept.questions.iter_mut()).nth(position)
     }
 
     /// The questions at the given positions in the tutor's original numbering (1-based), for a repair request.
@@ -614,13 +664,14 @@ impl GeneratedPlan {
                 if !question_ok(&question) {
                     return Err("A replacement question is incomplete or has duplicate choices.".into());
                 }
-                let mut offset = position;
-                for concept in &mut self.concepts {
-                    if offset < concept.questions.len() {
-                        concept.questions[offset] = question;
-                        break;
-                    }
-                    offset -= concept.questions.len();
+                let mut question = question;
+                if let Some(slot) = self.question_mut(position) {
+                    question.check = slot.check.take().map(|check| checks::CheckRecord {
+                        blind_answer: None,
+                        replaced: true,
+                        ..check
+                    });
+                    *slot = question;
                 }
                 replaced.push(position);
             }
@@ -768,7 +819,8 @@ impl Study {
                 self.activities = activities;
                 self.refresh_course_mock();
             }
-            Action::PlanRoadmap | Action::Generate { .. } | Action::GenerateAssessment { .. } | Action::ReviewWritten { .. } => {
+            Action::PlanRoadmap | Action::Generate { .. } | Action::GenerateAssessment { .. } | Action::ReviewWritten { .. }
+            | Action::GenerateFlashcards { .. } | Action::BuildStudyPack { .. } => {
                 return Err("The selected tutor could not generate a study plan.".into());
             }
             Action::RecordStudy { concept_id } => {
@@ -1009,22 +1061,35 @@ impl Study {
         changed
     }
 
+    /// A concept's mastery, when its next spaced review is due, and how much evidence it has.
+    fn concept_review(&self, concept: &Concept, now: OffsetDateTime) -> (MasteryState, Option<OffsetDateTime>, usize) {
+        let evidence = self.evidence(concept.id);
+        // A diagnostic finds gaps; on its own it never lifts a concept past DEVELOPING (O-007).
+        let state = compute_mastery_with_diagnostics(
+            concept.id,
+            concept.studied,
+            &evidence,
+            &self.diagnostic_attempts(),
+            Vec::new(),
+            now,
+        );
+        let review_at = state.next_review_at.or_else(|| {
+            evidence
+                .iter()
+                .rev()
+                .find(|item| item.outcome == Outcome::Correct && item.hints_used == 0)
+                .map(|item| item.at + Duration::days(1))
+        });
+        (state.state, review_at, evidence.len())
+    }
+
     fn view(&self, course: CourseId, title: String, now: OffsetDateTime) -> Value {
         let concepts: Vec<_> = self
             .concepts
             .iter()
             .map(|concept| {
-                let evidence = self.evidence(concept.id);
-                let state =
-                    compute_mastery(concept.id, concept.studied, &evidence, Vec::new(), now);
-                let review_at = state.next_review_at.or_else(|| {
-                    evidence
-                        .iter()
-                        .rev()
-                        .find(|item| item.outcome == Outcome::Correct && item.hints_used == 0)
-                        .map(|item| item.at + Duration::days(1))
-                });
-                (concept, state.state, review_at, evidence.len())
+                let (state, review_at, attempts) = self.concept_review(concept, now);
+                (concept, state, review_at, attempts)
             })
             .collect();
         let covered = concepts
@@ -1060,6 +1125,7 @@ impl Study {
             .iter()
             .filter(|item| item["generated"] == true)
             .count();
+        let exam = self.exam_readiness(&concepts, &title, now);
         json!({
             "courseId": course, "title": title, "topic": self.topic, "examDate": self.exam_date,
             "targetPercent": self.target_percent, "targetGrade": grade_for_percent(self.target_percent), "familiarity": self.familiarity, "universityLevel": self.university_level, "syllabus": self.syllabus,
@@ -1103,6 +1169,8 @@ impl Study {
                     .map(|question| json!({
                     "id": question.id, "prompt": question.prompt, "choices": question.choices, "points": question.points,
                     "hasDiagram": question.diagram.is_some(),
+                    // D-002: status and checks only; never the key or the checker's answer.
+                    "answerStatus": checks::answer_status(question),
                     // Drawings are sent only once an activity is started, to keep each refresh small.
                     "diagramSvg": question.diagram.as_ref()
                         .filter(|_| self.attempts.iter().any(|attempt| attempt.activity_id == activity.id))
@@ -1119,8 +1187,59 @@ impl Study {
             "readiness": {"percent": percent, "covered": covered, "total": concepts.len(),
                 "roadmapTotal": self.roadmap.len(), "roadmapGenerated": roadmap_generated,
                 "targetPercent": self.target_percent, "familiarity": self.familiarity, "universityLevel": self.university_level, "examDate": self.exam_date,
-                "preparedness": self.preparedness, "hoursPerWeek": self.hours_per_week},
+                "preparedness": self.preparedness, "hoursPerWeek": self.hours_per_week,
+                "exam": exam},
         })
+    }
+
+    /// D-001: the P-001 rule over the course's topics. Each study guide counts with its mastery;
+    /// each roadmap topic without a guide yet counts as not started. Weights are equal, since
+    /// Dev Mode has no past-paper mark shares.
+    fn exam_readiness(
+        &self,
+        concepts: &[(&Concept, MasteryState, Option<OffsetDateTime>, usize)],
+        title: &str,
+        now: OffsetDateTime,
+    ) -> Value {
+        let mut topics: Vec<_> = concepts
+            .iter()
+            .map(|(concept, state, _, _)| readiness::ReadinessConcept {
+                concept_id: Some(concept.id),
+                name: concept.title.clone(),
+                weight: 1.0,
+                state: *state,
+            })
+            .collect();
+        topics.extend(
+            self.roadmap
+                .iter()
+                .filter(|item| {
+                    !self
+                        .concepts
+                        .iter()
+                        .any(|c| normalized(&c.title) == normalized(&item.title))
+                })
+                .map(|item| readiness::ReadinessConcept {
+                    concept_id: None,
+                    name: item.title.clone(),
+                    weight: 1.0,
+                    state: MasteryState::Unknown,
+                }),
+        );
+        let studied = concepts
+            .iter()
+            .filter(|(concept, _, _, attempts)| concept.studied || *attempts > 0)
+            .count();
+        let exam = self
+            .exam_date
+            .as_deref()
+            .and_then(|date| Date::parse(date, format_description!("[year]-[month]-[day]")).ok());
+        let result = readiness::exam_readiness(exam, &topics, now.date());
+        let line = readiness::readiness_line(title, &result);
+        let mut value = serde_json::to_value(result).unwrap_or(Value::Null);
+        value["line"] = json!(line);
+        value["coverage"] = json!({"studied": studied, "total": topics.len()});
+        value
     }
 
     fn next_ungenerated_roadmap(&self) -> Option<(usize, &RoadmapItem)> {
@@ -1271,6 +1390,19 @@ impl Study {
         )
     }
 
+    /// Attempts at a diagnostic: they only steer the plan, so their evaluation is capped at DEVELOPING.
+    fn diagnostic_attempts(&self) -> Vec<AttemptId> {
+        self.attempts
+            .iter()
+            .filter(|attempt| {
+                self.activities.iter().any(|activity| {
+                    activity.id == attempt.activity_id && activity.kind == Kind::Diagnostic
+                })
+            })
+            .map(|attempt| attempt.id)
+            .collect()
+    }
+
     fn evidence(&self, concept: ConceptId) -> Vec<EvidenceAttempt> {
         let mut evidence: Vec<_> = self
             .attempts
@@ -1325,6 +1457,32 @@ impl Study {
     }
 }
 
+/// Keyboard and copy-paste artefacts that never change an answer: zero-width
+/// marks, fullwidth ASCII and the Unicode minus.
+pub(crate) fn clean_typing(text: &str) -> String {
+    text.chars()
+        .filter(|c| !matches!(c, '\u{200b}'..='\u{200d}' | '\u{2060}' | '\u{feff}'))
+        .map(|c| match c {
+            '\u{ff01}'..='\u{ff5e}' => char::from_u32(c as u32 - 0xfee0).unwrap_or(c),
+            '\u{2212}' => '-',
+            _ => c,
+        })
+        .collect()
+}
+
+/// Compares a typed answer with an exact or numeric key.
+fn typed_answer_matches(key: &Key, text: &str) -> bool {
+    let cleaned = clean_typing(text);
+    let text = cleaned.trim();
+    match key {
+        Key::Exact(expected) => text.eq_ignore_ascii_case(clean_typing(expected).trim()),
+        Key::Number(expected) => text
+            .parse::<f64>()
+            .is_ok_and(|actual| (actual - expected).abs() <= 0.00001),
+        _ => false,
+    }
+}
+
 fn grade(attempt: &mut Attempt, activity: &Activity, status: Status, now: OffsetDateTime) {
     attempt.feedback = activity
         .questions
@@ -1337,18 +1495,8 @@ fn grade(attempt: &mut Attempt, activity: &Activity, status: Status, now: Offset
             let text = found_answer.map_or("", |answer| answer.text.trim());
             let has_images = found_answer.is_some_and(|answer| !answer.images.is_empty());
             let verdict = match &question.key {
-                Key::Exact(expected) => {
-                    if text.eq_ignore_ascii_case(expected.trim()) {
-                        Verdict::Correct
-                    } else {
-                        Verdict::Incorrect
-                    }
-                }
-                Key::Number(expected) => {
-                    if text
-                        .parse::<f64>()
-                        .is_ok_and(|actual| (actual - expected).abs() <= 0.00001)
-                    {
+                Key::Exact(_) | Key::Number(_) => {
+                    if typed_answer_matches(&question.key, text) {
                         Verdict::Correct
                     } else {
                         Verdict::Incorrect
@@ -1951,6 +2099,7 @@ pub fn lengthen_activity(workspace: &Workspace, course_id: CourseId, activity_id
                 key: Key::Exact(format!("Extra key {n}")),
                 feedback: format!("Extra explanation {n}"),
                 diagram: None,
+                check: None,
             });
         }
         Ok(true)
@@ -1961,7 +2110,9 @@ pub fn lengthen_activity(workspace: &Workspace, course_id: CourseId, activity_id
 pub fn init(connection: &Connection) -> StudyResult<()> {
     connection.execute_batch(
         "CREATE TABLE IF NOT EXISTS desktop_study (course_id TEXT PRIMARY KEY, document TEXT NOT NULL);",
-    ).map_err(storage)
+    ).map_err(storage)?;
+    flashcards::init(connection)?;
+    reminders::init(connection)
 }
 
 pub fn change(
@@ -1980,8 +2131,8 @@ pub fn change(
     })
 }
 
-pub fn today_views(workspace: &Workspace) -> StudyResult<Vec<Value>> {
-    let connection = workspace.connection()?;
+/// Every course's saved study, skipping rows that no longer parse, with timed-out attempts expired.
+fn stored_studies(connection: &Connection, now: OffsetDateTime) -> StudyResult<Vec<(CourseId, Study)>> {
     let mut statement = connection
         .prepare("SELECT course_id, document FROM desktop_study")
         .map_err(storage)?;
@@ -1990,8 +2141,7 @@ pub fn today_views(workspace: &Workspace) -> StudyResult<Vec<Value>> {
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
         })
         .map_err(storage)?;
-    let now = OffsetDateTime::now_utc();
-    let mut views = Vec::new();
+    let mut studies = Vec::new();
     for row in rows {
         let (id, document) = row.map_err(storage)?;
         let Ok(id) = serde_json::from_value::<CourseId>(Value::String(id)) else {
@@ -2002,6 +2152,16 @@ pub fn today_views(workspace: &Workspace) -> StudyResult<Vec<Value>> {
         };
         study.roadmap = compact_legacy_roadmap(study.roadmap);
         study.expire(now);
+        studies.push((id, study));
+    }
+    Ok(studies)
+}
+
+pub fn today_views(workspace: &Workspace) -> StudyResult<Vec<Value>> {
+    let connection = workspace.connection()?;
+    let now = OffsetDateTime::now_utc();
+    let mut views = Vec::new();
+    for (id, study) in stored_studies(&connection, now)? {
         let mut view = study.view(id, study.topic.clone(), now);
         let reviews = view["concepts"]
             .as_array()
@@ -2012,9 +2172,78 @@ pub fn today_views(workspace: &Workspace) -> StudyResult<Vec<Value>> {
         let reviewed = json!(reviews);
         views.push(json!({"courseId":id,"next":view["next"].take(),"reviewAt":reviewed,
             "conceptCount":study.concepts.len(),"active":!study.concepts.is_empty() || !study.activities.is_empty(),
-            "examDate":study.exam_date}));
+            "examDate":study.exam_date,"readiness":view["readiness"]["exam"].take()}));
     }
     Ok(views)
+}
+
+/// Today's reminders (D-003) from the local workspace, minus the ones the student dismissed.
+/// `utc_offset_minutes` is the device's offset, so "today" and the streak follow the student's calendar.
+pub fn today_reminders(workspace: &Workspace, utc_offset_minutes: i32) -> StudyResult<Vec<Value>> {
+    let connection = workspace.connection()?;
+    let now = OffsetDateTime::now_utc();
+    let offset = UtcOffset::from_whole_seconds(utc_offset_minutes.saturating_mul(60)).unwrap_or(UtcOffset::UTC);
+    reminders_at(workspace, &connection, now, offset)
+}
+
+fn reminders_at(
+    workspace: &Workspace,
+    connection: &Connection,
+    now: OffsetDateTime,
+    offset: UtcOffset,
+) -> StudyResult<Vec<Value>> {
+    let mut input = reminders::Input {
+        today: reminders::local_day(now, offset),
+        due_reviews: Vec::new(),
+        exams: Vec::new(),
+        due_decks: Vec::new(),
+        study_days: BTreeSet::new(),
+    };
+    for (id, study) in stored_studies(connection, now)? {
+        let course_title = workspace.course(id).map(|course| course.title).unwrap_or_else(|_| study.topic.clone());
+        let concepts = study
+            .concepts
+            .iter()
+            .filter(|concept| matches!(study.concept_review(concept, now).1, Some(at) if at <= now))
+            .map(|concept| concept.title.clone())
+            .collect();
+        input.due_reviews.push(reminders::DueReviews { course_id: id.to_string(), course_title: course_title.clone(), concepts });
+        if let Some(date) = study.exam_date.as_deref()
+            .and_then(|date| Date::parse(date, format_description!("[year]-[month]-[day]")).ok())
+        {
+            input.exams.push(reminders::Exam { course_id: id.to_string(), course_title, date });
+        }
+        input.study_days.extend(
+            study.attempts.iter()
+                .filter_map(|attempt| attempt.submitted_at)
+                .filter_map(|at| OffsetDateTime::from_unix_timestamp(at).ok())
+                .map(|at| reminders::local_day(at, offset)),
+        );
+        for deck in flashcards::decks(connection, &id.to_string(), now)? {
+            input.due_decks.push(reminders::DueDeck {
+                course_id: id.to_string(),
+                concept_id: deck["concept_id"].as_str().unwrap_or_default().to_string(),
+                count: deck["due"].as_u64().unwrap_or(0) as u32,
+            });
+        }
+    }
+    input.study_days.extend(
+        reminders::flashcard_review_times(connection)?
+            .into_iter()
+            .filter_map(|at| OffsetDateTime::from_unix_timestamp(at).ok())
+            .map(|at| reminders::local_day(at, offset)),
+    );
+    let dismissed = reminders::dismissed(connection)?;
+    Ok(reminders::collect(&input)
+        .into_iter()
+        .filter(|reminder| !dismissed.contains(&reminder.id))
+        .map(|reminder| json!(reminder))
+        .collect())
+}
+
+pub fn dismiss_reminder(workspace: &Workspace, id: &str) -> StudyResult<()> {
+    let connection = workspace.connection()?;
+    reminders::dismiss(&connection, id, OffsetDateTime::now_utc())
 }
 
 pub struct GenerationContext {
@@ -2134,6 +2363,14 @@ pub fn written_submission(
     })
 }
 
+/// True when one criterion (repeated in the rubric) was judged both met and not met.
+fn contradictory_reviews(criteria: &[String], reviews: &[CriterionReview]) -> bool {
+    let mut verdicts: HashMap<String, bool> = HashMap::new();
+    criteria.iter().zip(reviews).any(|(criterion, review)| {
+        *verdicts.entry(normalized(criterion)).or_insert(review.met) != review.met
+    })
+}
+
 pub fn apply_written_review(
     workspace: &Workspace,
     course: CourseId,
@@ -2153,6 +2390,9 @@ pub fn apply_written_review(
         return Err(
             "The reviewer did not provide valid evidence for every rubric criterion.".into(),
         );
+    }
+    if contradictory_reviews(&submitted.criteria, &reviews) {
+        return Err("The reviewer judged the same rubric criterion two different ways.".into());
     }
     let met = reviews.iter().filter(|review| review.met).count();
     let points = (usize::from(submitted.points) * met / reviews.len()) as u16;
@@ -2269,6 +2509,116 @@ pub fn assessment_reference(
     }))
 }
 
+/// A study topic's saved notes as flashcard source material: its title and the notes text cards must quote.
+pub fn flashcard_source(
+    workspace: &Workspace,
+    course_id: CourseId,
+    concept_id: ConceptId,
+) -> StudyResult<(String, String)> {
+    let course = workspace.course(course_id)?;
+    let study = read(&workspace.connection()?, course_id, course.title)?;
+    let concept = study.concepts.iter().find(|item| item.id == concept_id)
+        .ok_or("Save a study guide for this topic before making flashcards.")?;
+    let text = [&concept.summary, &concept.body, &concept.example]
+        .iter().filter(|part| !part.trim().is_empty()).map(|part| part.as_str()).collect::<Vec<_>>().join("\n\n");
+    Ok((concept.title.clone(), text))
+}
+
+/// What one study topic already has, for a study pack: its title, its saved guide (if any), and whether that
+/// guide already has a practice quiz and flashcards. The topic is a saved guide or a roadmap topic by title.
+pub struct PackTopic {
+    pub title: String,
+    pub concept_id: Option<ConceptId>,
+    pub quiz: bool,
+    pub flashcards: bool,
+}
+
+pub fn pack_topic(
+    workspace: &Workspace,
+    course_id: CourseId,
+    concept_id: Option<ConceptId>,
+    subtopic: Option<&str>,
+) -> StudyResult<PackTopic> {
+    let course = workspace.course(course_id)?;
+    let connection = workspace.connection()?;
+    let study = read(&connection, course_id, course.title)?;
+    let concept = match concept_id {
+        Some(id) => Some(study.concepts.iter().find(|item| item.id == id).ok_or("This study topic was removed.")?),
+        None => {
+            let title = subtopic.ok_or("Choose a study topic for the study pack.")?;
+            study.concepts.iter().find(|item| normalized(&item.title) == normalized(title))
+        }
+    };
+    let title = match concept {
+        Some(concept) => concept.title.clone(),
+        None => study.roadmap.iter().find(|item| Some(normalized(&item.title)) == subtopic.map(normalized))
+            .map(|item| item.title.clone()).ok_or("Choose a topic from the course roadmap.")?,
+    };
+    let Some(concept) = concept else {
+        return Ok(PackTopic { title, concept_id: None, quiz: false, flashcards: false });
+    };
+    let decks = flashcards::decks(&connection, &course_id.to_string(), OffsetDateTime::now_utc())?;
+    let flashcards = decks.iter().any(|deck| deck["concept_id"] == concept.id.to_string());
+    Ok(PackTopic {
+        title,
+        concept_id: Some(concept.id),
+        quiz: assessment_exists(&study, concept.id, Assessment::Quiz),
+        flashcards,
+    })
+}
+
+/// Saves the tutor's flashcards for one study topic, keeping only cards that quote its saved notes.
+pub fn install_flashcards(
+    workspace: &Workspace,
+    course_id: CourseId,
+    concept_id: ConceptId,
+    artifacts: &[Value],
+) -> StudyResult<usize> {
+    let (title, notes) = flashcard_source(workspace, course_id, concept_id)?;
+    let cards = flashcards::quoted_cards(artifacts, &title, &notes)?;
+    let mut connection = workspace.connection()?;
+    flashcards::add_cards(&mut connection, &course_id.to_string(), &concept_id.to_string(), &cards, OffsetDateTime::now_utc())
+}
+
+/// The course's flashcard decks, one per study topic that has cards, titled from the saved guides.
+pub fn flashcard_decks(workspace: &Workspace, course_id: CourseId) -> StudyResult<Value> {
+    let course = workspace.course(course_id)?;
+    let connection = workspace.connection()?;
+    let study = read(&connection, course_id, course.title.clone())?;
+    let mut decks = flashcards::decks(&connection, &course_id.to_string(), OffsetDateTime::now_utc())?;
+    for deck in &mut decks {
+        let title = study.concepts.iter().find(|item| deck["concept_id"] == item.id.to_string())
+            .map(|item| item.title.clone());
+        deck["title"] = json!(title.unwrap_or_else(|| "Removed topic".into()));
+    }
+    let topics: Vec<Value> = study.concepts.iter()
+        .map(|item| json!({"concept_id": item.id.to_string(), "title": item.title})).collect();
+    Ok(json!({"course_id": course_id.to_string(), "title": course.title, "decks": decks, "topics": topics}))
+}
+
+/// The next due card in one study topic's deck, or when its next card is due.
+pub fn next_flashcard(workspace: &Workspace, course_id: CourseId, concept_id: ConceptId) -> StudyResult<Value> {
+    let mut next = flashcards::next_due(
+        &workspace.connection()?, &course_id.to_string(), &concept_id.to_string(), OffsetDateTime::now_utc(),
+    )?;
+    let decks = flashcard_decks(workspace, course_id)?;
+    next["deck"] = decks["decks"].as_array().into_iter().flatten()
+        .find(|deck| deck["concept_id"] == concept_id.to_string()).cloned().unwrap_or(Value::Null);
+    Ok(next)
+}
+
+/// Records one recall rating for a card in this course and returns the card's next due time.
+pub fn rate_flashcard(
+    workspace: &Workspace,
+    course_id: CourseId,
+    card_id: i64,
+    rating: flashcards::Rating,
+) -> StudyResult<Value> {
+    workspace.course(course_id)?;
+    let mut connection = workspace.connection()?;
+    flashcards::record(&mut connection, &course_id.to_string(), card_id, rating, OffsetDateTime::now_utc())
+}
+
 impl GeneratedPlan {
     pub fn from_assessment(artifacts: &[Value], assessment: Assessment, title: &str) -> StudyResult<Self> {
         let draft = artifacts.iter().rev()
@@ -2340,6 +2690,7 @@ pub fn install_assessment(
             Question {
                 id: format!("q{}", index + 1), prompt: question.prompt, choices: question.choices,
                 points: 1, key: Key::Exact(correct), feedback: question.feedback, diagram: question.diagram,
+                check: question.check,
             }
         }).collect();
         study.activities.push(Activity {
@@ -2422,6 +2773,7 @@ pub fn install_plan(
                             key: Key::Exact(correct),
                             feedback: question.feedback,
                             diagram: question.diagram,
+                            check: question.check,
                         }
                     })
                     .collect()
@@ -2458,6 +2810,7 @@ pub fn install_plan(
                     key: Key::Rubric(assignment.rubric),
                     feedback: "Add your answer before handing in the assignment.".into(),
                     diagram: None,
+                    check: None,
                 })
                 .collect();
             pilot::add_sets(
@@ -2645,6 +2998,34 @@ fn storage(_: impl std::fmt::Display) -> String {
 #[cfg(test)]
 mod tests {
     #[test]
+    fn contradictory_verdicts_for_one_criterion_are_distrusted() {
+        use super::{contradictory_reviews, CriterionReview};
+        let review = |met| CriterionReview { met, evidence: String::new(), feedback: "f".into() };
+        let criteria: Vec<String> = ["Shows units", "Names the law", "shows  UNITS"].map(String::from).into();
+        assert!(contradictory_reviews(&criteria, &[review(true), review(false), review(false)]));
+        assert!(!contradictory_reviews(&criteria, &[review(true), review(false), review(true)]));
+        let distinct: Vec<String> = ["Shows units", "Names the law"].map(String::from).into();
+        assert!(!contradictory_reviews(&distinct, &[review(true), review(false)]));
+    }
+
+    #[test]
+    fn typed_answers_ignore_zero_width_fullwidth_and_unicode_minus() {
+        use super::{typed_answer_matches, Key};
+        let number = Key::Number(-3.5);
+        assert!(typed_answer_matches(&number, "-3.5"));
+        assert!(typed_answer_matches(&number, "\u{2212}3.5"));
+        assert!(typed_answer_matches(&number, "\u{2212}\u{ff13}.5\u{200b}"));
+        assert!(typed_answer_matches(&number, "\u{feff}-3.5\u{2060}"));
+        assert!(!typed_answer_matches(&number, "3.5"));
+        let exact = Key::Exact("Mitochondria".into());
+        assert!(typed_answer_matches(&exact, "mito\u{200d}chondria"));
+        assert!(typed_answer_matches(&exact, "\u{ff2d}itochondria"));
+        assert!(!typed_answer_matches(&exact, "mitochondrion"));
+        assert!(!typed_answer_matches(&exact, "\u{200b}"));
+        assert!(!typed_answer_matches(&Key::Rubric(vec![]), "anything"));
+    }
+
+    #[test]
     fn note_words_count_math_spans_once_and_skip_markup() {
         use super::note_words;
         assert_eq!(note_words("## The law\n\nForce $F = ma$ holds."), 5);
@@ -2735,6 +3116,63 @@ mod tests {
                 now,
             )
             .unwrap();
+    }
+
+    #[test]
+    fn course_view_scores_exam_readiness_over_studied_topics() {
+        let mut study = pilot();
+        let now = OffsetDateTime::UNIX_EPOCH;
+        let course = CourseId::new();
+        let first = study.concepts[0].clone();
+        let total = study.concepts.len() + 1;
+        assert_eq!(
+            study.view(course, "STA101".into(), now)["readiness"]["exam"]["status"],
+            "no_exam"
+        );
+        study.exam_date = Some("1970-01-11".into());
+        study.roadmap.push(RoadmapItem {
+            title: "A topic with no guide yet".into(),
+            summary: String::new(),
+            subtopics: Vec::new(),
+        });
+        let view = study.view(course, "STA101".into(), now);
+        let exam = &view["readiness"]["exam"];
+        assert_eq!(exam["status"], "ready");
+        assert_eq!(exam["percent"], 0);
+        assert_eq!(exam["daysLeft"], 10);
+        assert_eq!(exam["line"], "You're 0% ready for STA101");
+        assert_eq!(exam["boost"]["conceptId"], json!(first.id));
+        assert_eq!(exam["boost"]["name"], json!(first.title));
+        assert_eq!(exam["coverage"], json!({"studied": 0, "total": total}));
+        study
+            .apply(Action::RecordStudy { concept_id: first.id }, now)
+            .unwrap();
+        let view = study.view(course, "STA101".into(), now);
+        assert_eq!(
+            view["readiness"]["exam"]["coverage"],
+            json!({"studied": 1, "total": total})
+        );
+        study.exam_date = Some("1969-12-31".into());
+        assert_eq!(
+            study.view(course, "STA101".into(), now)["readiness"]["exam"]["status"],
+            "exam_passed"
+        );
+    }
+
+    #[test]
+    fn diagnostic_answers_cannot_lift_mastery_past_developing() {
+        let mut study = pilot();
+        let now = OffsetDateTime::UNIX_EPOCH;
+        let course = CourseId::new();
+        let id = study.concepts[0].id;
+        study.apply(Action::RecordStudy { concept_id: id }, now).unwrap();
+        answer(&mut study, "interval-quiz", "The interval estimates the average, not individual wait times", false, now);
+        answer(&mut study, "interval-diagnostic", "How often the procedure captures the parameter", false, now + Duration::seconds(1));
+        let view = study.view(course, "Statistics".into(), now + Duration::seconds(2));
+        assert_eq!(view["readiness"]["covered"], 0, "a diagnostic must not make the concept proficient");
+        answer(&mut study, "interval-practice", "Collecting a larger comparable sample", false, now + Duration::seconds(3));
+        let view = study.view(course, "Statistics".into(), now + Duration::seconds(4));
+        assert_eq!(view["readiness"]["covered"], 1);
     }
 
     #[test]
@@ -2889,6 +3327,49 @@ mod tests {
     }
 
     #[test]
+    fn today_reminders_read_the_workspace_and_hide_dismissed_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = Workspace::open(&dir.path().join("tutorio.db")).unwrap();
+        let connection = workspace.connection().unwrap();
+        init(&connection).unwrap();
+        let course = workspace.create_course("Statistics").unwrap().id;
+        install_plan(&workspace, course, ("Statistics", "", &[]), authored_plan("Variance", "Spread")).unwrap();
+        let now = OffsetDateTime::now_utc();
+        let mut study = read(&connection, course, "Statistics".into()).unwrap();
+        study.exam_date = Some((now.date() + Duration::days(3)).to_string());
+        study.attempts.push(Attempt {
+            id: AttemptId::new(),
+            activity_id: study.activities[0].id.clone(),
+            status: Status::Submitted,
+            started_at: (now - Duration::days(1)).unix_timestamp(),
+            deadline: None,
+            submitted_at: Some((now - Duration::days(1)).unix_timestamp()),
+            answers: Vec::new(),
+            assisted: false,
+            score: Some(0),
+            max_score: 1,
+            feedback: Vec::new(),
+        });
+        connection
+            .execute(
+                "UPDATE desktop_study SET document = ?2 WHERE course_id = ?1",
+                params![course.to_string(), serde_json::to_string(&study).unwrap()],
+            )
+            .unwrap();
+
+        let found = reminders_at(&workspace, &connection, now, UtcOffset::UTC).unwrap();
+        let titles = found.iter().map(|reminder| reminder["title"].as_str().unwrap()).collect::<Vec<_>>();
+        assert_eq!(titles, ["Statistics exam in 3 days", "Keep your 1-day streak"]);
+        assert_eq!(found[0]["action"], json!({"view": "course", "courseId": course.to_string()}));
+
+        let exam_id = found[0]["id"].as_str().unwrap();
+        reminders::dismiss(&connection, exam_id, now).unwrap();
+        let left = reminders_at(&workspace, &connection, now, UtcOffset::UTC).unwrap();
+        assert_eq!(left.len(), 1);
+        assert_eq!(left[0]["title"], "Keep your 1-day streak");
+    }
+
+    #[test]
     fn appending_verified_concepts_preserves_running_mocks_and_rejects_duplicates() {
         let dir = tempfile::tempdir().unwrap();
         let workspace = Workspace::open(&dir.path().join("tutorio.db")).unwrap();
@@ -3019,6 +3500,28 @@ mod tests {
         assert_eq!(plan.replace_questions(&[fix(80, "Is OA a radius?")], &disputed).unwrap(), [79]);
         assert!(plan.disagreements(&disputed, &[0]).is_empty());
         assert!(plan.blind_subset(&disputed)[0]["diagram"].is_object());
+    }
+
+    #[test]
+    fn blind_answers_are_recorded_and_replacements_marked() {
+        let mut plan = authored_plan("Circles", "Circle");
+        let all: Vec<usize> = (0..plan.question_count()).collect();
+        let mut answers = vec![Some(0); 80];
+        answers[79] = Some(1);
+        answers.truncate(79);
+        let disputed = plan.record_blind("Checker A", &all, &answers);
+        assert_eq!(disputed, [79]);
+        let first = plan.questions().next().unwrap().check.clone().unwrap();
+        assert_eq!(first, checks::CheckRecord { checker: "Checker A".into(), blind_answer: Some(0), replaced: false });
+        let fix = json!({"kind": "replace_questions", "draft": {"questions": [{
+            "number": 80, "prompt": "Is OA a radius?", "choices": ["Yes", "No"], "correct_index": 0, "feedback": "Fixed."
+        }]}});
+        assert_eq!(plan.replace_questions(&[fix], &disputed).unwrap(), [79]);
+        let last = plan.questions().last().unwrap().check.clone().unwrap();
+        assert!(last.replaced && last.blind_answer.is_none());
+        assert!(plan.record_blind("Checker A", &disputed, &[Some(0)]).is_empty());
+        let last = plan.questions().last().unwrap().check.clone().unwrap();
+        assert_eq!(last, checks::CheckRecord { checker: "Checker A".into(), blind_answer: Some(0), replaced: true });
     }
 
     #[test]
@@ -3362,8 +3865,19 @@ mod tests {
             "correct_index": 0, "feedback": "Use the net force."
         })).collect();
         let quiz = json!({"kind": "create_quiz", "draft": {"title": topic, "questions": questions}});
-        let plan = GeneratedPlan::from_assessment(&[quiz], assessment, topic).unwrap();
+        let mut plan = GeneratedPlan::from_assessment(&[quiz], assessment, topic).unwrap();
+        let all: Vec<usize> = (0..assessment.count()).collect();
+        let mut answers = vec![Some(0); assessment.count()];
+        answers[1] = Some(1);
+        assert_eq!(plan.record_blind("Checker A", &all, &answers), [1]);
         let view = install_assessment(&workspace, course, concept, assessment, plan).unwrap();
+        let shown = &view["activities"][0]["questions"];
+        assert_eq!(shown[0]["answerStatus"]["status"], "verified");
+        assert_eq!(shown[1]["answerStatus"]["status"], "disputed");
+        assert!(shown[0]["answerStatus"]["checks"].to_string().contains("Blind solve by Checker A"));
+        assert!(shown.as_array().unwrap().iter().all(|question| question["answerStatus"].as_object().unwrap().len() == 2
+            && question.get("key").is_none() && question.get("check").is_none()));
+        assert!(!view.to_string().contains("blind_answer") && !view.to_string().contains("correct_index"));
         assert_eq!(view["activities"].as_array().unwrap().len(), 1);
         assert_eq!(view["activities"][0]["kind"], "quiz");
         assert_eq!(view["activities"][0]["questionCount"], assessment.count());

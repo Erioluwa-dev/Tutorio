@@ -22,6 +22,14 @@ describe("Pyodide sandbox", () => {
     ]);
   }, SLOW);
 
+  test("output with no final newline stays with its own program, never the next one", async () => {
+    const results = await runner?.run(["print('a', end='')", "print('b')"]);
+    expect(results).toEqual([
+      { ok: true, stdout: "a" },
+      { ok: true, stdout: "b\n" },
+    ]);
+  }, SLOW);
+
   test("blocks every bridge to the host and exposes no secrets", async () => {
     const results = await runner?.run([
       "import js",

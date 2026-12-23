@@ -22,6 +22,8 @@ import {
   createModuleSheetService,
   type ModuleSheetService,
   createPastPaperJobHandlers,
+  createFlashcardJobHandlers,
+  createStudyPackJobHandlers,
   createPastPaperService,
   createPastPaperSweep,
   createPastPaperUploadHandler,
@@ -375,4 +377,29 @@ export function getTimetableHandler(): MaterialKindHandler {
 }
 export const getPastPaperUploadHandler = (): MaterialKindHandler => getPastPaperParts().upload;
 export const getPastPaperJobs = (): Record<string, JobHandler> => getPastPaperParts().jobs;
+
+let flashcardJobs: Record<string, JobHandler> | undefined;
+/** The `flashcards.build` handler (P-005). */
+export function getFlashcardJobs(): Record<string, JobHandler> {
+  flashcardJobs ??= createFlashcardJobHandlers({ db: getDb(), gateway: getAi().gateway, now: () => new Date(), runs: getAi().runs, onTelemetryError });
+  return flashcardJobs;
+}
+
+let studyPackJobs: Record<string, JobHandler> | undefined;
+/** The `study_pack.build` handler (P-006): notes, a practice quiz and a deck from one upload, under one credit hold. */
+export function getStudyPackJobs(): Record<string, JobHandler> {
+  studyPackJobs ??= createStudyPackJobHandlers({
+    db: getDb(),
+    gateway: getAi().gateway,
+    now: () => new Date(),
+    newId: () => crypto.randomUUID(),
+    appendEvent: async (userId, jobId, event) => {
+      await appendJobEvent(getDb(), userId, jobId, event);
+    },
+    buildModuleNotes: async (userId, moduleId) => (await getModuleSheets().buildSheet(userId, moduleId, null)).ok,
+    runs: getAi().runs,
+    onTelemetryError,
+  });
+  return studyPackJobs;
+}
 export const getPastPaperSweep = (): JobSweep => getPastPaperParts().sweep;

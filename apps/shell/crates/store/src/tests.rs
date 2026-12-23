@@ -512,3 +512,85 @@ fn default_data_dir_ends_in_app_name() {
         assert!(d.ends_with("tutorio-shell"));
     }
 }
+
+fn submission(target: AttemptTarget, concept: ConceptId, at: OffsetDateTime) -> Submission {
+    Submission {
+        target,
+        concept,
+        rubric: None,
+        is_code: true,
+        mode: GradingMode::Learning,
+        hints_used: 1,
+        tests: Some(TestRun {
+            passed: 2,
+            failed: 0,
+            timed_out: false,
+            output: "ok".into(),
+        }),
+        submitted_at: at,
+    }
+}
+
+#[test]
+fn pending_submissions_survive_reopen_until_graded() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let path = dir.path().join("tutorio.db");
+    let t = now();
+    let (c0, first, second) = {
+        let store = Store::open(&path).expect("open");
+        let c = setup(&store, 1);
+        let c0 = c.concepts[0].id;
+        let ex1 = exercise(c0, ExerciseRole::Practice);
+        let ex2 = exercise(c0, ExerciseRole::Practice);
+        for ex in [&ex1, &ex2] {
+            store
+                .append(EventBody::ExerciseCreated {
+                    exercise: Box::new(ex.clone()),
+                })
+                .expect("exercise");
+        }
+        let first = AttemptTarget::Exercise { id: ex1.id };
+        let second = AttemptTarget::Exercise { id: ex2.id };
+        // A resubmission before grading replaces the earlier one for the same target.
+        for s in [
+            submission(first.clone(), c0, t - Duration::minutes(5)),
+            submission(second.clone(), c0, t - Duration::minutes(3)),
+            submission(first.clone(), c0, t - Duration::minutes(1)),
+        ] {
+            store
+                .append(EventBody::SubmissionMade {
+                    submission: Box::new(s),
+                })
+                .expect("submit");
+        }
+        assert_eq!(store.pending_submissions().len(), 2);
+        (c0, first, second)
+    };
+
+    let store = Store::open(&path).expect("reopen");
+    let pending = store.pending_submissions();
+    assert_eq!(
+        pending.iter().map(|p| p.target.clone()).collect::<Vec<_>>(),
+        vec![second.clone(), first.clone()],
+        "oldest first"
+    );
+    let p = store.pending_submission(&first).expect("first is pending");
+    assert_eq!(p.submitted_at, t - Duration::minutes(1));
+    assert_eq!(p.hints_used, 1);
+    assert_eq!(p.tests.as_ref().map(|r| r.passed), Some(2));
+
+    store
+        .append(EventBody::AttemptGraded {
+            attempt: Box::new(attempt(first.clone(), c0, Outcome::Correct, t)),
+        })
+        .expect("grade");
+    assert!(store.pending_submission(&first).is_none());
+    drop(store);
+
+    let store = Store::open(&path).expect("reopen again");
+    assert!(
+        store.pending_submission(&first).is_none(),
+        "grading clears it"
+    );
+    assert!(store.pending_submission(&second).is_some());
+}

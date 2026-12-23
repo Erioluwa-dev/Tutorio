@@ -25,6 +25,7 @@ import { conceptOf } from "./content";
 import { findWeakExternalPrerequisite, masteryMap } from "./progress";
 import type { Env } from "./env";
 import { looksLikeMaths } from "./maths-checker";
+import { questionCheck } from "./question-check";
 import { activeExternalPrerequisite, type Ext } from "./ext";
 import type { ContextInput } from "./context";
 import type { WorkedExample } from "./agents";
@@ -62,6 +63,7 @@ export function toQuestionView(q: Question, hints: { level: number; text: string
     acceptsWorking: acceptsWorking(q),
     ...(q.answer_type === "code" && { codeLanguage: q.language ?? "python" }),
     ...(q.answer_type === "exact_value" && q.language === "sql" && { sqlOutput: true }),
+    check: questionCheck(q),
   };
 }
 
@@ -229,7 +231,7 @@ export async function buildView(env: Env, input: ViewInput): Promise<SessionView
         return {
           kind: "feedback",
           ...base(["continue", "pause"], { feedbackNext: nextStep }),
-          question: { id: q.id, prompt: q.prompt },
+          question: { id: q.id, prompt: q.prompt, check: questionCheck(q) },
           yourAnswer: q.answer_type === "multiple_choice" ? (choice?.text ?? null) : fb.response,
           hintLevelUsed: attempt?.maxHintLevel ?? 0,
           outcome: fb.outcome,

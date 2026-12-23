@@ -5,7 +5,10 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { withUser, type FormState, type Outcome } from "@/lib/learning-actions";
 import { deleteMaterialFlow, uploadModuleMaterialFlow } from "@/lib/materials-actions";
-import { getAuth, getMaterials } from "@/lib/server";
+import { makeFlashcardsFlow } from "@/lib/flashcard-actions";
+import { makeStudyPackFlow } from "@/lib/study-pack-actions";
+import { getAuth, getDb, getMaterials } from "@/lib/server";
+import { kickJobs } from "@/lib/material-handlers";
 
 async function authed<T>(run: (userId: string) => Promise<Outcome<T>>): Promise<Outcome<T>> {
   const result = await withUser(async () => getAuth().api.getSession({ headers: await headers() }), run);
@@ -24,4 +27,20 @@ export async function deleteModuleMaterialAction(moduleId: string, uploadId: str
   const outcome = await authed((userId) => deleteMaterialFlow(getMaterials(), userId, uploadId));
   revalidatePath(`/semester/${moduleId}`);
   return { error: outcome.ok ? null : outcome.message };
+}
+
+/** Queues flashcards for one of the student's uploads; the upload must be theirs and ready. */
+export async function makeModuleFlashcardsAction(moduleId: string, uploadId: string): Promise<FormState> {
+  const outcome = await authed((userId) => makeFlashcardsFlow(getDb(), userId, uploadId, new Date()));
+  if (outcome.ok) kickJobs();
+  revalidatePath(`/semester/${moduleId}/flashcards`);
+  return outcome.ok ? { error: null, jobId: outcome.value.jobId } : { error: outcome.message };
+}
+
+/** Queues a study pack (notes, a practice quiz, flashcards) for one of the student's uploads; it must be theirs and ready. */
+export async function makeModuleStudyPackAction(moduleId: string, uploadId: string): Promise<FormState> {
+  const outcome = await authed((userId) => makeStudyPackFlow(getDb(), userId, uploadId, new Date()));
+  if (outcome.ok) kickJobs();
+  revalidatePath(`/semester/${moduleId}`);
+  return outcome.ok ? { error: null, jobId: outcome.value.jobId } : { error: outcome.message };
 }

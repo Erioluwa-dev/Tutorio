@@ -183,10 +183,13 @@ describe("flows", () => {
     return form;
   };
 
+  // The form's target date is fixed in 2026, so these tests pin the clock instead of depending on today's date.
+  const earlier = (): Date => new Date("2026-06-15T12:00:00Z");
+
   test("a topic with a hand-written course uses it, whatever the casing, and parses the date", async () => {
     const calls: Call[] = [];
     const jobs = fakeJobs();
-    const out = await startCourseFlow(fakeService(calls), jobs, "u1", formToObject(startForm("  Recursion ")));
+    const out = await startCourseFlow(fakeService(calls), jobs, "u1", formToObject(startForm("  Recursion ")), earlier);
     expect(out).toEqual({ ok: true, value: { sessionId: "session-1" } });
     expect(calls.map((c) => c.method)).toEqual(["startCourse", "startSession"]);
     expect(jobs.enqueued).toHaveLength(0);
@@ -197,9 +200,6 @@ describe("flows", () => {
       targetDate: new Date("2026-12-01T00:00:00.000Z"),
     });
   });
-
-  // The form's target date is fixed in 2026, so these tests pin the clock instead of depending on today's date.
-  const earlier = (): Date => new Date("2026-06-15T12:00:00Z");
 
   test("any other topic is queued as a job for the signed-in user and returns its id at once", async () => {
     const calls: Call[] = [];

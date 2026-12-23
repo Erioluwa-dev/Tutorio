@@ -1,4 +1,4 @@
-import { gradeFromRubric, type Concept, type Curriculum, type GradingMode, type MisconceptionType, type Question, type WorkingRecord } from "@tutorio/core";
+import { gradeFromRubric, type Concept, type Curriculum, type CriterionVerdict, type GradingMode, type MisconceptionType, type Question, type WorkingRecord } from "@tutorio/core";
 import { isExtractedQuestionSource, listMasteryAttempts, listStudentMisconceptions } from "@tutorio/db";
 import {
   ErrorAnalyzerSchema,
@@ -237,6 +237,18 @@ export interface FreeTextGrade {
   misconceptionId: string | null;
 }
 
+/** Per-criterion verdicts; a criterion judged two different ways is left out, so the judgement counts as incomplete. */
+function consistentVerdicts(criteria: readonly { id: string; verdict: CriterionVerdict }[]): Record<string, CriterionVerdict> {
+  const verdicts: Record<string, CriterionVerdict> = {};
+  const conflicted = new Set<string>();
+  for (const c of criteria) {
+    const seen = Object.hasOwn(verdicts, c.id) ? verdicts[c.id] : undefined;
+    if (seen !== undefined && seen !== c.verdict) conflicted.add(c.id);
+    verdicts[c.id] = c.verdict;
+  }
+  return Object.fromEntries(Object.entries(verdicts).filter(([id]) => !conflicted.has(id)));
+}
+
 export const UNGRADED_NOTICE = "We couldn't grade this reliably, so it won't count toward your progress. Try rephrasing your answer, or move on to another question.";
 
 /**
@@ -258,7 +270,7 @@ export async function gradeFreeText(
   const judge = async (tier: "standard" | "reasoning") => {
     const out = await runAgent(env, scope, { tier, ...base });
     if (out === null || out.confidence < EVALUATOR_MIN_CONFIDENCE || !out.result.judgeable) return null;
-    const criteria = Object.fromEntries(out.result.criteria.map((c) => [c.id, c.verdict]));
+    const criteria = consistentVerdicts(out.result.criteria);
     const grade = gradeFromRubric(rubric, { criteria, mistakes: out.result.mistakes_present }, mode);
     return grade.outcome === "insufficient_evidence" ? null : { out, grade };
   };

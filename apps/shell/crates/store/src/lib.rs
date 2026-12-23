@@ -12,7 +12,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use contracts::{
     Attempt, ConceptId, ContractError, Course, CourseId, Event, EventBody, EventId, Exam, ExamId,
-    Exercise, ExerciseId, LearnerState, LearnerView, Lesson, NextAction,
+    Exercise, ExerciseId, LearnerState, LearnerView, Lesson, NextAction, Submission,
 };
 use rusqlite::{Connection, params};
 use time::OffsetDateTime;
@@ -132,6 +132,16 @@ impl Store {
 
     pub fn exam(&self, id: ExamId) -> Option<Exam> {
         self.lock().projection.exam(id).cloned()
+    }
+
+    /// The ungraded submission for a target, if any (it survives restarts: it is in the log).
+    pub fn pending_submission(&self, target: &contracts::AttemptTarget) -> Option<Submission> {
+        self.lock().projection.pending_submission(target).cloned()
+    }
+
+    /// Every ungraded submission, oldest first.
+    pub fn pending_submissions(&self) -> Vec<Submission> {
+        self.lock().projection.pending_submissions()
     }
 
     /// Highest hint level shown for the exercise so far (0 when none).

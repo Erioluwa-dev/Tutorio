@@ -1,6 +1,6 @@
 import { WORKING_LIMITS } from "@tutorio/core";
 import { z } from "zod";
-import type { Prompt } from "../prompts";
+import { neutralize, type Prompt } from "../prompts";
 
 /** What the model returns. It is untrusted, so `sanitizeLines` runs over it before anything leaves the service. */
 export const WorkingTranscriptSchema = z.object({
@@ -41,10 +41,7 @@ const CONTROL = new RegExp("[\\u0000-\\u001f\\u007f-\\u009f\\u2028\\u2029\\u200b
 export function sanitizeLines(raw: readonly string[]): string[] {
   const out: string[] = [];
   for (const line of raw) {
-    const cleaned = line
-      .replace(CONTROL, " ")
-      .replaceAll("<<<", "< < <")
-      .replaceAll(">>>", "> > >")
+    const cleaned = neutralize(line.replace(CONTROL, " "))
       .replace(/\s+/g, " ")
       .trim()
       .slice(0, WORKING_LIMITS.maxLineChars)

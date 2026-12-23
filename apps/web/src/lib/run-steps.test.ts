@@ -30,6 +30,10 @@ describe("student wording", () => {
 
   test("counts read as 'passed of total' once a step finishes", () => {
     expect(describeStage("recompute", "succeeded", { done: 9, total: 9, passed: 9, failed: 0 }).detail).toContain("9 of 9");
+    // One of something reads in the singular.
+    expect(describeStage("pack_quiz", "succeeded", { done: 1, total: 1 }).detail).toBe("Wrote 1 practice question");
+    expect(describeStage("pack_quiz", "succeeded", { done: 3, total: 3 }).detail).toBe("Wrote 3 practice questions");
+    expect(describeStage("pack_flashcards", "succeeded", { done: 1, total: 1 }).detail).toBe("Made 1 flashcard");
     expect(describeStage("recompute", "running", { done: 0, total: 9 }).detail).not.toContain("0 of 9");
   });
 

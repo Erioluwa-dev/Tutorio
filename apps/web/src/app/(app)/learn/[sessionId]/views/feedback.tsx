@@ -4,6 +4,7 @@ import { AiNotice } from "../../../_components/ai-notice";
 import { ReadAloudButton } from "../../../_components/read-aloud-button";
 import { RichText } from "../../../_components/rich-text";
 import { StepButton } from "../../../_components/step-button";
+import { CheckSheet } from "./check-sheet";
 import { HINT_LABELS } from "./hint-text";
 import { ReportQuestion } from "./report-question";
 import { ViewFrame } from "./view-frame";
@@ -68,6 +69,7 @@ export function Feedback({ view }: { view: FeedbackView }) {
             ? "No hints used."
             : `Hints used: up to level ${String(view.hintLevelUsed)} (${HINT_LABELS[view.hintLevelUsed] ?? "hint"}).`}
         </p>
+        <CheckSheet check={view.question.check} />
       </div>
       {working !== null && <WorkingSteps steps={working} />}
       <section className={`feedback-card outcome-${view.outcome}`} aria-labelledby="feedback-outcome">

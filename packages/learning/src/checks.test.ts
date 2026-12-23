@@ -72,3 +72,57 @@ describe("leaksAnswer", () => {
     expect(leaksAnswer(exact("a end"), "the last line is a end")).toBe(true);
   });
 });
+
+describe("O-009 leak check against disguised answers", () => {
+  const q: Question = {
+    id: "q", concept_ids: ["c"], variant_group: "g", difficulty: 1, answer_type: "exact_value",
+    prompt: "p", expected_answer: "42", is_transfer: false, source: "authored",
+  };
+  const word: Question = { ...q, expected_answer: "Paris" };
+
+  test("plain, word-form and case-changed answers are caught", () => {
+    expect(leaksAnswer(q, "The answer is 42.")).toBe(true);
+    expect(leaksAnswer(q, "It comes to forty-two.")).toBe(true);
+    expect(leaksAnswer(word, "It is PARIS.")).toBe(true);
+  });
+
+  test("zero-width marks and fullwidth characters do not hide the answer", () => {
+    expect(leaksAnswer(q, "The answer is 4\u200b2.")).toBe(true);
+    expect(leaksAnswer(q, "The answer is \uff14\uff12.")).toBe(true);
+    expect(leaksAnswer(word, "It is P\u200baris.")).toBe(true);
+    expect(leaksAnswer(word, "It is \uff30aris.")).toBe(true);
+  });
+});
+
+describe("O-009 leak check against a bare multiple-choice letter", () => {
+  const mc = (correct: string): Question => ({
+    id: "q", concept_ids: ["c"], variant_group: "g", difficulty: 1, answer_type: "multiple_choice",
+    prompt: "Which value is prime?",
+    options: [{ id: "A", text: "four" }, { id: "B", text: "seven" }, { id: "C", text: "nine" }],
+    expected_answer: correct, is_transfer: false, source: "authored",
+  });
+
+  test("names of the correct option give it away", () => {
+    for (const hint of [
+      "The correct choice is (B).",
+      "Go with option B.",
+      "Answer: B",
+      "the answer is b.",
+      "It should be choice [b] here.",
+      "Pick (B) and move on.",
+    ]) expect(leaksAnswer(mc("B"), hint)).toBe(true);
+  });
+
+  test("ordinary letters, other options and non-MC questions are not flagged", () => {
+    for (const hint of [
+      "If a and b are the two sides, the answer is a ratio.",
+      "Compare option A with the definition of a prime.",
+      "Answer: think about what divides each number.",
+      "Let b be the base and check the remainder.",
+    ]) expect(leaksAnswer(mc("B"), hint)).toBe(false);
+    // With "A" correct, the article "a" in prose is not an option name.
+    expect(leaksAnswer(mc("A"), "The answer is a number with exactly two divisors; choose a value and test it.")).toBe(false);
+    // Not an MC question: "B" as a variable in a maths hint is ordinary prose.
+    expect(leaksAnswer(exact("12"), "Answer: B is the base, so set b = 4 and use option B from the formula sheet.")).toBe(false);
+  });
+});

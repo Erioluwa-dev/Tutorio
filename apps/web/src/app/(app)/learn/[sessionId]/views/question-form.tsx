@@ -7,6 +7,7 @@ import { initialFormState } from "@/lib/form-state";
 import { RichText } from "../../../_components/rich-text";
 import { VoiceInputButton } from "../../../_components/voice-input-button";
 import { CodeEditor } from "./code-editor";
+import { CheckSheet } from "./check-sheet";
 import { ReportQuestion } from "./report-question";
 import { WorkingField } from "./working-field";
 import { HINT_COSTS, HINT_LABELS } from "./hint-text";
@@ -179,9 +180,11 @@ export function QuestionForm({
   const helpId = "answer-help";
   return (
     <>
-      {/* E-006 adds the source ("Past question 2022 Q1") and answer-status ("Answer verified") chips to this row once questions carry them. */}
       <ul className="question-meta" aria-label="About this question">
         <li className="q-chip">{ANSWER_KIND[question.answerType]}</li>
+        <li>
+          <CheckSheet check={question.check} />
+        </li>
       </ul>
       <div className="question-box">
         <RichText text={question.prompt} />

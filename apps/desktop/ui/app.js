@@ -21,6 +21,8 @@ const state = {
   listRequest: 0,
   todayRequest: 0,
   todayRecommendation: null,
+  reminderRequest: 0,
+  reminders: [],
   draftRequest: 0,
   draftLoaded: false,
   savedContent: '',
@@ -184,7 +186,88 @@ function renderTodayHero() {
     : 'Create a course to start keeping notes and ideas in one place.');
   elements['hero-urgency'].textContent = recommendation?.urgency ?? '';
   elements['hero-urgency'].hidden = !recommendation?.urgency;
+  const readiness = recommendation?.readiness;
+  elements['hero-readiness'].textContent = readiness ? [`${readiness.line}.`, readiness.focus].filter(Boolean).join(' ') : '';
+  elements['hero-readiness'].hidden = !readiness;
   elements['hero-action'].textContent = recommendation?.actionLabel ?? (current ? 'Open course' : 'Create a course');
+}
+
+// Reminders (D-003): due reviews, flashcards due, an exam under 14 days away and a streak at risk, computed by
+// the app from the local workspace. Each id carries its day and count, so a dismissal holds until that changes.
+async function loadReminders() {
+  const request = ++state.reminderRequest;
+  let reminders;
+  try {
+    reminders = await invoke('today_reminders', { utcOffsetMinutes: -new Date().getTimezoneOffset() });
+  } catch {
+    reminders = [];
+  }
+  if (request !== state.reminderRequest) return;
+  state.reminders = reminders;
+  renderReminders();
+}
+
+function renderReminders() {
+  const list = elements['reminder-list'];
+  const focusedId = list.contains(document.activeElement) ? document.activeElement.closest('li')?.dataset.reminderId : null;
+  list.replaceChildren(...state.reminders.map((reminder) => {
+    const item = document.createElement('li');
+    item.className = 'reminder-card';
+    item.dataset.reminderId = reminder.id;
+    const copy = document.createElement('div');
+    copy.className = 'reminder-copy';
+    const title = document.createElement('p');
+    title.className = 'reminder-title';
+    title.textContent = reminder.title;
+    const detail = document.createElement('p');
+    detail.className = 'reminder-detail';
+    detail.textContent = reminder.detail;
+    copy.append(title, detail);
+    const action = document.createElement('button');
+    action.type = 'button';
+    action.className = 'button button-secondary reminder-action';
+    action.textContent = reminder.actionLabel;
+    action.addEventListener('click', () => void openReminder(reminder));
+    const dismiss = document.createElement('button');
+    dismiss.type = 'button';
+    dismiss.className = 'icon-button reminder-dismiss';
+    dismiss.setAttribute('aria-label', `Dismiss: ${reminder.title}`);
+    dismiss.title = 'Dismiss';
+    dismiss.append(icon('close'));
+    dismiss.addEventListener('click', () => void dismissReminder(reminder.id));
+    item.append(copy, action, dismiss);
+    return item;
+  }));
+  elements['reminder-section'].hidden = state.reminders.length === 0;
+  if (focusedId) list.querySelector(`[data-reminder-id="${CSS.escape(focusedId)}"] .reminder-action`)?.focus();
+}
+
+async function dismissReminder(id) {
+  const index = state.reminders.findIndex((reminder) => reminder.id === id);
+  if (index < 0) return;
+  try {
+    await invoke('dismiss_reminder', { id });
+  } catch {
+    return;
+  }
+  state.reminders = state.reminders.filter((reminder) => reminder.id !== id);
+  renderReminders();
+  // Keep keyboard focus in the list: the next reminder's action, else the previous one's, else the page title.
+  const buttons = elements['reminder-list'].querySelectorAll('.reminder-action');
+  (buttons[index] ?? buttons[index - 1] ?? elements['today-title']).focus();
+}
+
+async function openReminder(reminder) {
+  const { action } = reminder;
+  if (action.view === 'next') {
+    elements['hero-action'].click();
+    return;
+  }
+  await openCourse(action.courseId);
+  if (state.currentCourse?.id !== action.courseId) return;
+  // A course opens on its conversation; what is due is worked through in Study.
+  showWorkspace('study');
+  if (action.view === 'flashcards') await openFlashcards(action.conceptId);
 }
 
 function showCourseListStatus(message, canRetry = false) {
@@ -207,7 +290,10 @@ async function loadCourses() {
     state.coursesLoaded = true;
     showCourseListStatus('');
     renderCourses();
-    if (state.location === 'today') void refreshTodayRecommendation();
+    if (state.location === 'today') {
+      void refreshTodayRecommendation();
+      void loadReminders();
+    }
   } catch {
     if (request !== state.listRequest) return;
     showCourseListStatus('Couldn’t load your courses.', true);
@@ -326,6 +412,7 @@ function showToday() {
   showOnly('today');
   elements['today-title'].focus();
   void refreshTodayRecommendation();
+  void loadReminders();
 }
 
 /** Shows the open course's conversation, or the general one when no course is open. */
@@ -445,10 +532,10 @@ async function transition(action, { keepsDraft = false } = {}) {
 
 function openCourse(courseId, openNext = false) {
   if (courseId === state.currentCourse?.id) {
-    if (state.location !== 'chat') openConversation();
-    return;
+    if (state.location !== 'chat') return openConversation();
+    return Promise.resolve();
   }
-  void transition(() => {
+  return transition(() => {
     const course = state.courses.find(({ id }) => id === courseId);
     if (course) showCourse(course, openNext);
   });
@@ -456,7 +543,7 @@ function openCourse(courseId, openNext = false) {
 
 /** From a workspace pane to the same course's conversation: answers in progress are saved, the draft stays as it is. */
 function openConversation() {
-  void transition(showConversation, { keepsDraft: true });
+  return transition(showConversation, { keepsDraft: true });
 }
 
 function openCreate() {

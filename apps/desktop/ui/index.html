@@ -13,6 +13,7 @@
     <script src="app.js" defer></script>
     <script src="outline-parse.js" defer></script>
     <script src="study.js" defer></script>
+    <script src="flashcards.js" defer></script>
     <script src="council.js" defer></script>
   </head>
   <body>
@@ -84,8 +85,16 @@
               <h3 id="hero-next-title" hidden></h3>
               <p id="hero-description" class="learning-copy"></p>
               <p id="hero-urgency" class="hero-urgency" hidden></p>
+              <p id="hero-readiness" class="hero-readiness" hidden></p>
               <button type="button" id="hero-action" class="button button-primary"></button>
             </article>
+
+            <section id="reminder-section" class="reminders" aria-labelledby="reminders-title" hidden>
+              <div class="section-heading">
+                <h2 id="reminders-title">Reminders</h2>
+              </div>
+              <ul class="reminder-list" id="reminder-list"></ul>
+            </section>
 
             <section id="course-section" class="courses" aria-labelledby="courses-title" hidden>
               <div class="section-heading">
@@ -322,6 +331,19 @@
       <div class="dialog-actions">
         <button type="button" id="assessment-generation-cancel" class="button button-secondary" autofocus>Cancel</button>
         <button type="button" id="assessment-generation-confirm" class="button button-primary"></button>
+      </div>
+    </dialog>
+
+    <dialog id="answer-checks-dialog" aria-labelledby="answer-checks-title" aria-describedby="answer-checks-detail">
+      <div class="dialog-heading">
+        <div>
+          <h2 id="answer-checks-title">How we checked this</h2>
+          <p id="answer-checks-detail"></p>
+        </div>
+      </div>
+      <ul id="answer-checks-list" class="answer-checks-list"></ul>
+      <div class="dialog-actions">
+        <button type="button" id="answer-checks-close" class="button button-secondary" autofocus>Close</button>
       </div>
     </dialog>
 

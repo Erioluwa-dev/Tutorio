@@ -6,13 +6,14 @@ use serde_json::{Map, Value, json};
 use crate::acp_server::{read_frame, write_frame};
 use crate::attachments::ResolvedImage;
 use crate::run_events::CallLog;
+use crate::study::flashcards::{FLASHCARD_MAX, FLASHCARD_TEXT_MAX};
 use crate::study::{
     ASSESSMENT_SIZE, CONCEPT_MOCK_SIZE, GO_DEEPER_HEADING, MOCK_MIN_MINUTES, NOTE_BODY_MAX, NOTE_DIAGRAM_LIMIT,
     NOTE_EXAMPLE_MAX, NOTE_FORMULA_LIMIT, NOTE_SUMMARY_MAX, NOTE_WORD_LIMIT, QUESTION_FEEDBACK_MAX,
     QUESTION_PROMPT_MAX, ROADMAP_MAX_ITEMS, ROADMAP_MIN_ITEMS, note_words,
 };
 
-const TOOLS: [(&str, &str, &[&str], &[&str]); 7] = [
+const TOOLS: [(&str, &str, &[&str], &[&str]); 8] = [
     (
         "set_roadmap",
         "Draft a structured subtopic roadmap ordered from foundational prerequisites to advanced nuances, derivations, and synthesis.",
@@ -48,6 +49,13 @@ const TOOLS: [(&str, &str, &[&str], &[&str]); 7] = [
         "set_exam",
         "Draft a timed mock exam with questions and a time limit.",
         &["title", "instructions", "questions", "minutes"],
+        &[],
+    ),
+    (
+        "create_flashcards",
+        "Draft recall flashcards for one saved study guide: a question on the front, a short answer on the back, \
+         and a quote copied word for word from the guide that supports the answer. Cards whose quote is not in the guide are dropped.",
+        &["title", "cards"],
         &[],
     ),
     (
@@ -332,6 +340,17 @@ fn schema(tool: &str, fields: &[&str], optional: &[&str]) -> Value {
                 "type":"string","minLength":1,"maxLength":NOTE_EXAMPLE_MAX,
                 "description":"Two worked examples (three only when the topic truly needs it): one foundational, one edge case or exam trap, each using a scenario not already worked in the body. Step headings, plain-English move notes before $$...$$ display math lines, and **bold** final answers."
             }),
+            "cards" => json!({
+                "type":"array","minItems":1,"maxItems":FLASHCARD_MAX,
+                "items":{"type":"object",
+                    "required":["front","back","quote"],
+                    "properties":{
+                        "front":{"type":"string","minLength":1,"maxLength":FLASHCARD_TEXT_MAX,"description":"A question or prompt that asks the student to recall one idea."},
+                        "back":{"type":"string","minLength":1,"maxLength":FLASHCARD_TEXT_MAX,"description":"The short answer."},
+                        "quote":{"type":"string","minLength":1,"maxLength":FLASHCARD_TEXT_MAX,"description":"A sentence or phrase copied exactly from the saved guide that supports the answer."}
+                    },
+                    "additionalProperties":false}
+            }),
             "format" => json!({"type":"string","enum":["written"]}),
             "rubric" => json!({"type":"array","minItems":1,"maxItems":6,"items":{"type":"string","minLength":1,"maxLength":600}}),
             "minutes" => json!({"type":"integer","minimum":if tool == "set_exam" { MOCK_MIN_MINUTES } else { 1 },"maximum":180}),
@@ -469,6 +488,13 @@ fn valid(field: &str, value: &Value) -> bool {
                         && valid_text(&item["meaning"], 600)
                 })
         }),
+        "cards" => value.as_array().is_some_and(|items| {
+            (1..=FLASHCARD_MAX).contains(&items.len())
+                && items.iter().all(|item| {
+                    item.as_object().is_some_and(|obj| obj.len() == 3)
+                        && ["front", "back", "quote"].iter().all(|key| valid_text(&item[*key], FLASHCARD_TEXT_MAX))
+                })
+        }),
         "rubric" => value.as_array().is_some_and(|items| {
             (1..=6).contains(&items.len()) && items.iter().all(|item| valid_text(item, 600))
         }),
@@ -601,6 +627,19 @@ mod tests {
         assert_eq!(tools[0]["name"], "create_note");
         assert_eq!(call["result"]["isError"], true);
         assert!(receipts.is_empty());
+    }
+
+    #[test]
+    fn flashcards_need_front_back_and_quote_and_at_most_thirty_cards() {
+        let card = json!({"front": "What is a sample?", "back": "A subset of the population.", "quote": "A sample is a subset"});
+        let ok = invoke(&json!({"name": "create_flashcards", "arguments": {"title": "Sampling", "cards": [card]}}));
+        assert_eq!(ok["structuredContent"]["kind"], "create_flashcards");
+        let no_quote = invoke(&json!({"name": "create_flashcards", "arguments": {"title": "Sampling",
+            "cards": [{"front": "Q", "back": "A"}]}}));
+        assert_eq!(no_quote["isError"], true);
+        let too_many = invoke(&json!({"name": "create_flashcards", "arguments": {"title": "Sampling",
+            "cards": vec![card; FLASHCARD_MAX + 1]}}));
+        assert_eq!(too_many["isError"], true);
     }
 
     #[test]

@@ -141,7 +141,7 @@ async fn submit(shared: &Shared, target: AttemptTarget) {
         }
     };
 
-    shared.put_pending(Pending {
+    let saved = shared.put_pending(Pending {
         target: target.clone(),
         concept: r.concept,
         rubric,
@@ -151,5 +151,12 @@ async fn submit(shared: &Shared, target: AttemptTarget) {
         tests: tests.clone(),
         submitted_at: OffsetDateTime::now_utc(),
     });
+    if let Err(e) = saved {
+        return reject(
+            shared,
+            "submission",
+            format!("could not save the submission: {e:?}"),
+        );
+    }
     let _ = shared.ui(ToUi::Submitted { target, tests });
 }

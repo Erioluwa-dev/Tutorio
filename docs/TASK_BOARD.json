@@ -1219,7 +1219,7 @@
         "H-010",
         "H-011"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Review core learning loop"
     },
     {
@@ -1229,7 +1229,7 @@
       "depends_on": [
         "O-006"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Attack mastery logic"
     },
     {
@@ -1240,7 +1240,7 @@
         "O-006",
         "C-002"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Attack grading reliability"
     },
     {
@@ -1250,7 +1250,7 @@
       "depends_on": [
         "O-006"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Attack prompt-injection and answer-leakage risks"
     },
     {
@@ -1260,7 +1260,7 @@
       "depends_on": [
         "O-006"
       ],
-      "status": "todo",
+      "status": "done",
       "title": "Review UX against learning principles"
     },
     {
@@ -1630,6 +1630,143 @@
       ],
       "status": "todo",
       "title": "Review Phase 9 against D-40"
+    },
+    {
+      "id": "P-001",
+      "owner": "builder",
+      "phase": 9,
+      "depends_on": [],
+      "status": "done",
+      "title": "Exam readiness score per module"
+    },
+    {
+      "id": "P-002",
+      "owner": "builder",
+      "phase": 9,
+      "depends_on": [],
+      "status": "done",
+      "title": "Answer status badge and 'How we checked this' sheet"
+    },
+    {
+      "id": "P-003",
+      "owner": "builder",
+      "phase": 9,
+      "depends_on": [],
+      "status": "done",
+      "title": "Installable web app with offline study notes"
+    },
+    {
+      "id": "P-004",
+      "owner": "builder",
+      "phase": 9,
+      "depends_on": [
+        "P-001"
+      ],
+      "status": "done",
+      "title": "In-app reminders on Today"
+    },
+    {
+      "id": "P-005",
+      "owner": "builder",
+      "phase": 9,
+      "depends_on": [],
+      "status": "done",
+      "title": "Flashcards with spaced repetition"
+    },
+    {
+      "id": "P-006",
+      "owner": "builder",
+      "phase": 9,
+      "depends_on": [
+        "P-005"
+      ],
+      "status": "done",
+      "title": "One-tap study pack from an upload"
+    },
+    {
+      "id": "P-007",
+      "owner": "architect",
+      "phase": 9,
+      "depends_on": [
+        "P-001",
+        "P-002",
+        "P-003",
+        "P-004",
+        "P-005",
+        "P-006"
+      ],
+      "status": "done",
+      "title": "Review Phase 9 and merge both tracks"
+    },
+    {
+      "id": "D-001",
+      "owner": "builder",
+      "phase": 10,
+      "depends_on": [],
+      "status": "done",
+      "title": "Exam readiness in Dev Mode"
+    },
+    {
+      "id": "D-002",
+      "owner": "builder",
+      "phase": 10,
+      "depends_on": [],
+      "status": "done",
+      "title": "Answer status and \"How we checked this\" in Dev Mode"
+    },
+    {
+      "id": "D-003",
+      "owner": "builder",
+      "phase": 10,
+      "depends_on": [
+        "D-001"
+      ],
+      "status": "done",
+      "title": "In-app reminders in Dev Mode"
+    },
+    {
+      "id": "D-004",
+      "owner": "builder",
+      "phase": 10,
+      "depends_on": [],
+      "status": "done",
+      "title": "Flashcards in Dev Mode"
+    },
+    {
+      "id": "D-005",
+      "owner": "builder",
+      "phase": 10,
+      "depends_on": [
+        "D-004"
+      ],
+      "status": "done",
+      "title": "Study pack in Dev Mode"
+    },
+    {
+      "id": "D-006",
+      "owner": "builder",
+      "phase": 10,
+      "depends_on": [
+        "D-003",
+        "D-005"
+      ],
+      "status": "done",
+      "title": "Port the O-006 to O-010 fixes that apply to Dev Mode"
+    },
+    {
+      "id": "D-007",
+      "owner": "architect",
+      "phase": 10,
+      "depends_on": [
+        "D-001",
+        "D-002",
+        "D-003",
+        "D-004",
+        "D-005",
+        "D-006"
+      ],
+      "status": "done",
+      "title": "Review Phase 10 and merge both tracks"
     }
   ]
 }

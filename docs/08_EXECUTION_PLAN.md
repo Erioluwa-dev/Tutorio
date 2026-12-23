@@ -52,7 +52,7 @@ Approve final technical plan, including:
 ## Phase 0b — Content
 
 ### C-001
-Author the recursion curriculum seed: concepts, prerequisites, question bank (with variant groups and transfer items), rubrics, authored hints, misconception catalog. Architect drafts; a human reviews every answer key.
+Author the recursion curriculum seed: concepts, prerequisites, question bank (with variant groups and transfer items), rubrics, authored hints, misconception catalog. Architect drafts; a human reviews every answer key. Pre-check 18 December 2026: 57 of 61 keys were recomputed in the sandbox and all match (`HUMAN_REVIEW_SHEETS.md`); the person still signs off every key and rubric. Flagged for the reviewer: `rc-transfer-2`'s `shorter` criterion may fail a correct reverse that shortens by 2 per call.
 
 ### C-002
 Author the golden evaluation dataset for recursion (see `06_EVALUATION.md`). Must include human-written items, not only model-generated ones.
@@ -165,7 +165,7 @@ Diagnostic answers only steer. Diagnostics never use transfer items, so (since P
 Top up a generated question bank when it runs low. When practice for a generated concept is close to exhausted, generate and verify more questions instead of ending the concept.
 
 ### G-009
-Benchmark generated courses for programming and math. Golden set of topic requests; score concept maps, key correctness and rubric quality against human review; gate enabling further domains on the result. The harness and gates are in `06_EVALUATION.md`; the run against real models and the key review are the remaining human steps.
+Benchmark generated courses for programming and math. Golden set of topic requests; score concept maps, key correctness and rubric quality against human review; gate enabling further domains on the result. The harness and gates are in `06_EVALUATION.md`; the run against real models and the key review are the remaining human steps. The review pre-check needs `benchmark-results/review.model.csv` from the real-model run, which is not in the repository.
 
 ### G-010
 Sandboxed execution to verify generated code questions. Run generated code in a sandbox to compute the key instead of relying on the independent solve. Moved forward from Phase 6.
@@ -449,20 +449,32 @@ The Scout may fix isolated issues only when:
 ### O-006
 Review core learning loop.
 
+Done 18 December 2026 with O-007: the loop's rules were attacked with tests (`packages/core/src/mastery-attack.test.ts`, 22 tests) and all held except the diagnostic cap below. The fake-mode walkthrough (Q-005) passes all 39 steps again after the fake provider learned the A-010 notes roles.
+
 ### O-007
 Attack mastery logic.
+
+Done 18 December 2026. Held: repeated variant groups never reach PROFICIENT; PROFICIENT needs a correct, unhinted transfer; "I don't know" counts as incorrect; proposed, disputed and unkeyed keys never change mastery and are never served; MASTERED needs 7 days (7×24 hours, not calendar days); reviews at 7, 21, 60 days; recovery after REGRESSED only returns to PROFICIENT; every change writes a mastery event; flashcards and unverified study-pack questions never count. Broken and fixed: a diagnostic could award PROFICIENT, MASTERED or recovery when a correct transfer (for example from a mock) was already on record; diagnostic evaluation is now capped at DEVELOPING (`cap_at_developing` in `computeMastery`, `packages/learning/src/diagnostic-cap.test.ts`). Open for the owner: diagnostic answers still count as evidence at the next step, so prior transfer plus diagnostic answers can reach PROFICIENT right after the diagnostic; the existing acceptance test treats this as intended.
 
 ### O-008
 Attack grading reliability.
 
+Done 18 December 2026. Fixed: zero-width characters, fullwidth letters and digits and the Unicode minus no longer make a right exact answer wrong; an Evaluator reply that marks one criterion both met and not met no longer awards credit (the criterion escalates, then counts as ungraded). Held: Cyrillic lookalikes, 1e3 and +2.0, rejected 1/2, 0x2 and Infinity, unit mismatches, multiple-choice letter vs option text, empty and over-long answers, replies claiming full marks without verdicts, extra keys. Open for the owner: the default absolute tolerance (1e-9) accepts 0 for very small expected values such as 6.63e-34; "1,000" is marked wrong against 1000 because the comma is ambiguous.
+
 ### O-009
 Attack prompt-injection and answer-leakage risks.
+
+Done 18 December 2026. Fixed: runs of five or more `<` left a live fence marker (fence and the photo-of-working cleaner); the hint and tutor leak check missed answers disguised with zero-width or fullwidth characters and missed a named multiple-choice letter ("the answer is (B)"); a study-pack question whose prompt contains its own source quote is now dropped in code. Tested: fence markers and "ignore previous instructions" in an upload stay fenced and neutralised for flashcards and study packs; "How we checked this" never carries the answer; grades are computed in code, so an injected reply cannot award credit.
 
 ### O-010
 Review UX against learning principles.
 
+Done 18 December 2026. Fixed: flashcards ask for recall before showing the answer and label the rating question; Today rows stay readable at 320px; a 0% readiness reads "Start building readiness for MTH101"; a finished study pack points to the flashcards and its steps list is named correctly; no-cards-due shows the next due date; the session summary date is in words. Recommended, not done (owner decisions): explain why an answer is wrong in "Not quite" feedback; merge the two report buttons in feedback; a calmer colour for the full-solution warning; better module-map concept blurbs; "0 of 1 used" and "No hints used yet" say the same thing; move focus to the flashcard answer when shown.
+
 ### O-011
 Approve or reject MVP readiness.
+
+Evidence as of 18 December 2026: typecheck, lint and every package's tests pass; the Q-005 walkthrough passes 39 of 39 steps with no axe findings (`docs/E2E_VALIDATION_2026-12-18.json`; one earlier run caught a momentary missing `<title>` mid-update in dev mode, which two reruns did not repeat) and the Phase 9 walk passes at 390px and 320px; O-006 to O-010 are done with the findings above. Still open before a go: Q-001 real model ids, Q-002 real-model prompt run, Q-004 and C-001 human key and rubric review, G-009 and E-016 human benchmark review, no real-phone install of the PWA, and the owner questions listed under O-007, O-008 and O-010. The decision is the owner's.
 
 ---
 
@@ -512,7 +524,7 @@ Claude Code CLI driver over stream-json with only the tutor MCP tools, the learn
 ratatui app: pick an agent, request a course, read lessons, open exercise workspaces, submit, see progress; a demo driver that needs no CLI.
 
 ### X-009
-Review both halves against D-38; end-to-end run with a real agent: course, lesson, verified exercise, graded attempt, mastery persists across restarts. Open: real-CLI runs (Claude, Codex, OpenCode, Gemini) are untested; ACP was written without the spec reachable, so permission `kind` for MCP tools and the auth flow need checking against real agents; ACP agents need their own read-only or sandbox settings, since some run built-in reads without a permission request; bubblewrap path untested; pending submissions are in memory only.
+Review both halves against D-38; end-to-end run with a real agent: course, lesson, verified exercise, graded attempt, mastery persists across restarts. Done 18 December 2026: `cargo test --workspace` passes (205 tests) and clippy is clean; the full flow test (course, lesson, verified exercise, graded attempt) now restarts the tool server over the same data dir and checks mastery, attempts and next action persist; pending submissions are events in the log (`SubmissionMade`, cleared by `AttemptGraded`) and survive a restart; the bubblewrap path is tested (sandbox used, no network, `/usr` read-only, work dir writable; run as root only). Since 20 December 2026 the Demo agent is an MCP client of the real tool server (data in `<data dir>/demo`), with canned Python exercises verified like any other (the independent solve is recorded as a same-family fallback by a scripted Demo solver). Driven in a terminal, the course, its Developing mastery, evidence and next step survive a restart. A note no longer splits the agent's streamed text, and the "Submitting..." footer clears when the result arrives. Open: real-CLI runs (Claude, Codex, OpenCode, Gemini) need signed-in CLIs; ACP was written without the spec reachable, so permission `kind` for MCP tools and the auth flow need checking against real agents; ACP agents need their own read-only or sandbox settings, since some run built-in reads without a permission request; bubblewrap without root is untested.
 
 ---
 
@@ -605,6 +617,63 @@ Stability fixes for 0.5.7 (released as 0.5.8). Save setup and Plan roadmap crash
 Phase review against D-40: the headless preview (fake Tauri bridge) walks the full journey (chat, confirm setup, answer the diagnostic, see the plan); an independent judge scores screenshots of the real build at 48/60 or better, narrow and wide, light and dark; one manual run with a real CLI is recorded.
 
 ---
+
+## Phase 9 — Pilot readiness (Tier 1)
+
+Goal: the web app is ready for a 20 to 30 student UNILAG pilot. Two tracks run in parallel with no shared files. The **learning track** (P-005, P-006) owns `packages/db` schema and migrations, `packages/learning/src/materials` and the new flashcard screens. The **surfaces track** (P-001 to P-004) owns `packages/core` readiness rules, the Today/dashboard screen, the PWA files and the verified-answer UI; it adds no migrations. P-007 merges both tracks and closes the phase.
+
+### P-001
+Exam readiness score: a pure rule in `packages/core` that gives each module with a confirmed `module_exam` a readiness percentage from concept mastery (DEVELOPING, PROFICIENT, MASTERED weighted), past-paper topic coverage and days left, plus the one concept that would raise it most. Shown on Today and the course page as "You're 62% ready for MTH101". Only verified evidence counts. Tests cover no exam, exam passed, and no mastery yet.
+
+### P-002
+Make checking visible: every scored question shows its answer status (verified, proposed, disputed, unkeyed) as a badge, and a "How we checked this" sheet lists the checks it passed (structural rules, recomputed answer or sandbox run, independent solve, mark scheme) without revealing the answer before grading. Uses the existing E-006 status and evidence; no new tables.
+
+### P-003
+Phone install and offline notes: a web app manifest, icons and a service worker so students can install Tutorio on Android and iOS. Saved study notes and the app shell open offline; anything that needs the server shows a clear offline state. No authenticated API response is cached except the student's own notes, and caches are cleared on sign-out.
+
+### P-004
+In-app reminders: Today shows what is due now (spaced reviews, exam countdown under 14 days, a streak at risk) computed from existing data, with dismiss stored on the device. Web push is out of scope until a push key is provisioned.
+
+### P-005
+Flashcards with spaced repetition: a `flashcard` and `flashcard_review` table (user-scoped, migration in `packages/db`), cards made from study notes and course materials by the `fast` tier, grounded in the source with a citation, and scheduled by a rule in `packages/core` (again, hard, good, easy). Flashcards never change concept mastery; they are practice only. A deck screen per course and a review screen, phone first at 390px.
+
+### P-006
+One-tap study pack: after an upload is processed, one action builds notes, a short quiz and a flashcard deck from it as one background job with visible steps (A-001 run events) and a credit hold (A-008). Unverified questions are labelled and practice-only until background checking verifies them. Target: first usable output within about 60 seconds on the fake provider path.
+
+Built 18 December 2026 (P-001 to P-006). As built: readiness weights come from the blueprint `weight` (which already blends past-paper mark share), and days left only gate the score (`no_exam`, `exam_passed`, `ready`), never change it. A hand-written question with no key status shows as verified ("Written by the course author"), matching `keyCountsForMastery`. Flashcards read at most about 36,000 characters of an upload. A study pack for a course upload makes flashcards only (course notes stay locked until DEVELOPING and extracted questions need a module); a module upload gets notes, quiz and flashcards. Open: no browser check at 390px or 320px, no install test on a real phone.
+
+### P-007
+Phase 9 review: merge both tracks, wire due flashcards into P-004 reminders, run typecheck, lint, the full test suite and a browser walkthrough at 390px, and record results.
+
+Done 18 December 2026. Due flashcards are a Today reminder that opens the busiest deck. Typecheck and lint pass everywhere; tests pass in every package except 26 in `packages/learning`, the same 26 that fail on a7d4077 (sandbox wheels from a blocked CDN, and the prompt check's verifier-family rule). A fake-mode browser walk at 390px and 320px covered sign-up, enrolment, an exam date, a PDF upload, the course map, readiness, a study pack (notes, 1 quiz question, 2 flashcards), deck and review, Today reminders, "How we checked this" and the offline page: every step passed, no horizontal scroll, no page errors. Screenshots are in `docs/e2e-2026-12-18-phase9/`. Fixed during the walk: flashcard and study-pack jobs now start at once instead of waiting for the cron; the study-pack button's spoken name contains its visible text; the module header wraps at phone width; reminder dismiss sits inside its card; step counts read in the singular for one. Open: the Q-005 walkthrough (`bun run --cwd apps/web e2e`) stops at step 27 waiting for "Key ideas" on study notes; it does the same on a7d4077, so it predates Phase 9. The PWA has not been installed on a real phone.
+
+---
+
+
+## Phase 10 — Dev Mode parity (Phase 9 and review fixes in the desktop app)
+
+Goal: the Dev Mode desktop app (`apps/desktop`) gets the Phase 9 features and the O-006 to O-010 fixes that apply to it. Dev Mode is Rust (Tauri) with a vanilla JS UI and shares the Shell's `engine`, `store` and `contracts` crates, not the web TypeScript packages, so each rule is ported to Rust with its own tests; the web rules and tests are the reference. Dev Mode has no credits and no server, so features that only exist for the web (the PWA, service-worker caching, credit holds) are not ported: the desktop app is already installed and offline. Reminders stay in-app (no OS notifications, no new dependency). Two tracks run in parallel: the **Today track** (D-001 to D-003) owns new modules `src-tauri/src/study/readiness.rs`, `study/reminders.rs`, `study/checks.rs` and `ui/today.js`; the **cards track** (D-004, D-005) owns `study/flashcards.rs`, the new authoring tool and `ui/flashcards.js`. Each track touches `study.rs`, `main.rs`, `study.js` and `index.html` only to register its module, command and view. D-006 follows both; D-007 closes the phase.
+
+### D-001
+Exam readiness in Dev Mode: a Rust port of the P-001 rule over the course's concepts (DEVELOPING, PROFICIENT, MASTERED weighted, only counted evidence), studied-topic coverage and days to the course's exam date, plus the one concept that would raise it most. Shown on Today and the course view as "You're 62% ready for <course>". No exam date: no score. Tests mirror the web cases. Done: `study/readiness.rs` ports the rule and its cases; every topic weighs 1 (Dev Mode has no past-paper shares) and roadmap topics without a guide count as not started, so uncovered syllabus lowers the score; the score is in the course view as `readiness.exam` and on Today for the recommended course.
+
+### D-002
+Answer status in Dev Mode: every scored question shows a badge (verified: the checker's blind answer matched the key; disputed: it did not and was not yet replaced; unkeyed) and a "How we checked this" sheet listing the checks it passed (structure, blind solve by the checker named, SQL or diagram check where used) without revealing the answer before grading. Uses the existing blind-solve and disagreement data; no new table. Done: `study/checks.rs`; each question now stores the checker's blind answer (`check`, inside the study JSON). Statuses: verified, disputed (only shown if saving with a dispute is ever allowed), unkeyed (rubric and SQL items; SQL lists its dataset run), and not blind-checked (keyed items with no record: hand-written pilot items and assessments saved before this change, shown honestly rather than assumed verified). The UI never receives the key or the checker's answer.
+
+### D-003
+In-app reminders in Dev Mode: Today shows due spaced reviews, an exam countdown under 14 days, a streak at risk and due flashcards (once D-004 lands), computed from the local workspace, with dismiss stored in the workspace. Done: `study/reminders.rs` ports the web sources (one review reminder per course, since Dev Mode has no cross-course review page; one flashcard reminder opening the busiest deck; exams under 14 days; a streak derived from submitted attempts and flashcard ratings, at risk when studied yesterday but not today), command `today_reminders` (takes the device UTC offset) and `dismiss_reminder` (table `desktop_dismissed_reminders`, pruned after 30 days). Ids carry the day and count or exam date, so a dismissal lasts until the next day or until the content changes.
+
+### D-004
+Flashcards in Dev Mode: an SM-2 style schedule in Rust (same rules as `scheduleFlashcard`), cards and reviews in the local SQLite workspace, a lead authoring tool `create_flashcards` that writes cards from a study topic's notes, each card quoting the note text it comes from (cards whose quote is not in the notes are dropped). Deck and review views ask for recall before the answer, label the ratings and say when the next card is due. Done: `study/flashcards.rs` (schedule, `desktop_flashcards` and `desktop_flashcard_reviews`, quote check against the topic's saved guide), the `create_flashcards` tool, commands `flashcard_decks`, `next_flashcard`, `rate_flashcard`, and Make/Review flashcards on each saved guide. The quote check is case-sensitive after whitespace is normalised.
+
+### D-005
+Study pack in Dev Mode: one action on a study topic that runs notes, a short quiz and flashcards as one run with nested steps in the Run pane, each part verified as it is today (quiz questions blind-solved by the checker). A finished pack offers the flashcards next. Done: study action `build_study_pack` (`council/pack.rs`) runs guide, quiz and flashcards under one parent step "Study pack: <topic>", skips parts already saved (shown as "(already saved)"), and stops at the first failure naming the part while keeping what was saved. The quiz is the standard 10-question quiz (a shorter one would need its own authoring tool) and, like any quiz, needs a checker set in Council. Make study pack is on each guide and on roadmap topics without a guide.
+
+### D-006
+Port the O-006 to O-010 fixes that apply to Dev Mode, each with a test that fails first: exact answers ignore zero-width, fullwidth and Unicode-minus artefacts; contradictory checker or grader verdicts for one item are not trusted; uploaded and pasted text is fenced and long runs of angle brackets are neutralised before it reaches an agent; hints and feedback that leak the answer (including a multiple-choice letter, through zero-width or fullwidth disguises) are flagged; diagnostic evidence cannot move mastery past DEVELOPING if Dev Mode has a diagnostic. Record which items do not apply and why. Done: typed answers (exact, number and choice) ignore zero-width, fullwidth and Unicode-minus artefacts; a rubric review that marks one criterion both met and not met is rejected and the submission stays in review (checker reviews are positional, one answer per question, so they cannot contradict themselves); pasted topic and syllabus text and written submissions are fenced (`<<<SOURCE ... SOURCE>>>`, runs of three or more angle brackets spaced out); the engine's `compute_mastery_with_diagnostics` keeps diagnostic evidence from lifting a concept past DEVELOPING, used through the shared `concept_review` so the course view, readiness and reminders agree. Not applicable: answer-leak flags, because Dev Mode has no hints (the question tools reject a `hint` key) and feedback is shown only after submission. Open for the owner: a non-exam quiz can be retaken with the same questions after its feedback has explained the answers.
+
+### D-007
+Review Phase 10 and merge both tracks: `cargo test` and clippy for `apps/desktop/src-tauri`, the run-pane build, a walk of the UI through each new view, and a release build check as `desktop-release.yml` does. Done 21 December 2026: 140 desktop tests and 210 Shell tests pass; clippy has only the 10 warnings that predate Phase 10; the Run pane build reproduces the committed output; the release build succeeds. The real app was driven under a virtual display over a seeded workspace (`docs/e2e-2026-12-21-phase10/`): Today readiness and reminders, dismissing a reminder, flashcard recall, answer and rating, quiz answer-status badges and the "How we checked this" sheet, the per-guide Make flashcards, Review flashcards and Make study pack buttons, and the readiness pane. The walk found and fixed a crash: starting any study action overflowed the stack because the study pack nested three agent runs into a 3.3 MB future (now boxed, with size tests). It also fixed a readiness pane that showed 50% and 0% "readiness" side by side, and an exam reminder that mentioned past papers. Not run: a real lead and checker run with signed-in CLIs.
 
 ## Parallelization rules
 

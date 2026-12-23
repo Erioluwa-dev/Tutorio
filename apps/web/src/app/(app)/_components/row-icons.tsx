@@ -15,6 +15,7 @@ const PATHS = {
   calendar: ["M4 5h16v14H4z", "M4 10h16", "M9 5v14"],
   plus: ["M12 5v14", "M5 12h14"],
   check: ["m5 12 5 5 9-10"],
+  close: ["M6 6l12 12", "M18 6 6 18"],
 } as const;
 
 export type IconName = keyof typeof PATHS;

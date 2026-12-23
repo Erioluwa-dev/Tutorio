@@ -71,6 +71,16 @@ async fn study_today(workspace: State<'_, Workspace>) -> Result<Vec<serde_json::
 }
 
 #[tauri::command]
+async fn today_reminders(workspace: State<'_, Workspace>, utc_offset_minutes: i32) -> Result<Vec<serde_json::Value>, String> {
+    study::today_reminders(&workspace, utc_offset_minutes)
+}
+
+#[tauri::command]
+async fn dismiss_reminder(workspace: State<'_, Workspace>, id: String) -> Result<(), String> {
+    study::dismiss_reminder(&workspace, &id)
+}
+
+#[tauri::command]
 async fn study_action(
     workspace: State<'_, Workspace>,
     course_id: CourseId,
@@ -115,8 +125,40 @@ fn agent_action(
         study::Action::ReviewWritten { attempt_id } => {
             Box::pin(run_events::within("review_written", council::review_written(workspace, course_id, attempt_id)))
         }
+        study::Action::GenerateFlashcards { concept_id } => Box::pin(run_events::within(
+            "generate_flashcards",
+            council::generate_flashcards(workspace, course_id, concept_id),
+        )),
+        // Opens its own run, with the notes, quiz and flashcards nested under it.
+        study::Action::BuildStudyPack { concept_id, subtopic } => {
+            Box::pin(council::build_study_pack(workspace, course_id, concept_id, subtopic))
+        }
         action => return Err(action),
     })
+}
+
+#[tauri::command]
+async fn flashcard_decks(workspace: State<'_, Workspace>, course_id: CourseId) -> Result<serde_json::Value, String> {
+    study::flashcard_decks(&workspace, course_id)
+}
+
+#[tauri::command]
+async fn next_flashcard(
+    workspace: State<'_, Workspace>,
+    course_id: CourseId,
+    concept_id: ConceptId,
+) -> Result<serde_json::Value, String> {
+    study::next_flashcard(&workspace, course_id, concept_id)
+}
+
+#[tauri::command]
+async fn rate_flashcard(
+    workspace: State<'_, Workspace>,
+    course_id: CourseId,
+    card_id: i64,
+    rating: study::flashcards::Rating,
+) -> Result<serde_json::Value, String> {
+    study::rate_flashcard(&workspace, course_id, card_id, rating)
 }
 
 #[tauri::command]
@@ -369,7 +411,12 @@ fn main() {
             study_view,
             study_today,
             plan_view,
+            today_reminders,
+            dismiss_reminder,
             study_action,
+            flashcard_decks,
+            next_flashcard,
+            rate_flashcard,
             upload_study_images,
             open_notes_pdf,
             save_notes_pdf,
@@ -429,6 +476,13 @@ mod future_sizes {
             }),
             "study_action(review_written)" => |ws, course| study_action(ws, course, study::Action::ReviewWritten {
                 attempt_id: contracts::AttemptId::new(),
+            }),
+            "study_action(generate_flashcards)" => |ws, course| study_action(ws, course, study::Action::GenerateFlashcards {
+                concept_id: ConceptId::new(),
+            }),
+            "study_action(build_study_pack)" => |ws, course| study_action(ws, course, study::Action::BuildStudyPack {
+                concept_id: None,
+                subtopic: None,
             }),
             "chat_send" => |ws, course| chat_send(ws, Some(course), String::new()),
             "chat_card_confirm" => |ws, _course| chat_card_confirm(ws, 1, None),
@@ -492,6 +546,29 @@ mod future_sizes {
             .map(|(name, size)| format!("{name}: {size} bytes"))
             .collect();
         assert!(over.is_empty(), "command futures over the {BUDGET}-byte budget: {over:?}");
+    }
+
+    /// Tokio worker threads have 2 MiB stacks, and a debug build lays a future out on the stack before boxing it,
+    /// so every agent run must stay far below that. The study pack once reached 3.3 MB and crashed the app.
+    #[test]
+    fn agent_run_futures_fit_a_worker_thread_stack() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = Workspace::open(&dir.path().join("tutorio.db")).unwrap();
+        let course = workspace.create_course("Statistics").unwrap().id;
+        let concept = ConceptId::new();
+        let sizes = [
+            ("plan_roadmap", std::mem::size_of_val(&council::plan_roadmap(&workspace, course))),
+            ("generate", std::mem::size_of_val(&council::generate(&workspace, course, None))),
+            (
+                "generate_assessment",
+                std::mem::size_of_val(&council::generate_assessment(&workspace, course, concept, study::Assessment::Quiz)),
+            ),
+            ("generate_flashcards", std::mem::size_of_val(&council::generate_flashcards(&workspace, course, concept))),
+            ("build_study_pack", std::mem::size_of_val(&council::build_study_pack(&workspace, course, None, None))),
+        ];
+        for (name, size) in sizes {
+            assert!(size <= 128 * 1024, "{name} future is {size} bytes");
+        }
     }
 
     #[test]

@@ -346,6 +346,8 @@ pub fn install(database: PathBuf, emit: impl Fn(&RunEvent) + Send + Sync + 'stat
 
 /// Appends then emits. A log failure must not fail the tutor's run, so it is reported and the event still goes out.
 pub fn publish(root_id: &str, event: &RunEvent) {
+    #[cfg(test)]
+    CAPTURED.with(|events| events.borrow_mut().push(event.clone()));
     let Some(sink) = SINK.get() else { return };
     let logged = Connection::open(&sink.database)
         .map_err(|error| error.to_string())
@@ -357,6 +359,17 @@ pub fn publish(root_id: &str, event: &RunEvent) {
         eprintln!("tutorio: could not write the run log: {error}");
     }
     (sink.emit)(event);
+}
+
+#[cfg(test)]
+thread_local! {
+    static CAPTURED: std::cell::RefCell<Vec<RunEvent>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The events published on this thread since the last call, so a test can check how steps nest.
+#[cfg(test)]
+pub fn take_captured() -> Vec<RunEvent> {
+    CAPTURED.with(|events| std::mem::take(&mut *events.borrow_mut()))
 }
 
 // ---- scopes ----------------------------------------------------------------------------------------------------
