@@ -33,6 +33,8 @@ function requestCouncil(action, pending, success = '') {
   if (council.request) return council.request;
   const content = elements['council-content'];
   const previousFocus = document.activeElement;
+  // Making the content inert and drawing it again drops focus from a control inside it.
+  const focusInside = content.contains(previousFocus);
   content.inert = true;
   surfaceStatus('council', pending, { focus: Boolean(action) });
   const request = Promise.resolve()
@@ -41,7 +43,8 @@ function requestCouncil(action, pending, success = '') {
       council.view = view;
       renderCouncil(view);
       updatePendingApprovals(view.approvals);
-      const restoreFocus = document.activeElement === elements['council-message'];
+      const restoreFocus = document.activeElement === elements['council-message']
+        || (focusInside && document.activeElement === document.body && state.location === 'council');
       surfaceStatus('council', success);
       content.inert = false;
       if (restoreFocus) {
@@ -180,6 +183,7 @@ function renderThinkingLevel(view) {
     const input = node('input');
     input.type = 'radio';
     input.name = 'thinking-level';
+    input.id = `thinking-level-${option.id}`;
     input.value = option.id;
     input.checked = thinking.level === option.id;
     input.addEventListener('change', () => {

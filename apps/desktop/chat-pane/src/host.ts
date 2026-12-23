@@ -72,6 +72,8 @@ export interface DiagnosticPayload {
   total: number
   answered: number
   results: DiagnosticResult[]
+  /** The study agent replied while a question was open, so that topic does not count toward readiness. */
+  assisted: boolean
 }
 
 interface CardBase {
@@ -96,7 +98,8 @@ export type SessionKind = "today" | "practice" | "mock"
 /** A proposed session carries what it is; a confirmed one adds its progress like a diagnostic (status null until confirmed). */
 export interface SessionPayload {
   sessionKind: SessionKind
-  topic: string
+  /** Null for the whole course, as a course mock is. */
+  topic: string | null
   title: string
   minutes: number
   activityId: string | null
@@ -107,6 +110,8 @@ export interface SessionPayload {
   results: DiagnosticResult[]
   /** A mock's deadline in epoch milliseconds; null for untimed sessions. */
   deadline: number | null
+  /** As on a diagnostic: helped from the chat, so it does not count toward readiness. */
+  assisted: boolean
 }
 
 /** Today's session, a practice set or a mock exam (K-007), answered question by question like a diagnostic. */
@@ -227,7 +232,7 @@ function toDiagnosticPayload(value: unknown): DiagnosticPayload | null {
   const concepts = value.concepts.filter(isText)
   const status = value.status === "active" || value.status === "complete" ? value.status : null
   const results = Array.isArray(value.results) ? value.results.flatMap((r: unknown) => toResult(r) ?? []) : []
-  return { concepts, status, total: isCount(value.total) ? value.total : 0, answered: isCount(value.answered) ? value.answered : 0, results }
+  return { concepts, status, total: isCount(value.total) ? value.total : 0, answered: isCount(value.answered) ? value.answered : 0, results, assisted: value.assisted === true }
 }
 
 /** Epoch seconds read as milliseconds; anything below 1e12 cannot be a millisecond time after 2001. */
@@ -242,8 +247,9 @@ const isSessionKind = (value: unknown): value is SessionKind => SESSION_KINDS.so
 /** `items` is not read here either: the pane never holds an unanswered key. */
 function toSessionPayload(value: unknown): SessionPayload | null {
   if (!isRecord(value) || !isSessionKind(value.sessionKind)) return null
-  const { topic, title, minutes } = value
-  if (!isText(topic) || !isText(title)) return null
+  const { title, minutes } = value
+  const topic = value.topic ?? null
+  if (!(topic === null || isText(topic)) || !isText(title)) return null
   const status = value.status === "active" || value.status === "complete" ? value.status : null
   const results = Array.isArray(value.results) ? value.results.flatMap((r: unknown) => toResult(r) ?? []) : []
   return {
@@ -257,6 +263,7 @@ function toSessionPayload(value: unknown): SessionPayload | null {
     answered: isCount(value.answered) ? value.answered : 0,
     results,
     deadline: toDeadline(value.deadline),
+    assisted: value.assisted === true,
   }
 }
 

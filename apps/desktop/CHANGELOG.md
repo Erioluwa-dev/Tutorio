@@ -26,3 +26,14 @@ Fixes two crashes in 0.5.7 (PR #13, chat-first Dev Mode).
   Reload chat button, and logs the error to the run log (`ui:chat_pane_error`).
 - **A hung reply no longer locks the message box.** Stop replaces Send while a reply is pending, and the pane stops
   waiting after 180 s; either way the message goes back into the box (`ui:chat_send_stopped`, `ui:chat_send_timeout`).
+- **No chat help during a mock exam.** While a mock runs, your study agent does not answer in any conversation, and says
+  which exam is under way. It is back when the mock ends.
+- **A mock left past its deadline shows its results.** It used to stop at "Time is up" with nothing to press.
+- **Practice done with chat help is marked as helped.** Any reply from your study agent while a practice set or a
+  diagnostic question is open counts as help, the same rule as "I used help" in Assessments, and the card says so.
+- **Start today's session opens the set you already started** instead of a second copy, and a card whose set was finished
+  elsewhere completes instead of getting stuck.
+- **A long thread no longer jumps to the top** when you send a message or a reply arrives.
+- **Keyboard use.** Focus stays in place after Stop, Confirm, starting an assessment, choosing a Council thinking level and
+  closing the plan. Arrow keys move between answers, the goal button shows its focus ring, and copy buttons can be reached
+  and have names. In a narrow window the plan takes the place of the thread instead of covering part of it.

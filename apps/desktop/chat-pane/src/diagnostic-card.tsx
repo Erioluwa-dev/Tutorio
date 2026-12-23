@@ -1,6 +1,6 @@
-import { useId, type SyntheticEvent } from "react"
+import { useId, type KeyboardEvent, type SyntheticEvent } from "react"
 import { ArrowRight, CircleCheck, CircleX, Code } from "lucide-react"
-import { answerQuestion, confirmDiagnostic, errorText, loadChat, loadQuestion, type AnswerFeedback, type CardResult, type ChatMessage, type DiagnosticCard, type DiagnosticQuestion, type Invoke } from "./host"
+import { answerQuestion, confirmDiagnostic, errorText, loadChat, loadQuestion, type AnswerFeedback, type CardResult, type ChatMessage, type DiagnosticCard, type DiagnosticQuestion, type DiagnosticResult, type Invoke } from "./host"
 import { OpenRow, type Measuring } from "./setup-card"
 
 // K-005: the diagnostic the agent proposes runs inside the conversation. The learner starts or dismisses it, then answers one
@@ -74,21 +74,31 @@ export async function checkAnswer(invoke: Invoke, session: DiagnosticSession): P
   }
 }
 
-/** A checked answer and, when it was marked, the thread re-read after it (null if that read failed). */
-export type CheckReload = CheckOutcome & { messages: ChatMessage[] | null }
+/** What the pane takes over after a check. A null session or thread means it keeps the one it has. */
+export type CheckReload =
+  | { ok: true; session: DiagnosticSession; messages: ChatMessage[] | null }
+  | { ok: false; notice: string; session: DiagnosticSession | null; messages: ChatMessage[] | null }
+
+async function rereadThread(invoke: Invoke, courseId: string | null): Promise<ChatMessage[] | null> {
+  try {
+    return (await loadChat(invoke, courseId)).messages
+  } catch {
+    return null
+  }
+}
 
 /**
  * Checks the answer, then re-reads the thread so its copy of the card counts the answer. A session or mock gets no
- * message event after an answer, and a diagnostic gets one only when a comment run stores something. Never rejects.
+ * message event after an answer, and a diagnostic gets one only when a comment run stores something. A refusal can mean
+ * the set moved on elsewhere (answered or finished in another view, or out of time), so the pane follows it rather than
+ * staying on a question that can no longer be answered. Never rejects.
  */
 export async function checkAndReload(invoke: Invoke, session: DiagnosticSession, courseId: string | null): Promise<CheckReload> {
   const outcome = await checkAnswer(invoke, session)
-  if (!outcome.ok) return { ...outcome, messages: null }
-  try {
-    return { ...outcome, messages: (await loadChat(invoke, courseId)).messages }
-  } catch {
-    return { ...outcome, messages: null }
-  }
+  if (outcome.ok) return { ...outcome, messages: await rereadThread(invoke, courseId) }
+  const now = await openQuestion(invoke, session.cardId)
+  if (!now.ok || now.question?.index === session.question?.index) return { ...outcome, session: null, messages: null }
+  return { ...outcome, session: sessionFor(session.cardId, now.question), messages: await rereadThread(invoke, courseId) }
 }
 
 const LETTERS = ["A", "B", "C", "D", "E", "F", "G", "H"]
@@ -115,8 +125,56 @@ export function verdictText(question: DiagnosticQuestion, feedback: AnswerFeedba
   return `Not quite. The answer is ${shown}.`
 }
 
-const correctCount = (card: DiagnosticCard) => card.payload.results.filter((r) => r.correct).length
-const totalOf = (card: DiagnosticCard) => card.payload.total || card.payload.results.length
+const NO_MARKS = "No answers marked here"
+const correctCount = (results: readonly DiagnosticResult[]) => results.filter((r) => r.correct).length
+/** A set finished somewhere else can hold fewer marks than it has questions, so only what was marked here is scored. */
+const notHere = (results: readonly DiagnosticResult[], total: number) => Math.max(total - results.length, 0)
+const scoreHeading = (results: readonly DiagnosticResult[]) => (results.length === 0 ? NO_MARKS : `${String(correctCount(results))} of ${String(results.length)} correct`)
+
+/** A mock's score above its results. */
+export function mockHeading(results: readonly DiagnosticResult[], total: number): string {
+  const line = scoreLine(results, total, true)
+  return line === NO_MARKS ? line : `${line} correct`
+}
+
+/** A finished set's score in one line. A mock counts what was left unanswered against it. */
+export function scoreLine(results: readonly DiagnosticResult[], total: number, mock = false): string {
+  if (mock) {
+    const of = total || results.length
+    return of === 0 ? NO_MARKS : `${String(correctCount(results))} of ${String(of)}`
+  }
+  const missing = results.length === 0 ? 0 : notHere(results, total)
+  return missing === 0 ? scoreHeading(results) : `${scoreHeading(results)}, ${String(missing)} not answered here`
+}
+
+/** A diagnostic holds one attempt per topic, and only the topic open when the help came is left out of readiness. */
+type HelpScope = "topic" | "set"
+const HELP_WARNING: Record<HelpScope, string> = {
+  topic: "Help from the chat means the topic you're on won't count toward your readiness.",
+  set: "Help from the chat means this set won't count toward your readiness.",
+}
+const HELPED: Record<HelpScope, string> = {
+  topic: "You had help from the chat. Topics you had help on don't count toward your readiness.",
+  set: "You had help from the chat, so this set doesn't count toward your readiness.",
+}
+
+/** Says when chat help keeps work out of readiness: a warning while the set is open, the outcome once it happened. */
+export function HelpNote({ scope, assisted, open }: { scope: HelpScope; assisted: boolean; open: boolean }) {
+  if (assisted) return <p className="diag-help">{HELPED[scope]}</p>
+  return open ? <p className="diag-help">{HELP_WARNING[scope]}</p> : null
+}
+
+/** The score above a finished set's results. Not for a mock: it holds no chat help and has its own count. */
+export function Score({ scope, results, total, assisted }: { scope: HelpScope; results: readonly DiagnosticResult[]; total: number; assisted: boolean }) {
+  const missing = results.length === 0 ? 0 : notHere(results, total)
+  return (
+    <>
+      <p className="diag-score">{scoreHeading(results)}</p>
+      {missing > 0 ? <p className="diag-missing">{`Not answered here: ${String(missing)} of ${String(total)} questions.`}</p> : null}
+      <HelpNote scope={scope} assisted={assisted} open={false} />
+    </>
+  )
+}
 
 /** A diagnostic still to start or finish, in the thread, when another card is the one being worked on. */
 export function DiagnosticRef({ card, courseTitle, onOpen }: { card: DiagnosticCard; courseTitle: string; onOpen: () => void }) {
@@ -128,7 +186,7 @@ export function DiagnosticRef({ card, courseTitle, onOpen }: { card: DiagnosticC
 export function DiagnosticSummary({ card }: { card: DiagnosticCard }) {
   const text = card.state === "dismissed"
     ? "Diagnostic dismissed · nothing changed"
-    : `Diagnostic · ${String(correctCount(card))} of ${String(totalOf(card))} correct`
+    : `Diagnostic · ${scoreLine(card.payload.results, card.payload.total)}`
   return <p className="chat-card-line" data-state={card.state}>{text}</p>
 }
 
@@ -174,12 +232,25 @@ export function QuestionBody({ question, session, busy, onAnswer, onCheck }: { q
   }
   let field
   if (question.options) {
+    const options = question.options
+    const picked = options.indexOf(session.answer)
+    // One tab stop for the group, and the arrows choose, as with native radio buttons.
+    const onOptionKey = (event: KeyboardEvent<HTMLDivElement>) => {
+      const step = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[event.key]
+      if (step === undefined || locked) return
+      event.preventDefault()
+      const next = (Math.max(picked, 0) + step + options.length) % options.length
+      const option = options[next]
+      if (option === undefined) return
+      onAnswer(option)
+      event.currentTarget.querySelectorAll<HTMLButtonElement>("[role=radio]")[next]?.focus()
+    }
     field = (
-      <div className="diag-options" role="radiogroup" aria-labelledby={`${id}-prompt`}>
-        {question.options.map((option, i) => {
+      <div className="diag-options" role="radiogroup" aria-labelledby={`${id}-prompt`} onKeyDown={onOptionKey}>
+        {options.map((option, i) => {
           const chosen = session.answer === option
           return (
-            <button key={`${String(i)}-${option}`} type="button" role="radio" aria-checked={chosen} className="setup-scale-opt diag-option" disabled={locked}
+            <button key={`${String(i)}-${option}`} type="button" role="radio" aria-checked={chosen} tabIndex={i === Math.max(picked, 0) ? 0 : -1} className="setup-scale-opt diag-option" disabled={locked}
               data-correct={marked && i === keyIndex ? true : undefined} onClick={() => { onAnswer(option) }}>
               <span className="setup-scale-n">{letter(i)}</span>
               <span className="diag-option-text">{option}</span>
@@ -236,7 +307,7 @@ function CompleteBody({ card }: { card: DiagnosticCard }) {
   if (card.payload.status !== "complete") return <p className="setup-lede">Saving your results…</p>
   return (
     <div className="setup-form">
-      <p className="diag-score">{`${String(correctCount(card))} of ${String(totalOf(card))} correct`}</p>
+      <Score scope="topic" results={card.payload.results} total={card.payload.total} assisted={card.payload.assisted} />
       <ol className="diag-results">
         {card.payload.results.map((r, i) => (
           <li key={i} data-correct={r.correct}>
@@ -289,9 +360,14 @@ export function DiagnosticCanvas({ card, courseTitle, session, busy, notice, onS
   } else if (question && live) {
     title = `${courseTitle} check-in`
     body = <QuestionBody question={question} session={live} busy={busy} onAnswer={onAnswer} onCheck={onCheck} />
-    actions = live.feedback
-      ? <button type="button" className="setup-primary" onClick={onNext}>{live.feedback.next ? "Next question" : "See results"}<ArrowRight aria-hidden="true" size={16} /></button>
-      : <button type="button" className="setup-primary" disabled={busy || live.answer.trim() === ""} onClick={onCheck}>Check</button>
+    actions = (
+      <>
+        <HelpNote scope="topic" assisted={card.payload.assisted} open={card.payload.status === "active"} />
+        {live.feedback
+          ? <button type="button" className="setup-primary" onClick={onNext}>{live.feedback.next ? "Next question" : "See results"}<ArrowRight aria-hidden="true" size={16} /></button>
+          : <button type="button" className="setup-primary" disabled={busy || live.answer.trim() === ""} onClick={onCheck}>Check</button>}
+      </>
+    )
   } else {
     title = "Diagnostic"
     status = "In progress"

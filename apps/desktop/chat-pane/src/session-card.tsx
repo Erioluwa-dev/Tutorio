@@ -1,6 +1,6 @@
-import { useEffect, useId, useState } from "react"
+import { useEffect, useEffectEvent, useId, useState } from "react"
 import { ArrowRight, CircleCheck, CircleX, Clock, Timer } from "lucide-react"
-import { QuestionBody, type DiagnosticSession } from "./diagnostic-card"
+import { HelpNote, QuestionBody, Score, mockHeading, scoreLine, type DiagnosticSession } from "./diagnostic-card"
 import { errorText, startToday, type Invoke, type SessionCard, type SessionKind } from "./host"
 import { minutesText } from "./plan-card"
 import { OpenRow } from "./setup-card"
@@ -16,6 +16,8 @@ const LABELS: Record<SessionKind, string> = { today: "Today", practice: "Practic
 export const sessionKicker = (kind: SessionKind) => KICKERS[kind]
 export const sessionLabel = (kind: SessionKind) => LABELS[kind]
 
+const WHOLE_COURSE = "Whole course"
+
 const pad = (n: number) => String(n).padStart(2, "0")
 
 /** "mm:ss left" until the deadline (epoch ms), then "Time is up". */
@@ -25,12 +27,16 @@ export function countdownText(deadline: number, now: number): string {
   return `${pad(Math.floor(left / 60))}:${pad(left % 60)} left`
 }
 
-/** Ticks each second and stops once the deadline has passed. `now` seeds the first render (tests). */
-export function Countdown({ deadline, now }: { deadline: number; now?: number | undefined }) {
+/** Ticks each second and stops once the deadline has passed, telling `onTimeUp` once. `now` seeds the first render (tests). */
+export function Countdown({ deadline, now, onTimeUp }: { deadline: number; now?: number | undefined; onTimeUp?: (() => void) | undefined }) {
   const [clock, setClock] = useState(() => now ?? Date.now())
   const over = clock >= deadline
+  const timeUp = useEffectEvent(() => { onTimeUp?.() })
   useEffect(() => {
-    if (over) return undefined
+    if (over) {
+      timeUp()
+      return undefined
+    }
     const timer = setInterval(() => {
       const t = Date.now()
       setClock(t)
@@ -44,9 +50,6 @@ export function Countdown({ deadline, now }: { deadline: number; now?: number | 
     </span>
   )
 }
-
-const correctCount = (card: SessionCard) => card.payload.results.filter((r) => r.correct).length
-const totalOf = (card: SessionCard) => card.payload.total || card.payload.results.length
 
 /** True when the thread shows a reference row (the session still needs the learner), false for a one-line summary. */
 export function sessionOpen(card: SessionCard): boolean {
@@ -62,14 +65,13 @@ export function takesOver(card: SessionCard): boolean {
 export function sessionSummaryText(card: SessionCard): string {
   const label = sessionLabel(card.payload.sessionKind)
   if (card.state === "dismissed") return `${label} dismissed · nothing changed`
-  const score = `${String(correctCount(card))} of ${String(totalOf(card))}`
-  return card.payload.sessionKind === "mock" ? `${label} · ${score}` : `${label} · ${score} correct`
+  return `${label} · ${scoreLine(card.payload.results, card.payload.total, card.payload.sessionKind === "mock")}`
 }
 
 /** A session still to start or finish, in the thread, when another card is the one being worked on. */
 export function SessionRef({ card, onOpen }: { card: SessionCard; onOpen: () => void }) {
   const meta = card.state === "proposed" ? "Waiting for you to start" : `${String(card.payload.answered)} of ${String(card.payload.total)} answered`
-  return <OpenRow title={`${sessionLabel(card.payload.sessionKind)} · ${card.payload.topic}`} meta={meta} onOpen={onOpen} />
+  return <OpenRow title={`${sessionLabel(card.payload.sessionKind)} · ${card.payload.topic ?? WHOLE_COURSE}`} meta={meta} onOpen={onOpen} />
 }
 
 export function SessionSummary({ card }: { card: SessionCard }) {
@@ -87,14 +89,13 @@ export async function openToday(invoke: Invoke, courseId: string): Promise<Today
   }
 }
 
-/** The mock's "Time is up…" refusal: the session is over, so the pane re-reads the card for its marks. */
-export const isTimeUp = (notice: string) => notice.startsWith("Time is up")
-
 function CompleteBody({ card }: { card: SessionCard }) {
   if (card.payload.status !== "complete") return <p className="setup-lede">Saving your results…</p>
   return (
     <div className="setup-form session-results">
-      <p className="diag-score">{`${String(correctCount(card))} of ${String(totalOf(card))} correct`}</p>
+      {card.payload.sessionKind === "mock"
+        ? <p className="diag-score">{mockHeading(card.payload.results, card.payload.total)}</p>
+        : <Score scope="set" results={card.payload.results} total={card.payload.total} assisted={card.payload.assisted} />}
       <ol className="diag-results">
         {card.payload.results.map((r, i) => (
           <li key={i} data-correct={r.correct}>
@@ -119,13 +120,15 @@ interface SessionCanvasProps {
   onAnswer: (answer: string) => void
   onCheck: () => void
   onNext: () => void
+  /** A mock's deadline passed with a question still open. */
+  onTimeUp?: (() => void) | undefined
   onClose: () => void
   /** Seeds the countdown's clock (tests); the live pane omits it. */
   now?: number | undefined
 }
 
 /** Stateless apart from the countdown's clock; ChatPane owns the session. Reuses the setup card shell and the diagnostic question form. */
-export function SessionCanvas({ card, session, busy, notice, onStart, onDismiss, onAnswer, onCheck, onNext, onClose, now }: SessionCanvasProps) {
+export function SessionCanvas({ card, session, busy, notice, onStart, onDismiss, onAnswer, onCheck, onNext, onTimeUp, onClose, now }: SessionCanvasProps) {
   const titleId = useId()
   const live = session?.cardId === card.id ? session : null
   const { sessionKind, title: cardTitle, topic, minutes } = card.payload
@@ -145,7 +148,7 @@ export function SessionCanvas({ card, session, busy, notice, onStart, onDismiss,
     status = "Needs your OK"
     body = (
       <div className="setup-form session-proposal">
-        <p className="session-topic">{`Topic: ${topic}`}</p>
+        <p className="session-topic">{topic === null ? WHOLE_COURSE : `Topic: ${topic}`}</p>
         <p className="session-minutes"><Clock aria-hidden="true" size={14} />{minutesText(minutes)}</p>
         {mock ? <p className="session-mock-note">Timed. No hints or feedback until you finish.</p> : null}
       </div>
@@ -164,9 +167,14 @@ export function SessionCanvas({ card, session, busy, notice, onStart, onDismiss,
   } else if (question && live) {
     title = cardTitle
     body = <QuestionBody question={question} session={live} busy={busy} onAnswer={onAnswer} onCheck={onCheck} />
-    actions = live.feedback
-      ? <button type="button" className="setup-primary" onClick={onNext}>{live.feedback.next ? "Next" : "See results"}<ArrowRight aria-hidden="true" size={16} /></button>
-      : <button type="button" className="setup-primary" disabled={busy || live.answer.trim() === ""} onClick={onCheck}>{mock ? "Save answer" : "Check"}</button>
+    actions = (
+      <>
+        {mock ? null : <HelpNote scope="set" assisted={card.payload.assisted} open={card.payload.status === "active"} />}
+        {live.feedback
+          ? <button type="button" className="setup-primary" onClick={onNext}>{live.feedback.next ? "Next" : "See results"}<ArrowRight aria-hidden="true" size={16} /></button>
+          : <button type="button" className="setup-primary" disabled={busy || live.answer.trim() === ""} onClick={onCheck}>{mock ? "Save answer" : "Check"}</button>}
+      </>
+    )
   } else {
     title = cardTitle
     status = "In progress"
@@ -180,7 +188,7 @@ export function SessionCanvas({ card, session, busy, notice, onStart, onDismiss,
           <p className="setup-kicker">{sessionKicker(sessionKind)}</p>
           <h2 id={titleId} data-card-title="" className="setup-title" tabIndex={-1} title={title}>{title}</h2>
         </div>
-        {mock && question && live && deadline !== null ? <Countdown deadline={deadline} now={now} /> : null}
+        {mock && question && live && deadline !== null ? <Countdown deadline={deadline} now={now} onTimeUp={onTimeUp} /> : null}
         {status ? <span className="setup-status">{status}</span> : null}
       </header>
       <div className="setup-scroll">{body}</div>

@@ -57,7 +57,9 @@
 .chat-pane[hidden] { display: none; }
 .chat-pane p { margin: 0; }
 .chat-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-.chat-pane :is(button, a, summary):focus-visible, .chat-goal:focus-visible { outline: 2px solid var(--chat-focus); outline-offset: 2px; }
+.chat-pane :is(button, a, summary):focus-visible { outline: 2px solid var(--chat-focus); outline-offset: 2px; }
+/* Drawn in the top bar, outside the pane and its tokens. */
+.chat-goal:focus-visible { outline: 2px solid var(--focus, #0d0d0d); outline-offset: 2px; }
 
 /* ---------- The thread */
 .chat-column { flex: 1 1 auto; display: flex; flex-direction: column; min-width: 0; min-height: 0; }
@@ -267,6 +269,10 @@ input.setup-control { color-scheme: light dark; }
 .diag-concepts { display: flex; flex-wrap: wrap; gap: 8px; margin: 9px 0 0; padding: 0; list-style: none; }
 .diag-concepts li { padding: 5px 13px; border-radius: 999px; background: var(--chat-fill); font-size: 14px; }
 .setup .diag-score { margin-bottom: 8px; font-size: 26px; font-weight: 500; letter-spacing: -.02em; }
+.setup .diag-help, .setup .diag-missing { font-size: 13px; line-height: 1.45; color: var(--chat-muted); }
+.setup-form .diag-help, .setup-form .diag-missing { margin-bottom: 8px; }
+/* Beside the button where it fits, on its own line where it does not. */
+.setup-actions .diag-help { flex: 1 1 240px; align-self: center; }
 .diag-results { margin: 0; padding: 0; list-style: none; }
 .diag-results li { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 15px; }
 .diag-results li + li { border-top: 1px solid var(--chat-line); }
@@ -367,7 +373,10 @@ input.setup-control { color-scheme: light dark; }
 .plan-foot { flex: none; padding: 12px 22px 20px; border-top: 1px solid var(--chat-line); }
 .plan-start { width: 100%; }
 @media (max-width: 1019px) {
-  .chat-panel { position: absolute; inset: 0 0 0 auto; z-index: 2; max-width: 100%; box-shadow: -12px 0 32px rgb(0 0 0 / .14); }
+  /* No room beside the thread: the plan takes its place, so nothing half covered stays in reach of the keyboard. */
+  .chat-pane[data-plan] .chat-column { visibility: hidden; }
+  .chat-panel { position: absolute; inset: 0; width: auto; border-left: 0; }
+  .plan { width: 100%; max-width: var(--chat-width); margin-inline: auto; }
 }
 @media (max-width: 480px) {
   .diag-options, .setup-row2 { grid-template-columns: minmax(0, 1fr); }

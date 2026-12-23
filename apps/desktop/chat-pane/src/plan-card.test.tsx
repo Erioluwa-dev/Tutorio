@@ -122,7 +122,7 @@ describe("plan in the thread and header", () => {
     expect(html).toContain("Measured 48% · target 70%")
   })
   test("See results finds the plan card that followed the diagnostic", () => {
-    const diag: ChatMessage = { id: 1, role: "agent", text: "d", created: T, steps: [], card: { id: 4, kind: "diagnostic", state: "confirmed", created: T, payload: { concepts: [], status: "complete", total: 1, answered: 1, results: [] } } }
+    const diag: ChatMessage = { id: 1, role: "agent", text: "d", created: T, steps: [], card: { id: 4, kind: "diagnostic", state: "confirmed", created: T, payload: { concepts: [], status: "complete", total: 1, answered: 1, results: [], assisted: false } } }
     const older: ChatMessage = { id: 0, role: "agent", text: "p", created: T, steps: [], card: { ...card, id: 2 } }
     const newer: ChatMessage = { id: 2, role: "agent", text: "p", created: T, steps: [], card }
     expect(planAfter([older, diag, newer], 4)).toBe(9)

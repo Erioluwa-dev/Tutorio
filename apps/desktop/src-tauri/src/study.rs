@@ -1560,6 +1560,14 @@ impl Study {
         })
     }
 
+    fn exam_running(&self, now: i64) -> bool {
+        self.attempts.iter().any(|attempt| {
+            attempt.status == Status::InProgress
+                && attempt.deadline.is_some_and(|deadline| now < deadline)
+                && self.activities.iter().any(|a| a.id == attempt.activity_id && a.kind == Kind::Exam)
+        })
+    }
+
     fn taken(&self, activity_id: &str) -> bool {
         self.attempts.iter().any(|attempt| attempt.activity_id == activity_id && attempt.status != Status::InProgress)
     }
@@ -1828,6 +1836,50 @@ pub fn attempt_open(workspace: &Workspace, course_id: CourseId, attempt_id: Atte
         Ok(false)
     })?;
     Ok(open)
+}
+
+/// Marks an attempt as assisted when the study agent helped during it; false when it is no longer in progress. This is
+/// not `Action::SaveAnswers`: that carries the learner's own statement, which activities without allowed help refuse.
+pub fn mark_assisted(workspace: &Workspace, course_id: CourseId, attempt_id: AttemptId) -> StudyResult<bool> {
+    let mut open = false;
+    with_study(workspace, course_id, |study, _| {
+        let attempt = study.attempts.iter_mut().find(|a| a.id == attempt_id && a.status == Status::InProgress);
+        open = attempt.is_some();
+        Ok(attempt.is_some_and(|attempt| !std::mem::replace(&mut attempt.assisted, true)))
+    })?;
+    Ok(open)
+}
+
+/// Whether any of the items' attempts was already marked as assisted. Reads only.
+pub fn any_assisted(workspace: &Workspace, course_id: CourseId, items: &[DiagnosticItem]) -> StudyResult<bool> {
+    let study = read(&workspace.connection()?, course_id, workspace.course(course_id)?.title)?;
+    Ok(study.attempts.iter().any(|a| a.assisted && items.iter().any(|item| item.attempt_id == a.id)))
+}
+
+/// The title of a course with a mock exam under way, wherever it was started. The deadline is compared here, so an
+/// attempt whose time is up does not count even before anything has closed it. A record that cannot be read fails only
+/// for `chatting`, the course the learner is in; another course's is logged and passed over, so one damaged record
+/// does not shut every conversation. Reads only.
+pub fn running_mock(workspace: &Workspace, chatting: Option<CourseId>) -> StudyResult<Option<String>> {
+    let connection = workspace.connection()?;
+    let mut statement = connection.prepare("SELECT course_id FROM desktop_study").map_err(storage)?;
+    let ids = statement.query_map([], |row| row.get::<_, String>(0)).map_err(storage)?;
+    let now = OffsetDateTime::now_utc().unix_timestamp();
+    for id in ids {
+        let Ok(id) = serde_json::from_value::<CourseId>(Value::String(id.map_err(storage)?)) else {
+            continue;
+        };
+        let running = read(&connection, id, String::new()).and_then(|study| {
+            if study.exam_running(now) { workspace.course(id).map(|course| Some(course.title)) } else { Ok(None) }
+        });
+        match running {
+            Ok(None) => {}
+            Ok(title) => return Ok(title),
+            Err(error) if chatting == Some(id) => return Err(error),
+            Err(error) => eprintln!("tutorio study {id} could not be checked for a running mock: {error}"),
+        }
+    }
+    Ok(None)
 }
 
 /// The stored marks of a closed attempt, one per item, as Submit or the deadline graded them.

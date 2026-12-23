@@ -5,7 +5,7 @@ import { errorText, followMessages, followSteps, loadChat, loadCourses, loadGoal
 import { PlanCanvas, PlanRef } from "./plan-card"
 import { CardRef, CardSummary, GoalHeader, SetupCanvas, confirmSetup, dismissSetup, draftFrom, type SetupDraft, type SetupOutcome } from "./setup-card"
 import { DiagnosticCanvas, DiagnosticRef, DiagnosticSummary, advance, checkAndReload, diagnosticOpen, measuringFor, openQuestion, sessionFor, startDiagnostic, type DiagnosticSession } from "./diagnostic-card"
-import { SessionCanvas, SessionRef, SessionSummary, isTimeUp, openToday, sessionOpen, takesOver } from "./session-card"
+import { SessionCanvas, SessionRef, SessionSummary, openToday, sessionOpen, takesOver } from "./session-card"
 import type { Shell } from "./shell"
 
 /** Mirrors chat.rs MAX_MESSAGE_CHARS so the textarea stops where the backend would refuse. */
@@ -134,9 +134,11 @@ function Composer({ draft, pending, onDraft, onSend, onStop }: ComposerProps) {
     el.style.height = "auto"
     if (el.scrollHeight > 0) el.style.height = `${String(el.scrollHeight)}px`
   }, [draft])
+  // Send and Stop replace each other, so the one just clicked goes away; the learner carries on in the box.
   const submit = (event: SyntheticEvent) => {
     event.preventDefault()
     onSend()
+    box.current?.focus()
   }
   // Enter sends, Shift+Enter keeps writing; IME composition must not send half a word.
   const onKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
@@ -163,7 +165,7 @@ function Composer({ draft, pending, onDraft, onSend, onStop }: ComposerProps) {
       {pending && onStop
         ? (
           <button key="stop" type="button" className="chat-send chat-stop" aria-label="Stop"
-            onClick={(event) => { event.preventDefault(); onStop() }}>
+            onClick={(event) => { event.preventDefault(); onStop(); box.current?.focus() }}>
             <StopIcon />
           </button>
         )
@@ -291,8 +293,9 @@ function reveal(scroller: HTMLElement, start: Element | null): void {
 
 /** The newest turn in AgentChat's list (the learner's message and what followed) and the newest message in it. */
 function newest(scroller: HTMLElement): { turn: Element | null; item: Element | null } {
-  const turn = scroller.querySelector(".an-message-list > div")?.lastElementChild ?? null
-  return { turn, item: turn?.lastElementChild?.lastElementChild ?? turn }
+  // The list holds one wrapper, whose last child holds the turns.
+  const turn = scroller.querySelector(".an-message-list > div")?.lastElementChild?.lastElementChild ?? null
+  return { turn, item: turn?.lastElementChild ?? turn }
 }
 
 /** One conversation: the thread in a centred column with the message box under it. Stateless so every state renders in tests. */
@@ -357,7 +360,7 @@ export function ChatColumn({ state, scopeLabel, general = false, draft, onDraft,
     )
   }
   return (
-    <div className="chat-pane" ref={rootRef} hidden={hidden} data-empty={empty || undefined}>
+    <div className="chat-pane" ref={rootRef} hidden={hidden} data-empty={empty || undefined} data-plan={panel ? true : undefined}>
       {takeover ? <div className="chat-takeover">{takeover}</div> : (
         <>
           <section className="chat-column" aria-label={`Conversation: ${scopeLabel}`}>
@@ -382,6 +385,8 @@ export function ChatColumn({ state, scopeLabel, general = false, draft, onDraft,
 }
 
 const EMPTY: ColumnState = { loading: true, messages: [], pending: null, live: [], notice: null, error: null }
+/** Where chat-pane.css gives the plan the thread's place; keep the two widths the same. */
+const PLAN_REPLACES_THREAD = "(max-width: 1019px)"
 /** Ends a cardStage whose answer has been marked or saved. */
 const MARKED = ":marked"
 
@@ -445,6 +450,8 @@ function ChatPane({ invoke, listen, scope, active, shown, courses, header, onOpe
   const [planNotice, setPlanNotice] = useState<string | null>(null)
   // The session start_today returned (K-007): opened on request, and drawn from this copy until the thread has it.
   const [started, setStarted] = useState<SessionCard | null>(null)
+  // Bumped to read the current question again when the card to resume is the one already on screen.
+  const [resumeTry, setResumeTry] = useState(0)
   const rootRef = useRef<HTMLDivElement>(null)
 
   // The send the pane is waiting on. Stop and the timeout retire it, so its late answer cannot clear a newer send or
@@ -474,8 +481,9 @@ function ChatPane({ invoke, listen, scope, active, shown, courses, header, onOpe
     loadChat(invoke, scope).then(
       (view) => {
         loaded.current = true
-        // A send that began meanwhile brings its own, newer thread.
-        if (sendSeq.current === seq) setState((s) => ({ ...s, loading: false, messages: view.messages }))
+        // A send that began meanwhile brings its own, newer thread. An error from before may no longer hold (a mock
+        // that refused a send has ended), and the text it gave back is still in the box.
+        if (sendSeq.current === seq) setState((s) => ({ ...s, loading: false, messages: view.messages, error: null }))
       },
       (error: unknown) => { if (!loaded.current) setState((s) => ({ ...s, loading: false, error: errorText(error) })) },
     )
@@ -582,11 +590,18 @@ function ChatPane({ invoke, listen, scope, active, shown, courses, header, onOpe
     let live = true
     void openQuestion(invoke, resumeId).then((outcome) => {
       if (!live) return
-      if (outcome.ok) setSession(sessionFor(resumeId, outcome.question))
-      else setCardNotice(outcome.notice)
+      if (!outcome.ok) { setCardNotice(outcome.notice); return }
+      setSession(sessionFor(resumeId, outcome.question))
+      // Finished elsewhere: only the thread's copy of the card has the results.
+      if (outcome.question === null) {
+        loadChat(invoke, scope).then(
+          (view) => { setState((s) => ({ ...s, messages: view.messages })) },
+          (error: unknown) => { setCardNotice(errorText(error)) },
+        )
+      }
     })
     return () => { live = false }
-  }, [invoke, resumeId])
+  }, [invoke, scope, resumeId, resumeTry])
   // The thread's copy of a card after an answer, so its row says how many are answered.
   const showThread = (messages: ChatMessage[]) => { setState((s) => ({ ...s, messages })) }
   const reloadThread = (then: (view: ChatView) => void = noop) => {
@@ -599,30 +614,71 @@ function ChatPane({ invoke, listen, scope, active, shown, courses, header, onOpe
     )
   }
   const messages = state.messages
+  // What had focus when the plan opened: a row in the thread or the goal button.
+  const planOpener = useRef<Element | null>(null)
+  const showPlan = useCallback(() => {
+    planOpener.current = document.activeElement
+    setPlanOpen(true)
+  }, [])
   const openCard = useCallback((cardId: number) => {
     const picked = messages.find((m) => m.card?.id === cardId)?.card
     if (picked?.kind === "plan") {
-      setPlanOpen(true)
+      showPlan()
       return
     }
     // A session row opens that session, even when a newer card also waits.
     setStarted(picked?.kind === "session" ? picked : null)
-  }, [messages])
-  // The panel opens on request only, so its title takes focus; on Close, focus goes back to the button that opens it.
+  }, [messages, showPlan])
+  // The panel opens on request only, so its title takes focus; on Close, focus goes back to whatever opened it, or to the
+  // goal button when that is gone.
   const planWasOpen = useRef(false)
   useEffect(() => {
     if (planOpen) rootRef.current?.querySelector<HTMLElement>(".chat-panel [data-card-title]")?.focus()
-    else if (planWasOpen.current && document.activeElement === document.body) (header ?? rootRef.current)?.querySelector<HTMLElement>(".chat-goal")?.focus()
+    else if (planWasOpen.current && document.activeElement === document.body) {
+      const opener = planOpener.current
+      const back = opener instanceof HTMLElement && opener !== document.body && opener.isConnected ? opener : (header ?? rootRef.current)?.querySelector<HTMLElement>(".chat-goal")
+      back?.focus()
+    }
     planWasOpen.current = planOpen
   }, [planOpen, header])
 
   const live = working && session?.cardId === working.id ? session : null
   const stage = working === null ? "" : `${String(working.id)}:${working.state}:${String(live?.question?.index ?? (live?.finished ? "done" : ""))}${live?.feedback ? MARKED : ""}`
+  // Confirm, Dismiss, Close and Next go away with the step they finish. Focus then moves to what replaced it, the card's
+  // new title or else the message box, so a keyboard learner is not sent back to the top of the page.
+  const cardShown = working !== null
+  const lastStage = useRef(stage)
+  useEffect(() => {
+    if (lastStage.current === stage) return
+    lastStage.current = stage
+    if (!active || document.activeElement !== document.body) return
+    const root = rootRef.current
+    const target = (cardShown ? root?.querySelector<HTMLElement>(":is(.chat-live-card, .chat-takeover) [data-card-title]") : null) ?? root?.querySelector<HTMLElement>(".chat-composer textarea")
+    target?.focus({ preventScroll: true })
+  }, [stage, active, cardShown])
   const startQuestions = (cardId: number) => {
     runCard(startDiagnostic(invoke, cardId), (outcome) => {
       if (!outcome.ok) { setCardNotice(outcome.notice); return }
       setState((s) => ({ ...s, messages: outcome.result.messages }))
       setSession(sessionFor(cardId, outcome.question))
+      if (outcome.question === null) reloadThread()
+    })
+  }
+  const check = () => {
+    if (!session || cardBusy) return
+    runCard(checkAndReload(invoke, session, scope), (outcome) => {
+      if (!outcome.ok) setCardNotice(outcome.notice)
+      if (outcome.session) setSession(outcome.session)
+      if (outcome.messages) showThread(outcome.messages)
+    })
+  }
+  // Asking for the question after the deadline is what closes a mock: the backend marks the saved answers and has none left.
+  const timeUp = (cardId: number) => {
+    void openQuestion(invoke, cardId).then((outcome) => {
+      if (!outcome.ok) { setCardNotice(outcome.notice); return }
+      if (outcome.question !== null) return
+      setSession(sessionFor(cardId, null))
+      reloadThread()
     })
   }
   const answer = (text: string) => { setSession((s) => (s ? { ...s, answer: text } : s)) }
@@ -641,22 +697,16 @@ function ChatPane({ invoke, listen, scope, active, shown, courses, header, onOpe
         onStart={() => { startQuestions(working.id) }}
         onDismiss={() => { settleCard(dismissSetup(invoke, working.id)) }}
         onAnswer={answer}
-        onCheck={() => {
-          if (!session || cardBusy) return
-          runCard(checkAndReload(invoke, session, scope), (outcome) => {
-            if (!outcome.ok) { setCardNotice(outcome.notice); return }
-            setSession(outcome.session)
-            if (outcome.messages) showThread(outcome.messages)
-          })
-        }}
+        onCheck={check}
         onNext={() => {
           if (!session) return
           const next = advance(session)
           setSession(next)
           setCardNotice(null)
           // The last answer completed the card on the backend; re-read it for the results and the thread's summary.
-          // A finished diagnostic adds a plan card: See results then opens the plan beside the score.
-          if (next.finished) reloadThread((view) => { if (planAfter(view.messages, working.id) !== null) setPlanOpen(true) })
+          // A finished diagnostic adds a plan card: See results then opens the plan beside the score. With no room beside it
+          // the plan would hide the score, so there the learner opens it from its row.
+          if (next.finished) reloadThread((view) => { if (planAfter(view.messages, working.id) !== null && !window.matchMedia(PLAN_REPLACES_THREAD).matches) showPlan() })
         }}
         onClose={() => { setSession(null) }} />
     )
@@ -666,22 +716,7 @@ function ChatPane({ invoke, listen, scope, active, shown, courses, header, onOpe
         onStart={() => { startQuestions(working.id) }}
         onDismiss={() => { settleCard(dismissSetup(invoke, working.id)) }}
         onAnswer={answer}
-        onCheck={() => {
-          if (!session || cardBusy) return
-          runCard(checkAndReload(invoke, session, scope), (outcome) => {
-            if (outcome.ok) {
-              setSession(outcome.session)
-              if (outcome.messages) showThread(outcome.messages)
-              return
-            }
-            setCardNotice(outcome.notice)
-            // The mock's deadline passed: the backend has marked it, so re-read the card and show the results.
-            if (isTimeUp(outcome.notice)) {
-              setSession((s) => (s ? { ...s, feedback: null, finished: true } : s))
-              reloadThread()
-            }
-          })
-        }}
+        onCheck={check}
         onNext={() => {
           if (!session) return
           const next = advance(session)
@@ -689,6 +724,7 @@ function ChatPane({ invoke, listen, scope, active, shown, courses, header, onOpe
           setCardNotice(null)
           if (next.finished) reloadThread()
         }}
+        onTimeUp={() => { timeUp(working.id) }}
         onClose={() => { setSession(null); setStarted(null) }} />
     )
   }
@@ -703,13 +739,14 @@ function ChatPane({ invoke, listen, scope, active, shown, courses, header, onOpe
           setPlanOpen(false)
           setSession(null)
           setStarted(outcome.card)
+          setResumeTry((n) => n + 1)
           reloadThread()
         })
       }} />
   ) : null
   const measuring = working?.kind === "diagnostic" ? measuringFor(working, session) : null
   const goalButton = goal && scope !== null && !takeover
-    ? <GoalHeader goal={goal} today={new Date()} measuring={measuring} measuredPercent={plan?.measuredPercent ?? null} open={planOpen} onToggle={() => { setPlanOpen((o) => !o) }} />
+    ? <GoalHeader goal={goal} today={new Date()} measuring={measuring} measuredPercent={plan?.measuredPercent ?? null} open={planOpen} onToggle={() => { if (planOpen) setPlanOpen(false); else showPlan() }} />
     : null
   const suggestions = scope === null ? homeSuggestions(courses, onOpenCourse, onCreateCourse) : courseSuggestions(goal, ask)
   return (

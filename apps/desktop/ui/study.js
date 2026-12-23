@@ -1018,9 +1018,9 @@ function attemptStartAction(activity) {
     restoreFocus: false,
     applied() {
       selectAttempt(study.view.attempts.find((attempt) => attempt.activityId === activity.id && attempt.status === 'in_progress'));
-      queueMicrotask(() => document.getElementById('assessment-attempt-title')?.focus());
     },
-  });
+    // Only now: the pane is inert, and takes no focus, until the action has settled.
+  }).then((started) => { if (started) document.getElementById('assessment-attempt-title')?.focus(); });
 }
 
 function renderAssessments() {

@@ -4,7 +4,7 @@
 // step or console/page error. Screenshots: JOURNEY_SHOTS (default the k009 scratch dir), <point>-<size>-<scheme>.png.
 // A last pass runs the journey on emulated macOS 12 WebKit (preview/old-webkit.js), then checks two sends in a row and a
 // hung run stopped with Stop. Finally a renderer is made to throw on purpose: the pane must show its error boundary,
-// log the error to the run log, and come back with Reload chat.
+// log the error to the run log, and come back with Reload chat. A mock left past its deadline must show its results.
 // Usage: node preview/journey.mjs   (or: bun run journey)
 import { createRequire } from "node:module"
 import { mkdirSync } from "node:fs"
@@ -50,11 +50,17 @@ const extras = [
       await shown(page).locator(".chat-body", { hasText: text }).waitFor({ timeout: STEP_MS })
       await page.getByRole("status").filter({ hasText: "replying" }).waitFor({ state: "detached", timeout: STEP_MS }).catch(() => undefined)
       await shown(page).locator(".chat-pending").waitFor({ state: "detached", timeout: STEP_MS })
+      const top = await shown(page).locator(".chat-body").evaluate((body, sent) => {
+        const list = [...body.querySelectorAll(".an-message-list *")].filter((el) => el.childElementCount === 0 && el.textContent === sent)
+        const last = list.at(-1)
+        return last ? { at: last.getBoundingClientRect().top - body.getBoundingClientRect().top, height: body.clientHeight } : null
+      }, text)
+      await expect(top !== null && top.at >= 0 && top.at < top.height, `the sent message is out of view after its reply: ${JSON.stringify(top)}`)
     }
     await replies.waitFor({ timeout: STEP_MS })
     const pane = await page.locator("#chat-pane-root .chat-pane:visible").count()
     await expect(pane === 1, "the chat pane went blank")
-    return "sent two messages in a row; both replies arrived and the pane stayed drawn"
+    return "sent two messages in a row; both replies arrived in view and the pane stayed drawn"
   }],
   ["stop", async (page) => {
     const box = composer(page)
@@ -67,6 +73,7 @@ const extras = [
     await expect(box.isEnabled(), "the message box is still disabled after Stop")
     const draft = await box.inputValue()
     await expect(draft === "[hang] Explain skewness", `the draft was not returned: "${draft}"`)
+    await expect(box.evaluate((el) => el === document.activeElement), "focus left the message box after Stop")
     return "a run that never ends was stopped; the message box is usable and holds the draft"
   }],
 ]
@@ -117,8 +124,11 @@ const steps = [
       await page.locator(".diag-option", { hasText: pick }).click()
       await page.getByRole("button", { name: "Check" }).click()
       await page.locator(".diag-feedback").waitFor({ timeout: STEP_MS })
+      // The plan card must be in before See results, which opens the plan too: the results have to stay in view with it.
+      if (i === picks.length - 1) await shown(page).locator(".chat-card-ref", { hasText: "Your plan" }).waitFor({ timeout: STEP_MS })
       await page.getByRole("button", { name: i < picks.length - 1 ? "Next question" : "See results" }).click()
     }
+    await page.waitForTimeout(500)
     await page.locator(".diag-results").waitFor({ timeout: STEP_MS })
     const score = (await page.locator(".diag-score").textContent()) ?? ""
     await expect(score.includes("2 of 3 correct"), `unexpected score "${score}"`)
@@ -135,6 +145,7 @@ const steps = [
     await verdict.waitFor({ timeout: STEP_MS })
     await page.getByRole("button", { name: "Close plan" }).click()
     await verdict.waitFor({ state: "detached", timeout: STEP_MS })
+    await expect(row.evaluate((el) => el === document.activeElement), "closing the plan did not return focus to its row")
     const pill = page.locator("#chat-goal-slot .chat-goal")
     await pill.click()
     await verdict.waitFor({ timeout: STEP_MS })
@@ -157,7 +168,12 @@ const steps = [
     await expect((await option.getAttribute("aria-checked")) === "true", "the chosen option is not marked as chosen")
     await canvas.getByRole("button", { name: "Check" }).click()
     await canvas.locator(".diag-feedback").waitFor({ timeout: STEP_MS })
-    return `started today's session ("${title}"), answered the first question and saw its feedback`
+    await canvas.locator(".diag-help", { hasText: "Help from the chat means" }).waitFor({ timeout: STEP_MS })
+    // Asking the chat mid-set: the card says it no longer counts as soon as the reply lands.
+    await composer(page).fill("What is a price index?")
+    await shown(page).getByRole("button", { name: "Send" }).click()
+    await canvas.locator(".diag-help", { hasText: "You had help from the chat" }).waitFor({ timeout: STEP_MS })
+    return `started today's session ("${title}"), answered the first question, saw its feedback and the set marked as helped after a reply`
   }],
   ["workspace", async (page) => {
     // A half-typed message and an unsaved draft both survive moving between the course's tabs, without a save prompt.
@@ -277,6 +293,25 @@ async function boundaryCheck(browser) {
   }
 }
 
+/** A mock left alone past its deadline: it is marked and shows its results without another answer. */
+async function timeUpCheck(browser) {
+  const context = await browser.newContext({ viewport: sizes.wide })
+  await context.addInitScript({ path: fake })
+  const page = await context.newPage()
+  try {
+    await page.goto(shell.replace("state=journey", "state=mock&left=5"))
+    await openCourse(page, STA111)
+    await page.locator(".session-countdown").waitFor({ timeout: STEP_MS })
+    const score = page.locator("section.session .diag-score")
+    await score.waitFor({ timeout: STEP_MS })
+    return { lines: [`ok   time up: a mock left past its deadline showed its results by itself: ${(await score.textContent()) ?? ""}`], failed: false }
+  } catch (e) {
+    return { lines: [`FAIL time up: ${String(e.message).split("\n")[0]}`], failed: true }
+  } finally {
+    await context.close()
+  }
+}
+
 const browser = await chromium.launch()
 let failed = false
 try {
@@ -286,6 +321,8 @@ try {
     walk(browser, "wide", "light", true),
     boundaryCheck(browser),
   ])
+  // On its own: the clock starts at page load, so a busy machine must not eat the seconds before the countdown shows.
+  runs.push(await timeUpCheck(browser))
   for (const run of runs) {
     for (const line of run.lines) console.log(line)
     failed ||= run.failed

@@ -131,7 +131,8 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 /* Guides and headings scrolled to land under the sticky top bar otherwise. */
-html { scroll-padding-top: 76px; }
+/* Top: the bar. Bottom: focusing a text box scrolls only its cursor into view, so this leaves room for the rest of the box. */
+html { scroll-padding-block: 76px 100px; }
 [hidden] { display: none !important; }
 [inert] { pointer-events: none; user-select: none; -webkit-user-select: none; }
 body { margin: 0; }
@@ -431,6 +432,7 @@ input[type='range'] { min-height: 28px; padding: 0; border: 0; background: trans
 .council-entry { display: grid; gap: 5px; min-width: 0; padding-top: 12px; border-top: 1px solid var(--line); }
 .council-list > .council-entry:first-child { padding-top: 2px; border-top: 0; }
 .council-entry > .button { justify-self: start; }
+.council-entry summary { padding-block: 3px; cursor: pointer; }
 .council-entry .learning-actions { margin-top: 3px; }
 .external-command { overflow-wrap: anywhere; padding: 12px 14px; border-radius: 12px; background: var(--code-bg); font-size: 13px; white-space: pre-wrap; }
 .study-note-card { gap: 16px; padding-block: 28px; }

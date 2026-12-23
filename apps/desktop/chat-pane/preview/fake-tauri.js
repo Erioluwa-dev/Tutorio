@@ -60,17 +60,19 @@ const comments = [
   "Close. You worked out the mean, not the median, the most common slip on this topic. Sort the values first, then take the middle one.",
   "Right again. Two of three: the median is the one to revisit first.",
 ];
-let diagnostic = { id: 21, kind: "diagnostic", state: "proposed", created: t, payload: { concepts: questions.map((q) => q.concept), status: null, total: 0, answered: 0, results: [] } };
+let diagnostic = { id: 21, kind: "diagnostic", state: "proposed", created: t, payload: { concepts: questions.map((q) => q.concept), status: null, total: 0, answered: 0, results: [], assisted: false } };
 let diagnosticComments = [];
 const questionView = (index) => {
   const q = questions[index];
   return q ? { index, total: questions.length, concept: q.concept, prompt: q.prompt, options: q.options, kind: "choice" } : null;
 };
 // K-007 session scenes. ?state=session: the agent proposed a practice set. ?state=mock-proposed: a mock waits instead.
+// ?state=course-mock: the same proposal as the backend sends a course mock, with a null topic; Start and answer it.
+// While a mock runs, every chat_send is refused; a reply in c1 while another set is open marks that set as assisted.
 // ?state=mock: a confirmed mock, 2 of 5 answered, deadline ~4 min ahead (?left=SECONDS overrides, 0 = time is up).
 // ?state=mock-done: the mock's last question; save it and "See results" shows the marked results.
 // The plan scene's "Start today's session" returns a confirmed today card answered through the same commands.
-const sessionModes = ["session", "mock-proposed", "mock", "mock-done"];
+const sessionModes = ["session", "mock-proposed", "course-mock", "mock", "mock-done"];
 const sessionMode = sessionModes.includes(mode);
 if (sessionMode) card = { ...card, state: "confirmed" };
 const params = new URLSearchParams(location.search);
@@ -91,11 +93,11 @@ const sessionCards = new Map();
 const addSession = (s) => { sessionCards.set(s.id, s); return s; };
 const mockAnswered = mode === "mock-done" ? 4 : 2;
 const mockPayload = (answered) => ({
-  sessionKind: "mock", topic: "Whole course", title: "STA111 mock exam", minutes: 30, activityId: null,
-  status: "active", total: 5, answered, results: [], deadline: Date.now() + leftSeconds * 1000,
+  sessionKind: "mock", topic: null, title: "STA111 mock exam", minutes: 30, activityId: null,
+  status: "active", total: 5, answered, results: [], deadline: Date.now() + leftSeconds * 1000, assisted: false,
 });
-if (mode === "session") addSession({ id: 51, kind: "session", state: "proposed", created: t, set: "practice", picks: [], payload: { sessionKind: "practice", topic: "Index numbers", title: "Index numbers practice", minutes: 25, activityId: "a-index-1", status: null, total: 0, answered: 0, results: [], deadline: null } });
-if (mode === "mock-proposed") addSession({ id: 52, kind: "session", state: "proposed", created: t, set: "mock", picks: [], payload: { ...mockPayload(0), status: null, total: 0, deadline: null } });
+if (mode === "session") addSession({ id: 51, kind: "session", state: "proposed", created: t, set: "practice", picks: [], payload: { sessionKind: "practice", topic: "Index numbers", title: "Index numbers practice", minutes: 25, activityId: "a-index-1", status: null, total: 0, answered: 0, results: [], deadline: null, assisted: false } });
+if (mode === "mock-proposed" || mode === "course-mock") addSession({ id: 52, kind: "session", state: "proposed", created: t, set: "mock", picks: [], payload: { ...mockPayload(0), status: null, total: 0, deadline: null } });
 if (mode === "mock" || mode === "mock-done") addSession({ id: 52, kind: "session", state: "confirmed", created: t, set: "mock", picks: sessionQuestions.mock.slice(0, mockAnswered).map((q, i) => q.options[i === 1 ? 2 : q.key]), payload: mockPayload(mockAnswered) });
 const cardOf = (s) => ({ id: s.id, kind: s.kind, state: s.state, created: s.created, payload: s.payload });
 const sessionQuestionView = (s) => {
@@ -112,6 +114,23 @@ const sessionMessages = () => [...sessionCards.values()].map((s) => ({
 const journeyMode = mode === "journey";
 let journeySent = [];
 let journeyReplied = false;
+// STA111 sends after the scene's opening, kept at the end of its thread.
+let courseSent = [];
+const mockRunning = () => [...sessionCards.values()].some((s) => s.set === "mock" && s.state === "confirmed" && s.payload.status === "active"
+  && (s.payload.deadline === null || Date.now() < s.payload.deadline));
+// As in chat.rs: reading the question or answering after the deadline marks the mock with the answers saved so far.
+const closeTimedOut = (s) => {
+  const p = s.payload;
+  if (p.status !== "active" || p.deadline === null || Date.now() < p.deadline) return false;
+  s.payload = { ...p, status: "complete", results: s.picks.map((a, i) => mark(s, i, a)) };
+  return true;
+};
+const markAssisted = () => {
+  for (const s of sessionCards.values()) {
+    if (s.set !== "mock" && s.state === "confirmed" && s.payload.status === "active") s.payload = { ...s.payload, assisted: true };
+  }
+  if (diagnostic.state === "confirmed" && diagnostic.payload.status === "active") diagnostic = { ...diagnostic, payload: { ...diagnostic.payload, assisted: true } };
+};
 const diagnosticDone = () => diagnostic.payload.status === "complete";
 const hasPlan = () => planMode || (journeyMode && diagnosticDone());
 const journeyThread = () => [
@@ -133,7 +152,8 @@ const journeySteps = [
   { title: "Checked your exam date", detail: "14 January, from your course", state: "done" },
   { title: "Proposed a setup", detail: "Sent to you to confirm", state: "done" },
 ];
-const courseThread = () => journeyMode ? journeyThread() : sessionMode ? [
+const courseThread = () => [...sceneThread(), ...courseSent];
+const sceneThread = () => journeyMode ? journeyThread() : sessionMode ? [
   { id: 11, role: "learner", text: "Help me prep for STA111", created: t, card: null },
   { id: 12, role: "agent", text: "Your setup is saved: exam on 14 January, aiming for 70%.", created: t, card },
   ...sessionMessages(),
@@ -198,7 +218,8 @@ window.__TAURI__ = {
       if (command === "start_today") {
         if (!hasPlan() || args.courseId !== "c1") throw new Error("Set your weekly study hours first.");
         await wait(300);
-        const today = sessionCards.get(53) ?? addSession({ id: 53, kind: "session", state: "confirmed", created: t, set: "practice", picks: [], payload: { sessionKind: "today", topic: "Index numbers", title: "Index numbers practice", minutes: 120, activityId: "a-index-1", status: "active", total: 3, answered: 0, results: [], deadline: null } });
+        const underWay = [...sessionCards.values()].find((s) => s.payload.sessionKind === "today" && s.state === "confirmed" && s.payload.status === "active");
+        const today = underWay ?? addSession({ id: Math.max(52, ...sessionCards.keys()) + 1, kind: "session", state: "confirmed", created: t, set: "practice", picks: [], payload: { sessionKind: "today", topic: "Index numbers", title: "Index numbers practice", minutes: 120, activityId: "a-index-1", status: "active", total: 3, answered: 0, results: [], deadline: null, assisted: false } });
         return cardOf(today);
       }
       const s = sessionCards.get(args?.cardId);
@@ -216,15 +237,13 @@ window.__TAURI__ = {
       }
       if (s && command === "diagnostic_current") {
         if (s.state !== "confirmed") throw new Error("Start this session first.");
+        closeTimedOut(s);
         return s.payload.status === "complete" ? null : sessionQuestionView(s);
       }
       if (s && command === "diagnostic_answer") {
         const p = s.payload;
         if (p.status !== "active") throw new Error("This session is already finished.");
-        if (p.deadline !== null && Date.now() >= p.deadline) {
-          s.payload = { ...p, status: "complete", results: s.picks.map((a, i) => mark(s, i, a)) };
-          throw new Error("Time is up. Your answers so far have been marked.");
-        }
+        if (closeTimedOut(s)) throw new Error("Time is up for this mock. It was marked with the answers you gave.");
         if (args.index !== p.answered) throw new Error("Answer the current question first.");
         await wait(300);
         s.picks = [...s.picks, args.answer];
@@ -289,9 +308,10 @@ window.__TAURI__ = {
       if (command === "enable_close_confirmation") return null;
       if (command === "study_today") return [];
       if (command === "log_ui_event") return "run-fake";
+      if (command === "chat_send" && mockRunning()) throw `A mock exam is running in ${courses[0].title}. Your study agent is back when it ends.`;
       // A run that never ends, for the composer's Stop and timeout.
       if (command === "chat_send" && String(args.text).includes("[hang]")) return new Promise(() => {});
-      if (command === "chat_send" && journeyMode && args.courseId === "c1") {
+      if (command === "chat_send" && journeyMode && !journeyReplied && args.courseId === "c1") {
         journeySent = [...journeySent, { id: journeySent.length === 0 ? 11 : 1000 + journeySent.length, role: "learner", text: args.text, created: t, card: null }];
         for (let i = 1; i <= journeySteps.length; i += 1) {
           emit("tutorio:chat-steps", { courseId: "c1", steps: journeySteps.slice(0, i).map((s, j) => ({ ...s, state: j < i - 1 ? "done" : "running" })) });
@@ -300,6 +320,15 @@ window.__TAURI__ = {
         emit("tutorio:chat-steps", { courseId: "c1", steps: journeySteps });
         await wait(300);
         journeyReplied = true;
+        return { messages: courseThread(), notice: null };
+      }
+      if (command === "chat_send" && args.courseId === "c1") {
+        await wait(runPace);
+        const id = 1000 + courseSent.length;
+        courseSent = [...courseSent,
+          { id, role: "learner", text: args.text, created: t, card: null },
+          { id: id + 1, role: "agent", text: "An index compares a price with the base year, which is set to 100.", created: t, card: null }];
+        markAssisted();
         return { messages: courseThread(), notice: null };
       }
       if (command === "chat_send") {

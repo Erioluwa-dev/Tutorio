@@ -5,7 +5,7 @@
 use std::future::Future;
 
 use contracts::CourseId;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use std::path::Path;
 
 use serde::{Deserialize, Serialize};
@@ -106,7 +106,8 @@ pub struct Card {
     /// "setup" for a goal setup, "diagnostic" for a diagnostic (K-005).
     pub kind: String,
     /// A diagnostic's payload names its concepts; once confirmed it also holds `status` ("active" or "complete"),
-    /// `total`, `answered`, the question `items` (ids only) and the `results` of the answered questions.
+    /// `total`, `answered`, the question `items` (ids only) and the `results` of the answered questions, plus
+    /// `assisted` once the study agent helped during it.
     pub payload: Value,
     /// "proposed", "confirmed" or "dismissed". A confirmed diagnostic is started; its `status` says when it is done.
     pub state: String,
@@ -518,6 +519,9 @@ struct Diagnostic {
     activity_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     deadline: Option<i64>,
+    /// True once one of its attempts was marked as helped. Kept on the card so it still shows after completion.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    assisted: bool,
     /// "active" or "complete".
     status: String,
     total: usize,
@@ -542,6 +546,60 @@ fn store_payload(workspace: &Workspace, card_id: i64, payload: &Value) -> ChatRe
         .execute("UPDATE desktop_chat_card SET payload = ?2 WHERE id = ?1", params![card_id, payload.to_string()])
         .map(|_| ())
         .map_err(storage)
+}
+
+/// The conversation's started diagnostic and session cards that are not complete, oldest first. A card that cannot be
+/// read is logged and left out: it takes no answers either way, and must not stop the rest of the conversation.
+fn active_cards(db: &Connection, conversation: i64) -> ChatResult<Vec<(i64, Diagnostic)>> {
+    let mut statement = db
+        .prepare(
+            "SELECT id, payload FROM desktop_chat_card
+             WHERE conversation_id = ?1 AND state = 'confirmed' AND kind IN (?2, ?3) ORDER BY id",
+        )
+        .map_err(storage)?;
+    let rows = statement
+        .query_map(
+            params![conversation, crate::study_tools::DIAGNOSTIC_KIND, crate::study_tools::SESSION_KIND],
+            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, String>(1)?)),
+        )
+        .map_err(storage)?;
+    let mut active = Vec::new();
+    for row in rows {
+        let (id, payload) = row.map_err(storage)?;
+        let read = serde_json::from_str::<Value>(&payload).and_then(|payload| {
+            // Checked before the full read: a card being confirmed still holds its proposal, which has no status.
+            if payload["status"] == "active" { serde_json::from_value(payload).map(Some) } else { Ok(None) }
+        });
+        match read {
+            Ok(Some(diagnostic)) => active.push((id, diagnostic)),
+            Ok(None) => {}
+            Err(error) => eprintln!("tutorio chat card {id} could not be read: {error}"),
+        }
+    }
+    Ok(active)
+}
+
+/// Stores a just-started card's questions. Start reuses an open attempt, so an earlier active card may hold the same
+/// questions; finishing either would strand the other. The new card takes over the earlier one's progress and the
+/// earlier one is dismissed, in one transaction so the progress is never lost between them.
+fn begin(workspace: &Workspace, card_id: i64, course: CourseId, mut started: Diagnostic) -> ChatResult<()> {
+    started.assisted = crate::study::any_assisted(workspace, course, &started.items)?;
+    let mut db = workspace.connection()?;
+    let conversation = conversation_id(&db, Some(course))?;
+    let tx = db.transaction_with_behavior(TransactionBehavior::Immediate).map_err(storage)?;
+    for (earlier_id, earlier) in active_cards(&tx, conversation)? {
+        if earlier.items != started.items {
+            continue;
+        }
+        if earlier.answered > started.answered {
+            started.answered = earlier.answered;
+            started.results = earlier.results;
+        }
+        tx.execute("UPDATE desktop_chat_card SET state = 'dismissed' WHERE id = ?1", params![earlier_id]).map_err(storage)?;
+    }
+    let payload = serde_json::to_string(&started).map_err(storage)?;
+    tx.execute("UPDATE desktop_chat_card SET payload = ?2 WHERE id = ?1", params![card_id, payload]).map_err(storage)?;
+    tx.commit().map_err(storage)
 }
 
 /// Starts a proposed diagnostic through `Action::Start` and stores its question list on the card.
@@ -575,21 +633,28 @@ fn confirm_diagnostic(workspace: &Workspace, card: &Card, course: CourseId) -> C
         minutes: None,
         activity_id: None,
         deadline: None,
+        assisted: false,
         status: "active".into(),
         total: items.len(),
         answered: 0,
         items,
         results: Vec::new(),
     };
-    store_payload(workspace, card.id, &serde_json::to_value(&diagnostic).map_err(storage)?)?;
+    begin(workspace, card.id, course, diagnostic)?;
+    let study = crate::study::change(workspace, course, None)?;
+    Ok(json!({ "messages": messages(&workspace.connection()?, Some(course))?, "notice": Value::Null, "study": study }))
+}
+
+fn confirm_session(workspace: &Workspace, card: &Card, course: CourseId) -> ChatResult<Value> {
+    let _guard = diagnostic_lock();
+    begin_session(workspace, card, course)?;
     let study = crate::study::change(workspace, course, None)?;
     Ok(json!({ "messages": messages(&workspace.connection()?, Some(course))?, "notice": Value::Null, "study": study }))
 }
 
 /// Starts a proposed session's activity through `Action::Start` and stores its question list on the card, as a
-/// diagnostic does. A mock keeps its attempt's deadline.
-fn confirm_session(workspace: &Workspace, card: &Card, course: CourseId) -> ChatResult<Value> {
-    let _guard = diagnostic_lock();
+/// diagnostic does. A mock keeps its attempt's deadline. The caller holds the diagnostic lock.
+fn begin_session(workspace: &Workspace, card: &Card, course: CourseId) -> ChatResult<()> {
     let activity_id = card.payload["activityId"].as_str().ok_or("This session could not be read.")?.to_owned();
     if !settle(&workspace.connection()?, card.id, "confirmed")? {
         return Err("This proposal was already confirmed or dismissed.".into());
@@ -612,15 +677,14 @@ fn confirm_session(workspace: &Workspace, card: &Card, course: CourseId) -> Chat
         minutes: card.payload["minutes"].as_u64(),
         activity_id: Some(activity_id),
         deadline: deadline.filter(|_| card.payload["sessionKind"] == "mock"),
+        assisted: false,
         status: "active".into(),
         total: items.len(),
         answered: 0,
         items,
         results: Vec::new(),
     };
-    store_payload(workspace, card.id, &serde_json::to_value(&session).map_err(storage)?)?;
-    let study = crate::study::change(workspace, course, None)?;
-    Ok(json!({ "messages": messages(&workspace.connection()?, Some(course))?, "notice": Value::Null, "study": study }))
+    begin(workspace, card.id, course, session)
 }
 
 impl Diagnostic {
@@ -680,6 +744,24 @@ fn close_timed_out(workspace: &Workspace, course: CourseId, card_id: i64, sessio
     Ok(true)
 }
 
+/// An active diagnostic or practice card whose current question belongs to an attempt that was finished somewhere else
+/// (in Assessments, or through another card) can take no more answers, so it is completed with the results it has.
+/// Mocks have their own rule in `close_timed_out`.
+fn close_finished_elsewhere(
+    workspace: &Workspace,
+    course: CourseId,
+    card_id: i64,
+    diagnostic: &mut Diagnostic,
+) -> ChatResult<bool> {
+    let Some(item) = diagnostic.items.get(diagnostic.answered) else { return Ok(false) };
+    if diagnostic.is_mock() || crate::study::attempt_open(workspace, course, item.attempt_id)? {
+        return Ok(false);
+    }
+    diagnostic.status = "complete".into();
+    store_payload(workspace, card_id, &serde_json::to_value(&*diagnostic).map_err(storage)?)?;
+    Ok(true)
+}
+
 /// A closed mock's results: every answered question with the marks Submit or the deadline gave it.
 fn finish_mock(workspace: &Workspace, course: CourseId, session: &mut Diagnostic) -> ChatResult<()> {
     let answered = session.answered.min(session.items.len());
@@ -701,14 +783,16 @@ fn finish_mock(workspace: &Workspace, course: CourseId, session: &mut Diagnostic
 }
 
 /// The diagnostic's or session's next unanswered question, or null once it is finished (a mock also finishes when
-/// its time runs out).
+/// its time runs out, anything else when its attempt was finished outside the card).
 pub fn diagnostic_current(workspace: &Workspace, card_id: i64) -> ChatResult<Value> {
     let _guard = diagnostic_lock();
     let (course, mut diagnostic) = started_diagnostic(workspace, card_id)?;
     if diagnostic.status == "complete" || diagnostic.answered >= diagnostic.total {
         return Ok(Value::Null);
     }
-    if close_timed_out(workspace, course, card_id, &mut diagnostic)? {
+    if close_timed_out(workspace, course, card_id, &mut diagnostic)?
+        || close_finished_elsewhere(workspace, course, card_id, &mut diagnostic)?
+    {
         return Ok(Value::Null);
     }
     question_view(workspace, course, &diagnostic, diagnostic.answered)
@@ -726,6 +810,12 @@ pub fn diagnostic_answer(workspace: &Workspace, card_id: i64, index: usize, answ
     }
     if close_timed_out(workspace, course, card_id, &mut diagnostic)? {
         return Err("Time is up for this mock. It was marked with the answers you gave.".into());
+    }
+    if close_finished_elsewhere(workspace, course, card_id, &mut diagnostic)? {
+        return Err(format!(
+            "This {} was already finished outside this card, so this answer was not added. The answers submitted there were kept.",
+            diagnostic.noun()
+        ));
     }
     if index < diagnostic.answered {
         return Err("That question is already answered.".into());
@@ -916,17 +1006,36 @@ pub fn takes_comments(workspace: &Workspace, card_id: i64) -> bool {
 }
 
 /// The plan canvas's "Start today's session" (K-007): the learner's own click, so the `today` card is created and
-/// confirmed at once. Returns the card.
+/// confirmed at once. Returns the card, or the conversation's active card for the same activity when there is one, so
+/// starting twice continues the session.
 pub fn start_today(workspace: &Workspace, course: CourseId) -> ChatResult<Card> {
+    // Held from the check to the start, so the second click of a double click finds the first one's card.
+    let _guard = diagnostic_lock();
     let payload = session_payload(workspace, course, "today", None)?;
     let mut db = workspace.connection()?;
     let conversation = conversation_id(&db, Some(course))?;
+    // The card furthest along: conversations from before this check can hold two.
+    let mut open: Option<(i64, usize)> = None;
+    for (id, mut active) in active_cards(&db, conversation)? {
+        // Closed first whatever its activity: finishing one can move today's session to another topic.
+        if close_finished_elsewhere(workspace, course, id, &mut active)?
+            || active.activity_id.as_deref() != payload["activityId"].as_str()
+        {
+            continue;
+        }
+        if open.is_none_or(|(_, answered)| active.answered > answered) {
+            open = Some((id, active.answered));
+        }
+    }
+    if let Some((id, _)) = open {
+        return Ok(card(&db, id)?.0);
+    }
     append_reply(&mut db, conversation, "Today's session.", Some((crate::study_tools::SESSION_KIND, payload)), &[])?;
     let card_id: i64 = db
         .query_row("SELECT MAX(id) FROM desktop_chat_card WHERE conversation_id = ?1", params![conversation], |r| r.get(0))
         .map_err(storage)?;
-    confirm(workspace, card_id, None)?;
-    Ok(card(&workspace.connection()?, card_id)?.0)
+    begin_session(workspace, &card(&db, card_id)?.0, course)?;
+    Ok(card(&db, card_id)?.0)
 }
 
 /// Comments after an answer without overlapping another comment run on the same card.
@@ -1032,9 +1141,36 @@ fn readiness(lead: &str) -> Option<String> {
     ))
 }
 
+/// Stores the agent's reply to a learner message, then marks the attempts it may have helped with.
+fn store_reply(workspace: &Workspace, course: Option<CourseId>, conversation: i64, reply: &Reply) -> ChatResult<()> {
+    // Only a course conversation can hold a proposal.
+    let proposal = course.and_then(|id| proposal(workspace, &reply.receipts, id));
+    // Held from the store to the marks, so no answer is saved between them as if the learner had not seen the reply.
+    let _guard = diagnostic_lock();
+    append_reply(&mut workspace.connection()?, conversation, reply.text.trim(), proposal, &reply.steps)?;
+    course.map_or(Ok(()), |id| mark_helped(workspace, id, conversation))
+}
+
+/// Marks the attempt behind each active card's current question as assisted, so work the study agent helped with does
+/// not count as the learner's own. The caller holds the diagnostic lock. Mocks are left alone: chat is refused while
+/// one runs.
+fn mark_helped(workspace: &Workspace, course: CourseId, conversation: i64) -> ChatResult<()> {
+    let active = active_cards(&workspace.connection()?, conversation)?;
+    for (card_id, mut diagnostic) in active {
+        let Some(item) = diagnostic.items.get(diagnostic.answered) else { continue };
+        if diagnostic.is_mock() || !crate::study::mark_assisted(workspace, course, item.attempt_id)? {
+            continue;
+        }
+        diagnostic.assisted = true;
+        store_payload(workspace, card_id, &serde_json::to_value(&diagnostic).map_err(storage)?)?;
+    }
+    Ok(())
+}
+
 /// Stores the learner's message, runs the agent once and stores its reply. `ready` is the fix-it text when no CLI can
 /// run; then nothing is run and no agent message is stored. A failed run is returned as the notice, unstored, so the
-/// learner can retry; sending the same text again reuses that unanswered message. Only storage failures are errors.
+/// learner can retry; sending the same text again reuses that unanswered message. While a mock exam runs in any course
+/// the message is refused and nothing is stored, in every conversation. Otherwise only storage failures are errors.
 async fn exchange<F, Fut, R>(
     workspace: &Workspace,
     course: Option<CourseId>,
@@ -1053,6 +1189,9 @@ where
     }
     if text.chars().count() > MAX_MESSAGE_CHARS {
         return Err(format!("Keep a message under {MAX_MESSAGE_CHARS} characters."));
+    }
+    if let Some(title) = crate::study::running_mock(workspace, course)? {
+        return Err(format!("A mock exam is running in {title}. Your study agent is back when it ends."));
     }
     let state = course.map(|id| course_state(workspace, id)).transpose()?;
     let (conversation, history) = {
@@ -1073,10 +1212,7 @@ where
         // No connection is held across the run: it can take minutes and other commands use the database meanwhile.
         None => match run(prompt(state.as_ref(), trim_turns(&history, HISTORY_BUDGET), text)).await {
             Ok(reply) => {
-                let reply = reply.into();
-                // Only a course conversation can hold a proposal.
-                let proposal = course.and_then(|id| proposal(workspace, &reply.receipts, id));
-                append_reply(&mut workspace.connection()?, conversation, reply.text.trim(), proposal, &reply.steps)?;
+                store_reply(workspace, course, conversation, &reply.into())?;
                 None
             }
             Err(error) => Some(error),
@@ -1828,6 +1964,324 @@ mod tests {
         let verdicts: Vec<bool> = practice(&direct)["verdicts"].as_array().unwrap().iter().map(|v| v == "correct").collect();
         assert_eq!(correct, verdicts);
         assert!(correct.contains(&true) && correct.contains(&false), "{correct:?}");
+    }
+
+    const HELP_REPLY: &str = "Think about what a bigger sample does.";
+
+    fn send_text(workspace: &Workspace, course: Option<CourseId>) -> ChatResult<Value> {
+        block_on(exchange(workspace, course, "Help me with this one", None, |_| async { Ok::<_, String>(HELP_REPLY.to_owned()) }))
+    }
+
+    fn message_count(workspace: &Workspace) -> i64 {
+        workspace.connection().unwrap().query_row("SELECT COUNT(*) FROM desktop_chat_message", [], |r| r.get(0)).unwrap()
+    }
+
+    /// The ids of the course's confirmed, active diagnostic and session cards.
+    fn active_ids(workspace: &Workspace, course: CourseId) -> Vec<i64> {
+        let db = workspace.connection().unwrap();
+        let conversation = conversation_id(&db, Some(course)).unwrap();
+        active_cards(&db, conversation).unwrap().into_iter().map(|(id, _)| id).collect()
+    }
+
+    fn first_attempt(workspace: &Workspace, id: i64) -> contracts::AttemptId {
+        serde_json::from_value(card_payload(workspace, id)["items"][0]["attemptId"].clone()).unwrap()
+    }
+
+    fn stored_attempt(workspace: &Workspace, course: CourseId, id: contracts::AttemptId) -> Value {
+        let study = crate::study::change(workspace, course, None).unwrap();
+        study["attempts"].as_array().unwrap().iter().find(|a| a["id"] == json!(id)).unwrap().clone()
+    }
+
+    fn submit_in_assessments(workspace: &Workspace, course: CourseId, attempt_id: contracts::AttemptId) {
+        let action = crate::study::Action::Submit { attempt_id, answers: Vec::new(), assisted: false };
+        crate::study::change(workspace, course, Some(action)).unwrap();
+    }
+
+    /// Starts a mock from the Assessments tab, so no chat card knows about it.
+    fn start_mock_in_assessments(workspace: &Workspace, course: CourseId) -> contracts::AttemptId {
+        let action = crate::study::Action::Start { activity_id: "interval-exam".into() };
+        let study = crate::study::change(workspace, course, Some(action)).unwrap();
+        let attempt = study["attempts"].as_array().unwrap().iter().find(|a| a["activityId"] == "interval-exam").unwrap();
+        serde_json::from_value(attempt["id"].clone()).unwrap()
+    }
+
+    /// Answers every question left on the card, with `answer` or else the question's first option.
+    fn finish_card(workspace: &Workspace, id: i64, answer: Option<&str>) {
+        while let Some(current) = Some(diagnostic_current(workspace, id).unwrap()).filter(|c| !c.is_null()) {
+            let index = usize::try_from(current["index"].as_u64().unwrap()).unwrap();
+            let text = answer.or(current["options"][0].as_str()).unwrap_or("7").to_owned();
+            diagnostic_answer(workspace, id, index, &text).unwrap();
+        }
+    }
+
+    #[test]
+    fn no_conversation_answers_while_a_mock_runs_and_nothing_is_stored() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = workspace(&dir.path().join("tutorio.db"));
+        let course = session_course(&workspace);
+        let other = workspace.create_course("PHY101").unwrap().id;
+        let attempt = start_mock_in_assessments(&workspace, course);
+        for scope in [Some(course), None, Some(other)] {
+            // Refused before the missing-CLI notice, and without starting a run.
+            let refused = block_on(exchange(&workspace, scope, "What is the answer?", Some("Install a CLI.".into()), |_| async {
+                panic!("no run starts during a mock");
+                #[allow(unreachable_code)]
+                Ok::<String, String>(String::new())
+            }));
+            assert_eq!(refused.unwrap_err(), "A mock exam is running in STA111. Your study agent is back when it ends.");
+        }
+        assert_eq!(message_count(&workspace), 0);
+
+        submit_in_assessments(&workspace, course, attempt);
+        for scope in [Some(course), None, Some(other)] {
+            assert_eq!(send_text(&workspace, scope).unwrap()["notice"], Value::Null);
+        }
+        assert_eq!(message_count(&workspace), 6);
+    }
+
+    #[test]
+    fn a_mock_past_its_deadline_does_not_hold_chat_and_neither_does_a_diagnostic() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = workspace(&dir.path().join("tutorio.db"));
+        let course = session_course(&workspace);
+        let id = session_card(&workspace, course, json!({"kind":"mock","topic":"Confidence intervals"}));
+        confirm(&workspace, id, None).unwrap();
+        assert!(send_text(&workspace, None).unwrap_err().contains("mock exam is running"));
+        // Nothing has closed the attempt yet: the deadline alone lets the general chat through.
+        crate::study::run_out_of_time(&workspace, course, first_attempt(&workspace, id)).unwrap();
+        send_text(&workspace, None).unwrap();
+
+        let diagnostic = propose_diagnostic_card(&workspace, course, None);
+        confirm(&workspace, diagnostic, None).unwrap();
+        send_text(&workspace, Some(course)).unwrap();
+    }
+
+    #[test]
+    fn a_damaged_study_record_stops_only_its_own_courses_chat() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = workspace(&dir.path().join("tutorio.db"));
+        let course = session_course(&workspace);
+        let damaged = workspace.create_course("PHY101").unwrap().id;
+        workspace
+            .connection()
+            .unwrap()
+            .execute("INSERT INTO desktop_study (course_id, document) VALUES (?1, '{broken')", params![damaged.to_string()])
+            .unwrap();
+        send_text(&workspace, Some(course)).unwrap();
+        send_text(&workspace, None).unwrap();
+        let before = message_count(&workspace);
+        assert!(send_text(&workspace, Some(damaged)).is_err());
+        assert_eq!(message_count(&workspace), before);
+        // The damaged record does not hide a mock running in a readable one.
+        start_mock_in_assessments(&workspace, course);
+        assert!(send_text(&workspace, None).unwrap_err().contains("STA111"));
+    }
+
+    #[test]
+    fn starting_today_twice_continues_the_same_card() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = workspace(&dir.path().join("tutorio.db"));
+        let course = session_course(&workspace);
+        // Two clicks at once, then a later one with an answer already given.
+        let ids: Vec<i64> = std::thread::scope(|scope| {
+            let clicks: Vec<_> = (0..2).map(|_| scope.spawn(|| start_today(&workspace, course).unwrap().id)).collect();
+            clicks.into_iter().map(|click| click.join().unwrap()).collect()
+        });
+        assert_eq!(ids[0], ids[1]);
+        assert_eq!(message_count(&workspace), 1);
+        diagnostic_answer(&workspace, ids[0], 0, "7").unwrap();
+        let again = start_today(&workspace, course).unwrap();
+        assert_eq!((again.id, again.payload["answered"].as_u64()), (ids[0], Some(1)));
+        assert_eq!(active_ids(&workspace, course), [ids[0]]);
+
+        finish_card(&workspace, ids[0], None);
+        assert!(active_ids(&workspace, course).is_empty());
+        // A finished session does not stop a new one.
+        assert_ne!(start_today(&workspace, course).unwrap().id, ids[0]);
+    }
+
+    #[test]
+    fn starting_today_after_finishing_it_in_assessments_starts_a_new_card() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = workspace(&dir.path().join("tutorio.db"));
+        let course = session_course(&workspace);
+        let first = start_today(&workspace, course).unwrap().id;
+        submit_in_assessments(&workspace, course, first_attempt(&workspace, first));
+        let second = start_today(&workspace, course).unwrap().id;
+        assert_ne!(first, second);
+        assert_eq!(card_payload(&workspace, first)["status"], "complete");
+        assert_eq!(active_ids(&workspace, course), [second]);
+    }
+
+    #[test]
+    fn confirming_a_second_proposal_for_an_open_attempt_takes_over_its_progress() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = workspace(&dir.path().join("tutorio.db"));
+        let course = session_course(&workspace);
+        let state = |id: i64| card(&workspace.connection().unwrap(), id).unwrap().0.state;
+        let propose = |kind: &str| match kind {
+            "diagnostic" => propose_diagnostic_card(&workspace, course, None),
+            kind => session_card(&workspace, course, json!({"kind":kind,"topic":"Confidence intervals"})),
+        };
+        // More than one question each, so an answer leaves the attempt open.
+        crate::study::lengthen_activity(&workspace, course, "interval-diagnostic", 2).unwrap();
+        crate::study::lengthen_activity(&workspace, course, "interval-exam", 2).unwrap();
+        for kind in ["diagnostic", "practice", "mock"] {
+            // Both are proposed first: chat is closed while a mock runs.
+            let (first, second) = (propose(kind), propose(kind));
+            confirm(&workspace, first, None).unwrap();
+            diagnostic_answer(&workspace, first, 0, "7").unwrap();
+            let earlier = card_payload(&workspace, first);
+            confirm(&workspace, second, None).unwrap();
+            let taken = card_payload(&workspace, second);
+            for field in ["items", "answered", "results", "deadline", "total"] {
+                assert_eq!(taken[field], earlier[field], "{kind} {field}");
+            }
+            assert_eq!((taken["answered"].as_u64(), state(first).as_str()), (Some(1), "dismissed"), "{kind}");
+            assert_eq!(active_ids(&workspace, course), [second], "{kind}");
+            assert_eq!(diagnostic_current(&workspace, second).unwrap()["index"], 1, "{kind}");
+            assert!(diagnostic_answer(&workspace, first, 1, "7").is_err(), "{kind}");
+            finish_card(&workspace, second, None);
+            assert!(active_ids(&workspace, course).is_empty(), "{kind}");
+        }
+    }
+
+    #[test]
+    fn a_card_whose_attempt_was_finished_elsewhere_completes_with_its_results() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = workspace(&dir.path().join("tutorio.db"));
+        let course = session_course(&workspace);
+        let start = || {
+            let id = session_card(&workspace, course, json!({"kind":"practice","topic":"Confidence intervals"}));
+            confirm(&workspace, id, None).unwrap();
+            diagnostic_answer(&workspace, id, 0, "7").unwrap();
+            submit_in_assessments(&workspace, course, first_attempt(&workspace, id));
+            assert_eq!(card_payload(&workspace, id)["status"], "active");
+            id
+        };
+        let healed = |id: i64| {
+            let payload = card_payload(&workspace, id);
+            assert_eq!((payload["status"].as_str(), payload["results"].as_array().unwrap().len()), (Some("complete"), 1));
+            assert!(diagnostic_current(&workspace, id).unwrap().is_null());
+        };
+        let viewed = start();
+        assert!(diagnostic_current(&workspace, viewed).unwrap().is_null());
+        healed(viewed);
+        let answered = start();
+        let error = diagnostic_answer(&workspace, answered, 1, "7").unwrap_err();
+        assert!(error.contains("session was already finished") && error.contains("were kept"), "{error}");
+        healed(answered);
+    }
+
+    #[test]
+    fn two_cards_left_on_one_attempt_by_an_older_version_both_end() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = workspace(&dir.path().join("tutorio.db"));
+        let course = session_course(&workspace);
+        let stuck = start_today(&workspace, course).unwrap().id;
+        let db = workspace.connection().unwrap();
+        db.execute(
+            "INSERT INTO desktop_chat_card (conversation_id, kind, payload, state, created)
+             SELECT conversation_id, kind, payload, state, created FROM desktop_chat_card WHERE id = ?1",
+            params![stuck],
+        )
+        .unwrap();
+        let live = db.last_insert_rowid();
+        diagnostic_answer(&workspace, live, 0, "7").unwrap();
+        assert_eq!(start_today(&workspace, course).unwrap().id, live, "the card furthest along is continued");
+        finish_card(&workspace, live, None);
+        assert!(diagnostic_current(&workspace, stuck).unwrap().is_null());
+        assert!(active_ids(&workspace, course).is_empty());
+    }
+
+    #[test]
+    fn work_the_study_agent_helped_with_is_not_evidence() {
+        let dir = tempfile::tempdir().unwrap();
+        // The same correct practice, with and without a chat reply while it was open.
+        let run = |name: &str, helped: bool| {
+            let workspace = workspace_at(dir.path(), name);
+            let course = workspace.create_course("STA111").unwrap().id;
+            crate::study::load_pilot_with_longer_diagnostic(&workspace, course, 0).unwrap();
+            let id = session_card(&workspace, course, json!({"kind":"practice","topic":"Confidence intervals"}));
+            confirm(&workspace, id, None).unwrap();
+            if helped {
+                let view = send_text(&workspace, Some(course)).unwrap();
+                let shown = view["messages"].as_array().unwrap().iter().find(|m| m["card"]["id"] == id).unwrap().clone();
+                assert_eq!(shown["card"]["payload"]["assisted"], true);
+            }
+            finish_card(&workspace, id, Some("Collecting a larger comparable sample"));
+            let payload = card_payload(&workspace, id);
+            assert_eq!((payload["status"].as_str(), payload["results"][0]["correct"].as_bool()), (Some("complete"), Some(true)));
+            assert_eq!(payload.get("assisted"), helped.then_some(&json!(true)));
+            assert_eq!(stored_attempt(&workspace, course, first_attempt(&workspace, id))["assisted"], helped);
+            let view = crate::study::change(&workspace, course, None).unwrap();
+            let concept = view["concepts"].as_array().unwrap().iter().find(|c| c["title"] == "Confidence intervals").unwrap().clone();
+            (concept["mastery"].clone(), concept["attemptCount"].clone(), crate::study::plan_source(&workspace, course).unwrap().graded)
+        };
+        let untouched = {
+            let workspace = workspace_at(dir.path(), "untouched.db");
+            let course = workspace.create_course("STA111").unwrap().id;
+            crate::study::load_pilot_with_longer_diagnostic(&workspace, course, 0).unwrap();
+            crate::study::change(&workspace, course, None).unwrap()["concepts"][0]["mastery"].clone()
+        };
+        let (helped, alone) = (run("helped.db", true), run("alone.db", false));
+        assert_eq!(helped, (untouched.clone(), json!(0), false));
+        assert_ne!(alone.0, untouched);
+        assert_eq!((alone.1, alone.2), (json!(1), true));
+    }
+
+    #[test]
+    fn help_marks_only_the_attempt_of_the_current_question() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = workspace(&dir.path().join("tutorio.db"));
+        let (course, id) = proposed_diagnostic(&workspace, 0, None);
+        confirm(&workspace, id, None).unwrap();
+        let items: Vec<crate::study::DiagnosticItem> = serde_json::from_value(card_payload(&workspace, id)["items"].clone()).unwrap();
+        // The first question is answered while the run is in flight, so the reply helps with the second.
+        block_on(exchange(&workspace, Some(course), "Help", None, |_| {
+            diagnostic_answer(&workspace, id, 0, "It becomes half as large").unwrap();
+            async { Ok::<_, String>(HELP_REPLY.to_owned()) }
+        }))
+        .unwrap();
+        let assisted: Vec<Value> = items.iter().map(|i| stored_attempt(&workspace, course, i.attempt_id)["assisted"].clone()).collect();
+        assert_eq!(assisted, [json!(false), json!(true)]);
+        assert_eq!(card_payload(&workspace, id)["assisted"], true);
+        // Help after everything is finished marks nothing more.
+        finish_card(&workspace, id, None);
+        send_text(&workspace, Some(course)).unwrap();
+        assert_eq!(stored_attempt(&workspace, course, items[0].attempt_id)["assisted"], false);
+    }
+
+    #[test]
+    fn a_card_that_continues_a_helped_attempt_says_so() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = workspace(&dir.path().join("tutorio.db"));
+        let course = session_course(&workspace);
+        let first = start_today(&workspace, course).unwrap().id;
+        assert!(card_payload(&workspace, first).get("assisted").is_none());
+        // The proposing reply is itself a reply while the first card is active.
+        let second = session_card(&workspace, course, json!({"kind":"today"}));
+        assert_eq!(card_payload(&workspace, first)["assisted"], true);
+        confirm(&workspace, second, None).unwrap();
+        assert_eq!(card_payload(&workspace, second)["assisted"], true);
+        assert_eq!(active_ids(&workspace, course), [second]);
+    }
+
+    #[test]
+    fn failed_runs_commentary_and_the_general_chat_mark_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = workspace(&dir.path().join("tutorio.db"));
+        let course = session_course(&workspace);
+        let id = start_today(&workspace, course).unwrap().id;
+        diagnostic_answer(&workspace, id, 0, "7").unwrap();
+        let failed = block_on(exchange(&workspace, Some(course), "Help", None, |_| async { Err::<String, String>("It failed.".into()) }));
+        assert_eq!(failed.unwrap()["notice"], "It failed.");
+        let unavailable = block_on(exchange(&workspace, Some(course), "Help", Some("Install a CLI.".into()), |_| async { Ok::<_, String>(HELP_REPLY.to_owned()) }));
+        assert_eq!(unavailable.unwrap()["notice"], "Install a CLI.");
+        block_on(commentary(&workspace, id, |_| async { Ok::<_, String>("Good start.".to_owned()) })).unwrap();
+        send_text(&workspace, None).unwrap();
+        assert_eq!(stored_attempt(&workspace, course, first_attempt(&workspace, id))["assisted"], false);
+        assert!(card_payload(&workspace, id).get("assisted").is_none());
     }
 
     fn workspace_at(dir: &Path, name: &str) -> Workspace {

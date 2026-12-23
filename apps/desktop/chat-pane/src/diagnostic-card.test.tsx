@@ -10,7 +10,7 @@ const noop = () => undefined
 
 const proposed: DiagnosticCard = {
   id: 11, kind: "diagnostic", state: "proposed", created: T,
-  payload: { concepts: ["Mean", "Median"], status: null, total: 0, answered: 0, results: [] },
+  payload: { concepts: ["Mean", "Median"], status: null, total: 0, answered: 0, results: [], assisted: false },
 }
 const activeCard: DiagnosticCard = { ...proposed, state: "confirmed", payload: { ...proposed.payload, status: "active", total: 3, answered: 1 } }
 const q1: DiagnosticQuestion = { index: 1, total: 3, concept: "Median", prompt: "What is the median of 1, 3, 9?", options: ["1", "3", "9", "13"], kind: "choice" }
@@ -157,6 +157,25 @@ describe("diagnostic canvas", () => {
     expect(html).toContain("1 of 2 correct")
     expect(html).toContain("Not quite")
     expect(html).toContain(">Close<")
+  })
+
+  test("the options are one tab stop: the first until one is chosen, then the chosen one", () => {
+    const stops = (html: string) => [...html.matchAll(/role="radio"[^>]*tabindex="(-?\d)"/gi)].map((m) => m[1])
+    const open = sessionFor(activeCard.id, q1)
+    const first = stops(canvas(activeCard, open))
+    expect(first[0]).toBe("0")
+    expect(first.filter((t) => t === "0").length).toBe(1)
+    const second = q1.options?.[1] ?? ""
+    expect(stops(canvas(activeCard, { ...open, answer: second })).indexOf("0")).toBe(1)
+  })
+
+  test("a diagnostic warns about chat help while open and says so once helped", () => {
+    const open = canvas(activeCard, sessionFor(activeCard.id, q2))
+    expect(open).toContain("Help from the chat means the topic you&#x27;re on won&#x27;t count")
+    const helped = { ...activeCard, payload: { ...activeCard.payload, assisted: true } }
+    expect(canvas(helped, sessionFor(activeCard.id, q2))).toContain("You had help from the chat")
+    expect(canvas({ ...helped, payload: { ...helped.payload, status: "complete" } }, null)).toContain("You had help from the chat")
+    expect(canvas({ ...proposed, payload: { ...proposed.payload, assisted: true } }, null)).not.toContain("readiness")
   })
 
   test("an Err from answer becomes a notice and the answer stays editable", async () => {

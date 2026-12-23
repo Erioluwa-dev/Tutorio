@@ -74,8 +74,8 @@ function CodeBlock({
       }}
     >
       <button
+        type="button"
         onClick={handleCopy}
-        tabIndex={-1}
         className="absolute top-1.5 right-1.5 p-1 rounded hover:bg-white/10 transition-colors"
         title={copied ? "Copied!" : "Copy code"}
       >
