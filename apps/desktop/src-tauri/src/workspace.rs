@@ -24,6 +24,8 @@ pub struct Draft {
     pub updated_at: Option<String>,
 }
 
+/// Cloned to hand a background task (a diagnostic commentary) its own handle; it is only the database path.
+#[derive(Clone)]
 pub struct Workspace {
     database: PathBuf,
 }

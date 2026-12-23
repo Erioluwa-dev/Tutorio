@@ -53,7 +53,11 @@ struct Harness {
 
 impl Harness {
     async fn new() -> Self {
-        let dir = tempfile::tempdir().expect("tempdir");
+        Self::open(tempfile::tempdir().expect("tempdir")).await
+    }
+
+    /// A server over an existing data dir, as after a restart of the shell.
+    async fn open(dir: tempfile::TempDir) -> Self {
         let (to_ui, ui) = tokio::sync::mpsc::unbounded_channel();
         let cfg = ToolServerConfig {
             data_dir: dir.path().to_path_buf(),
@@ -564,6 +568,31 @@ async fn full_flow_outline_lesson_exercise_submit_grade() {
         .learner_state(contracts::CourseId(course.parse().expect("uuid")))
         .expect("state");
     assert_eq!(state2.concepts[0].state, MasteryState::Proficient);
+    drop(reopened);
+
+    // And as the shell sees it after quitting and starting again: a new tool server over the
+    // same data dir serves the same mastery, attempts and next step.
+    let Harness {
+        server,
+        client,
+        dir,
+        ..
+    } = h;
+    server.shutdown();
+    drop(client);
+    let h = Harness::open(dir).await;
+    let course_id = contracts::CourseId(course.parse().expect("uuid"));
+    let state3 = h.server.view.learner_state(course_id).expect("state");
+    assert_eq!(state3.concepts[0].state, MasteryState::Proficient);
+    let attempts = h
+        .server
+        .view
+        .attempts(contracts::ConceptId(c0.parse().expect("uuid")))
+        .expect("attempts");
+    assert_eq!(attempts.len(), 3);
+    let next = h.ok("next_action", json!({"course_id": course})).await;
+    assert_eq!(next["next_action"]["kind"], "teach");
+    assert_eq!(next["next_action"]["concept"], concepts[1]);
     h.server.shutdown();
 }
 
@@ -872,4 +901,60 @@ async fn misconceptions_drive_reteach_and_validate_input() {
 
 fn uuid_like() -> String {
     "00000000-0000-4000-8000-000000000000".to_string()
+}
+
+#[tokio::test]
+async fn pending_submission_survives_a_restart_and_can_be_graded() {
+    let mut h = Harness::new().await;
+    let (course, concepts) = make_course(&mut h).await;
+    let c0 = concepts[0].clone();
+    let created = h.ok("create_exercise", json!({"concept_id": c0, "role": "practice", "title": "Why return", "task": written_task()})).await;
+    let ex = created["exercise_id"].as_str().expect("id").to_string();
+    let ws = match h.ui_next().await {
+        ToUi::ExerciseReady { workspace, .. } => workspace,
+        other => panic!("{other:?}"),
+    };
+    std::fs::write(ws.join("answer.md"), "The caller can use the value.").expect("answer");
+    let target = AttemptTarget::Exercise {
+        id: ExerciseId(ex.parse().expect("uuid")),
+    };
+    assert!(submit_and_wait(&mut h, target).await.is_none());
+
+    // Restart: stop the server and start a new one over the same data dir.
+    let Harness {
+        server,
+        client,
+        dir,
+        ..
+    } = h;
+    server.shutdown();
+    drop(client);
+    let h = Harness::open(dir).await;
+
+    let next = h.ok("next_action", json!({"course_id": course})).await;
+    let pending = next["pending_submissions"]
+        .as_array()
+        .expect("pending list");
+    assert_eq!(pending.len(), 1, "{next}");
+    let tgt = json!({"kind": "exercise", "id": ex});
+    let g = h
+        .ok(
+            "grade_submission",
+            json!({"target": tgt, "judgement": {"judgements": [
+                {"criterion": "caller", "verdict": "met", "evidence": "says the caller uses it"},
+                {"criterion": "compose", "verdict": "met", "evidence": "implied"}], "confidence": 0.9, "feedback_markdown": "Good"}}),
+        )
+        .await;
+    assert_eq!(g["outcome"], "correct");
+    let next = h.ok("next_action", json!({"course_id": course})).await;
+    assert_eq!(
+        next["pending_submissions"].as_array().map(Vec::len),
+        Some(0),
+        "{next}"
+    );
+    let (err, text) = h
+        .call("grade_submission", json!({"target": tgt, "judgement": {"judgements": [], "confidence": 0.9, "feedback_markdown": "f"}}))
+        .await;
+    assert!(err && text.contains("no pending submission"), "{text}");
+    h.server.shutdown();
 }

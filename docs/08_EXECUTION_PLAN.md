@@ -52,7 +52,7 @@ Approve final technical plan, including:
 ## Phase 0b — Content
 
 ### C-001
-Author the recursion curriculum seed: concepts, prerequisites, question bank (with variant groups and transfer items), rubrics, authored hints, misconception catalog. Architect drafts; a human reviews every answer key.
+Author the recursion curriculum seed: concepts, prerequisites, question bank (with variant groups and transfer items), rubrics, authored hints, misconception catalog. Architect drafts; a human reviews every answer key. Pre-check 18 December 2026: 57 of 61 keys were recomputed in the sandbox and all match (`HUMAN_REVIEW_SHEETS.md`); the person still signs off every key and rubric. Flagged for the reviewer: `rc-transfer-2`'s `shorter` criterion may fail a correct reverse that shortens by 2 per call.
 
 ### C-002
 Author the golden evaluation dataset for recursion (see `06_EVALUATION.md`). Must include human-written items, not only model-generated ones.
@@ -165,7 +165,7 @@ Diagnostic answers only steer. Diagnostics never use transfer items, so (since P
 Top up a generated question bank when it runs low. When practice for a generated concept is close to exhausted, generate and verify more questions instead of ending the concept.
 
 ### G-009
-Benchmark generated courses for programming and math. Golden set of topic requests; score concept maps, key correctness and rubric quality against human review; gate enabling further domains on the result. The harness and gates are in `06_EVALUATION.md`; the run against real models and the key review are the remaining human steps.
+Benchmark generated courses for programming and math. Golden set of topic requests; score concept maps, key correctness and rubric quality against human review; gate enabling further domains on the result. The harness and gates are in `06_EVALUATION.md`; the run against real models and the key review are the remaining human steps. The review pre-check needs `benchmark-results/review.model.csv` from the real-model run, which is not in the repository.
 
 ### G-010
 Sandboxed execution to verify generated code questions. Run generated code in a sandbox to compute the key instead of relying on the independent solve. Moved forward from Phase 6.
@@ -449,20 +449,32 @@ The Scout may fix isolated issues only when:
 ### O-006
 Review core learning loop.
 
+Done 18 December 2026 with O-007: the loop's rules were attacked with tests (`packages/core/src/mastery-attack.test.ts`, 22 tests) and all held except the diagnostic cap below. The fake-mode walkthrough (Q-005) passes all 39 steps again after the fake provider learned the A-010 notes roles.
+
 ### O-007
 Attack mastery logic.
+
+Done 18 December 2026. Held: repeated variant groups never reach PROFICIENT; PROFICIENT needs a correct, unhinted transfer; "I don't know" counts as incorrect; proposed, disputed and unkeyed keys never change mastery and are never served; MASTERED needs 7 days (7×24 hours, not calendar days); reviews at 7, 21, 60 days; recovery after REGRESSED only returns to PROFICIENT; every change writes a mastery event; flashcards and unverified study-pack questions never count. Broken and fixed: a diagnostic could award PROFICIENT, MASTERED or recovery when a correct transfer (for example from a mock) was already on record; diagnostic evaluation is now capped at DEVELOPING (`cap_at_developing` in `computeMastery`, `packages/learning/src/diagnostic-cap.test.ts`). Open for the owner: diagnostic answers still count as evidence at the next step, so prior transfer plus diagnostic answers can reach PROFICIENT right after the diagnostic; the existing acceptance test treats this as intended.
 
 ### O-008
 Attack grading reliability.
 
+Done 18 December 2026. Fixed: zero-width characters, fullwidth letters and digits and the Unicode minus no longer make a right exact answer wrong; an Evaluator reply that marks one criterion both met and not met no longer awards credit (the criterion escalates, then counts as ungraded). Held: Cyrillic lookalikes, 1e3 and +2.0, rejected 1/2, 0x2 and Infinity, unit mismatches, multiple-choice letter vs option text, empty and over-long answers, replies claiming full marks without verdicts, extra keys. Open for the owner: the default absolute tolerance (1e-9) accepts 0 for very small expected values such as 6.63e-34; "1,000" is marked wrong against 1000 because the comma is ambiguous.
+
 ### O-009
 Attack prompt-injection and answer-leakage risks.
+
+Done 18 December 2026. Fixed: runs of five or more `<` left a live fence marker (fence and the photo-of-working cleaner); the hint and tutor leak check missed answers disguised with zero-width or fullwidth characters and missed a named multiple-choice letter ("the answer is (B)"); a study-pack question whose prompt contains its own source quote is now dropped in code. Tested: fence markers and "ignore previous instructions" in an upload stay fenced and neutralised for flashcards and study packs; "How we checked this" never carries the answer; grades are computed in code, so an injected reply cannot award credit.
 
 ### O-010
 Review UX against learning principles.
 
+Done 18 December 2026. Fixed: flashcards ask for recall before showing the answer and label the rating question; Today rows stay readable at 320px; a 0% readiness reads "Start building readiness for MTH101"; a finished study pack points to the flashcards and its steps list is named correctly; no-cards-due shows the next due date; the session summary date is in words. Recommended, not done (owner decisions): explain why an answer is wrong in "Not quite" feedback; merge the two report buttons in feedback; a calmer colour for the full-solution warning; better module-map concept blurbs; "0 of 1 used" and "No hints used yet" say the same thing; move focus to the flashcard answer when shown.
+
 ### O-011
 Approve or reject MVP readiness.
+
+Evidence as of 18 December 2026: typecheck, lint and every package's tests pass; the Q-005 walkthrough passes 39 of 39 steps with no axe findings (`docs/E2E_VALIDATION_2026-12-18.json`; one earlier run caught a momentary missing `<title>` mid-update in dev mode, which two reruns did not repeat) and the Phase 9 walk passes at 390px and 320px; O-006 to O-010 are done with the findings above. Still open before a go: Q-001 real model ids, Q-002 real-model prompt run, Q-004 and C-001 human key and rubric review, G-009 and E-016 human benchmark review, no real-phone install of the PWA, and the owner questions listed under O-007, O-008 and O-010. The decision is the owner's.
 
 ---
 
@@ -512,7 +524,7 @@ Claude Code CLI driver over stream-json with only the tutor MCP tools, the learn
 ratatui app: pick an agent, request a course, read lessons, open exercise workspaces, submit, see progress; a demo driver that needs no CLI.
 
 ### X-009
-Review both halves against D-38; end-to-end run with a real agent: course, lesson, verified exercise, graded attempt, mastery persists across restarts. Open: real-CLI runs (Claude, Codex, OpenCode, Gemini) are untested; ACP was written without the spec reachable, so permission `kind` for MCP tools and the auth flow need checking against real agents; ACP agents need their own read-only or sandbox settings, since some run built-in reads without a permission request; bubblewrap path untested; pending submissions are in memory only.
+Review both halves against D-38; end-to-end run with a real agent: course, lesson, verified exercise, graded attempt, mastery persists across restarts. Done 18 December 2026: `cargo test --workspace` passes (205 tests) and clippy is clean; the full flow test (course, lesson, verified exercise, graded attempt) now restarts the tool server over the same data dir and checks mastery, attempts and next action persist; pending submissions are events in the log (`SubmissionMade`, cleared by `AttemptGraded`) and survive a restart; the bubblewrap path is tested (sandbox used, no network, `/usr` read-only, work dir writable; run as root only). Since 20 December 2026 the Demo agent is an MCP client of the real tool server (data in `<data dir>/demo`), with canned Python exercises verified like any other (the independent solve is recorded as a same-family fallback by a scripted Demo solver). Driven in a terminal, the course, its Developing mastery, evidence and next step survive a restart. A note no longer splits the agent's streamed text, and the "Submitting..." footer clears when the result arrives. Open: real-CLI runs (Claude, Codex, OpenCode, Gemini) need signed-in CLIs; ACP was written without the spec reachable, so permission `kind` for MCP tools and the auth flow need checking against real agents; ACP agents need their own read-only or sandbox settings, since some run built-in reads without a permission request; bubblewrap without root is untested.
 
 ---
 
@@ -554,7 +566,7 @@ Notes sub-agents: the planner writes the outline (headings, terms, notation, the
 Web run surfaces with `packages/agent-ui`: the course-building screen as plain-language steps (replacing the wait screen), "Ask the tutor" as a sheet with at most one step row per answer, the thinking-level control in Me, the credits view, and the admin-only raw trace in the review queue. Phone first at 390px, no horizontal scroll at 320px, accessibility as in `13_FRONTEND_REDESIGN.md`.
 
 ### A-012
-Dev Mode run events: a normaliser in `apps/desktop/src-tauri` that reads the agent stream (Claude Code stream-json, ACP tool-call updates) and the authoring MCP server's calls, emits one `tutorio:run-event` per step, nests checker calls under their sub-agent, and appends each event to a SQLite run log so a reopened run replays its trace.
+Dev Mode run events: a normaliser in `apps/desktop/src-tauri` that reads the agent stream (Claude Code stream-json) and the authoring MCP server's calls (for every CLI: Dev Mode starts Codex with `codex exec` and OpenCode with `opencode run --format json`, not over ACP; the ACP client crate is used only by the Shell), emits one `tutorio:run-event` per step, nests checker calls under their sub-agent, and appends each event to a SQLite run log so a reopened run replays its trace.
 
 ### A-013
 Dev Mode Run pane: a React island built with Vite into `apps/desktop/ui`, mounting `packages/agent-ui` with the full trace; the rest of the UI stays vanilla JS. The approval card comes from `council_pending` and resolves through `council_action`; publish stays disabled until the blind solve matches. The input bar steers the lead mid-run where the CLI accepts follow-up input and is disabled where it does not.
@@ -569,6 +581,170 @@ Dev Mode thinking level and run limits: Low, Auto and High map to each supported
 Review against D-39: verification is never downgraded on any level; no web event carries content; credit windows hold under concurrent jobs; a provider running out pauses rather than fails jobs; end-to-end runs on the web (paste an outline, build a course, write notes with sub-agents) and in Dev Mode (a lead and a checker with a live trace and an approval).
 
 ---
+
+## Phase 9 — Class drops
+
+Decisions D-40 and D-41 in `02_SYSTEM_ARCHITECTURE.md`. A student drops pictures and pasted notes from one class into a module; Tutorio understands them and teaches structured topics from them, interactively or as generated notes. Order: CD-001, then CD-002; CD-003 and CD-004 in parallel; CD-005; then CD-006 and CD-007 in parallel; CD-008 after CD-004 and CD-005; CD-009 closes the phase.
+
+### CD-001
+Keep exact text transcription but stop replacing diagrams with a one-line note. `TranscriptSchema` gains a `figures` array (kind `tree`/`graph`/`flowchart`/`table`/`code`/`circuit`/`other`, description, structured form that may be empty, confidence 0 to 1). Each figure becomes its own chunk. `material_chunk` gets an `origin` column (`text`, `transcribed`, `ai_described`) through a migration. Search and grounding return the origin, and notes that cite an `ai_described` passage say "described by AI". A per-upload "Re-read this file" action (service function plus server action) re-reads a picture or scan, charged to the same daily upload quota; there is no bulk backfill. Tests use the fake provider. Decision D-41.
+
+Done: figures are kept as separate `ai_described` passages after the transcript (at most 12 per file, empty ones dropped), a picture that is only a diagram is read rather than refused, typed code stays in `text`, and search hits and citations carry the origin (citations omit it for page text, so stored notes and fingerprints are unchanged). `rereadMaterial` swaps the passages in one transaction after the new reading succeeds, charges the daily quota, maps the new passages like a first upload, and refuses kinds that have ready-handlers (they are not idempotent). Migration 0039 marks passages of existing AI-read uploads `transcribed`.
+
+### CD-002
+`class_drop` table (id, user, module, title, taught on, status, created at). `material_upload` gains nullable `drop_id` and `drop_position`. Pasted text (for example from Granola) is stored as an upload of kind `notes`, not parsed as an outline. Identical pictures are skipped by content hash within one student and module.
+
+Done: migration 0040 adds `class_drop` and `material_upload.drop_id`, `drop_position` and `content_hash`. The materials service has `createDrop`, `addToDrop`, `listDrops`, `getDrop` and `deleteDrop`; a drop holds at most 30 files, pasted text is a `text/plain` notes upload read without a model or the outline parser, and an `onDropReady` hook fires once per change to ready (the status change is a conditional update, so concurrent adds cannot both fire it). A picture already in the same drop is returned as is; one already in another drop of the student's module is added again as a copy of the earlier reading (own stored file, own passages, page ranges and concept links), with no model call and no quota charge, so every drop holds all of its pictures. Pasted text and pictures count against the daily upload quota.
+
+### CD-003
+A sheet on the module page (`/semester/[moduleId]`): many pictures (drop, paste or pick), pasted text, title and date. Inside a drop, rich text defaults to notes. Reuses the existing server checks (sniffed type, size cap, metadata strip). Phone first at 390px, no horizontal scroll at 320px, accessibility per `13`.
+
+Done: the module page has an "Add a class" sheet (title, date taught, pictures by picking, dropping or pasting, and pasted notes kept as plain text) and a classes list with title, date, file count, Processing or Ready, and delete with confirmation. The class is created first and its files are sent one at a time, each with its own status and a retry against the same class. Server checks are the ones uploads use (empty, size, pasted bytes sniffed); the service re-checks. Adding to a class is serialised on the class row, so places stay distinct and the 30-file cap holds under concurrent adds.
+
+### CD-004
+When every upload of a drop is ready, a background job (existing job runner and credit hold) maps passages to module concepts with the existing mapping. Code works out what is covered (enough passages), assumed (prerequisites of covered concepts that are not in the drop and where the student's mastery is below developing) and unmatched. One cheap model call clusters unmatched passages into candidate extra topics; code checks that each cites passages and enforces a hard cap. Drop summary page. Job events carry counts only (D-19).
+
+Done: the class page `/semester/[moduleId]/drops/[dropId]` (owner only) shows the class's files, what it covered, what is worth revising first, and the extra topics with Accept and Dismiss; before the analysis finishes it says "Not analysed yet". Each class in the list links to it. A class with no files, or only failed files, shows "Needs files" instead of "Processing". Class files no longer appear in the module's "Your materials" list (their passages are still searched and still ground notes).
+
+### CD-005
+Accepting an extra topic creates a concept visible only to that student, linked to shared concepts through `cross_concept_prerequisite`. The shared map is untouched (E-010, D-40). Questions are written lazily through the normal verification and are practice-only until verified. A daily cap applies. First read how `module_course`, curriculum and concept fit together, and report if a private concept cannot sit beside the shared map cleanly.
+
+Done: accepting a topic makes a private concept in the student's own overlay curriculum and course (migration 0042), linked to the covered shared concepts through `overlay_concept_prerequisite`; the shared map, course lists, admin counts and the key review queue never see it. Five accepts a day, and the cap message shows under the topic. An accepted topic reads "Added to your topics" and has "Study this topic", which starts a session on it, or shows the same generating screen as a course concept while its questions are written. The module page lists the student's extra topics with a Study button, and hides the list when there are none. Questions are practice-only until verified.
+
+### CD-006
+Code builds a queue: weak assumed prerequisites first, covered concepts in prerequisite order, then accepted extra topics. The next-action policy (D-5) takes the drop queue, sessions still target one concept, and the drop page shows progress.
+
+Done: `buildDropQueue` (pure, in `packages/learning/src/drops/queue.ts`) orders a class's study queue from recorded facts: assumed concepts still below developing first, then covered concepts, each group in prerequisite order with input order as the tie-break (a cycle falls back to input order, so every concept appears once), then accepted extra topics in the order accepted. An item is done at PROFICIENT or MASTERED, the same bar the next-action policy uses to move on. `getDropQueue(userId, dropId)` (owner only) reads the facts and returns the queue and its first not-done item; no model is asked (D-5). The class page has a "Learn this class" section with each item's reason ("Revise first", "Covered in class", "Extra topic"), a done tick, an "n of m done" status and one primary Start button, which studies only the next item (a module session for a shared concept, an overlay session for an extra topic). Decision: the Today page offers "Continue your <title> class" (the newest ready class that still has something to learn, `getNextDropStep`) only when nothing else claims the Start here card; it ranks below a due review, a prerequisite offer, the stored course recommendation and an open session, and it links to the class page instead of changing `recommendNextAction`, so the course policy and its tests are untouched.
+
+### CD-007
+The A-010 notes pipeline, scoped to the drop's concepts and passages. Citations read like "Tue 3 Dec class, picture 4"; figures are labelled "described by AI"; tutor additions go in a "Not in your class material" section; note checks reject drafts that break these rules.
+
+Done: the class page has a "Class notes" section (disabled with a reason until the class is analysed). "Make class notes" queues the `drop.notes` job and watches it; finished notes show "View class notes" and, when the class changed since, "Your class changed — make notes again". The notes page (`/semester/<module>/drops/<class>/notes`, owner only, another student's class is "not found") reuses the module sheet markup with citations such as "Tue 3 Nov class, picture 4", the AI notice, print and a Markdown download (`notes.md`). The "Not in your class material" section is set apart with the accent wash and says it was added by the tutor.
+
+### CD-008
+"Add my own course": institution, code, title, level and semester. The module is owned by, and private to, the student (owner column and catalogue picker change). Extend-the-map mode: each drop adds concepts, and code checks for cycles and duplicates; the 6-concept minimum does not apply to growing a custom module. Record the decision in `02_SYSTEM_ARCHITECTURE.md`.
+
+Done: My semester has an "Add my own course" form (school, code, title, level 100 to 600, semester, optional units) that creates the course and opens its page; refusals (a bad field, a duplicate code, the daily limit of 3) show as one friendly sentence. Own courses are listed under "Your own courses" with a "Your course" label. A custom course page offers "Delete this course" after a confirmation, shows "Add a class to build this course's topics" while it is empty, and every web read of a module goes through the owner-aware `getModuleForUser`, so another student's course id is not-found.
+
+### CD-009
+Privacy (drops are private, no content in job events), injection (pasted text is fenced), cost per drop, and a Playwright run with the fake provider: paste 5 screenshots and a Granola note, analyse, use both learning modes, on a seeded module and a custom one, with phone screenshots.
+
+Review (part A, done): every repo read of a drop, its analysis, topics, overlay concepts, class notes and custom modules filters by the student's id (the one deliberately shared read is `listPrerequisitesOf`, which reads the shared concept map). Job events for `drop.analyse`, `drop.notes` and growth carry stage names and counts only (`assertCountsOnly` on write); the growth call runs inside `drop.analyse` and emits nothing of its own. Every prompt that includes student material (transcribe, `drop.cluster`, growth planner, class notes planner, writer and editor) wraps it in `fence()` and carries the data rule in its system prompt. Tests added: a pasted "ignore all previous instructions" note that also tries to close its own fence stays inside one `<<<DATA>>>` block and never reaches a system prompt, for the cluster call, the three class-notes calls and the growth planner; growth events and results carry no class text.
+
+Cost of a typical drop (10 pictures and 1 pasted note). Credits = ceil(tokens / 1000 x weight), weights from A-007 (`fast` 1, `standard` 4, `reasoning` 12). Token counts are assumed typical sizes, not measurements (the fake provider reports none); "cap" is the most one call can cost: (role input cap + output cap) x weight.
+
+| Step | Calls | Tier | Typical tokens per call | Typical credits | Cap per call |
+|---|---|---|---|---|---|
+| Transcribe a picture (`material.transcribe`) | 10 | fast | 2,800 | 30 | 40 |
+| Pasted note | 0 | none | none | 0 | none |
+| Map passages to concepts (`material.map`, 12 passages per call, about 46 passages) | 4 | fast | 4,600 | 20 | 36 |
+| Cluster unmatched passages (`drop.cluster`, one call per analysis) | 1 | fast | 3,300 | 4 | 14 |
+| Growth, custom module only (`module.planner`, at most 2 calls) | 1 | reasoning | 6,500 | 78 | 336 |
+| Re-map after growth, custom module only | 4 | fast | 4,600 | 20 | 36 |
+| Class notes: planner (`notes.planner`) | 1 | reasoning | 3,400 | 41 | 162 |
+| Class notes: section writers (`notes.writer`, about 4 sections) | 4 | standard | 3,300 | 53 | 56 |
+| Class notes: editor (`notes.editor`) | 1 | reasoning | 8,500 | 102 | 360 |
+
+Totals: a shared-module drop costs about 54 credits to read and analyse and about 196 more for class notes (250 together). A custom-module drop adds about 98 for growth and re-mapping (roughly 150 to analyse, 350 with notes).
+
+Holds taken at start (`JOB_CREDIT_ESTIMATE`): `drop.analyse` 40, `module.map_chunks` 60, `drop.notes` 120. A job is charged what it really used, so these only decide how much room a student needs to start. Two are below the typical figures above: `drop.notes` (120 held, about 196 typical) and `drop.analyse` on a custom module (40 held, growth alone about 78). Both fit under the smallest window (600), so nothing is refused wrongly; raise them to roughly 200 and 80 once real token counts exist (Q-002).
+
+Browser run (part B, done): `cd apps/web && bun e2e/class-drops.ts` starts a one-off `next dev` with an in-process PGlite database and the fake provider, and walks 15 steps on a phone viewport (390x844): sign up, enrol, add a class with five pictures and pasted Granola-style notes, see it read and analysed, accept an extra topic, start "Learn this class", make and open class notes, then add a custom course whose first class builds the map (2 topics) and whose second class grows it (4 topics). Result: passed, 0 console errors, 0 serious or critical axe findings, the class page and the Add a class sheet fit at 320px. Evidence: `docs/E2E_VALIDATION_2026-12-09.json` and 13 screenshots in `docs/e2e-2026-12-09/`. Bugs the run found and fixed: a class added to a catalogue module with no map now queues the map build (a student's own module still grows only from its classes); the Add a class sheet on an empty custom course unmounted mid-upload, so it now lives in one place; a custom course page no longer shows the catalogue "Topics" outline (always empty) or the shared "Build the course map" button, and its topics show in the course map. Not covered: real models, real handwriting, and a person judging the screens.
+
+---
+
+## Phase 9 — Chat-first Dev Mode
+
+Decision D-44 in `02_SYSTEM_ARCHITECTURE.md` (written by K-001). Dev Mode only; the web app is unchanged. Dev Mode opens on a chat with the learner's study agent (their own agent CLI). The agent talks in a chat column and opens the current work in a canvas beside it (a sheet over the chat in a narrow window), with a goal header pinned above. The agent acts only through Tutorio's own MCP tools; any tool that changes study data leaves a prefilled card, and nothing is saved until the learner confirms. Code grades and computes mastery as before. Approved look: spike variant C on the unmerged branch `spike/chat-first-look` (visual reference only; the UI is rewritten). Order: K-001, K-002 and K-008 first; K-003 and K-004 after K-002; K-005 after K-004; K-006 and K-007 after K-005; K-010 fixes the 0.5.7 crashes; K-009 closes the phase. Checks for every task: `cargo test` in `apps/desktop/src-tauri`, and the chat bundle's `bun test`, typecheck and lint.
+
+### K-001
+D-44 for Dev Mode: chat-first home, tools only through Tutorio's MCP server, confirm before any data change, one prompt per run carrying course state and recent turns, no credits, existing run limits and thinking level. Fix the README and A-012 wording that says Codex and OpenCode connect over ACP (Dev Mode runs `codex exec` and `opencode run`). Done when the decision and the corrected docs are merged.
+
+### K-002
+Chat home: the learner messages the study agent and gets a reply from the chosen CLI. Each message starts one run whose prompt carries the course state and the last turns, trimmed to a set size. Conversations and messages are stored locally and survive a restart. With no CLI installed or signed in, the chat says what to fix. Built as a React bundle on `@tutorio/agent-ui`, embedded like the Run pane within the app's content policy. Tests: stored conversation survives reopening the database (fake CLI); prompt trimming; bundle component tests.
+
+### K-003
+Plain-language steps: every Tutorio tool call in a chat run shows as a step row in the thread ("Read your course · STA111"), for every supported CLI, since the app sees its own tool calls. The full trace stays in the Run pane. Tests: a fake run's tool calls become the expected step rows.
+
+### K-004
+Setup card: a study-tool MCP mode with read tools (course, goal, readiness) and a propose-setup tool. Proposing records a pending card and changes nothing. The canvas shows the card prefilled with exam date and target percent (with where each came from), self-rated preparedness 1–5 and hours per week (new defaulted study fields; existing courses load unchanged). The grade is derived from the percent on the UNILAG scale and never stored. Confirm saves; dismiss changes nothing. A goal header shows course, days left and readiness against target. Tests: propose/confirm/dismiss with a fake CLI; grade from percent.
+
+### K-005
+Diagnostic in the canvas: confirming can start the course diagnostic; the learner answers in the canvas, marked by code; feedback shows what went wrong and why; the agent comments in the chat and never states an unsubmitted answer. Tests: proposal then confirm starts the diagnostic; commentary leak guard.
+
+### K-006
+Readiness and week plan: after the diagnostic the canvas shows measured readiness against self-rating and target ("You're at 48%, 22 points short"), mastery per topic, and a week plan computed in code from topic weakness and weight, days left and hours per week. The agent narrates the plan and does not compute it. Tests: week-plan allocation stays within hours per week and favours weak, heavy topics.
+
+### K-007
+Practice and mock from the chat: the agent can propose today's session, practice on a topic, or a mock; on confirm the work opens in the canvas through the existing study actions. Tests: each proposal kind runs only on confirm.
+
+### K-008
+Chat as home view: Dev Mode opens on the chat; the course tabs, Council and Today stay reachable from the sidebar; runs from the chat use the existing run limits and thinking level. Tests: home view and navigation in the bundle or shell tests.
+
+### K-010
+Stability fixes for 0.5.7 (released as 0.5.8). Save setup and Plan roadmap crashed the app: a command future of over 1 MB was built on the main thread. Fix: box agent work in the run-step wrappers and in `study_action`, and test every command future against a 16 KB budget. On macOS 12 the chat went blank after the first reply: WebKit before Safari 16.4 rejects GFM's lookbehind regex, and there was no error boundary. Fix: markdown without the autolink step on such engines, polyfills for Safari 15, Safari 15 build targets, an error boundary with Reload chat that logs to the run log, and Stop plus a 180 s timeout for a reply that never comes. Tests: the future-size budget; the card fuzz and never-blank bundle tests; the journey on emulated Safari 15, sending twice, Stop and the error boundary. Done when the release smoke test in `QA_CHECKLIST.md` passes on macOS 12 Intel with no new crash reports.
+
+### K-009
+Phase review against D-44: the headless preview (fake Tauri bridge) walks the full journey (chat, confirm setup, answer the diagnostic, see the plan); an independent judge scores screenshots of the real build at 48/60 or better, narrow and wide, light and dark; one manual run with a real CLI is recorded.
+
+---
+
+## Phase 9 — Pilot readiness (Tier 1)
+
+Goal: the web app is ready for a 20 to 30 student UNILAG pilot. Two tracks run in parallel with no shared files. The **learning track** (P-005, P-006) owns `packages/db` schema and migrations, `packages/learning/src/materials` and the new flashcard screens. The **surfaces track** (P-001 to P-004) owns `packages/core` readiness rules, the Today/dashboard screen, the PWA files and the verified-answer UI; it adds no migrations. P-007 merges both tracks and closes the phase.
+
+### P-001
+Exam readiness score: a pure rule in `packages/core` that gives each module with a confirmed `module_exam` a readiness percentage from concept mastery (DEVELOPING, PROFICIENT, MASTERED weighted), past-paper topic coverage and days left, plus the one concept that would raise it most. Shown on Today and the course page as "You're 62% ready for MTH101". Only verified evidence counts. Tests cover no exam, exam passed, and no mastery yet.
+
+### P-002
+Make checking visible: every scored question shows its answer status (verified, proposed, disputed, unkeyed) as a badge, and a "How we checked this" sheet lists the checks it passed (structural rules, recomputed answer or sandbox run, independent solve, mark scheme) without revealing the answer before grading. Uses the existing E-006 status and evidence; no new tables.
+
+### P-003
+Phone install and offline notes: a web app manifest, icons and a service worker so students can install Tutorio on Android and iOS. Saved study notes and the app shell open offline; anything that needs the server shows a clear offline state. No authenticated API response is cached except the student's own notes, and caches are cleared on sign-out.
+
+### P-004
+In-app reminders: Today shows what is due now (spaced reviews, exam countdown under 14 days, a streak at risk) computed from existing data, with dismiss stored on the device. Web push is out of scope until a push key is provisioned.
+
+### P-005
+Flashcards with spaced repetition: a `flashcard` and `flashcard_review` table (user-scoped, migration in `packages/db`), cards made from study notes and course materials by the `fast` tier, grounded in the source with a citation, and scheduled by a rule in `packages/core` (again, hard, good, easy). Flashcards never change concept mastery; they are practice only. A deck screen per course and a review screen, phone first at 390px.
+
+### P-006
+One-tap study pack: after an upload is processed, one action builds notes, a short quiz and a flashcard deck from it as one background job with visible steps (A-001 run events) and a credit hold (A-008). Unverified questions are labelled and practice-only until background checking verifies them. Target: first usable output within about 60 seconds on the fake provider path.
+
+Built 18 December 2026 (P-001 to P-006). As built: readiness weights come from the blueprint `weight` (which already blends past-paper mark share), and days left only gate the score (`no_exam`, `exam_passed`, `ready`), never change it. A hand-written question with no key status shows as verified ("Written by the course author"), matching `keyCountsForMastery`. Flashcards read at most about 36,000 characters of an upload. A study pack for a course upload makes flashcards only (course notes stay locked until DEVELOPING and extracted questions need a module); a module upload gets notes, quiz and flashcards. Open: no browser check at 390px or 320px, no install test on a real phone.
+
+### P-007
+Phase 9 review: merge both tracks, wire due flashcards into P-004 reminders, run typecheck, lint, the full test suite and a browser walkthrough at 390px, and record results.
+
+Done 18 December 2026. Due flashcards are a Today reminder that opens the busiest deck. Typecheck and lint pass everywhere; tests pass in every package except 26 in `packages/learning`, the same 26 that fail on a7d4077 (sandbox wheels from a blocked CDN, and the prompt check's verifier-family rule). A fake-mode browser walk at 390px and 320px covered sign-up, enrolment, an exam date, a PDF upload, the course map, readiness, a study pack (notes, 1 quiz question, 2 flashcards), deck and review, Today reminders, "How we checked this" and the offline page: every step passed, no horizontal scroll, no page errors. Screenshots are in `docs/e2e-2026-12-18-phase9/`. Fixed during the walk: flashcard and study-pack jobs now start at once instead of waiting for the cron; the study-pack button's spoken name contains its visible text; the module header wraps at phone width; reminder dismiss sits inside its card; step counts read in the singular for one. Open: the Q-005 walkthrough (`bun run --cwd apps/web e2e`) stops at step 27 waiting for "Key ideas" on study notes; it does the same on a7d4077, so it predates Phase 9. The PWA has not been installed on a real phone.
+
+---
+
+
+## Phase 10 — Dev Mode parity (Phase 9 and review fixes in the desktop app)
+
+Goal: the Dev Mode desktop app (`apps/desktop`) gets the Phase 9 features and the O-006 to O-010 fixes that apply to it. Dev Mode is Rust (Tauri) with a vanilla JS UI and shares the Shell's `engine`, `store` and `contracts` crates, not the web TypeScript packages, so each rule is ported to Rust with its own tests; the web rules and tests are the reference. Dev Mode has no credits and no server, so features that only exist for the web (the PWA, service-worker caching, credit holds) are not ported: the desktop app is already installed and offline. Reminders stay in-app (no OS notifications, no new dependency). Two tracks run in parallel: the **Today track** (D-001 to D-003) owns new modules `src-tauri/src/study/readiness.rs`, `study/reminders.rs`, `study/checks.rs` and `ui/today.js`; the **cards track** (D-004, D-005) owns `study/flashcards.rs`, the new authoring tool and `ui/flashcards.js`. Each track touches `study.rs`, `main.rs`, `study.js` and `index.html` only to register its module, command and view. D-006 follows both; D-007 closes the phase.
+
+### D-001
+Exam readiness in Dev Mode: a Rust port of the P-001 rule over the course's concepts (DEVELOPING, PROFICIENT, MASTERED weighted, only counted evidence), studied-topic coverage and days to the course's exam date, plus the one concept that would raise it most. Shown on Today and the course view as "You're 62% ready for <course>". No exam date: no score. Tests mirror the web cases. Done: `study/readiness.rs` ports the rule and its cases; every topic weighs 1 (Dev Mode has no past-paper shares) and roadmap topics without a guide count as not started, so uncovered syllabus lowers the score; the score is in the course view as `readiness.exam` and on Today for the recommended course.
+
+### D-002
+Answer status in Dev Mode: every scored question shows a badge (verified: the checker's blind answer matched the key; disputed: it did not and was not yet replaced; unkeyed) and a "How we checked this" sheet listing the checks it passed (structure, blind solve by the checker named, SQL or diagram check where used) without revealing the answer before grading. Uses the existing blind-solve and disagreement data; no new table. Done: `study/checks.rs`; each question now stores the checker's blind answer (`check`, inside the study JSON). Statuses: verified, disputed (only shown if saving with a dispute is ever allowed), unkeyed (rubric and SQL items; SQL lists its dataset run), and not blind-checked (keyed items with no record: hand-written pilot items and assessments saved before this change, shown honestly rather than assumed verified). The UI never receives the key or the checker's answer.
+
+### D-003
+In-app reminders in Dev Mode: Today shows due spaced reviews, an exam countdown under 14 days, a streak at risk and due flashcards (once D-004 lands), computed from the local workspace, with dismiss stored in the workspace. Done: `study/reminders.rs` ports the web sources (one review reminder per course, since Dev Mode has no cross-course review page; one flashcard reminder opening the busiest deck; exams under 14 days; a streak derived from submitted attempts and flashcard ratings, at risk when studied yesterday but not today), command `today_reminders` (takes the device UTC offset) and `dismiss_reminder` (table `desktop_dismissed_reminders`, pruned after 30 days). Ids carry the day and count or exam date, so a dismissal lasts until the next day or until the content changes.
+
+### D-004
+Flashcards in Dev Mode: an SM-2 style schedule in Rust (same rules as `scheduleFlashcard`), cards and reviews in the local SQLite workspace, a lead authoring tool `create_flashcards` that writes cards from a study topic's notes, each card quoting the note text it comes from (cards whose quote is not in the notes are dropped). Deck and review views ask for recall before the answer, label the ratings and say when the next card is due. Done: `study/flashcards.rs` (schedule, `desktop_flashcards` and `desktop_flashcard_reviews`, quote check against the topic's saved guide), the `create_flashcards` tool, commands `flashcard_decks`, `next_flashcard`, `rate_flashcard`, and Make/Review flashcards on each saved guide. The quote check is case-sensitive after whitespace is normalised.
+
+### D-005
+Study pack in Dev Mode: one action on a study topic that runs notes, a short quiz and flashcards as one run with nested steps in the Run pane, each part verified as it is today (quiz questions blind-solved by the checker). A finished pack offers the flashcards next. Done: study action `build_study_pack` (`council/pack.rs`) runs guide, quiz and flashcards under one parent step "Study pack: <topic>", skips parts already saved (shown as "(already saved)"), and stops at the first failure naming the part while keeping what was saved. The quiz is the standard 10-question quiz (a shorter one would need its own authoring tool) and, like any quiz, needs a checker set in Council. Make study pack is on each guide and on roadmap topics without a guide.
+
+### D-006
+Port the O-006 to O-010 fixes that apply to Dev Mode, each with a test that fails first: exact answers ignore zero-width, fullwidth and Unicode-minus artefacts; contradictory checker or grader verdicts for one item are not trusted; uploaded and pasted text is fenced and long runs of angle brackets are neutralised before it reaches an agent; hints and feedback that leak the answer (including a multiple-choice letter, through zero-width or fullwidth disguises) are flagged; diagnostic evidence cannot move mastery past DEVELOPING if Dev Mode has a diagnostic. Record which items do not apply and why. Done: typed answers (exact, number and choice) ignore zero-width, fullwidth and Unicode-minus artefacts; a rubric review that marks one criterion both met and not met is rejected and the submission stays in review (checker reviews are positional, one answer per question, so they cannot contradict themselves); pasted topic and syllabus text and written submissions are fenced (`<<<SOURCE ... SOURCE>>>`, runs of three or more angle brackets spaced out); the engine's `compute_mastery_with_diagnostics` keeps diagnostic evidence from lifting a concept past DEVELOPING, used through the shared `concept_review` so the course view, readiness and reminders agree. Not applicable: answer-leak flags, because Dev Mode has no hints (the question tools reject a `hint` key) and feedback is shown only after submission. Open for the owner: a non-exam quiz can be retaken with the same questions after its feedback has explained the answers.
+
+### D-007
+Review Phase 10 and merge both tracks: `cargo test` and clippy for `apps/desktop/src-tauri`, the run-pane build, a walk of the UI through each new view, and a release build check as `desktop-release.yml` does. Done 21 December 2026: 140 desktop tests and 210 Shell tests pass; clippy has only the 10 warnings that predate Phase 10; the Run pane build reproduces the committed output; the release build succeeds. The real app was driven under a virtual display over a seeded workspace (`docs/e2e-2026-12-21-phase10/`): Today readiness and reminders, dismissing a reminder, flashcard recall, answer and rating, quiz answer-status badges and the "How we checked this" sheet, the per-guide Make flashcards, Review flashcards and Make study pack buttons, and the readiness pane. The walk found and fixed a crash: starting any study action overflowed the stack because the study pack nested three agent runs into a 3.3 MB future (now boxed, with size tests). It also fixed a readiness pane that showed 50% and 0% "readiness" side by side, and an exam reminder that mentioned past papers. Not run: a real lead and checker run with signed-in CLIs.
 
 ## Parallelization rules
 

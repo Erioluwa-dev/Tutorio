@@ -40,7 +40,7 @@ export default async function SessionSummaryPage({ params }: { params: Promise<{
       </div>
       <h1>{review ? "Review summary" : "Session summary"}</h1>
       <p className="muted">
-        {sum.courseTitle}, started {sum.startedAt.slice(0, 10)}
+        {sum.courseTitle}, started {new Date(sum.startedAt).toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" })}
         {sum.resumable ? ". This session is still open." : "."}
       </p>
 

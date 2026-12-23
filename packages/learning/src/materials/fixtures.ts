@@ -95,7 +95,8 @@ export function makeJpeg(): Uint8Array {
 
 const pngChunk = (type: string, data: Uint8Array): Uint8Array => bytesOf(u32be(data.length), type, data, [0, 0, 0, 0]);
 
-export function makePng(): Uint8Array {
+/** `pixels` only changes the image data, so two calls with different values are two different pictures. */
+export function makePng(pixels = "pixels"): Uint8Array {
   return bytesOf(
     [0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a],
     pngChunk("IHDR", bytesOf(u32be(1), u32be(1), [8, 2, 0, 0, 0])),
@@ -103,7 +104,7 @@ export function makePng(): Uint8Array {
     pngChunk("eXIf", enc(`MM\0*${SECRET}`)),
     pngChunk("iTXt", enc(`XML:com.adobe.xmp\0\0\0\0\0${SECRET}`)),
     pngChunk("pHYs", bytesOf(u32be(2835), u32be(2835), [1])),
-    pngChunk("IDAT", enc("pixels")),
+    pngChunk("IDAT", enc(pixels)),
     pngChunk("IEND", new Uint8Array(0)),
   );
 }

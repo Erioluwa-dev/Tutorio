@@ -1,5 +1,5 @@
 import { getAuth, getDb, getMocks } from "@/lib/server";
-import { getMock, getMockAttempt, getModule, getPracticeItem } from "@tutorio/db";
+import { getMock, getMockAttempt, getModuleForUser, getPracticeItem } from "@tutorio/db";
 import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import Link from "next/link";
@@ -14,7 +14,7 @@ export default async function MockPage({ params, searchParams }: { params: Promi
   if (!session) redirect("/sign-in");
   const stored = await getMock(getDb(), session.user.id, mockId);
   if (!stored || stored.exam.moduleId !== moduleId) redirect("/semester");
-  const module = await getModule(getDb(), moduleId);
+  const module = await getModuleForUser(getDb(), session.user.id, moduleId);
   const moduleUrl = `/semester/${encodeURIComponent(moduleId)}/mock`;
   if (stored.exam.status === "submitted") {
     const results = await getMocks().results(session.user.id, mockId);

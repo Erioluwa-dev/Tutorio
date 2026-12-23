@@ -60,7 +60,7 @@ export interface StageWords {
 
 /** The one place a stage code becomes student wording. Add a code here when a pipeline starts emitting a new one. */
 export const STAGE_WORDS: Readonly<Record<string, StageWords>> = {
-  write_questions: { title: "Writing practice questions", doing: "Drafting questions for each idea", done: "Wrote {total} questions" },
+  write_questions: { title: "Writing practice questions", doing: "Drafting questions for each idea", done: "Wrote {total} question{s}" },
   sandbox_run: { title: "Running the code examples", doing: "Running each example to see what it prints", done: "Ran {n} of {total} examples" },
   recompute: { title: "Recomputing every maths answer", doing: "Working each answer out again", done: "Recomputed every maths answer · {n} of {total}" },
   independent_solve: { title: "Checking every answer a second way", doing: "Solving each question again, separately", done: "Checked {n} of {total} answers" },
@@ -68,12 +68,18 @@ export const STAGE_WORDS: Readonly<Record<string, StageWords>> = {
   notes_plan: { title: "Planning the notes", doing: "Choosing the headings and terms", done: "Notes planned" },
   notes_section: { title: "Writing the sections", doing: "Writing each section", done: "Wrote {n} of {total} sections" },
   notes_fallback: { title: "Writing the notes another way", doing: "One section needed a second go", done: "Finished the remaining sections" },
+  pack_notes: { title: "Writing your revision notes", doing: "Putting the notes for this module together", done: "Revision notes ready" },
+  pack_notes_skipped: { title: "Revision notes", doing: "Checking for notes", done: "Notes come with module files, so this step was skipped" },
+  pack_quiz: { title: "Writing a practice quiz", doing: "Drafting questions from your file", done: "Wrote {total} practice question{s}" },
+  pack_quiz_skipped: { title: "Practice quiz", doing: "Checking for quiz material", done: "No topics found for a quiz yet, so this step was skipped" },
+  pack_flashcards: { title: "Making flashcards", doing: "Turning your file into cards", done: "Made {total} flashcard{s}" },
 };
 
 const GENERIC: StageWords = { title: "Working on your course", doing: "Still working", done: "Done" };
 
+/** `{s}` makes the word before it plural unless the total is exactly one. */
 const fill = (text: string, counts: WireRunEvent["counts"]): string =>
-  text.replace("{total}", String(counts.total)).replace("{n}", String(counts.passed ?? counts.done));
+  text.replace("{total}", String(counts.total)).replace("{n}", String(counts.passed ?? counts.done)).replaceAll("{s}", counts.total === 1 ? "" : "s");
 
 /** A step's title and one-line detail for its state. Unknown codes read generically; the code itself is never shown. */
 export function describeStage(stage: string, state: WireState, counts: WireRunEvent["counts"]): { title: string; detail: string } {

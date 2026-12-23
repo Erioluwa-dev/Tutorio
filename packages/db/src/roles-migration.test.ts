@@ -48,6 +48,12 @@ test("E-008 migration preserves existing reports and evidence and grants no exis
     const [evidence] = await listKeyEvidence(db, questionId);
     expect(evidence).toMatchObject({ id: "old-solve", answer: "7" });
     expect(evidence).not.toHaveProperty("legacyBaseline");
+    // The review queries read columns that later migrations add, so bring the database up to date first.
+    for (const entry of journal.entries.filter((entry) => entry.idx > migration.idx)) {
+      await copyFile(join(source, `${entry.tag}.sql`), join(folder, `${entry.tag}.sql`));
+    }
+    await writeJournal(Infinity);
+    await migrateTestDb(db, folder);
     expect(await getKeyReviewItem(db, questionId)).toMatchObject({
       status: "disputed", reports: [{ reason: "wrong_answer", note: "Check the sign." }],
     });

@@ -85,7 +85,7 @@ export function AssignmentView({
         const solution = item.workedSolution;
         const currentSolution = solution !== null && solution.keyStatus === view.value.keyStatus && solution.keyVersion === item.keyVersion;
         return <li key={`${item.id}:${String(item.keyVersion)}`}>
-          <AssignmentQuestion moduleId={moduleId} assignmentId={assignment.id} questionId={item.questionId} prompt={view.value.prompt} options={view.value.options} helpMode={assignment.mode === "help"} helpAlreadyViewed={item.helpViewedAt !== null} hintsUsed={item.hintsUsed} questionNumber={index + 1} initialSolution={assignment.mode === "help" && currentSolution ? { ok: true, value: solution } : null} />
+          <AssignmentQuestion moduleId={moduleId} assignmentId={assignment.id} questionId={item.questionId} prompt={view.value.prompt} options={view.value.options} helpMode={assignment.mode === "help"} helpAlreadyViewed={item.helpViewedAt !== null} hintsUsed={item.hintsUsed} questionNumber={index + 1} initialSolution={assignment.mode === "help" && currentSolution ? { ok: true, value: solution } : null} keyStatus={view.value.keyStatus} />
         </li>;
       })}</ol>}
     </>}

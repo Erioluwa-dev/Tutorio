@@ -1,7 +1,7 @@
 import { sql } from "drizzle-orm";
 import { bigint, check, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 import type { ModuleSheetContent } from "@tutorio/core";
-import { materialChunk, module, user } from "../schema";
+import { classDrop, materialChunk, module, user } from "../schema";
 
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
 
@@ -15,7 +15,7 @@ export const materialChunkPage = pgTable(
   (t) => [check("material_chunk_page_range", sql`${t.pageFrom} > 0 and ${t.pageTo} >= ${t.pageFrom}`)],
 );
 
-export type ModuleSheetKind = "summary" | "revision";
+export type ModuleSheetKind = "summary" | "revision" | "class";
 
 export const moduleSheet = pgTable(
   "module_sheet",
@@ -25,6 +25,8 @@ export const moduleSheet = pgTable(
     moduleId: text("module_id").notNull().references(() => module.id, { onDelete: "cascade" }),
     kind: text("kind").$type<ModuleSheetKind>().notNull(),
     outlineTopic: integer("outline_topic"),
+    /** Set only for a class drop's notes (CD-007, kind "class"); the notes go with the drop. */
+    dropId: text("drop_id").references(() => classDrop.id, { onDelete: "cascade" }),
     content: jsonb("content").$type<ModuleSheetContent>().notNull(),
     groundedHash: text("grounded_hash").notNull(),
     traceId: text("trace_id"),
@@ -33,9 +35,10 @@ export const moduleSheet = pgTable(
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },
   (t) => [
-    uniqueIndex("module_sheet_user_module_topic_uq").on(t.userId, t.moduleId, t.kind, sql`coalesce(${t.outlineTopic}, 0)`),
-    check("module_sheet_kind_topic", sql`(${t.kind} = 'summary' and ${t.outlineTopic} is null)
-      or (${t.kind} = 'revision' and ${t.outlineTopic} is not null and ${t.outlineTopic} > 0)`),
+    uniqueIndex("module_sheet_user_module_topic_uq").on(t.userId, t.moduleId, t.kind, sql`coalesce(${t.outlineTopic}, 0)`, sql`coalesce(${t.dropId}, '')`),
+    check("module_sheet_kind_topic", sql`(${t.kind} = 'summary' and ${t.outlineTopic} is null and ${t.dropId} is null)
+      or (${t.kind} = 'revision' and ${t.outlineTopic} is not null and ${t.outlineTopic} > 0 and ${t.dropId} is null)
+      or (${t.kind} = 'class' and ${t.outlineTopic} is null and ${t.dropId} is not null)`),
   ],
 );
 

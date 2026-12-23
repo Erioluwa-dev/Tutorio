@@ -308,7 +308,7 @@ pub const TICK: Duration = Duration::from_millis(120);
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::fake::FakeBackend;
+    use crate::backend::RealBackend;
     use crate::state::{AgentState, ChatItem, Screen};
     use ratatui::crossterm::event::{KeyCode, KeyEvent, KeyEventKind, KeyEventState, KeyModifiers};
 
@@ -332,7 +332,7 @@ mod tests {
     fn test_wiring() -> (Wiring, PathBuf) {
         let dir = std::env::temp_dir().join(format!("tutorio-shell-test-{}", uuid::Uuid::new_v4()));
         let factory: BackendFactory =
-            Arc::new(|_| Arc::new(FakeBackend::new().with_pace(Duration::ZERO)));
+            Arc::new(|_| Arc::new(RealBackend::demo().with_pace(Duration::ZERO)));
         (Wiring::new(demo_choices(), dir.clone(), factory), dir)
     }
 
@@ -363,7 +363,7 @@ mod tests {
         let (mut w, dir) = test_wiring();
         let mut app = App::new(demo_choices(), None);
 
-        // Pick the demo agent; this starts the fake tool server and the scripted tutor.
+        // Pick the demo agent; this starts the real tool server and the scripted tutor.
         w.apply(&mut app, key(KeyCode::Enter)).await;
         assert_eq!(app.agent, AgentState::Ready(AgentKind::Demo));
 
@@ -392,7 +392,7 @@ mod tests {
             .as_ref()
             .map(|e| e.workspace.clone())
             .unwrap_or_default();
-        assert!(ws.join("solution.py").exists());
+        assert!(ws.join("greet.py").exists());
 
         // Submit the unfinished starter: tests fail, and the tutor still grades it.
         w.apply(&mut app, key(KeyCode::Char('s'))).await;
@@ -408,8 +408,11 @@ mod tests {
         assert_eq!(failed, Some(contracts::Outcome::Incorrect));
 
         // Fix the file in the workspace, submit again, and mastery moves.
-        std::fs::write(ws.join("solution.py"), "def add(a, b):\n    return a + b\n")
-            .unwrap_or_default();
+        std::fs::write(
+            ws.join("greet.py"),
+            "def greet():\n    return \"Hello, world!\"\n",
+        )
+        .unwrap_or_default();
         w.apply(&mut app, key(KeyCode::Char('h'))).await;
         pump_until(&mut w, &mut app, |a| {
             a.exercise.as_ref().is_some_and(|e| !e.hints.is_empty())
@@ -441,6 +444,24 @@ mod tests {
         );
 
         w.shutdown(&mut app).await;
+
+        // Restart over the same data dir: Demo runs on the real tool server, so the course,
+        // its attempts and mastery are read back from the store.
+        let factory: BackendFactory =
+            Arc::new(|_| Arc::new(RealBackend::demo().with_pace(Duration::ZERO)));
+        let mut w = Wiring::new(demo_choices(), dir.clone(), factory);
+        let mut app = App::new(demo_choices(), None);
+        w.apply(&mut app, key(KeyCode::Enter)).await;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        while app.home.is_empty() && tokio::time::Instant::now() < deadline {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+            w.apply(&mut app, Msg::Tick).await;
+        }
+        assert_eq!(app.home.len(), 1, "the course did not survive a restart");
+        let after = app.home.first().map(|h| h.state.concepts[0].state);
+        assert_eq!(after, Some(contracts::MasteryState::Developing));
+        assert!(dir.join("demo").join("tutorio.db").exists());
+        w.shutdown(&mut app).await;
         std::fs::remove_dir_all(dir).unwrap_or_default();
     }
 
@@ -464,7 +485,7 @@ mod tests {
     async fn cancel_stops_a_streaming_turn() {
         let dir = std::env::temp_dir().join(format!("tutorio-shell-test-{}", uuid::Uuid::new_v4()));
         let factory: BackendFactory =
-            Arc::new(|_| Arc::new(FakeBackend::new().with_pace(Duration::from_millis(30))));
+            Arc::new(|_| Arc::new(RealBackend::demo().with_pace(Duration::from_millis(30))));
         let mut w = Wiring::new(demo_choices(), dir.clone(), factory);
         let mut app = App::new(demo_choices(), None);
         w.apply(&mut app, key(KeyCode::Enter)).await;

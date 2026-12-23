@@ -8,7 +8,7 @@ import { getAssignmentUploadHandler, getJobRunner, getKeyMarkSchemeHandler, getP
  */
 
 /** Runs due jobs right after the response, so extraction does not wait for the next cron tick; the cron is the fallback. */
-function kickJobs(): void {
+export function kickJobs(): void {
   try {
     after(async () => {
       await getJobRunner().tick({ limit: 5, budgetMs: 50_000 });

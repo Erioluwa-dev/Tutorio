@@ -1,7 +1,8 @@
 import { MATERIAL_KIND_LABELS } from "@tutorio/core";
 import { materialMessage, type MaterialView } from "@tutorio/learning";
 import type { FormState } from "@/lib/form-state";
-import { DeleteButton } from "./material-forms";
+import { MakeFlashcardsButton, MakeStudyPackButton } from "./flashcard-forms";
+import { DeleteButton, RereadButton } from "./material-forms";
 
 const STATUS_LABEL = { processing: "Processing", ready: "Ready", failed: "Failed" } as const;
 
@@ -14,19 +15,28 @@ export function MaterialItem({
   upload: u,
   downloadHref,
   deleteAction,
+  rereadAction,
   showConceptLinks,
   showKind,
   headingLevel = 3,
+  flashcards,
+  studyPack,
 }: {
   upload: MaterialView;
   downloadHref: string;
   deleteAction: () => Promise<FormState>;
+  /** Present only when the file can be read again (the service decides); it is bound to this upload. */
+  rereadAction?: (() => Promise<FormState>) | undefined;
   /** Course uploads are linked to concepts; module uploads are not until a module has a concept map. */
   showConceptLinks: boolean;
   /** Off where uploads are already grouped under a heading for their kind. */
   showKind: boolean;
   /** The file name is a heading of this level. */
   headingLevel?: 3 | 4;
+  /** "Make flashcards" for a ready file: the action that queues the job, and where the deck lives. */
+  flashcards?: { action: () => Promise<FormState>; deckHref: string };
+  /** "Make study pack" for a ready file: the action that queues notes, a quiz and flashcards as one job. */
+  studyPack?: { action: () => Promise<FormState> };
 }) {
   const Heading = headingLevel === 3 ? "h3" : "h4";
   return (
@@ -51,6 +61,9 @@ export function MaterialItem({
             Download
           </a>
         )}
+        {u.status === "ready" && flashcards !== undefined && <MakeFlashcardsButton action={flashcards.action} fileName={u.fileName} deckHref={flashcards.deckHref} />}
+        {u.status === "ready" && studyPack !== undefined && <MakeStudyPackButton action={studyPack.action} fileName={u.fileName} {...(flashcards !== undefined && { deckHref: flashcards.deckHref })} />}
+        {rereadAction !== undefined && <RereadButton action={rereadAction} fileName={u.fileName} />}
         <DeleteButton action={deleteAction} fileName={u.fileName} />
       </div>
     </li>

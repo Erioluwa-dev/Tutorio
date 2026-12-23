@@ -1,5 +1,5 @@
 //! In-memory stand-in for the engine side (store, engine, tool server). It lets the TUI run
-//! end to end before the real backend exists and backs the Demo agent.
+//! without a tool server in UI tests. Test-only: Demo runs on the real tool server.
 //!
 //! The mastery rules here are a toy (one correct practice, then one correct transfer). The real
 //! rules live in the engine crate; nothing in the shell depends on these.
@@ -9,17 +9,13 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use contracts::{
-    AgentDriver, Attempt, AttemptId, AttemptTarget, BoxFuture, CheckKind, CheckRecord, CodeTask,
-    Concept, ConceptId, ConceptState, ContractError, Course, CourseId, CourseRequest,
-    CriterionJudgement, CriterionVerdict, Exam, Exercise, ExerciseId, ExerciseRole, FromUi,
-    GradingMode, Language, LearnerState, LearnerView, Lesson, LessonId, MasteryState, McpEndpoint,
-    NextAction, Outcome, RubricJudgement, SourceFile, Task, TestRun, ToUi, Verification,
+    Attempt, CheckKind, CheckRecord, CodeTask, Concept, ConceptId, ConceptState, ContractError,
+    Course, CourseId, CourseRequest, Exam, Exercise, ExerciseId, ExerciseRole, Language,
+    LearnerState, LearnerView, Lesson, LessonId, MasteryState, NextAction, SourceFile, Task, ToUi,
+    Verification,
 };
 use time::{Duration, OffsetDateTime};
-use tokio::sync::mpsc::{UnboundedSender, unbounded_channel};
-
-use crate::backend::{Backend, ToolServer, ToolServerConfig};
-use crate::demo::DemoDriver;
+use tokio::sync::mpsc::UnboundedSender;
 
 #[derive(Default)]
 struct Store {
@@ -30,8 +26,6 @@ struct Store {
     mastery: HashMap<ConceptId, MasteryState>,
     review: HashMap<ConceptId, OffsetDateTime>,
     workspaces: HashMap<ExerciseId, PathBuf>,
-    hints_shown: HashMap<ExerciseId, u8>,
-    last_submission: Option<(AttemptTarget, TestRun)>,
 }
 
 #[derive(Default)]
@@ -76,10 +70,6 @@ impl FakeWorld {
         if let Ok(mut t) = self.to_ui.lock() {
             *t = Some(to_ui);
         }
-    }
-
-    pub fn to_ui(&self) -> Option<UnboundedSender<ToUi>> {
-        self.to_ui.lock().ok().and_then(|t| t.clone())
     }
 
     pub fn create_course(&self, req: CourseRequest) -> Result<Course, ContractError> {
@@ -200,133 +190,6 @@ impl FakeWorld {
         st.workspaces.insert(id, workspace.clone());
         Ok((exercise, workspace))
     }
-
-    /// "Run the hidden tests": a toy check of the learner's file. The real runner is in `verify`.
-    pub fn run_tests(&self, target: &AttemptTarget) -> Result<Option<TestRun>, ContractError> {
-        let AttemptTarget::Exercise { id } = target else {
-            return Ok(None);
-        };
-        let ws = self
-            .store()?
-            .workspaces
-            .get(id)
-            .cloned()
-            .ok_or_else(|| ContractError::NotFound(format!("workspace for {id}")))?;
-        let code = std::fs::read_to_string(ws.join("solution.py"))
-            .map_err(|e| ContractError::Io(format!("read solution: {e}")))?;
-        let solved =
-            code.contains("return") && code.contains('+') && !code.contains("NotImplementedError");
-        let run = if solved {
-            TestRun {
-                passed: 3,
-                failed: 0,
-                timed_out: false,
-                output: "3 passed".into(),
-            }
-        } else {
-            TestRun {
-                passed: 0,
-                failed: 3,
-                timed_out: false,
-                output: "3 failed: add() is not finished".into(),
-            }
-        };
-        self.store()?.last_submission = Some((target.clone(), run.clone()));
-        Ok(Some(run))
-    }
-
-    /// Grade the most recent submission from its test run and update mastery.
-    pub fn grade_last(&self) -> Result<Attempt, ContractError> {
-        let mut st = self.store()?;
-        let (target, run) = st
-            .last_submission
-            .take()
-            .ok_or_else(|| ContractError::Invalid("nothing was submitted".into()))?;
-        let AttemptTarget::Exercise { id } = &target else {
-            return Err(ContractError::Invalid("demo grades exercises only".into()));
-        };
-        let ex = st
-            .exercises
-            .iter()
-            .find(|e| e.id == *id)
-            .cloned()
-            .ok_or_else(|| ContractError::NotFound(format!("exercise {id}")))?;
-        let pass = run.failed == 0 && run.passed > 0;
-        let outcome = if pass {
-            Outcome::Correct
-        } else {
-            Outcome::Incorrect
-        };
-        let hints = st.hints_shown.get(id).copied().unwrap_or(0);
-        let attempt = Attempt {
-            id: AttemptId::new(),
-            target: target.clone(),
-            concept: ex.concept,
-            mode: GradingMode::Learning,
-            submitted_at: OffsetDateTime::now_utc(),
-            hints_used: hints,
-            tests: Some(run),
-            judgement: Some(RubricJudgement {
-                judgements: vec![CriterionJudgement {
-                    criterion: "returns the value".into(),
-                    verdict: if pass {
-                        CriterionVerdict::Met
-                    } else {
-                        CriterionVerdict::NotMet
-                    },
-                    evidence: if pass {
-                        "`add` returns `a + b`".into()
-                    } else {
-                        "`add` still raises NotImplementedError".into()
-                    },
-                }],
-                confidence: 0.9,
-                feedback_markdown: if pass {
-                    "**Nice.** `add` returns the sum instead of printing it, which is exactly the point of `return`.".into()
-                } else {
-                    "Not yet. `add` must **return** `a + b`. Re-read the lesson's example, then try again.".into()
-                },
-                misconception: (!pass)
-                    .then(|| "Printing a value is the same as returning it".to_string()),
-            }),
-            outcome,
-        };
-        if pass {
-            let next = match Self::state_of(&st, ex.concept) {
-                MasteryState::Introduced | MasteryState::Unknown | MasteryState::Regressed => {
-                    MasteryState::Developing
-                }
-                _ => MasteryState::Proficient,
-            };
-            st.mastery.insert(ex.concept, next);
-            if next == MasteryState::Proficient {
-                st.review
-                    .insert(ex.concept, OffsetDateTime::now_utc() + Duration::days(21));
-            }
-        }
-        st.attempts.push(attempt.clone());
-        Ok(attempt)
-    }
-
-    /// Reveal the next hint for an exercise (weakest first).
-    pub fn next_hint(&self, exercise: ExerciseId) -> Result<(u8, String), ContractError> {
-        let mut st = self.store()?;
-        let ex = st
-            .exercises
-            .iter()
-            .find(|e| e.id == exercise)
-            .cloned()
-            .ok_or_else(|| ContractError::NotFound(format!("exercise {exercise}")))?;
-        let shown = st.hints_shown.entry(exercise).or_insert(0);
-        let level = (*shown + 1).min(u8::try_from(ex.hints.len()).unwrap_or(3));
-        *shown = level;
-        let text = ex
-            .hints
-            .get(usize::from(level) - 1)
-            .cloned()
-            .unwrap_or_default();
-        Ok((level, text))
-    }
 }
 
 impl LearnerView for FakeWorld {
@@ -427,99 +290,5 @@ impl LearnerView for FakeWorld {
             .filter(|a| a.concept == concept)
             .cloned()
             .collect())
-    }
-}
-
-/// The fake tool server: answers `FromUi` the way the real one will (run tests, reveal hints).
-pub struct FakeBackend {
-    world: Arc<FakeWorld>,
-    pace: Option<std::time::Duration>,
-}
-
-impl FakeBackend {
-    pub fn new() -> Self {
-        Self {
-            world: FakeWorld::new(),
-            pace: None,
-        }
-    }
-
-    /// Delay between the demo tutor's streamed chunks (zero in tests).
-    #[cfg(test)]
-    pub fn with_pace(mut self, pace: std::time::Duration) -> Self {
-        self.pace = Some(pace);
-        self
-    }
-}
-
-impl Default for FakeBackend {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-/// Handle one learner action against the fake world.
-pub fn handle_from_ui(world: &FakeWorld, to_ui: &UnboundedSender<ToUi>, msg: FromUi) {
-    let sent = match msg {
-        FromUi::Submit { target } => match world.run_tests(&target) {
-            Ok(tests) => to_ui.send(ToUi::Submitted { target, tests }),
-            Err(e) => to_ui.send(ToUi::Rejected {
-                what: "submission".into(),
-                reason: e.to_string(),
-            }),
-        },
-        FromUi::RequestHint { exercise } => match world.next_hint(exercise) {
-            Ok((level, text)) => to_ui.send(ToUi::Hint {
-                exercise,
-                level,
-                text,
-            }),
-            Err(e) => to_ui.send(ToUi::Rejected {
-                what: "hint".into(),
-                reason: e.to_string(),
-            }),
-        },
-    };
-    if sent.is_err() {
-        // The UI receiver is gone: the app is shutting down.
-    }
-}
-
-impl Backend for FakeBackend {
-    fn start(
-        &self,
-        cfg: ToolServerConfig,
-        to_ui: UnboundedSender<ToUi>,
-    ) -> BoxFuture<'_, anyhow::Result<ToolServer>> {
-        let world = Arc::clone(&self.world);
-        Box::pin(async move {
-            world.attach(cfg.data_dir, to_ui.clone());
-            let (tx, mut rx) = unbounded_channel::<FromUi>();
-            let w = Arc::clone(&world);
-            tokio::spawn(async move {
-                while let Some(m) = rx.recv().await {
-                    handle_from_ui(&w, &to_ui, m);
-                }
-            });
-            Ok(ToolServer {
-                // Nothing listens here; only the Demo agent runs against the fake backend.
-                endpoint: McpEndpoint {
-                    name: "tutorio".into(),
-                    url: "http://127.0.0.1:9/mcp".into(),
-                    bearer_token: "demo".into(),
-                },
-                view: world,
-                from_ui: tx,
-                _guard: None,
-            })
-        })
-    }
-
-    fn demo_driver(&self) -> Option<Arc<dyn AgentDriver>> {
-        let d = DemoDriver::new(Arc::clone(&self.world));
-        Some(Arc::new(match self.pace {
-            Some(p) => d.with_pace(p),
-            None => d,
-        }))
     }
 }

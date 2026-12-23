@@ -5,8 +5,10 @@
 //! replays its trace through the `run_log` command. Unlike web events, these carry `toolName` and `args`.
 
 use std::collections::HashMap;
+use std::future::Future;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::PathBuf;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex, OnceLock};
 
 use rusqlite::{Connection, params};
@@ -344,6 +346,8 @@ pub fn install(database: PathBuf, emit: impl Fn(&RunEvent) + Send + Sync + 'stat
 
 /// Appends then emits. A log failure must not fail the tutor's run, so it is reported and the event still goes out.
 pub fn publish(root_id: &str, event: &RunEvent) {
+    #[cfg(test)]
+    CAPTURED.with(|events| events.borrow_mut().push(event.clone()));
     let Some(sink) = SINK.get() else { return };
     let logged = Connection::open(&sink.database)
         .map_err(|error| error.to_string())
@@ -355,6 +359,17 @@ pub fn publish(root_id: &str, event: &RunEvent) {
         eprintln!("tutorio: could not write the run log: {error}");
     }
     (sink.emit)(event);
+}
+
+#[cfg(test)]
+thread_local! {
+    static CAPTURED: std::cell::RefCell<Vec<RunEvent>> = const { std::cell::RefCell::new(Vec::new()) };
+}
+
+/// The events published on this thread since the last call, so a test can check how steps nest.
+#[cfg(test)]
+pub fn take_captured() -> Vec<RunEvent> {
+    CAPTURED.with(|events| std::mem::take(&mut *events.borrow_mut()))
 }
 
 // ---- scopes ----------------------------------------------------------------------------------------------------
@@ -420,21 +435,55 @@ pub fn limit_step(reason: &str) {
     publish(&scope.root, &event);
 }
 
+/// What the webview may record about itself: the chat pane's error boundary caught a render error, or the learner
+/// stopped a reply or it timed out. Anything else is refused, so the log stays a record of runs.
+pub const UI_EVENTS: [&str; 3] = ["chat_pane_error", "chat_send_stopped", "chat_send_timeout"];
+const MAX_UI_DETAIL_CHARS: usize = 300;
+
+/// Records a webview event as a run of its own: one failed step named `ui:<kind>`, with the detail cut to fit.
+/// Returns the run id.
+pub fn ui_event(kind: &str, detail: &str) -> Result<String, String> {
+    let event = ui_step(kind, detail)?;
+    publish(&event.run_id, &event);
+    Ok(event.run_id)
+}
+
+fn ui_step(kind: &str, detail: &str) -> Result<RunEvent, String> {
+    if !UI_EVENTS.contains(&kind) {
+        return Err("That event kind is not recorded.".into());
+    }
+    let detail: String = detail.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(MAX_UI_DETAIL_CHARS).collect();
+    let stage = if detail.is_empty() { format!("ui:{kind}") } else { format!("ui:{kind}: {detail}") };
+    Ok(step(&new_id("run"), None, &stage, RunEventState::Failed, &now()))
+}
+
 /// Runs `work` as one step. Inside an existing scope the step nests under it; otherwise it starts a new run.
 /// Returns the work's result unchanged.
-pub async fn within<T, E>(stage: &str, work: impl std::future::Future<Output = Result<T, E>>) -> Result<T, E> {
-    run_step(stage, Role::Plain, work).await
+///
+/// `work` goes to the heap here, before any future holds it: an async wrapper keeps its argument and the scoped future
+/// side by side, so each unboxed layer tripled the size, and a 1 MB command future overflowed the main thread (0.5.7).
+pub fn within<'a, T: 'a, E: 'a>(
+    stage: &str,
+    work: impl Future<Output = Result<T, E>> + 'a,
+) -> impl Future<Output = Result<T, E>> + 'a {
+    run_step(stage.to_owned(), Role::Plain, Box::pin(work))
 }
 
 /// Like `within`, for the session that authors the work. Checkers that run after it nest under it.
-pub async fn within_lead<T, E>(stage: &str, work: impl std::future::Future<Output = Result<T, E>>) -> Result<T, E> {
-    run_step(stage, Role::Lead, work).await
+pub fn within_lead<'a, T: 'a, E: 'a>(
+    stage: &str,
+    work: impl Future<Output = Result<T, E>> + 'a,
+) -> impl Future<Output = Result<T, E>> + 'a {
+    run_step(stage.to_owned(), Role::Lead, Box::pin(work))
 }
 
 /// Like `within`, for a session that checks the latest lead's work: it nests under that lead's session. With no
 /// lead yet in the run (a reviewer of the learner's own work) it stays beside its siblings.
-pub async fn within_checker<T, E>(stage: &str, work: impl std::future::Future<Output = Result<T, E>>) -> Result<T, E> {
-    run_step(stage, Role::Checker, work).await
+pub fn within_checker<'a, T: 'a, E: 'a>(
+    stage: &str,
+    work: impl Future<Output = Result<T, E>> + 'a,
+) -> impl Future<Output = Result<T, E>> + 'a {
+    run_step(stage.to_owned(), Role::Checker, Box::pin(work))
 }
 
 /// The run id a new step nests under: the enclosing step, or for a checker the latest lead's session.
@@ -444,11 +493,8 @@ fn parent_for(outer: Option<&Scope>, role: Role) -> Option<String> {
     Some(lead.unwrap_or_else(|| scope.parent.clone()))
 }
 
-async fn run_step<T, E>(
-    stage: &str,
-    role: Role,
-    work: impl std::future::Future<Output = Result<T, E>>,
-) -> Result<T, E> {
+async fn run_step<T, E, F: Future<Output = Result<T, E>>>(stage: String, role: Role, work: Pin<Box<F>>) -> Result<T, E> {
+    let stage = stage.as_str();
     let outer = current();
     let lead = outer.as_ref().map(|scope| scope.lead.clone()).unwrap_or_default();
     let parent = parent_for(outer.as_ref(), role);
@@ -734,6 +780,18 @@ impl SessionObserver {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_ui_event_is_one_failed_top_level_step_with_its_detail_cut_to_fit() {
+        let event = ui_step("chat_pane_error", &format!("TypeError:\n  boom {}", "x".repeat(1000))).unwrap();
+        assert!(event.run_id.starts_with("run-"));
+        assert_eq!(event.parent_id, None);
+        assert_eq!(event.state, RunEventState::Failed);
+        assert!(event.stage.starts_with("ui:chat_pane_error: TypeError: boom x"));
+        assert_eq!(event.stage.chars().count(), "ui:chat_pane_error: ".len() + MAX_UI_DETAIL_CHARS);
+        assert_eq!(ui_step("chat_send_stopped", "  ").unwrap().stage, "ui:chat_send_stopped");
+        assert!(ui_step("drop table", "x").is_err());
+    }
 
     // Recorded from `claude -p --output-format stream-json --verbose` (ids shortened).
     const CLAUDE_STREAM: &[&str] = &[

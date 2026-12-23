@@ -2,6 +2,7 @@ import { describe, expect, test } from "bun:test";
 import { LEVEL_ROLES, ROLE_LIMITS, effectiveLevel } from "@tutorio/ai";
 import { ROLES } from "./agents";
 import { ASSIGNMENT_FEEDBACK_ROLE, ASSIGNMENT_HINT_ROLE, ASSIGNMENT_SOLUTION_ROLE } from "./assignments/agents";
+import { DROP_ANALYSE_ROLE } from "./drops/analyse";
 import { KEY_ROLES } from "./keys/agents";
 import { MAP_ROLE, TRANSCRIBE_ROLE } from "./materials/service";
 import { MODULE_PLANNER_ROLE } from "./modules/agents";
@@ -10,6 +11,8 @@ import { NOTES_ROLE, SHEET_ROLE } from "./notes/quota";
 import { NOTES_EDITOR_ROLE } from "./tier-routing";
 import { PAPER_EXTRACT_ROLE, PAST_EXPLAIN_ROLE } from "./past-papers/agents";
 import { TIMETABLE_EXTRACT_ROLE } from "./semester/handler";
+import { FLASHCARD_ROLE } from "./flashcards";
+import { STUDY_PACK_QUIZ_ROLE } from "./study-pack";
 import { JUDGE_ROLE } from "./tutor-eval/runner";
 import { TEACHING_JUDGE_ROLE } from "./teaching-eval/runner";
 import { WORKING_PHOTO_ROLE } from "./working-photo/service";
@@ -20,7 +23,7 @@ const ALL_ROLES: readonly string[] = [
   ...Object.values(KEY_ROLES),
   ASSIGNMENT_FEEDBACK_ROLE, ASSIGNMENT_HINT_ROLE, ASSIGNMENT_SOLUTION_ROLE,
   MAP_ROLE, TRANSCRIBE_ROLE, MODULE_PLANNER_ROLE, NOTES_ROLE, SHEET_ROLE, NOTES_PLANNER_ROLE, NOTES_WRITER_ROLE, NOTES_EDITOR_ROLE,
-  PAPER_EXTRACT_ROLE, PAST_EXPLAIN_ROLE, TIMETABLE_EXTRACT_ROLE, JUDGE_ROLE, TEACHING_JUDGE_ROLE, WORKING_PHOTO_ROLE,
+  PAPER_EXTRACT_ROLE, PAST_EXPLAIN_ROLE, TIMETABLE_EXTRACT_ROLE, FLASHCARD_ROLE, STUDY_PACK_QUIZ_ROLE, DROP_ANALYSE_ROLE, JUDGE_ROLE, TEACHING_JUDGE_ROLE, WORKING_PHOTO_ROLE,
   "module.linker", "audit.verifier",
 ];
 

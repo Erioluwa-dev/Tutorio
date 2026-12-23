@@ -46,6 +46,11 @@ export interface MasteryInput {
   current_state: MasteryState;
   taught: boolean;
   attempts: readonly MasteryAttempt[];
+  /**
+   * Set while a diagnostic is evaluated: answers there only steer the plan, so the result never rises above DEVELOPING.
+   * No PROFICIENT, no MASTERED and no recovery from REGRESSED; a fall (regression) still applies.
+   */
+  cap_at_developing?: boolean;
 }
 
 export interface MasteryEvent {
@@ -86,13 +91,13 @@ function evidenceWindow(counted: readonly MasteryAttempt[]): readonly MasteryAtt
   return unlocked ? counted : [];
 }
 
-function evaluate(counted: readonly MasteryAttempt[], taught: boolean, all: readonly MasteryAttempt[]): Evaluation {
+function evaluate(counted: readonly MasteryAttempt[], taught: boolean, all: readonly MasteryAttempt[], capped = false): Evaluation {
   const window = evidenceWindow(counted);
   const correct = window.filter((a) => a.outcome === "correct" && a.max_hint_level <= 4);
   const independent = correct.filter(isIndependent);
   const latestDecisive = all.findLast((a) => a.outcome === "correct" || a.outcome === "incorrect");
 
-  if (latestDecisive?.outcome !== "incorrect") {
+  if (!capped && latestDecisive?.outcome !== "incorrect") {
     for (const t of independent.filter((a) => a.is_transfer)) {
       const other = independent.find((a) => a.variant_group !== t.variant_group);
       if (other) {
@@ -195,7 +200,10 @@ export function computeMastery(input: MasteryInput): MasteryResult {
   const change = (to: MasteryState, rule: string, evidence: string[]): MasteryResult =>
     to === from ? { state: from, event: null } : { state: to, event: { from_state: from, to_state: to, rule, evidence_attempt_ids: evidence } };
 
+  const capped = input.cap_at_developing === true;
+
   if (from === "REGRESSED") {
+    if (capped) return { state: from, event: null };
     const post = counted.slice(regressionPoint(counted) + 1);
     const ev = evaluate(post, false, post);
     return ev.state === "PROFICIENT" ? change("PROFICIENT", "proficient.recovered_after_regression", ev.evidence) : { state: from, event: null };
@@ -206,7 +214,7 @@ export function computeMastery(input: MasteryInput): MasteryResult {
     if (lastTwo.length === 2 && lastTwo.every((a) => a.outcome === "incorrect")) {
       return change("REGRESSED", "regressed.two_consecutive_incorrect", lastTwo.map((a) => a.id));
     }
-    const passed = from === "PROFICIENT" ? reviewSchedule(sinceRegression(counted))?.passedReviewIds[0] : undefined;
+    const passed = from === "PROFICIENT" && !capped ? reviewSchedule(sinceRegression(counted))?.passedReviewIds[0] : undefined;
     const latestDecisive = counted.findLast((a) => a.outcome === "correct" || a.outcome === "incorrect");
     if (passed !== undefined && latestDecisive?.outcome !== "incorrect") {
       return change("MASTERED", "mastered.delayed_independent_correct", [passed]);
@@ -214,7 +222,7 @@ export function computeMastery(input: MasteryInput): MasteryResult {
     return { state: from, event: null };
   }
 
-  const ev = evaluate(counted, input.taught, counted);
+  const ev = evaluate(counted, input.taught, counted, capped);
   // State never decreases outside REGRESSED, e.g. when the lockout hides earlier evidence.
   return RANK[ev.state] > RANK[from] ? change(ev.state, ev.rule, ev.evidence) : { state: from, event: null };
 }

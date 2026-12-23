@@ -9,6 +9,17 @@ export type DeterministicGrade =
 
 const NUMERIC = /^[+-]?(\d+\.?\d*|\.\d+)(e[+-]?\d+)?$/;
 
+const INVISIBLE = /[\u200b-\u200d\u2060\ufeff]/g;
+const FULLWIDTH = /[\uff01-\uff5e]/g;
+
+/** Keyboard and copy-paste artefacts that never change an answer: zero-width marks, fullwidth ASCII, the Unicode minus. */
+export function cleanTyping(s: string): string {
+  return s
+    .replace(INVISIBLE, "")
+    .replace(FULLWIDTH, (c) => String.fromCharCode(c.charCodeAt(0) - 0xfee0))
+    .replace(/\u2212/g, "-");
+}
+
 function normalize(s: string): string {
   return s.trim().replace(/\s+/g, " ").toLowerCase();
 }
@@ -60,8 +71,8 @@ function numbersClose(x: number, y: number, relTol: number, absTol: number): boo
 
 /** Code-first answer comparison shared by core grading and learning checks. */
 export function compareAnswer(expected: string, response: string, rule?: CompareRule): boolean {
-  const exp = expected.trim();
-  const res = response.trim();
+  const exp = cleanTyping(expected).trim();
+  const res = cleanTyping(response).trim();
   if (rule?.formula === true) return normalizeFormula(exp) === normalizeFormula(res);
   if (rule?.allowUnits === true) {
     const e = splitNumberAndUnit(exp);

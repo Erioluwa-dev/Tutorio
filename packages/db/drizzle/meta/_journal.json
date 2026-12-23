@@ -274,6 +274,62 @@
       "when": 1796652807990,
       "tag": "0038_a009_provider_paused",
       "breakpoints": true
+    },
+    {
+      "idx": 39,
+      "version": "7",
+      "when": 1796752215776,
+      "tag": "0039_cd001_chunk_origin",
+      "breakpoints": true
+    },
+    {
+      "idx": 40,
+      "version": "7",
+      "when": 1796755710018,
+      "tag": "0040_cd002_class_drop",
+      "breakpoints": true
+    },
+    {
+      "idx": 41,
+      "version": "7",
+      "when": 1796758466417,
+      "tag": "0041_cd004_drop_analysis",
+      "breakpoints": true
+    },
+    {
+      "idx": 42,
+      "version": "7",
+      "when": 1796760188721,
+      "tag": "0042_cd005_overlay_topics",
+      "breakpoints": true
+    },
+    {
+      "idx": 43,
+      "version": "7",
+      "when": 1796762233855,
+      "tag": "0043_cd007_class_notes",
+      "breakpoints": true
+    },
+    {
+      "idx": 44,
+      "version": "7",
+      "when": 1796763557681,
+      "tag": "0044_cd008_custom_modules",
+      "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1796773362428,
+      "tag": "0045_cd008_custom_module_log",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1798020713873,
+      "tag": "0046_p005_flashcards",
+      "breakpoints": true
     }
   ]
 }

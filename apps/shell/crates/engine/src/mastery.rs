@@ -176,6 +176,26 @@ pub fn next_review_at(state: MasteryState, attempts: &[EvidenceAttempt]) -> Opti
 }
 
 /// One transition of the mastery machine given the attempts so far (port of `computeMastery`).
+fn capped_step(
+    from: MasteryState,
+    taught: bool,
+    counted: &[&EvidenceAttempt],
+    capped: bool,
+) -> MasteryState {
+    let next = step(from, taught, counted);
+    if !capped {
+        return next;
+    }
+    match from {
+        MasteryState::Proficient | MasteryState::Mastered if next == MasteryState::Regressed => {
+            next
+        }
+        MasteryState::Proficient | MasteryState::Mastered | MasteryState::Regressed => from,
+        _ if rank(next) > rank(MasteryState::Developing) => MasteryState::Developing,
+        _ => next,
+    }
+}
+
 fn step(from: MasteryState, taught: bool, counted: &[&EvidenceAttempt]) -> MasteryState {
     match from {
         MasteryState::Regressed => {
@@ -234,10 +254,26 @@ pub fn compute_mastery(
     open_misconceptions: Vec<String>,
     now: OffsetDateTime,
 ) -> ConceptState {
+    compute_mastery_with_diagnostics(concept, taught, attempts, &[], open_misconceptions, now)
+}
+
+/// Like [`compute_mastery`], but the transition made by each attempt in `diagnostic` is capped:
+/// a diagnostic answer only steers the plan, so it never lifts the state above DEVELOPING (no
+/// PROFICIENT, no MASTERED, no recovery from REGRESSED). A fall into REGRESSED still applies, and
+/// the attempt still counts as evidence for later, uncapped transitions.
+pub fn compute_mastery_with_diagnostics(
+    concept: ConceptId,
+    taught: bool,
+    attempts: &[EvidenceAttempt],
+    diagnostic: &[AttemptId],
+    open_misconceptions: Vec<String>,
+    now: OffsetDateTime,
+) -> ConceptState {
     let counted = counted_refs(attempts);
     let mut state = step(MasteryState::Unknown, taught, &[]);
     for end in 1..=counted.len() {
-        state = step(state, taught, &counted[..end]);
+        let capped = diagnostic.contains(&counted[end - 1].id);
+        state = capped_step(state, taught, &counted[..end], capped);
     }
     let next_review = next_review_at(state, attempts);
     let mut evidence = evidence_sentence(&summarize_evidence(attempts));
@@ -320,6 +356,52 @@ mod tests {
         ) -> EvidenceAttempt {
             self.mk(t(day), outcome, group, hints, transfer)
         }
+    }
+
+    #[test]
+    fn diagnostic_evidence_cannot_lift_mastery_past_developing() {
+        let mut b = B::new();
+        let quiz = b.seq_with(Correct, "quiz", 0, true);
+        let diagnostic = b.seq(Correct, "diagnostic");
+        let attempts = [quiz, diagnostic.clone()];
+        let uncapped = compute_mastery(ConceptId::new(), true, &attempts, Vec::new(), T0);
+        assert_eq!(uncapped.state, MasteryState::Proficient);
+        let capped = compute_mastery_with_diagnostics(
+            ConceptId::new(),
+            true,
+            &attempts,
+            &[diagnostic.id],
+            Vec::new(),
+            T0,
+        );
+        assert_eq!(capped.state, MasteryState::Developing);
+        // The diagnostic still counts as evidence for a later, uncapped attempt.
+        let mut later = attempts.to_vec();
+        later.push(b.seq(Correct, "practice"));
+        let after = compute_mastery_with_diagnostics(
+            ConceptId::new(),
+            true,
+            &later,
+            &[diagnostic.id],
+            Vec::new(),
+            T0,
+        );
+        assert_eq!(after.state, MasteryState::Proficient);
+        // A fall into REGRESSED still applies, and a diagnostic does not recover from it.
+        let mut fall = later.clone();
+        let d1 = b.seq(Incorrect, "diagnostic");
+        let d2 = b.seq(Incorrect, "diagnostic");
+        let d3 = b.seq(Correct, "diagnostic");
+        let d4 = b.seq_with(Correct, "diagnostic-2", 0, true);
+        let ids = [diagnostic.id, d1.id, d2.id, d3.id, d4.id];
+        fall.extend([d1, d2]);
+        let regressed =
+            compute_mastery_with_diagnostics(ConceptId::new(), true, &fall, &ids, Vec::new(), T0);
+        assert_eq!(regressed.state, MasteryState::Regressed);
+        fall.extend([d3, d4]);
+        let still =
+            compute_mastery_with_diagnostics(ConceptId::new(), true, &fall, &ids, Vec::new(), T0);
+        assert_eq!(still.state, MasteryState::Regressed);
     }
 
     /// Mirrors the TS `run(state, attempts)`: one transition from a stored state.

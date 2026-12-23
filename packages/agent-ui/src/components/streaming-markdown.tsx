@@ -1,9 +1,11 @@
 import React, { memo, useMemo, useState, useCallback } from "react"
 import ReactMarkdown from "react-markdown"
-import remarkGfm from "remark-gfm"
+import { remarkGfmSafe } from "./safe-gfm"
 import { Prism as SyntaxHighlighter } from "react-syntax-highlighter"
 import { cn } from "../utils/cn"
 import { Check, Copy } from "lucide-react"
+
+const REMARK_PLUGINS = [remarkGfmSafe]
 
 function fixNumberedListBreaks(text: string): string {
   return text.replace(/^(\d+)\.\s*\n+\s*\n*/gm, "$1. ")
@@ -72,8 +74,8 @@ function CodeBlock({
       }}
     >
       <button
+        type="button"
         onClick={handleCopy}
-        tabIndex={-1}
         className="absolute top-1.5 right-1.5 p-1 rounded hover:bg-white/10 transition-colors"
         title={copied ? "Copied!" : "Copy code"}
       >
@@ -218,7 +220,7 @@ export const StreamingMarkdown = memo(function StreamingMarkdown({
         className,
       )}
     >
-      <ReactMarkdown remarkPlugins={[remarkGfm]} components={components}>
+      <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={components}>
         {fixNumberedListBreaks(content)}
       </ReactMarkdown>
     </div>

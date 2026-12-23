@@ -1,0 +1,7 @@
+/* Custom courses (CD-008): the add form, the "Your course" label and the delete control. Phone first: nothing is wider than the column. */
+.custom-course { margin: 0 0 var(--s-5); }
+.custom-course .field input, .custom-course .field select { max-width: 100%; }
+.custom-course-actions { display: flex; flex-wrap: wrap; gap: var(--s-2); }
+.custom-course-delete { margin-top: var(--s-6); }
+.custom-course-badge { display: inline-block; margin-left: var(--s-2); padding: 0 var(--s-2); border-radius: var(--r-l); background: var(--ok-wash); color: var(--ok); font-size: var(--t-sm); font-weight: 600; }
+.custom-course-empty { margin: 0 0 var(--s-5); }

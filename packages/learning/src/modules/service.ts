@@ -5,7 +5,8 @@ import {
   getConceptGeneration,
   getLatestJob,
   getLiveJob,
-  getModule,
+  getModuleForUser,
+  getOverlayConcept,
   getModuleCourseId,
   getModuleLanguageChoice,
   listModuleLanguages,
@@ -14,22 +15,19 @@ import {
   getThinkingLevel,
   isEnrolledInModule,
   listModuleConcepts,
-  oldestCourseGenerationSince,
-  reserveCourseGeneration,
   type ConceptGenerationStatus,
   type ConceptGenerationRow,
 } from "@tutorio/db";
 import { fail, ok, type Env } from "../env";
-import { DEFAULT_GENERATION_LIMITS } from "../generation";
 import { masteryMap, recommend } from "../progress";
 import type { Result } from "../types";
 import { JOB_BUILD_MAP, JOB_GENERATE_CONCEPT, moduleEnv, type ModuleServiceOptions } from "./env";
+import { queueMapBuild } from "./map-build";
 import { CONCEPT_MAX_ATTEMPTS, CONCEPT_RETRY_MS, mapRefusal, type MapRefusal } from "./jobs";
 
 export { type ModuleServiceOptions } from "./env";
 
 const HOUR_MS = 60 * 60_000;
-const DAY_MS = 24 * HOUR_MS;
 
 export interface ModuleMapConcept {
   conceptId: string;
@@ -68,6 +66,7 @@ export interface ModuleService {
   getModuleMap(userId: string, moduleId: string): Promise<Result<ModuleMapView>>;
   requestModuleMap(userId: string, moduleId: string): Promise<Result<{ jobId: string } | { ready: true }>>;
   startModuleSession(userId: string, moduleId: string, conceptId?: string): Promise<Result<{ sessionId: string } | { preparingJobId: string }>>;
+  startOverlaySession(userId: string, conceptId: string): Promise<Result<{ sessionId: string } | { preparingJobId: string }>>;
   chooseLanguage(userId: string, moduleId: string, language: StudentLanguage): Promise<Result<{ language: StudentLanguage }>>;
 }
 
@@ -79,7 +78,7 @@ export function createModuleService(opts: ModuleServiceOptions): ModuleService {
   const env: Env = moduleEnv(opts);
 
   async function enrolledModule(userId: string, moduleId: string) {
-    const mod = await getModule(db, moduleId);
+    const mod = await getModuleForUser(db, userId, moduleId);
     if (mod === null || !(await isEnrolledInModule(db, userId, moduleId))) return null;
     return mod;
   }
@@ -153,32 +152,53 @@ export function createModuleService(opts: ModuleServiceOptions): ModuleService {
     const mod = await enrolledModule(userId, moduleId);
     if (mod === null) return fail("not_found", "course not found");
     if ((await getModuleCurriculum(db, moduleId)) !== null) return ok({ ready: true });
-    const live = await getLiveJob(db, JOB_BUILD_MAP, moduleId);
-    if (live !== null) return ok({ jobId: live.id });
-    const refusal = await mapRefusal(opts, mod, userId);
-    if (refusal !== null) return fail(refusal.code === "domain_unavailable" ? "topic_not_supported" : "invalid_input", refusal.message);
+    const out = await queueMapBuild(opts, opts.jobs, mod, userId);
+    switch (out.kind) {
+      case "queued":
+      case "live":
+        return ok({ jobId: out.jobId });
+      case "refused":
+        return fail(out.refusal.code === "domain_unavailable" ? "topic_not_supported" : "invalid_input", out.refusal.message);
+      case "retry_later":
+        return fail("generation_failed", "The last attempt to build this course map didn't work. You can try again later.", { resetsAt: out.resetsAt });
+      case "limit":
+        return fail("generation_limit", "You've reached the limit for course creation attempts in the last 24 hours.", out.resetsAt === null ? undefined : { resetsAt: out.resetsAt });
+    }
+  }
 
-    const last = await getLatestJob(db, JOB_BUILD_MAP, moduleId);
-    if (last?.status === "failed") {
-      const retryAt = new Date(last.updatedAt.getTime() + HOUR_MS);
-      if (retryAt.getTime() > now().getTime()) {
-        return fail("generation_failed", "The last attempt to build this course map didn't work. You can try again later.", { resetsAt: retryAt.toISOString() });
+  /**
+   * Queues question writing for a concept that has none yet and returns the job the student waits on; null when the
+   * concept is ready. Module concepts and a student's overlay topics (D-42) are prepared the same way.
+   */
+  async function prepareConcept(userId: string, moduleId: string, target: string): Promise<Result<{ preparingJobId: string }> | null> {
+    const state = await getConceptGeneration(db, target);
+    const status = state?.status ?? "pending";
+    if (status !== "ready") {
+      if (status === "failed" && state !== null && !canRetry(state, now())) {
+        return fail("generation_failed", "This concept couldn't be prepared yet. Try another concept, or come back later.");
       }
+      const live = await getLiveJob(db, JOB_GENERATE_CONCEPT, target);
+      if (live !== null) return ok({ preparingJobId: live.id });
+      // Failed (and due for another try) or left "generating" by a run that died: start again from pending.
+      if (status !== "pending") await finishConceptGeneration(db, target, "pending", now());
+      const queued = await opts.jobs.enqueue({ kind: JOB_GENERATE_CONCEPT, dedupeKey: target, payload: { moduleId, conceptId: target, thinkingLevel: await getThinkingLevel(db, userId) }, userId, maxAttempts: 1 });
+      return ok({ preparingJobId: queued.id });
     }
+    return null;
+  }
 
-    // One course-generation attempt, reserved before any model work like every other generation.
-    const limit = opts.generation?.perUserPerDay ?? DEFAULT_GENERATION_LIMITS.perUserPerDay;
-    const since = new Date(now().getTime() - DAY_MS);
-    if (!(await reserveCourseGeneration(db, userId, since, limit, now()))) {
-      const oldest = await oldestCourseGenerationSince(db, userId, since);
-      return fail(
-        "generation_limit",
-        "You've reached the limit for course creation attempts in the last 24 hours.",
-        oldest === null ? undefined : { resetsAt: new Date(oldest.getTime() + DAY_MS).toISOString() },
-      );
-    }
-    const queued = await opts.jobs.enqueue({ kind: JOB_BUILD_MAP, dedupeKey: moduleId, payload: { moduleId, thinkingLevel: await getThinkingLevel(db, userId) }, userId, maxAttempts: 1 });
-    return ok({ jobId: queued.id });
+  /**
+   * Starts a session on one of the student's own extra topics (D-42). A topic that is not theirs reads as not found.
+   * Its questions are prepared like a module concept's; until a question is verified it is practice-only, by the same
+   * rules as any other generated question.
+   */
+  async function startOverlaySession(userId: string, conceptId: string): Promise<Result<{ sessionId: string } | { preparingJobId: string }>> {
+    const overlay = await getOverlayConcept(db, userId, conceptId);
+    if (overlay === null) return fail("not_found", "topic not found");
+    const preparing = await prepareConcept(userId, overlay.moduleId, conceptId);
+    if (preparing !== null) return preparing;
+    const started = await opts.learning.startSession(userId, { courseId: overlay.courseId, targetConceptId: conceptId });
+    return started.ok ? ok({ sessionId: started.value }) : started;
   }
 
   async function startModuleSession(
@@ -197,24 +217,13 @@ export function createModuleService(opts: ModuleServiceOptions): ModuleService {
     if (target === null) return fail("generation_failed", "The next concepts of this course couldn't be prepared yet. Try again later.");
     if (!known.has(target)) return fail("invalid_target", "unknown target concept");
 
-    const state = await getConceptGeneration(db, target);
-    const status = state?.status ?? "pending";
-    if (status !== "ready") {
-      if (status === "failed" && state !== null && !canRetry(state, now())) {
-        return fail("generation_failed", "This concept couldn't be prepared yet. Try another concept, or come back later.");
-      }
-      const live = await getLiveJob(db, JOB_GENERATE_CONCEPT, target);
-      if (live !== null) return ok({ preparingJobId: live.id });
-      // Failed (and due for another try) or left "generating" by a run that died: start again from pending.
-      if (status !== "pending") await finishConceptGeneration(db, target, "pending", now());
-      const queued = await opts.jobs.enqueue({ kind: JOB_GENERATE_CONCEPT, dedupeKey: target, payload: { moduleId, conceptId: target, thinkingLevel: await getThinkingLevel(db, userId) }, userId, maxAttempts: 1 });
-      return ok({ preparingJobId: queued.id });
-    }
+    const preparing = await prepareConcept(userId, moduleId, target);
+    if (preparing !== null) return preparing;
 
     const courseId = await ensureModuleCourse(db, userId, moduleId, link.curriculumId);
     const started = await opts.learning.startSession(userId, { courseId, targetConceptId: target });
     return started.ok ? ok({ sessionId: started.value }) : started;
   }
 
-  return { getModuleMap, requestModuleMap, startModuleSession, chooseLanguage };
+  return { getModuleMap, requestModuleMap, startModuleSession, startOverlaySession, chooseLanguage };
 }

@@ -1,4 +1,4 @@
-import { and, desc, eq, inArray, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { MasteryState } from "@tutorio/core";
 import type { Db } from "../client";
 import {
@@ -38,7 +38,8 @@ export async function listCourses(db: Db, userId: string): Promise<CourseWithCur
     .select({ course, slug: curriculum.slug, title: curriculum.title })
     .from(course)
     .innerJoin(curriculum, eq(curriculum.id, course.curriculumId))
-    .where(eq(course.userId, userId))
+    // The private overlay course (D-42) is reached through its topics, never listed beside the student's courses.
+    .where(and(eq(course.userId, userId), isNull(curriculum.ownerUserId)))
     .orderBy(desc(course.createdAt), desc(course.id));
   return rows.map((r) => ({ course: r.course, curriculumSlug: r.slug, curriculumTitle: r.title }));
 }

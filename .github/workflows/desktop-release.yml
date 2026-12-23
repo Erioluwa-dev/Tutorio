@@ -3,7 +3,14 @@ name: Desktop release
 on:
   push:
     tags: ["desktop-v*", "dev-v*"]
+  # Builds installers for review on every PR; the release job below stays tag-only, so nothing is published.
+  pull_request:
   workflow_dispatch:
+
+# A newer push to the same PR makes an older build pointless; cancelling it frees scarce macOS runners. Tag builds are never cancelled.
+concurrency:
+  group: desktop-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   build:
@@ -20,7 +27,9 @@ jobs:
             rust-targets: x86_64-apple-darwin
             build-args: --target x86_64-apple-darwin --bundles app,dmg
             bundle-glob: apps/desktop/src-tauri/target/x86_64-apple-darwin/release/bundle/dmg/*.dmg
-    runs-on: ${{ matrix.os }}
+    # PR builds of the Intel bundle use the Intel macOS runner: arm64 runners repeatedly could not be acquired
+    # (capacity), and an x86_64 target builds natively there. Tag releases keep the runner they were made with.
+    runs-on: ${{ (github.event_name == 'pull_request' && matrix.os == 'macos-latest') && 'macos-15-intel' || matrix.os }}
     env:
       # Keeps compiled C code (bundled SQLite) loadable on macOS Monterey.
       MACOSX_DEPLOYMENT_TARGET: "12.0"

@@ -52,7 +52,7 @@ function applySheetCitations(content: ModuleSheetContent, refs: readonly Citatio
 }
 
 /** Uses the same answer and prompt checks as study notes, against every unanswered module question. */
-function scrubSheet(content: ModuleSheetContent, fallbackTitle: string, targets: readonly LeakTarget[]): ModuleSheetContent {
+export function scrubSheet(content: ModuleSheetContent, fallbackTitle: string, targets: readonly LeakTarget[]): ModuleSheetContent {
   const clean = (text: string): string => stripNoteMarkers(text).trim();
   const safe = (text: string, strictness: "standard" | "strict" = "standard"): boolean =>
     text !== "" && leakingTargets(text, targets, strictness, { explicitShortKeys: true }).length === 0;
@@ -71,7 +71,7 @@ function scrubSheet(content: ModuleSheetContent, fallbackTitle: string, targets:
   };
 }
 
-function sheetMarkdown(content: ModuleSheetContent): string {
+export function sheetMarkdown(content: ModuleSheetContent): string {
   const lines = ["# " + content.title, ""];
   for (const section of content.sections) {
     lines.push("## " + section.heading, "");

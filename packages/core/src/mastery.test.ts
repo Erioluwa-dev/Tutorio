@@ -225,3 +225,21 @@ describe("delayed review", () => {
     expect(run("PROFICIENT", all).state).toBe("PROFICIENT");
   });
 });
+
+describe("computeMastery capped at DEVELOPING (diagnostic)", () => {
+  const capped = (state: MasteryState, attempts: MasteryAttempt[]) =>
+    computeMastery({ concept_id: "c", current_state: state, taught: false, attempts, cap_at_developing: true });
+
+  test("transfer plus another group gives DEVELOPING, with the first correct as evidence", () => {
+    const t = at("correct", "g1", { transfer: true });
+    const r = capped("UNKNOWN", [t, at("correct", "g2")]);
+    expect(r).toEqual({ state: "DEVELOPING", event: { from_state: "UNKNOWN", to_state: "DEVELOPING", rule: "developing.first_correct", evidence_attempt_ids: [t.id] } });
+  });
+
+  test("never recovers REGRESSED or promotes to MASTERED; a regression still applies", () => {
+    const recovery = [at("incorrect"), at("incorrect"), at("correct", "g1", { transfer: true }), at("correct", "g2")];
+    expect(capped("REGRESSED", recovery)).toEqual({ state: "REGRESSED", event: null });
+    expect(capped("PROFICIENT", [at("correct")]).state).toBe("PROFICIENT");
+    expect(capped("PROFICIENT", [at("incorrect"), at("incorrect")]).state).toBe("REGRESSED");
+  });
+});

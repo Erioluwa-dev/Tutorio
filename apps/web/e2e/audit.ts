@@ -28,7 +28,8 @@ export async function auditPage(page: Page): Promise<PageAudit> {
       return el.tagName === "BUTTON" || el.tagName === "A" ? (text === "" ? "" : "ok") : "";
     };
     const controls = [...document.querySelectorAll("input, select, textarea, button")].filter(
-      (el) => visible(el) && (el as HTMLInputElement).type !== "hidden" && name(el) === "",
+      // aria-hidden controls (e.g. a file input opened by a labelled button) are out of the accessibility tree, so they need no name.
+      (el) => visible(el) && (el as HTMLInputElement).type !== "hidden" && el.closest('[aria-hidden="true"]') === null && name(el) === "",
     );
     return {
       overflowX: document.documentElement.scrollWidth > window.innerWidth + 1,

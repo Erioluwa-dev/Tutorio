@@ -4,11 +4,8 @@ import {
   isFactual,
   questionFromDraft,
   validateCurriculum,
-  type Concept,
-  type Curriculum,
   type Domain,
   type FactCard,
-  type PlannedConcept,
 } from "@tutorio/core";
 import {
   appendQuestions,
@@ -22,9 +19,11 @@ import {
   listFactCardsBySyllabus,
   listModuleLanguages,
   listModuleUploadText,
+  listUnanalysedReadyDrops,
   finishConceptGeneration,
   storeModuleMap,
   type ModuleRow,
+  getOverlayConcept,
 } from "@tutorio/db";
 import { runAgent, type Scope } from "../env";
 import { DEFAULT_GENERATION_LIMITS, generateConceptQuestions } from "../generation";
@@ -32,6 +31,7 @@ import type { JobHandler } from "../jobs/runner";
 import type { MaterialsService } from "../materials";
 import { ModulePlannerSchema, MODULE_PLANNER_ROLE } from "./agents";
 import { JOB_BUILD_MAP, JOB_GENERATE_CONCEPT, JOB_MAP_CHUNKS, moduleEnv, type ModuleServiceOptions } from "./env";
+import { JOB_DROP_ANALYSE } from "../drops/jobs";
 import { createModuleLinkHandler, enqueueModuleLinkJobs, JOB_LINK_MODULES } from "./links";
 import { validateModulePlan, type ModulePlan } from "./plan";
 import { modulePlannerPrompt } from "./prompts";
@@ -50,7 +50,7 @@ export const DOMAIN_UNAVAILABLE = "Courses in this subject aren't available yet"
 export const NO_OUTLINE = "This course has no outline yet; upload one to build its map";
 
 /** Why a module cannot get a map, decided without any model call. Null when it can. */
-export async function mapRefusal(opts: ModuleServiceOptions, mod: ModuleRow, userId: string): Promise<MapRefusal | null> {
+export async function mapRefusal(opts: Pick<ModuleServiceOptions, "db" | "generation">, mod: ModuleRow, userId: string): Promise<MapRefusal | null> {
   const enabled: readonly Domain[] = opts.generation?.enabledDomains ?? DEFAULT_GENERATION_LIMITS.enabledDomains;
   if (!enabled.includes(mod.domain as Domain) || mod.domain === "other") return { code: "domain_unavailable", message: DOMAIN_UNAVAILABLE };
   if (mod.topics.length === 0 && (await countReadyModuleUploads(opts.db, userId, mod.id, ["syllabus", "notes", "past_paper"])) === 0) {
@@ -59,27 +59,8 @@ export async function mapRefusal(opts: ModuleServiceOptions, mod: ModuleRow, use
   return null;
 }
 
-export const moduleSlug = (mod: Pick<ModuleRow, "institution" | "code">): string =>
-  `mod-${mod.institution}-${mod.code}`
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-+|-+$/g, "");
-
-/** The planner's view of a stored concept, recovered from its namespaced ids. */
-export function plannedFromCurriculum(curriculum: Curriculum, concept: Concept): PlannedConcept {
-  const prefix = `${curriculum.slug}--`;
-  const misPrefix = `${concept.id}--mis-`;
-  return {
-    key: concept.id.slice(prefix.length),
-    name: concept.name,
-    description: concept.description,
-    prerequisite_keys: concept.prerequisite_concept_ids.map((p) => p.slice(prefix.length)),
-    difficulty: concept.difficulty,
-    misconceptions: curriculum.misconceptions
-      .filter((m) => m.concept_id === concept.id && m.id.startsWith(misPrefix))
-      .map((m) => ({ key: m.id.slice(misPrefix.length), description: m.description })),
-  };
-}
+export { moduleSlug, customModuleSlug, plannedFromCurriculum } from "./planned";
+import { customModuleSlug, moduleSlug, plannedFromCurriculum } from "./planned";
 
 /** Structural problems only: a map has no questions yet, so the question rules do not apply. */
 const STRUCTURAL = new Set(["unknown_prerequisite", "prerequisite_cycle", "unknown_concept_in_misconception", "unknown_concept_in_question"]);
@@ -126,7 +107,7 @@ export function createModuleJobHandlers(opts: ModuleServiceOptions & { materials
     }
     if (!plan.ok) return { ok: false, code: "map_failed", retry: false };
 
-    const slug = moduleSlug(mod);
+    const slug = mod.ownerUserId === null ? moduleSlug(mod) : customModuleSlug(mod.id);
     const curriculum = assembleCurriculum({
       slug,
       title: `${mod.code} ${mod.title}`,
@@ -143,6 +124,7 @@ export function createModuleJobHandlers(opts: ModuleServiceOptions & { materials
       builtBy: userId,
       builtFrom: { outline: mod.topics.length > 0, syllabusFiles, notesFiles },
       outlineTopics,
+      ownerUserId: mod.ownerUserId,
     });
     if (!stored) return { ok: true, result: { already: true } };
 
@@ -157,19 +139,25 @@ export function createModuleJobHandlers(opts: ModuleServiceOptions & { materials
   };
 
   const generateConcept: JobHandler = async (job) => {
-    const moduleId = typeof job.payload["moduleId"] === "string" ? job.payload["moduleId"] : "";
+    const payloadModuleId = typeof job.payload["moduleId"] === "string" ? job.payload["moduleId"] : "";
     const conceptId = typeof job.payload["conceptId"] === "string" ? job.payload["conceptId"] : "";
     const userId = job.userId;
-    const link = await getModuleCurriculum(db, moduleId);
-    if (link === null || userId === null) return { ok: false, code: "not_found", retry: false };
+    if (userId === null) return { ok: false, code: "not_found", retry: false };
+    // A student's accepted extra topic lives in their private overlay curriculum, not the shared module map (D-42).
+    // The owner check is in the lookup: another student's job for the same concept finds nothing and fails below.
+    const overlay = await getOverlayConcept(db, userId, conceptId);
+    const link = overlay === null ? await getModuleCurriculum(db, payloadModuleId) : { slug: overlay.curriculumSlug };
+    const moduleId = overlay?.moduleId ?? payloadModuleId;
+    if (link === null) return { ok: false, code: "not_found", retry: false };
     const state = await getConceptGeneration(db, conceptId);
     if (state === null) return { ok: false, code: "not_found", retry: false };
-    if (state.status === "ready") return { ok: true, result: { already: true } };
 
     env.forgetCurriculum(link.slug);
     const curriculum = await env.curriculum(link.slug);
     const stored = curriculum?.concepts.find((c) => c.id === conceptId);
     if (curriculum === null || stored === undefined || curriculum.generation === undefined) return { ok: false, code: "not_found", retry: false };
+    // Checked after the concept is known to belong to this curriculum, so a ready concept of someone else's overlay is not_found, not "already".
+    if (state.status === "ready") return { ok: true, result: { already: true } };
 
     await beginConceptGeneration(db, conceptId, opts.now());
     const scope: Scope = {
@@ -228,10 +216,14 @@ export function createModuleJobHandlers(opts: ModuleServiceOptions & { materials
     return { ok: true, result: { questions: added } };
   };
 
-  const mapChunks: JobHandler = async (job) => {
+  const mapChunks: JobHandler = async (job, ctx) => {
     const moduleId = typeof job.payload["moduleId"] === "string" ? job.payload["moduleId"] : "";
     if (job.userId === null || moduleId === "") return { ok: false, code: "not_found", retry: false };
     const out = await opts.materials.mapModuleChunks(job.userId, moduleId);
+    // A drop that was analysed before the map existed was skipped ("no_map"); its passages are linked now, so try again.
+    for (const dropId of await listUnanalysedReadyDrops(db, job.userId, moduleId)) {
+      await ctx.enqueue({ kind: JOB_DROP_ANALYSE, dedupeKey: dropId, payload: { dropId }, userId: job.userId });
+    }
     return { ok: true, result: { mapped: out.mapped, calls: out.calls } };
   };
 

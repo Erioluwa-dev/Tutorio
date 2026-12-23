@@ -1,6 +1,9 @@
 use rusqlite::hooks::{AuthAction, AuthContext, Authorization};
 use rusqlite::{Connection, Result};
 
+/// Datasets each learner query is run on.
+pub const DATASETS: usize = 3;
+
 pub fn correct(query: &str) -> bool {
     let query = query.trim().trim_end_matches(';').trim_end();
     if query.is_empty() || query.contains(';') {

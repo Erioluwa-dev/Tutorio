@@ -272,6 +272,16 @@ pub async fn run(
     }
 }
 
+/// The arguments that start this binary's tool server for a run: the chat's study tools when `tool` names a study
+/// context (`study:<path>`), otherwise the authoring server for that one tool. Both write receipts to `receipts`.
+fn tool_server_args(tool: Option<&str>, receipts: &Path) -> Vec<String> {
+    let receipts = receipts.to_string_lossy().into_owned();
+    match tool.and_then(|tool| tool.strip_prefix(crate::study_tools::TOOL_PREFIX)) {
+        Some(context) => vec!["--study-tools".into(), context.into(), receipts],
+        None => vec!["--authoring-tools".into(), tool.unwrap_or_default().into(), receipts],
+    }
+}
+
 fn label_of(agent: &str) -> &'static str {
     AGENTS
         .iter()
@@ -324,9 +334,7 @@ async fn run_claude(
         if authoring {
             std::fs::File::create(&receipts).map_err(io_err)?;
             let receipts_str = receipts.to_string_lossy().into_owned();
-            mcp_args.push("--authoring-tools".into());
-            mcp_args.push(tool.unwrap_or_default().into());
-            mcp_args.push(receipts_str.clone());
+            mcp_args.extend(tool_server_args(tool, &receipts));
             mcp_env.insert("TUTORIO_AUTHORING_RECEIPTS".into(), json!(receipts_str));
             extra_env.push(("TUTORIO_AUTHORING_RECEIPTS", receipts.as_os_str().to_owned()));
             if let Some(scope) = &session {
@@ -456,9 +464,7 @@ async fn run_codex(
         let mut mcp_args: Vec<String> = Vec::new();
         if authoring {
             std::fs::File::create(&receipts).map_err(io_err)?;
-            mcp_args.push("--authoring-tools".into());
-            mcp_args.push(tool.unwrap_or_default().into());
-            mcp_args.push(receipts.to_string_lossy().into_owned());
+            mcp_args.extend(tool_server_args(tool, &receipts));
             extra_env.push(("TUTORIO_AUTHORING_RECEIPTS", receipts.as_os_str().to_owned()));
             if let Some((_, _, ref manifest)) = staged {
                 mcp_args.push(manifest.to_string_lossy().into_owned());
@@ -537,7 +543,7 @@ async fn run_agy(
         std::fs::create_dir_all(&agents_dir).map_err(io_err)?;
         let current_str = current.to_string_lossy();
         let receipts_str = receipts.to_string_lossy();
-        let mut mcp_args = vec!["--authoring-tools".to_owned(), tool.unwrap_or_default().into(), receipts_str.clone().into_owned()];
+        let mut mcp_args = tool_server_args(tool, &receipts);
         if let Some((_, _, ref manifest)) = staged {
             mcp_args.push(manifest.to_string_lossy().into_owned());
             extra_env.push(("TUTORIO_VISION_IMAGES", manifest.as_os_str().to_owned()));
@@ -655,8 +661,8 @@ async fn run_opencode(
         std::fs::File::create(&receipts).map_err(io_err)?;
         let current = std::env::current_exe().map_err(io_err)?;
         let current_str = current.to_string_lossy().into_owned();
-        let receipts_str = receipts.to_string_lossy().into_owned();
-        let mut cmd = vec![current_str, "--authoring-tools".into(), tool.unwrap_or_default().into(), receipts_str];
+        let mut cmd = vec![current_str];
+        cmd.extend(tool_server_args(tool, &receipts));
         if let Some((_, _, ref manifest)) = staged {
             cmd.push(manifest.to_string_lossy().into_owned());
             extra_env.push(("TUTORIO_VISION_IMAGES", manifest.as_os_str().to_owned()));

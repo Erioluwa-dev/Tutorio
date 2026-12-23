@@ -13,7 +13,7 @@ mod rubric;
 pub use evidence::{EvidenceSummary, evidence_sentence, summarize_evidence};
 pub use mastery::{
     EvidenceAttempt, RELEARN_DAYS, REVIEW_INTERVAL_DAYS, ReviewSchedule, compute_mastery,
-    next_review_at, review_schedule,
+    compute_mastery_with_diagnostics, next_review_at, review_schedule,
 };
 pub use next_action::{
     ConceptInput, EXAM_PASS_FRACTION, exam_passed, next_action, topological_order,

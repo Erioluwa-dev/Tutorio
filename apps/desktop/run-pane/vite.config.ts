@@ -9,6 +9,9 @@ export default defineConfig({
   // agent-ui keeps its own react in its node_modules; two copies would break hooks, so every import resolves to this package's.
   resolve: { dedupe: ["react", "react-dom"] },
   build: {
+    // The macOS build supports Monterey, whose WKWebView can be Safari 15's: syntax is lowered to it. APIs it lacks are
+    // polyfilled by @tutorio/agent-ui/legacy-webkit, and GFM's lookbehind is avoided in agent-ui's markdown.
+    target: ["es2020", "safari15"],
     outDir: "../ui/run-pane",
     emptyOutDir: true,
     cssCodeSplit: false,

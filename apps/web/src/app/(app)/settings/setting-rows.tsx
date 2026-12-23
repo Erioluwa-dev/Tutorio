@@ -3,6 +3,7 @@
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { authClient } from "@/lib/auth-client";
+import { clearOfflineCachesInBrowser } from "@/lib/offline-cache";
 import { useTheme } from "../_components/theme-toggle";
 
 /** The theme as a settings row: the same light/dark flip as the top-bar toggle, and it stays in step with it. */
@@ -40,6 +41,8 @@ export function SignOutRow() {
         setError(authError.message ?? "Could not sign out.");
         return;
       }
+      // P-003: a shared phone keeps none of this student's saved notes.
+      await clearOfflineCachesInBrowser();
       router.push("/sign-in");
       router.refresh();
     } catch {

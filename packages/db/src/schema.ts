@@ -4,6 +4,7 @@ import {
   boolean,
   check,
   customType,
+  date,
   index,
   integer,
   jsonb,
@@ -121,11 +122,16 @@ export const curriculum = pgTable(
     status: text("status").notNull(),
     /** Who triggered generation (null for authored seeds). Attempts are metered separately. */
     createdBy: text("created_by").references(() => user.id, { onDelete: "set null" }),
+    /**
+     * Set only on a student's private overlay curriculum (D-42): it holds their accepted class-drop topics and no one
+     * else may see it. Every listing, count and queue over curricula must leave rows with an owner out.
+     */
+    ownerUserId: text("owner_user_id").references(() => user.id, { onDelete: "cascade" }),
     /** Request context of a generated course; null for authored seeds. */
     generation: jsonb("generation").$type<GenerationContext>(),
     createdAt: createdAt(),
   },
-  (t) => [index("curriculum_created_by_idx").on(t.createdBy, t.createdAt)],
+  (t) => [index("curriculum_created_by_idx").on(t.createdBy, t.createdAt), index("curriculum_owner_idx").on(t.ownerUserId)],
 );
 
 /** Reserved before model work, including builds that later fail or are refused. */
@@ -601,6 +607,33 @@ export const materialStatusEnum = pgEnum("material_status", ["processing", "read
 /** What a file is for (E-003). Values mirror `MATERIAL_KINDS` in @tutorio/core. */
 export const materialKindEnum = pgEnum("material_kind", ["syllabus", "notes", "past_paper", "mark_scheme", "assignment", "timetable", "other"]);
 
+/** `processing` until every file of the drop is ready or failed, then `ready` (CD-004 analyses ready drops). */
+export const classDropStatusEnum = pgEnum("class_drop_status", ["processing", "ready"]);
+
+/**
+ * One class's worth of pictures and pasted notes that a student drops into a module (D-40). Private to the student.
+ * Its files are `material_upload` rows with `dropId` set; deleting a drop goes through the service so the stored files go too.
+ */
+export const classDrop = pgTable(
+  "class_drop",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    moduleId: text("module_id").notNull().references(() => module.id, { onDelete: "cascade" }),
+    title: text("title").notNull(),
+    /** The day the class was taught (a calendar date, no time zone). */
+    takenOn: date("taught_on", { mode: "string" }).notNull(),
+    status: classDropStatusEnum("status").notNull().default("processing"),
+    createdAt: createdAt(),
+    updatedAt: ts("updated_at").notNull().defaultNow(),
+    /** When code last finished analysing the drop (CD-004); null until then, so the page can tell "not yet" from "found nothing". */
+    analysedAt: ts("analysed_at"),
+    /** When extend-the-map mode last looked at this drop (CD-008); set once, so a drop grows the map at most once. */
+    mapExtendedAt: ts("map_extended_at"),
+  },
+  (t) => [index("class_drop_user_module_idx").on(t.userId, t.moduleId, t.takenOn)],
+);
+
 /** Postgres full-text vector. Only ever filled by a generated column, so there is no JS-side value. */
 const tsvector = customType<{ data: string }>({ dataType: () => "tsvector" });
 
@@ -630,10 +663,18 @@ export const materialUpload = pgTable(
     chunkCount: integer("chunk_count").notNull().default(0),
     /** Chunks linked to at least one concept. */
     mappedChunkCount: integer("mapped_chunk_count").notNull().default(0),
+    /** The class drop this file belongs to, if any. The foreign key is only a safety net: the service deletes the stored files first. */
+    dropId: text("drop_id").references(() => classDrop.id, { onDelete: "cascade" }),
+    /** Order within the drop, starting at 0. */
+    dropPosition: integer("drop_position"),
+    /** sha256 (hex) of the stored picture bytes, set for pictures added to a drop so an identical one is skipped. */
+    contentHash: text("content_hash"),
     createdAt: createdAt(),
     updatedAt: ts("updated_at").notNull().defaultNow(),
   },
   (t) => [
+    index("material_upload_drop_idx").on(t.dropId, t.dropPosition),
+    index("material_upload_user_hash_idx").on(t.userId, t.moduleId, t.contentHash),
     index("material_upload_user_course_idx").on(t.userId, t.courseId, t.createdAt),
     index("material_upload_user_module_idx").on(t.userId, t.moduleId, t.createdAt),
     check("material_upload_one_owner", sql`num_nonnulls(${t.courseId}, ${t.moduleId}) = 1`),
@@ -655,6 +696,24 @@ export const materialUploadLog = pgTable(
   (t) => [index("material_upload_log_user_idx").on(t.userId, t.createdAt)],
 );
 
+/**
+ * One row per custom module created (CD-008), kept after the module is deleted so deleting and recreating cannot
+ * reset the daily cap (each module can cost planner calls). Holds no title or code; goes with the account.
+ */
+export const customModuleLog = pgTable(
+  "custom_module_log",
+  {
+    id: text("id").primaryKey(),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("custom_module_log_user_idx").on(t.userId, t.createdAt)],
+);
+
+/** Where a passage came from: a text layer, a model reading an image (exact words), or a model's description of a figure (D-41). */
+export const materialChunkOriginEnum = pgEnum("material_chunk_origin", ["text", "transcribed", "ai_described"]);
+export type MaterialChunkOrigin = (typeof materialChunkOriginEnum.enumValues)[number];
+
 /** A passage of extracted text. `userId` and the owner (`courseId` or `moduleId`, exactly one) are repeated here so every search can be scoped without a join. */
 export const materialChunk = pgTable(
   "material_chunk",
@@ -666,6 +725,7 @@ export const materialChunk = pgTable(
     moduleId: text("module_id").references(() => module.id, { onDelete: "cascade" }),
     position: integer("position").notNull(),
     text: text("text").notNull(),
+    origin: materialChunkOriginEnum("origin").notNull().default("text"),
     search: tsvector("search").generatedAlwaysAs(sql`to_tsvector('english', "text")`),
   },
   (t) => [
@@ -686,6 +746,51 @@ export const materialChunkConcept = pgTable(
     userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
   },
   (t) => [primaryKey({ columns: [t.chunkId, t.conceptId] }), index("material_chunk_concept_concept_idx").on(t.userId, t.conceptId)],
+);
+
+/** What a class drop covers (`covered`) and what it takes for granted (`assumed`), worked out by code (CD-004, D-40). */
+export const classDropConceptRoleEnum = pgEnum("class_drop_concept_role", ["covered", "assumed"]);
+export const classDropTopicStatusEnum = pgEnum("class_drop_topic_status", ["proposed", "accepted", "dismissed"]);
+
+/** One row per concept a drop covers or assumes. `chunkCount` is how many of the drop's passages map to it (0 for assumed). */
+export const classDropConcept = pgTable(
+  "class_drop_concept",
+  {
+    dropId: text("drop_id").notNull().references(() => classDrop.id, { onDelete: "cascade" }),
+    conceptId: text("concept_id").notNull().references(() => concept.id, { onDelete: "cascade" }),
+    role: classDropConceptRoleEnum("role").notNull(),
+    chunkCount: integer("chunk_count").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.dropId, t.conceptId] })],
+);
+
+/** A candidate extra topic found in a drop's unmatched passages. Only the student's own; accepting is the student's choice. */
+export const classDropTopic = pgTable(
+  "class_drop_topic",
+  {
+    id: text("id").primaryKey(),
+    dropId: text("drop_id").notNull().references(() => classDrop.id, { onDelete: "cascade" }),
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    name: text("name").notNull(),
+    description: text("description").notNull(),
+    status: classDropTopicStatusEnum("status").notNull().default("proposed"),
+    /** The private concept an accepted topic became (D-42). It outlives the drop's deletion: the concept is the student's learning record. */
+    conceptId: text("concept_id").references(() => concept.id, { onDelete: "set null" }),
+    /** When the student accepted it; the daily cap counts these. */
+    acceptedAt: ts("accepted_at"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("class_drop_topic_drop_idx").on(t.dropId, t.userId)],
+);
+
+/** The passages a topic was found in. */
+export const classDropTopicChunk = pgTable(
+  "class_drop_topic_chunk",
+  {
+    topicId: text("topic_id").notNull().references(() => classDropTopic.id, { onDelete: "cascade" }),
+    chunkId: text("chunk_id").notNull().references(() => materialChunk.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.topicId, t.chunkId] })],
 );
 
 // ---------- university modules (E-002) ----------
@@ -711,10 +816,14 @@ export const module = pgTable(
     kind: moduleKindEnum("kind"),
     topics: jsonb("topics").$type<string[]>().notNull(),
     domain: text("domain").notNull(),
+    /** Set for a student's own module (CD-008): visible to that student only. Null for the shared catalogue. */
+    ownerUserId: text("owner_user_id").references(() => user.id, { onDelete: "cascade" }),
     createdAt: createdAt(),
   },
   (t) => [
-    uniqueIndex("module_institution_code_uq").on(t.institution, t.code),
+    // Two partial indexes, so a student's custom code never blocks the catalogue or another student.
+    uniqueIndex("module_institution_code_uq").on(t.institution, t.code).where(sql`${t.ownerUserId} is null`),
+    uniqueIndex("module_owner_institution_code_uq").on(t.ownerUserId, t.institution, t.code).where(sql`${t.ownerUserId} is not null`),
     index("module_listing_idx").on(t.institution, t.level, t.semester),
   ],
 );

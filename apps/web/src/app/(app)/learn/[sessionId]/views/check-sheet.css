@@ -1,0 +1,33 @@
+/* P-002: the answer-status badge and "How we checked this" sheet in a learning session. Phone first. */
+.check-sheet-root {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-2);
+}
+.check-sheet-root .key-status {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-1);
+  min-height: 1.8rem;
+  padding: 0.1rem 0.65rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--r-pill);
+  background: var(--surface-2);
+  color: var(--ink);
+  font-size: var(--t-sm);
+  font-weight: 650;
+  white-space: nowrap;
+}
+.check-sheet-root .key-status-proposed { border-color: var(--warn-line); background: var(--warn-wash); color: var(--warn); }
+.check-sheet-root .key-status-disputed { border-color: var(--danger-line); background: var(--danger-wash); color: var(--danger); }
+.check-sheet-root .key-status-verified { border-color: var(--ok-line); background: var(--ok-wash); color: var(--ok); }
+.check-sheet-root .key-status-unkeyed { color: var(--ink-2); }
+.check-trigger { min-height: 44px; }
+.check-list {
+  display: grid;
+  gap: var(--s-2);
+  margin: var(--s-3) 0;
+  padding: 0;
+  list-style: none;
+}

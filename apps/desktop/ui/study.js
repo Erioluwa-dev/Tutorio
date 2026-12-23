@@ -19,6 +19,7 @@ const study = {
   timer: null,
   autosaveTimer: null,
   autosave: null,
+  stale: false,
 };
 
 function node(tag, text, className) {
@@ -175,10 +176,8 @@ function showCoursePane(pane, moveFocus = true) {
   study.pane = pane;
   for (const name of coursePanes) {
     elements[`pane-${name}`].hidden = name !== pane;
-    const tab = elements[`tab-${name}`];
-    if (name === pane) tab.setAttribute('aria-current', 'page');
-    else tab.removeAttribute('aria-current');
   }
+  markCourseTab();
   if (pane === 'draft') {
     elements['study-status'].hidden = true;
     clearInterval(study.timer);
@@ -190,6 +189,7 @@ function showCoursePane(pane, moveFocus = true) {
     elements['study-status'].hidden = !elements['study-message'].textContent;
     if (pane === 'assessments') refreshExamTimer();
     else clearInterval(study.timer);
+    if (study.stale) refreshStudy();
   } else {
     void loadStudy();
   }
@@ -199,7 +199,7 @@ function resetStudy(courseId) {
   clearInterval(study.timer);
   Object.assign(study, {
     courseId, view: null, loading: null, action: null, attemptId: null,
-    courseImages: [], answers: new Map(), answerImages: new Map(), assisted: false, timer: null,
+    courseImages: [], answers: new Map(), answerImages: new Map(), assisted: false, timer: null, stale: false,
   });
   showSetup(false);
   elements['study-configure'].reset();
@@ -228,6 +228,7 @@ function loadStudy() {
     .then((view) => {
       if (study.loading !== loading) return;
       study.view = view;
+      study.stale = false;
       surfaceStatus('study', '');
       renderSetup(view);
       showSetup(view.concepts.length === 0 && view.activities.length === 0 && !(view.roadmap?.length));
@@ -245,6 +246,17 @@ function loadStudy() {
     });
   study.loading = loading;
   return loading;
+}
+
+/** Re-reads the course without the loading state, after the learner was in its conversation. */
+function refreshStudy() {
+  study.stale = false;
+  void changeStudy([null], {
+    pending: 'Refreshing…',
+    restoreFocus: false,
+    // An open setup form may hold edits the learner has not saved yet.
+    applied() { if (elements['study-setup'].hidden) renderSetup(study.view); },
+  });
 }
 
 function setStudyBusy(busy) {
@@ -375,6 +387,7 @@ async function refreshTodayRecommendation() {
       description: view.next.description,
       actionLabel: studyActionLabel(view, view.conceptCount),
       urgency: [review, examCountdown(days)].filter(Boolean).join(' · '),
+      readiness: examReadinessText(view.readiness, course.title),
     };
   }
   renderTodayHero();
@@ -598,7 +611,7 @@ function renderCalloutBlock(lines, inlineOpts) {
   if (alertMatch) {
     const kind = alertMatch[1].toUpperCase();
     quote.dataset.callout = kind.toLowerCase();
-    quote.append(node('p', kind, 'note-callout-title'));
+    quote.append(node('p', labelFor(kind.toLowerCase()), 'note-callout-title'));
     const restFirst = alertMatch[2]?.trim();
     const remaining = [restFirst, ...stripped.slice(1)].filter((line) => line !== undefined && line.trim() !== '');
     if (remaining.length) {
@@ -804,6 +817,18 @@ elements['assessment-generation-confirm'].addEventListener('click', () => {
   });
 });
 
+// One run: the study guide (unless saved), a practice quiz and flashcards. Flashcards are the next step after.
+function makeStudyPack(topic, title) {
+  void changeStudy([{ type: 'build_study_pack', ...topic }], {
+    pending: `Making a study pack for “${title}”: notes, quiz, then flashcards…`,
+    success: `Study pack for “${title}” is ready. Review flashcards next.`,
+    applied() {
+      const concept = study.view?.concepts?.find((item) => item.id === topic.conceptId || item.title === title);
+      if (concept) void openFlashcards(concept.id);
+    },
+  });
+}
+
 function renderRoadmap() {
   const view = study.view;
   const roadmap = view.roadmap ?? [];
@@ -835,14 +860,17 @@ function renderRoadmap() {
         const note = [...elements['study-concepts'].children].find((el) => el.dataset.conceptId === item.conceptId);
         note?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         note?.querySelector('h3')?.focus({ preventScroll: true });
-      }, 'secondary')
+      })
       : surfaceButton('Generate guide', () => {
         void changeStudy([{ type: 'generate', subtopic: item.title }], {
           pending: `Writing study guide “${item.title}”…`,
           success: `Study guide “${item.title}” is ready.`,
         });
-      }, item === nextPending ? 'primary' : 'secondary');
+      });
     header.append(copy, action);
+    if (!item.generated) {
+      header.append(surfaceButton('Make study pack', () => makeStudyPack({ subtopic: item.title }, item.title), 'secondary'));
+    }
     card.append(header);
     if (item.summary) {
       card.append(richNode('p', item.summary, 'learning-copy'));
@@ -963,6 +991,9 @@ function renderNotes() {
       surfaceButton('Find video explanations', () => void openConceptVideoSearch(concept.title)),
       surfaceButton('Open concept guide PDF', () => void handleNotesPdf('open', concept.id)),
       surfaceButton('Save concept guide PDF', () => void handleNotesPdf('save', concept.id)),
+      surfaceButton('Make flashcards', () => makeFlashcards(concept)),
+      surfaceButton('Review flashcards', () => void openFlashcards(concept.id)),
+      surfaceButton('Make study pack', () => makeStudyPack({ conceptId: concept.id }, concept.title)),
       surfaceButton('Mark studied', () => {
         void changeStudy([{ type: 'record_study', conceptId: concept.id }], {
           pending: 'Recording study…',
@@ -1006,9 +1037,9 @@ function attemptStartAction(activity) {
     restoreFocus: false,
     applied() {
       selectAttempt(study.view.attempts.find((attempt) => attempt.activityId === activity.id && attempt.status === 'in_progress'));
-      queueMicrotask(() => document.getElementById('assessment-attempt-title')?.focus());
     },
-  });
+    // Only now: the pane is inert, and takes no focus, until the action has settled.
+  }).then((started) => { if (started) document.getElementById('assessment-attempt-title')?.focus(); });
 }
 
 function renderAssessments() {
@@ -1255,6 +1286,45 @@ function appendAssignmentImagePicker(field, questionId, index) {
   field.append(open, picker, detail, status, grid);
 }
 
+// D-002: answer status badge and the "How we checked this" dialog. The view carries only the
+// status and check labels, never the key or the checker's answer.
+const answerStatusText = {
+  verified: ['Verified', 'An independent checker solved this question without the answer key and reached the same answer.'],
+  disputed: ['Disputed', 'The independent checker reached a different answer, and the question has not been replaced yet.'],
+  unkeyed: ['Reviewed by rubric', 'This question has no fixed answer key. Your answer is graded against its criteria.'],
+  unchecked: ['Not blind-checked', 'This question was saved without an independent blind solve.'],
+};
+const answerChecksDialog = elements['answer-checks-dialog'];
+elements['answer-checks-close'].addEventListener('click', () => answerChecksDialog.close());
+
+function openAnswerChecks(answerStatus, number) {
+  const [label, detail] = answerStatusText[answerStatus.status] ?? answerStatusText.unchecked;
+  elements['answer-checks-title'].textContent = `How we checked question ${number}`;
+  elements['answer-checks-detail'].textContent = `${label}. ${detail}`;
+  const list = elements['answer-checks-list'];
+  list.replaceChildren(...answerStatus.checks.map((check) => {
+    const item = node('li', check.label, 'answer-check');
+    item.dataset.passed = String(check.passed);
+    item.prepend(node('span', check.passed ? 'Passed · ' : 'Not passed · ', 'answer-check-mark'));
+    return item;
+  }));
+  answerChecksDialog.showModal();
+}
+
+function answerStatusRow(question, number) {
+  const answerStatus = question.answerStatus;
+  if (!answerStatus) return null;
+  const row = node('div', undefined, 'answer-status-row');
+  const [label] = answerStatusText[answerStatus.status] ?? answerStatusText.unchecked;
+  const badge = node('span', label, 'answer-status');
+  badge.dataset.status = answerStatus.status;
+  const how = node('button', 'How we checked this', 'button button-secondary answer-status-how');
+  how.type = 'button';
+  how.addEventListener('click', () => openAnswerChecks(answerStatus, number));
+  row.append(badge, how);
+  return row;
+}
+
 function renderAnswerForm(panel, activity, attempt) {
   const form = node('form', undefined, 'learning-form answer-form');
   form.id = 'assessment-answer-form';
@@ -1272,6 +1342,8 @@ function renderAnswerForm(panel, activity, attempt) {
     const questionFigure = diagramFigure({ svg: question.diagramSvg }, `Diagram for question ${index + 1}`);
     if (questionFigure) field.append(questionFigure);
     field.append(node('p', points, 'learning-meta'));
+    const statusRow = answerStatusRow(question, index + 1);
+    if (statusRow) field.append(statusRow);
     if (question.choices.length) {
       for (const choice of question.choices) {
         const option = node('label', undefined, 'answer-choice');
@@ -1432,6 +1504,8 @@ function renderResults(panel, activity, attempt) {
       item.append(richNode('h5', question.prompt));
       const figure = diagramFigure({ svg: question.diagramSvg }, 'Question diagram');
       if (figure) item.append(figure);
+      const statusRow = answerStatusRow(question, activity.questions.indexOf(question) + 1);
+      if (statusRow) item.append(statusRow);
     }
     item.append(node('p', score, 'learning-kicker'), renderNoteBody(feedback.message));
     const answer = attempt.answers.find(({ questionId }) => questionId === feedback.questionId);
@@ -1454,6 +1528,15 @@ function daysUntil(examDate) {
   return Number.isFinite(end) ? Math.round((end - start) / 86400000) : null;
 }
 
+/** D-001: "You're 62% ready for <course>" plus the topic that would raise it most, or null without a live exam. */
+function examReadinessText(readiness, courseTitle) {
+  if (readiness?.status !== 'ready') return null;
+  const focus = readiness.boost
+    ? `Work on ${readiness.boost.name} next: up to ${readiness.boost.gain} more points.`
+    : readiness.percent === 100 ? 'Every topic is mastered. Keep up your reviews.' : '';
+  return { line: `You're ${readiness.percent}% ready for ${courseTitle}`, focus };
+}
+
 function examCountdown(days) {
   if (days === null) return '';
   if (days < 0) return 'Exam date passed';
@@ -1470,7 +1553,11 @@ function renderReadiness() {
   const actual = node('div');
   const target = node('div');
   const coverage = node('div');
-  actual.append(node('strong', `${readiness.percent}%`), node('span', 'Current readiness'));
+  // With an exam date the exam readiness score is the headline number; the guides-mastered share would contradict it.
+  const examPercent = typeof readiness.exam?.percent === 'number' ? readiness.exam.percent : null;
+  const shownPercent = examPercent ?? readiness.percent;
+  const shownLabel = examPercent === null ? 'Current readiness' : 'Exam readiness';
+  actual.append(node('strong', `${shownPercent}%`), node('span', shownLabel));
   target.append(node('strong', `${readiness.targetPercent}%`), node('span', 'Target score'));
   coverage.append(node('strong', `${readiness.covered} / ${readiness.total}`), node('span', 'Guides mastered'));
   metrics.append(actual, target, coverage);
@@ -1481,9 +1568,17 @@ function renderReadiness() {
   }
   const progress = node('progress');
   progress.max = 100;
-  progress.value = readiness.percent;
-  progress.setAttribute('aria-label', 'Current readiness');
+  progress.value = shownPercent;
+  progress.setAttribute('aria-label', shownLabel);
   card.append(metrics, progress);
+  const examScore = examReadinessText(readiness.exam, state.currentCourse?.title ?? view.title);
+  if (examScore) {
+    const score = node('div', undefined, 'exam-readiness');
+    score.id = 'readiness-exam-score';
+    score.append(node('h3', examScore.line));
+    if (examScore.focus) score.append(node('p', examScore.focus, 'learning-copy'));
+    card.prepend(score);
+  }
   const exam = node('section', undefined, 'learning-card');
   exam.id = 'readiness-exam';
   exam.append(node('h3', 'Exam date'));
@@ -1503,7 +1598,12 @@ function renderReadiness() {
 
 for (const pane of coursePanes) {
   elements[`tab-${pane}`].addEventListener('click', async () => {
-    if (pane === study.pane || state.transitioning || study.action) return;
+    if (state.transitioning) return;
+    if (state.location === 'chat') {
+      showWorkspace(pane);
+      return;
+    }
+    if (pane === study.pane || study.action) return;
     if (study.pane === 'assessments' && !await saveCurrentAttempt(false)) return;
     showCoursePane(pane);
   });

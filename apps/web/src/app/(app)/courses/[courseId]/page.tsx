@@ -109,6 +109,9 @@ export default async function CoursePage({ params }: { params: Promise<{ courseI
           <Icon name="file" />
           Materials
         </Link>
+        <Link href={`/courses/${course.courseId}/flashcards`} className="btn btn-secondary btn-sm">
+          Flashcards
+        </Link>
       </div>
       <h1>{course.title}</h1>
       <section aria-labelledby="progress-heading">

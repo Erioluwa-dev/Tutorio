@@ -4,6 +4,7 @@ import { seedCurriculum, seedModulePrerequisites, seedModules } from "@tutorio/d
 import { createTestDb } from "@tutorio/db/testing";
 import type { Provider, ProviderRequest } from "@tutorio/ai";
 import { createFakeProviders } from "@tutorio/learning/testing";
+import { dropQuestionReply, dropReply } from "./e2e-drops";
 import { setE2EState } from "./e2e-mode";
 
 /**
@@ -81,6 +82,29 @@ function moduleRoutingReply(req: ProviderRequest): unknown {
  * refuses another so the refused state can be seen, and otherwise returns an unusable plan so the failed state can be
  * seen; study notes get real-looking text so the notes page reads like the product.
  */
+/** The first passage's opening words, copied exactly so the real grounding check keeps what the fake writes. */
+function firstPassageQuote(user: string): string | null {
+  const match = /<<<DATA passages>>>\n\[1\] ([\s\S]*?)(?:\n\n\[2\] |\n<<<END passages>>>)/.exec(user);
+  const words = (match?.[1] ?? "").split(/\s+/).filter((w) => w !== "").slice(0, 8);
+  const quote = words.join(" ");
+  return quote.length >= 12 ? quote : null;
+}
+
+/** Replies for the Phase 9 flashcard and study-pack quiz roles, grounded in the uploaded passage. */
+function studyMaterialReply(req: ProviderRequest): unknown {
+  const quote = firstPassageQuote(req.user);
+  if (req.schemaName === "flashcards_write") {
+    return contract({ cards: quote === null ? [] : [
+      { chunk: 1, front: "What does this passage open with?", back: quote, quote },
+      { chunk: 1, front: "Say the key idea of the first passage in your own words.", back: `It starts: ${quote}`, quote },
+    ] });
+  }
+  if (req.schemaName === "study_pack_quiz") {
+    return contract({ questions: quote === null ? [] : [{ chunk: 1, concept: 1, prompt: "Explain the main idea of the first passage in your own words.", quote }] });
+  }
+  return null;
+}
+
 function e2eProviders(): Provider[] {
   const wrap = (p: Provider): Provider => ({
     ...p,
@@ -104,6 +128,8 @@ function e2eProviders(): Provider[] {
         // Any other topic: a plan with no concepts, which the service reports as a failed build.
         return contract({ domain: "programming", refusal: "", canonical_topic: "", title: "", concepts: [] });
       }
+      const studyMaterial = studyMaterialReply(req);
+      if (studyMaterial !== null) return studyMaterial;
       const hasExcerpts = req.user.includes("<<<DATA uploaded-notes>>>\n[1]");
       if (req.schemaName === "notes_sheet") {
         return {
@@ -115,7 +141,28 @@ function e2eProviders(): Provider[] {
           evidence: [], confidence: 0.9, identified_uncertainties: [], recommended_next_action: "",
         };
       }
-      if (req.schemaName === "teacher_notes") {
+      // Class notes use the same planner and editor roles, but their editor returns a sheet, so they have their own replies.
+      if (req.user.includes("<<<DATA class-title>>>")) {
+        const classNotes = dropReply(req);
+        if (classNotes !== undefined) return classNotes;
+      }
+      // Notes are written by sub-agents (A-010): a planner outline, one writer per section, then an editor whose output
+      // has the same shape as the single teacher call, which is still the fallback.
+      if (req.schemaName === "notes_planner") {
+        return contract({
+          sections: [
+            { heading: "Calling a function", covers: "What happens when a function is called with arguments.", terms: ["argument"], notation: [] },
+            { heading: "Returning a value", covers: "How return sends a value back and what happens without it.", terms: ["return", "None"], notation: [] },
+          ],
+        });
+      }
+      if (req.schemaName === "notes_writer") {
+        return contract({
+          explanation: "A function runs its body with the values you pass in and can send one value back with return.",
+          key_ideas: ["Calling a function runs its body.", "return ends the function and gives back a value."],
+        });
+      }
+      if (req.schemaName === "teacher_notes" || req.schemaName === "notes_editor") {
         return contract({
           tldr: "A function takes inputs, does some work and gives back a value with return.",
           key_ideas: ["Calling a function runs its body with the values you pass in." + (hasExcerpts ? " [1]" : ""), "return sends a value back to the caller and ends the function.", "A function with no return gives back None."],
@@ -128,7 +175,7 @@ function e2eProviders(): Provider[] {
           visual: { kind: "none", title: "", source_question_id: "", nodes: [], edges: [], columns: [], rows: [], steps: [] },
         });
       }
-      return moduleRoutingReply(req);
+      return dropReply(req) ?? moduleRoutingReply(req) ?? dropQuestionReply(req);
     },
   }).map(wrap);
 }

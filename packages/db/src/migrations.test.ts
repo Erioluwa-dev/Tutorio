@@ -3,7 +3,7 @@ import { copyFile, mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promi
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { eq, sql } from "drizzle-orm";
-import { courseGenerationAttempt, curriculum, insertAgentRun, materialChunk, materialUpload, reserveWorkingPhoto, user, workingPhotoAttempt } from "./index";
+import { courseGenerationAttempt, insertAgentRun, materialChunk, materialUpload, reserveWorkingPhoto, user, workingPhotoAttempt } from "./index";
 import { createTestDb, migrateTestDb } from "./testing";
 
 test("material_kind migration backfills existing T-005 uploads as notes and keeps them valid", async () => {
@@ -70,7 +70,8 @@ test("upgrade from main through PR #2 preserves quota usage and applies every co
     await through(7);
     const db = await createTestDb(folder);
     await db.insert(user).values({ id: "alice", name: "Alice", email: "alice@example.com" });
-    await db.insert(curriculum).values({ id: "legacy", slug: "legacy", title: "Legacy", version: "1", status: "generated", createdBy: "alice" });
+    // Raw SQL: the table is at an older migration here, so the current schema's columns do not all exist yet.
+    await db.execute(sql`insert into curriculum (id, slug, title, version, status, created_by) values ('legacy', 'legacy', 'Legacy', '1', 'generated', 'alice')`);
 
     // This is the exact migration published in PR #2, so databases already on it can continue upgrading.
     await through(8);

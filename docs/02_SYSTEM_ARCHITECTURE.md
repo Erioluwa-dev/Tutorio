@@ -141,7 +141,36 @@ The web app and Dev Mode show agent work live, take pasted outlines and pictures
 
 Reason: learners trust what they can watch, and the live trace makes the verification visible. Letting a model choose vendor models directly would make grading inconsistent between students, make costs unpredictable and skip the benchmark, so the model labels complexity and code decides. Per-reply ceilings and rolling credit windows bound one student's spend without a product-wide cap.
 
+### D-40 A student's extra topics are a private overlay on the shared module map
+Class drops (Phase 9, CD-001 to CD-009) let a student add pictures and pasted notes from one class to a module. When a drop covers material the shared concept map does not, accepting an "extra topic" creates a concept that only that student can see. It is linked to shared concepts through `cross_concept_prerequisite`. The shared module map never changes because of one student's drop (E-010). Questions for an overlay concept are written lazily through the normal verification and stay practice-only until verified. Code, not a model, decides what a drop covers, what it assumes and what is unmatched; one cheap model call only clusters unmatched passages into candidate topics, and code checks that each cites passages and stays under a hard cap.
+
+Reason: a shared map that any student's notes could grow would let one student's mistakes, or an injected note, change what everyone else is taught.
+
+### D-41 Figures in pictures become separate `ai_described` passages
+When a picture or scanned PDF is read, the transcript still holds only the text that is on the page, exactly as written; the model never summarises or adds to it. Each diagram, tree, table, code listing or circuit becomes its own passage (a `material_chunk`) with origin `ai_described`, holding the model's description and a structured form (markdown table, code block or parent-to-child list). Every passage has an origin: `text` (a text layer), `transcribed` (read from an image by a model) or `ai_described`. Anything that cites an `ai_described` passage says "described by AI". A student can re-read one file on demand ("Re-read this file"), which uses the same daily upload quota and model calls as a new upload; there is no bulk backfill.
+
+Reason: a description is the model's interpretation and a transcript is the student's own text. Keeping them apart stops a description being quoted as if the lecturer wrote it.
+
 ---
+
+### D-44 Chat-first Dev Mode: one conversation with the learner's study agent
+Dev Mode opens on a chat with the learner's study agent, which is their own agent CLI (Claude Code, Codex, OpenCode or Antigravity). The agent talks in a chat column and opens the current work in a canvas beside it, with a goal header pinned above. Tasks are K-001 to K-009 in `08_EXECUTION_PLAN.md` (Phase 9).
+
+- **Dev Mode only.** The web app is unchanged. The PRD's acceptance line (`01_PRD.md`: the system fails if it behaves like a normal chatbot) still holds for the web MVP.
+- **Chat is the home view; the old views stay.** Today, Council and the course views (Draft, Study, Assessments, Readiness) are still reached from the sidebar.
+- **The agent acts only through Tutorio's own tools.** Dev Mode already runs each CLI with Tutorio's stdio MCP server as its only tools. A new study-tool mode sits beside the authoring tools: read the course, goal and readiness; propose a setup; propose a diagnostic, practice or mock start; read the week plan.
+- **Confirm before any data change.** A tool that would change study data records a pending card (proposed, confirmed or dismissed) and returns "waiting for the learner". Nothing changes until the learner confirms; the confirm runs the matching study action in the app. Dismiss changes nothing.
+- **Code decides** (as D-5). Code grades answers and computes mastery and readiness. The agent never does.
+- **One prompt per run.** Each chat message starts a run whose prompt carries the course state and the latest turns of the conversation, trimmed to a set size. CLI sessions are not resumed.
+- **Plain-language steps come from Tutorio's own tool calls**, which the app sees for every CLI, not from stream-json, which only Claude Code provides. The full trace stays in the Run pane.
+- **Same limits, no credits** (as D-39). Chat runs use the existing run limits and thinking level, with a chat stage in the run log. Dev Mode runs on the learner's own account.
+- **Conversations are stored locally**, in the desktop SQLite database, created on start like the other desktop tables. A message carries text and an optional card reference.
+- **New study fields, defaulted**: self-rated preparedness (1-5) and hours per week, beside the existing exam date and target percent, so existing courses load unchanged. Preparedness is separate from familiarity, which sets how the agent teaches.
+- **Grade is derived, never stored.** It comes from the target percent on the UNILAG scale: A 70+, B 60-69, C 50-59, D 45-49, E 40-44, F below 40.
+- **The week plan is computed in code** from topic weakness and weight, days left and hours per week. The agent narrates it.
+- **UI**: a React bundle on `@tutorio/agent-ui`, built and embedded like the Run pane, within the app's content security policy. The approved look is spike variant C on branch `spike/chat-first-look`, a visual reference only; the UI is rewritten.
+
+Reason: getting ready for an exam meant knowing which tab to open, and nothing asked where the learner stood or planned their week. A chat that drives the work fixes that, while confirm-before-change and code-owned grading keep the agent from changing study data or judging the learner on its own. Keeping the old views makes the change reversible.
 
 ## High-level architecture
 
@@ -180,6 +209,15 @@ Diagnostic  Teacher    Evaluator   Error Analyzer
 ```
 
 ## Core boundaries
+
+### D-42 An accepted extra topic is a concept in the student's private overlay curriculum
+Accepting a proposed topic (CD-005) creates a real `concept` in a per-student overlay curriculum, marked by `curriculum.owner_user_id`, with its own private `course`. `module_overlay` maps (student, module) to that curriculum and course, and `class_drop_topic.concept_id` and `accepted_at` link the topic to the concept. The concept's prerequisites are the shared concepts the drop covers, held in `overlay_concept_prerequisite`, so the shared map and its `cross_concept_prerequisite` rows never change. Question writing, sessions, mastery and key rules then run on the overlay concept unchanged: `generateConcept` resolves it through an owner-checked lookup, and unverified questions stay practice-only.
+
+- **Why a private curriculum:** the curriculum is the isolation unit for questions and sessions. A `module_concept` row would put the concept, and its generated questions, in front of every student on the module. Course lists, admin counts and the staff key review queue skip curricula with an owner.
+- **Deleting a drop keeps the concept.** The student has already spent question-writing calls on it, and may have practised it, so the concept and its prerequisites stay. Only the passage grounding taken from the deleted notes goes with them.
+- **Cap:** 5 accepted topics per student in a rolling day, because each one costs question-writing calls. Accepting the same topic twice is one concept.
+
+Reason: a shared map that one student's notes could grow would change what everyone is taught (D-40). Giving each student a private curriculum reuses every existing rule for questions and mastery without a second code path.
 
 ### 1. Product API
 Responsible for:
@@ -317,3 +355,8 @@ Separate:
 - tool permissions
 - model permissions
 - student data access
+
+### D-43 Custom modules are private to their owner, and their map grows from drops
+Decision: a student can add their own module (`module.owner_user_id`). It is visible only to its owner: catalogue listings, compulsory enrolment, role scopes and link seeding all filter on `owner_user_id is null`, and `getModuleForUser` and enrolment treat another student's custom module as not found. Uniqueness is two partial indexes (catalogue: institution and code where owner is null; custom: owner, institution and code), so one student's code never blocks the catalogue or another student. A custom module's map grows instead of being rebuilt: when a drop is ready and the module has no map, or the drop has passages that match no concept, one planner call proposes new concepts (at most 8 per drop, at most 30 in total), and code checks keys, duplicates and cycles before appending them. The drop's `map_extended_at` makes this happen at most once per drop. The 6-concept minimum does not apply to growth.
+Reason: the shared map must never grow from one student's notes (D-40), but a student's own module has no one else to affect, so growing it leaks nothing. The minimum of 6 exists to make a first map useful; a custom module starts empty and gains a few concepts per class, so a floor would reject exactly the small drops it is meant for.
+Status: built (migrations 0044, 0045): owner-aware reads, create/delete service with a daily cap counted from an append-only `custom_module_log`, and drop-driven map growth (`validateGrowthPlan`, `appendModuleConcepts`). Web UI follows.

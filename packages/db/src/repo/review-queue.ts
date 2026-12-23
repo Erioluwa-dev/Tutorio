@@ -1,7 +1,7 @@
 import { and, asc, desc, eq, exists, inArray, isNotNull, isNull, or, sql } from "drizzle-orm";
 import { legacyKeyClass, type KeyStatus, type KeyValue, type Reviewer } from "@tutorio/core";
 import type { Db } from "../client";
-import { attempt, module, question, questionReport, retiredQuestion } from "../schema";
+import { attempt, curriculum, module, question, questionReport, retiredQuestion } from "../schema";
 import { pastQuestion, pastQuestionContribution, questionKeyEvidence, questionStem } from "../schema/past-questions";
 import { EXTRACTED_SOURCES } from "./curriculum";
 import { questionFamily } from "./keys";
@@ -23,8 +23,11 @@ export function keyReviewScope(reviewer: Reviewer): KeyReviewScope {
 }
 
 const needsReview = inArray(question.keyStatus, ["proposed", "disputed"]);
+// Questions of a student's private overlay (D-42) are never reviewed by staff: only that student can see them.
+const notOverlay = sql`not exists (select 1 from ${curriculum} where ${curriculum.id} = ${question.curriculumId} and ${curriculum.ownerUserId} is not null)`;
 const eligible = and(
   isNull(retiredQuestion.questionId),
+  notOverlay,
   or(
     and(isNull(pastQuestion.questionId), sql`${question.source} not in (${sql.join(EXTRACTED_SOURCES.map((source) => sql`${source}`), sql`, `)})`),
     and(isNotNull(pastQuestion.confirmedAt), isNull(pastQuestion.aliasOf), isNull(pastQuestion.scrubbedAt)),

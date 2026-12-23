@@ -1,16 +1,11 @@
-use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::Arc;
 
-use contracts::{
-    AgentKind, AttemptTarget, ConceptId, Event, EventBody, ExamId, ExerciseId, GradingMode, Rubric,
-    Solver, TestRun, ToUi,
-};
+use contracts::{AgentKind, AttemptTarget, Event, EventBody, ExamId, ExerciseId, Solver, ToUi};
 use rmcp::ErrorData as McpError;
 use rmcp::model::{CallToolResult, ContentBlock};
 use serde_json::Value;
 use store::Store;
-use time::OffsetDateTime;
 use tokio::sync::mpsc::UnboundedSender;
 use verify::VerifyOptions;
 
@@ -55,19 +50,9 @@ pub(crate) fn respond(r: ToolResult) -> Result<CallToolResult, McpError> {
     }
 }
 
-/// A submission snapshotted when the learner pressed submit, waiting for `grade_submission`.
-#[derive(Clone, Debug)]
-pub(crate) struct Pending {
-    pub target: AttemptTarget,
-    pub concept: ConceptId,
-    /// The rubric the agent must judge, if the task has one.
-    pub rubric: Option<Rubric>,
-    pub is_code: bool,
-    pub mode: GradingMode,
-    pub hints_used: u8,
-    pub tests: Option<TestRun>,
-    pub submitted_at: OffsetDateTime,
-}
+/// A submission waiting for `grade_submission`. Kept in the store's event log, so it survives
+/// a restart.
+pub(crate) type Pending = contracts::Submission;
 
 pub(crate) fn target_key(t: &AttemptTarget) -> String {
     match t {
@@ -83,7 +68,6 @@ pub(crate) struct Shared {
     pub author: AgentKind,
     pub verify: VerifyOptions,
     pub to_ui: UnboundedSender<ToUi>,
-    pending: Mutex<HashMap<String, Pending>>,
 }
 
 impl Shared {
@@ -102,31 +86,23 @@ impl Shared {
             author,
             verify,
             to_ui,
-            pending: Mutex::new(HashMap::new()),
         }
     }
 
-    fn pending_lock(&self) -> MutexGuard<'_, HashMap<String, Pending>> {
-        // Entries are plain data replaced whole, so a poisoned lock holds nothing half-written.
-        self.pending.lock().unwrap_or_else(PoisonError::into_inner)
-    }
-
-    pub(crate) fn put_pending(&self, p: Pending) {
-        self.pending_lock().insert(target_key(&p.target), p);
+    /// Logs the submission; it replaces any ungraded one for the same target.
+    pub(crate) fn put_pending(&self, p: Pending) -> Result<(), ToolError> {
+        self.append(EventBody::SubmissionMade {
+            submission: Box::new(p),
+        })
+        .map(|_| ())
     }
 
     pub(crate) fn pending(&self, t: &AttemptTarget) -> Option<Pending> {
-        self.pending_lock().get(&target_key(t)).cloned()
-    }
-
-    pub(crate) fn take_pending(&self, t: &AttemptTarget) -> Option<Pending> {
-        self.pending_lock().remove(&target_key(t))
+        self.store.pending_submission(t)
     }
 
     pub(crate) fn all_pending(&self) -> Vec<Pending> {
-        let mut v: Vec<Pending> = self.pending_lock().values().cloned().collect();
-        v.sort_by_key(|p| p.submitted_at);
-        v
+        self.store.pending_submissions()
     }
 
     pub(crate) fn append(&self, body: EventBody) -> Result<Event, ToolError> {

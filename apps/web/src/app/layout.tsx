@@ -1,6 +1,7 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { Fraunces, Instrument_Sans } from "next/font/google";
 import type { ReactNode } from "react";
+import { ServiceWorker } from "./service-worker";
 import "./globals.css";
 
 const display = Fraunces({
@@ -21,6 +22,14 @@ const sans = Instrument_Sans({
 export const metadata: Metadata = {
   title: "Tutorio",
   description: "Don't just get an explanation. Get to the point where you can actually do it.",
+  // P-003: installable on phones; iOS reads these instead of the manifest icons.
+  applicationName: "Tutorio",
+  appleWebApp: { capable: true, title: "Tutorio", statusBarStyle: "default" },
+  icons: { icon: "/icons/icon-192.png", apple: "/icons/apple-touch-icon.png" },
+};
+
+export const viewport: Viewport = {
+  themeColor: "#2047ff",
 };
 
 // Runs before first paint so a chosen theme never flashes the other one; storage can throw in private modes.
@@ -38,6 +47,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
           Skip to main content
         </a>
         {children}
+        <ServiceWorker />
       </body>
     </html>
   );

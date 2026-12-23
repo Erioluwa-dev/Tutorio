@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { MaterialsService, MaterialView } from "@tutorio/learning";
-import { deleteMaterialFlow, uploadMaterialFlow, uploadModuleMaterialFlow } from "./materials-actions";
+import { deleteMaterialFlow, rereadMaterialFlow, uploadMaterialFlow, uploadModuleMaterialFlow } from "./materials-actions";
 
 function fake(upload: Partial<MaterialView> | "rejected"): { svc: MaterialsService; calls: string[] } {
   const calls: string[] = [];
@@ -18,6 +18,10 @@ function fake(upload: Partial<MaterialView> | "rejected"): { svc: MaterialsServi
     uploadModuleMaterial: (userId: string, moduleId: string, _file: unknown, options?: { kind?: string }) => {
       calls.push(`module ${userId} ${moduleId} ${options?.kind ?? "-"}`);
       return reply();
+    },
+    rereadMaterial: (userId: string, id: string) => {
+      calls.push(`reread ${userId} ${id}`);
+      return id === "scan" ? Promise.resolve({ ok: true, value: {} }) : Promise.resolve({ ok: false, error: { code: "daily_limit", message: "limit reached" } });
     },
     deleteMaterial: (userId: string, id: string) => {
       calls.push(`delete ${userId} ${id}`);
@@ -68,6 +72,17 @@ describe("upload flow", () => {
     expect((await deleteMaterialFlow(svc, "alice", "u1")).ok).toBe(true);
     expect((await deleteMaterialFlow(svc, "alice", "")).ok).toBe(false);
     expect(calls).toEqual(["delete alice u1"]);
+  });
+});
+
+describe("reread flow", () => {
+  test("passes the session user, validates the id and relays the service's message", async () => {
+    const { svc, calls } = fake({});
+    expect((await rereadMaterialFlow(svc, "alice", "scan")).ok).toBe(true);
+    expect(await rereadMaterialFlow(svc, "alice", "other")).toEqual({ ok: false, message: "limit reached" });
+    expect((await rereadMaterialFlow(svc, "alice", "")).ok).toBe(false);
+    expect((await rereadMaterialFlow(svc, "alice", 7)).ok).toBe(false);
+    expect(calls).toEqual(["reread alice scan", "reread alice other"]);
   });
 });
 

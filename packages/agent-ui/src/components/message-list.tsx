@@ -69,7 +69,7 @@ function CopyButton({ text }: { text: string }) {
   }
   return (
     <div className="flex items-center h-6 px-0.5 mt-1">
-      <button type="button" tabIndex={-1} onClick={handleCopy}
+      <button type="button" aria-label={copied ? "Copied" : "Copy message"} onClick={handleCopy}
         onMouseEnter={() => setHovered(true)}
         onMouseLeave={() => setHovered(false)}
         className="p-1.5 rounded-md active:scale-[0.97]"

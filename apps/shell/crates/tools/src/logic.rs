@@ -689,7 +689,7 @@ pub(crate) fn grade_submission(shared: &Shared, a: GradeSubmissionArgs) -> ToolR
             misconception: m,
         })?;
     }
-    shared.take_pending(&target);
+    // The `AttemptGraded` event above cleared the pending submission.
     shared.ui(ToUi::Graded {
         attempt: attempt.id,
     })?;

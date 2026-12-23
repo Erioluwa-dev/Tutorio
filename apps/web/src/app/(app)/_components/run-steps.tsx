@@ -36,10 +36,10 @@ function Row({ step }: { step: StepView }) {
 const credits = (n: number): string => `${String(n)} ${n === 1 ? "credit" : "credits"}`;
 
 /** The steps of a course being built, in plain language (D-39). Presentational: `JobRunSteps` feeds it from the live stream. */
-export function RunSteps({ run, failure }: { run: RunView; failure: string | null }) {
+export function RunSteps({ run, failure, label = "Course building steps" }: { run: RunView; failure: string | null; label?: string }) {
   return (
     <div className="run-steps">
-      <ol className="run-list" aria-label="Course building steps">
+      <ol className="run-list" aria-label={label}>
         {run.steps.length === 0 && run.limited === null && !run.providerFailed && (
           <li>
             <StudentStep icon={<TickIcon />} title="Getting started" detail="Lining up the work" status={run.ended === null ? "streaming" : "success"} />
@@ -80,7 +80,7 @@ export function RunSteps({ run, failure }: { run: RunView; failure: string | nul
 }
 
 /** Follows one job over the events stream. Key it by job id so a new job starts a fresh view. `onEnd` is told the job's final status once, when the stream's end frame arrives. */
-export function JobRunSteps({ jobId, onEnd }: { jobId: string; onEnd?: (status: string) => void }) {
+export function JobRunSteps({ jobId, onEnd, label }: { jobId: string; onEnd?: (status: string) => void; label?: string }) {
   const { run, failure } = useJobRun(jobId);
   const latest = useRef(onEnd);
   useEffect(() => {
@@ -90,5 +90,5 @@ export function JobRunSteps({ jobId, onEnd }: { jobId: string; onEnd?: (status: 
   useEffect(() => {
     if (ended !== null) latest.current?.(ended);
   }, [ended]);
-  return <RunSteps run={run} failure={failure} />;
+  return <RunSteps run={run} failure={failure} {...(label !== undefined && { label })} />;
 }

@@ -45,3 +45,45 @@ export function modulePlannerPrompt(m: ModulePlannerInput): Prompt {
       .join("\n\n"),
   };
 }
+
+export interface ModuleGrowthInput {
+  code: string;
+  title: string;
+  level: number;
+  /** Existing concepts as `key: name - description`; empty when the module has no map yet. */
+  existing: readonly string[];
+  /** Passages of the student's class that matched no concept, already cut to a safe length. */
+  passages: readonly string[];
+  topics: readonly string[];
+}
+
+/**
+ * The planner grows a student's own module with the topics a class taught that its map does not cover. Existing concepts
+ * and the student's passages reach it only as fenced data; the output schema is the module planner's.
+ */
+export function moduleGrowthPrompt(m: ModuleGrowthInput): Prompt {
+  return {
+    system: [
+      "You are the course Planner in an adaptive tutoring system. A student keeps their own course map and has just photographed or pasted what was taught in one class.",
+      "Some passages of that class fit none of the concepts already in the map. Add concepts for the topics those passages teach.",
+      "concepts: only NEW concepts, at most 8, none that repeats or renames an existing concept. Return an empty list if the passages teach nothing worth a concept (greetings, dates, admin notes).",
+      "Each concept has a key (lowercase-kebab-case, different from every existing key), a short name, a one or two sentence description of what the learner must understand, and difficulty from 1 to 5.",
+      "outline_topic: 0 (these concepts come from the class, not the outline).",
+      "prerequisite_keys: keys of existing concepts or of other new concepts that must be understood first; keep it sparse and never circular.",
+      "misconceptions: 0 to 3 common mistakes (key, description) for the concept.",
+      "Describe concepts in your own words. Never copy passages, and never include exam questions or answers.",
+      "refusal: a short reason if nothing sensible can be added; otherwise an empty string.",
+      UPLOAD_RULE,
+      "Respond only with the requested JSON object.",
+    ].join("\n"),
+    user: [
+      `Course: ${m.code} ${m.title}`,
+      `Level: ${String(m.level)}`,
+      m.topics.length === 0 ? "" : fence("course-outline", m.topics.map((t, i) => `${String(i + 1)}. ${t}`).join("\n")),
+      fence("existing-concepts", m.existing.length === 0 ? "none" : m.existing.join("\n")),
+      ...m.passages.map((p, i) => fence(`class-passage-${String(i + 1)}`, p)),
+    ]
+      .filter((p) => p !== "")
+      .join("\n\n"),
+  };
+}

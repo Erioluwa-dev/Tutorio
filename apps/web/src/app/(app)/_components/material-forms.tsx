@@ -163,6 +163,27 @@ export function UploadForm({ action, notice, accept }: { action: Action; notice:
   );
 }
 
+/**
+ * Reads a picture or scan again, so files read before figures were kept can gain them. Counts as one upload today.
+ * `action` is a server action already bound to the upload.
+ */
+export function RereadButton({ action, fileName }: { action: () => Promise<FormState>; fileName: string }) {
+  const [state, formAction, pending] = useActionState(() => action(), initialFormState);
+  return (
+    <form action={formAction}>
+      <button type="submit" className="btn btn-secondary btn-sm" disabled={pending} aria-label={`Re-read ${fileName}. This counts as one upload today.`}>
+        {pending ? "Reading..." : "Re-read this file"}
+      </button>
+      {pending && <p role="status" className="help">Reading your file again. This can take up to a minute.</p>}
+      {state.error && (
+        <p role="alert" className="error">
+          {state.error}
+        </p>
+      )}
+    </form>
+  );
+}
+
 /** `action` is a server action already bound to the upload. */
 export function DeleteButton({ action, fileName }: { action: () => Promise<FormState>; fileName: string }) {
   const [state, formAction, pending] = useActionState(() => action(), initialFormState);

@@ -5,7 +5,7 @@ import { redirect } from "next/navigation";
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { withUser, type Outcome } from "@/lib/learning-actions";
-import { chooseModuleLanguageFlow, jobStatusFlow, requestMapFlow, startExternalPrerequisiteFlow, startModuleFlow, type JobStatus, type RequestMapResult, type StartResult } from "@/lib/module-actions";
+import { chooseModuleLanguageFlow, jobStatusFlow, requestMapFlow, startExternalPrerequisiteFlow, startModuleFlow, startOverlayFlow, type JobStatus, type RequestMapResult, type StartResult } from "@/lib/module-actions";
 import { getAuth, getDb, getJobRunner, getLearning, getModules } from "@/lib/server";
 
 async function authed<T>(run: (userId: string) => Promise<Outcome<T>>): Promise<Outcome<T>> {
@@ -46,6 +46,14 @@ export async function startStudyAction(moduleId: string, conceptId: string | nul
   const outcome = await authed((userId) => sourceSessionId === undefined
     ? startModuleFlow(getModules(), userId, { moduleId, ...(conceptId === null ? {} : { conceptId }) })
     : startExternalPrerequisiteFlow(getLearning(), getModules(), userId, { moduleId, conceptId, sessionId: sourceSessionId }));
+  if (outcome.ok && "preparingJobId" in outcome.value) kickJobs();
+  revalidatePath(`/semester/${moduleId}`);
+  return plain(outcome);
+}
+
+/** Starts a session on one of the student's own extra topics; like `startStudyAction`, a topic still being prepared returns the job to wait for. */
+export async function startOverlayAction(moduleId: string, conceptId: string): Promise<ActionOutcome<StartResult>> {
+  const outcome = await authed((userId) => startOverlayFlow(getModules(), userId, { conceptId }));
   if (outcome.ok && "preparingJobId" in outcome.value) kickJobs();
   revalidatePath(`/semester/${moduleId}`);
   return plain(outcome);

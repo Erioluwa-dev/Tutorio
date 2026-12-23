@@ -1,4 +1,4 @@
-export { tutorioTheme } from "./theme"
+export { neutralTheme, tutorioTheme } from "./theme"
 export { ApprovalCard } from "./approval-card"
 export type { ApprovalAction, ApprovalCardProps } from "./approval-card"
 export { StudentStep } from "./student-step"
