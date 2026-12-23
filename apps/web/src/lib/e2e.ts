@@ -141,6 +141,11 @@ function e2eProviders(): Provider[] {
           evidence: [], confidence: 0.9, identified_uncertainties: [], recommended_next_action: "",
         };
       }
+      // Class notes use the same planner and editor roles, but their editor returns a sheet, so they have their own replies.
+      if (req.user.includes("<<<DATA class-title>>>")) {
+        const classNotes = dropReply(req);
+        if (classNotes !== undefined) return classNotes;
+      }
       // Notes are written by sub-agents (A-010): a planner outline, one writer per section, then an editor whose output
       // has the same shape as the single teacher call, which is still the fallback.
       if (req.schemaName === "notes_planner") {
