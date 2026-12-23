@@ -10,6 +10,7 @@ export { createMathChecker } from "./maths-checker";
 export type * from "./types";
 export * from "./materials";
 export * from "./modules";
+export * from "./drops";
 export * from "./jobs";
 export { JOB_BUILD_COURSE, createCourseJobHandlers, parseBuildCourseResult, type BuildCourseResult, type CourseJobDeps } from "./course-job";
 export * from "./working-photo";

@@ -19,11 +19,11 @@ export async function seedCurriculum(db: Db, c: Curriculum): Promise<void> {
  * Stores a generated course unless one with the same slug already exists, in one transaction. Returns false
  * when another request stored it first; that course then wins, so students never see content swapped under them.
  */
-export async function createCurriculumIfAbsent(db: Db, c: Curriculum, createdBy: string): Promise<boolean> {
+export async function createCurriculumIfAbsent(db: Db, c: Curriculum, createdBy: string, ownerUserId: string | null = null): Promise<boolean> {
   return db.transaction(async (tx) => {
     const inserted = await tx
       .insert(curriculum)
-      .values({ id: c.id, slug: c.slug, title: c.title, version: c.version, status: c.status, generation: c.generation ?? null, createdBy })
+      .values({ id: c.id, slug: c.slug, title: c.title, version: c.version, status: c.status, generation: c.generation ?? null, createdBy, ownerUserId })
       .onConflictDoNothing()
       .returning({ id: curriculum.id });
     if (inserted.length === 0) return false;

@@ -24,9 +24,10 @@ import {
   type Outcome,
   type SessionStep,
 } from "@/lib/learning-actions";
+import { createCustomModuleFlow, deleteCustomModuleFlow } from "@/lib/custom-module-actions";
 import { enrolAllCompulsoryFlow, enrolFlow, unenrolFlow } from "@/lib/semester-actions";
 import { setThinkingLevelFlow } from "@/lib/thinking-level-actions";
-import { getAuth, getCourseJobs, getDb, getJobRunner, getLearning } from "@/lib/server";
+import { getAuth, getCourseJobs, getCustomModules, getDb, getJobRunner, getLearning } from "@/lib/server";
 
 async function authed<T>(run: (userId: string) => Promise<Outcome<T>>): Promise<Outcome<T>> {
   const result = await withUser(async () => getAuth().api.getSession({ headers: await headers() }), run);
@@ -200,4 +201,19 @@ export async function enrolAllCompulsoryAction(): Promise<FormState> {
 export async function setThinkingLevelAction(_prev: FormState, form: FormData): Promise<FormState> {
   const outcome = await authed((userId) => setThinkingLevelFlow(getDb(), userId, formToObject(form)));
   return toState(outcome);
+}
+
+/** Creates the student's own course, then opens its page (redirect throws, so it stays outside any handler). */
+export async function createCustomModuleAction(_prev: FormState, form: FormData): Promise<FormState> {
+  const outcome = await authed((userId) => createCustomModuleFlow(getCustomModules(), userId, formToObject(form)));
+  if (!outcome.ok) return { error: outcome.message };
+  refreshSemester();
+  redirect(`/semester/${encodeURIComponent(outcome.value.moduleId)}`);
+}
+
+export async function deleteCustomModuleAction(moduleId: string): Promise<FormState> {
+  const outcome = await authed((userId) => deleteCustomModuleFlow(getCustomModules(), userId, moduleId));
+  if (!outcome.ok) return { error: outcome.message };
+  refreshSemester();
+  redirect("/semester");
 }

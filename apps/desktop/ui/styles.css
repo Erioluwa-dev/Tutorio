@@ -667,9 +667,9 @@ input { width: 100%; min-height: 44px; padding: 8px 14px; border: 1px solid var(
 .dialog-notice { margin-top: 10px; color: var(--warn-ink); font-size: 13px; }
 .dialog-actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 8px; margin-top: 23px; }
 .answer-status-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 6px 0 10px; }
-.answer-status { padding: 3px 10px; border: 1px solid var(--button-line); border-radius: 999px; color: var(--muted); font-size: 13px; font-weight: 500; }
+.answer-status { padding: 4px 10px; border-radius: 999px; color: var(--muted); background: var(--hover-soft); font-size: 13px; font-weight: 500; }
 .answer-status[data-status='verified'] { color: var(--ink); }
-.answer-status[data-status='disputed'] { border-color: transparent; color: var(--danger-ink); background: var(--danger-bg); }
+.answer-status[data-status='disputed'] { color: var(--danger-ink); background: var(--danger-bg); }
 .answer-status-how { min-height: 28px; padding: 3px 10px; font-size: 13px; }
 .answer-checks-list { display: grid; gap: 8px; padding-left: 18px; line-height: 1.45; }
 .answer-check[data-passed='false'] { color: var(--danger-ink); }

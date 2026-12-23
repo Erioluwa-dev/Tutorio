@@ -7,6 +7,7 @@ const INVALID = "Please try again.";
 const id = z.string().trim().min(1).max(200);
 const moduleSchema = z.object({ moduleId: id });
 const startSchema = z.object({ moduleId: id, conceptId: id.optional() });
+const overlayStartSchema = z.object({ conceptId: id });
 const externalStartSchema = startSchema.extend({ sessionId: id, conceptId: id });
 const jobSchema = z.object({ jobId: id });
 const languageSchema = z.object({ moduleId: id, language: z.enum(["python", "c"]) });
@@ -42,6 +43,14 @@ export async function startModuleFlow(modules: Pick<ModuleService, "startModuleS
   const parsed = startSchema.safeParse(raw);
   if (!parsed.success) return { ok: false, message: INVALID };
   const result = await modules.startModuleSession(userId, parsed.data.moduleId, parsed.data.conceptId);
+  return result.ok ? { ok: true, value: result.value } : failure(result.error);
+}
+
+/** Starts a session on one of the student's own extra topics; the service checks that the topic is theirs. */
+export async function startOverlayFlow(modules: Pick<ModuleService, "startOverlaySession">, userId: string, raw: unknown): Promise<Outcome<StartResult>> {
+  const parsed = overlayStartSchema.safeParse(raw);
+  if (!parsed.success) return { ok: false, message: INVALID };
+  const result = await modules.startOverlaySession(userId, parsed.data.conceptId);
   return result.ok ? { ok: true, value: result.value } : failure(result.error);
 }
 

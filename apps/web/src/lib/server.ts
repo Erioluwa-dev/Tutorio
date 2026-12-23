@@ -1,3 +1,4 @@
+import { after } from "next/server";
 import { createDefaultProviders, createGateway, defaultConfig, type Gateway } from "@tutorio/ai";
 import { appendJobEvent, createDb, enqueueJob, getUserJob, type Db } from "@tutorio/db";
 import {
@@ -14,12 +15,18 @@ import {
   createRegradeJobHandlers,
   createRegradeSweep,
   createMarkSchemeHandler,
+  createDropJobHandlers,
   createModuleJobHandlers,
+  JOB_DROP_ANALYSE,
   type KeyDeps,
   type RegradeDeps,
   type MaterialKindHandler,
   createModuleService,
+  createDropNotesService,
+  createCustomModuleService,
   createModuleSheetService,
+  type CustomModuleService,
+  type DropNotesService,
   type ModuleSheetService,
   createPastPaperJobHandlers,
   createFlashcardJobHandlers,
@@ -134,6 +141,11 @@ export function getMaterials(): MaterialsService {
     now: () => new Date(),
     onTelemetryError,
     handlers: materialHandlers,
+    // A drop that just became ready is analysed in the background (CD-004). The service ignores a failure here.
+    onDropReady: async ({ userId, dropId }) => {
+      await enqueueJob(getDb(), { kind: JOB_DROP_ANALYSE, dedupeKey: dropId, payload: { dropId }, userId }, new Date());
+      kickJobs();
+    },
     // Type, size, outcome and timing only; the service never puts content in an event.
     onEvent: (event) => {
       console.info(JSON.stringify(event));
@@ -227,6 +239,43 @@ export function getModules(): ModuleService {
   return getModuleParts().service;
 }
 
+let customModules: CustomModuleService | undefined;
+
+export function getCustomModules(): CustomModuleService {
+  customModules ??= createCustomModuleService({ db: getDb(), materials: getMaterials(), now: () => new Date() });
+  return customModules;
+}
+
+let dropNotes: DropNotesService | undefined;
+
+export function getDropNotes(): DropNotesService {
+  dropNotes ??= createDropNotesService({
+    db: getDb(),
+    gateway: getAi().gateway,
+    now: () => new Date(),
+    runs: getAi().runs,
+    onTelemetryError,
+    jobs: { enqueue: (input) => enqueueJob(getDb(), input, new Date()) },
+  });
+  return dropNotes;
+}
+
+let dropJobs: Record<string, JobHandler> | undefined;
+
+/** The `drop.analyse` handler. Built on first use: it needs the module environment, which needs materials, which enqueue it. */
+export function getDropJobs(): Record<string, JobHandler> {
+  dropJobs ??= createDropJobHandlers({
+    db: getDb(),
+    gateway: getAi().gateway,
+    now: () => new Date(),
+    runs: getAi().runs,
+    onTelemetryError,
+    codeRunner: getCodeRunner(),
+    mathChecker: createMathChecker(getCodeRunner()),
+  });
+  return dropJobs;
+}
+
 export function getModuleJobs(): Record<string, JobHandler> {
   return getModuleParts().jobs;
 }
@@ -304,6 +353,17 @@ export function getCourseJobs(): CourseJobs {
 }
 
 let jobRunner: ReturnType<typeof createJobRunner> | undefined;
+
+/** Runs due jobs right after the response, so work does not wait for the next cron tick. The cron retries a failure. */
+function kickJobs(): void {
+  try {
+    after(async () => {
+      await getJobRunner().tick({ limit: 5, budgetMs: 50_000 });
+    });
+  } catch {
+    // Outside a request scope there is nothing to defer to; the cron picks the job up.
+  }
+}
 
 /** The background job runner (D-19): hit by the cron route, and kicked right after work is enqueued. */
 export function getJobRunner(): ReturnType<typeof createJobRunner> {

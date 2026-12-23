@@ -36,6 +36,8 @@ export async function groundingFor(
     pageFrom: row.pageFrom,
     pageTo: row.pageTo,
     passage: row.position + 1,
+    // Omitted for page text so existing notes' citations and fingerprints are unchanged.
+    ...(row.origin === "text" ? {} : { origin: row.origin }),
   }));
   const fingerprint = rows.length === 0 ? null : createHash("sha256")
     .update(JSON.stringify([rows.map((row) => row.chunkId), hits, refs]))

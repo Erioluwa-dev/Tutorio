@@ -1,4 +1,4 @@
-//! The chat agent's Tutorio tools (K-004, D-40): a stdio MCP server started as `--study-tools <context> <receipts>`.
+//! The chat agent's Tutorio tools (K-004, D-44): a stdio MCP server started as `--study-tools <context> <receipts>`.
 //! It reads a snapshot of one course written by the desktop before the run, and `propose_setup` only writes a
 //! receipt: the desktop turns it into a pending card that the learner confirms. Nothing here touches study data.
 

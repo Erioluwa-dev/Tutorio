@@ -1669,7 +1669,11 @@ pub fn plan_source(workspace: &Workspace, course_id: CourseId) -> StudyResult<Pl
         target_percent: study.target_percent,
         preparedness: study.preparedness,
         hours_per_week: study.hours_per_week,
-        readiness_percent: u8::try_from(view["readiness"]["percent"].as_u64().unwrap_or(0).min(100)).unwrap_or(100),
+        // As the Readiness pane does: the exam score when there is one, so the chat and the pane never disagree.
+        readiness_percent: view["readiness"]["exam"]["percent"]
+            .as_u64()
+            .or_else(|| view["readiness"]["percent"].as_u64())
+            .map_or(0, |percent| u8::try_from(percent.min(100)).unwrap_or(100)),
         graded: concepts.iter().any(|(_, _, attempts)| *attempts > 0),
         topics,
     })
@@ -3173,6 +3177,25 @@ mod tests {
         answer(&mut study, "interval-practice", "Collecting a larger comparable sample", false, now + Duration::seconds(3));
         let view = study.view(course, "Statistics".into(), now + Duration::seconds(4));
         assert_eq!(view["readiness"]["covered"], 1);
+    }
+
+    #[test]
+    fn the_chat_plan_and_the_readiness_pane_show_the_same_percent() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = Workspace::open(&dir.path().join("tutorio.db")).unwrap();
+        init(&workspace.connection().unwrap()).unwrap();
+        let course = workspace.create_course("STA111").unwrap().id;
+        load_pilot_with_longer_diagnostic(&workspace, course, 0).unwrap();
+        with_study(&workspace, course, |study, now| {
+            study.exam_date = Some((now.date() + Duration::days(20)).to_string());
+            answer(study, "interval-quiz", "The interval estimates the average, not individual wait times", false, now);
+            Ok(true)
+        })
+        .unwrap();
+        let view = change(&workspace, course, None).unwrap();
+        let exam = view["readiness"]["exam"]["percent"].as_u64().unwrap();
+        assert_ne!(exam, view["readiness"]["percent"].as_u64().unwrap(), "the two scores must differ for this to test anything");
+        assert_eq!(u64::from(plan_source(&workspace, course).unwrap().readiness_percent), exam);
     }
 
     #[test]

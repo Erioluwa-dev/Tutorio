@@ -1,13 +1,15 @@
 import { describe, expect, test } from "bun:test";
 import { recursionCurriculum, unilagCs100FirstSemester } from "@tutorio/content";
 import type { Attachment, CallInput, CallResult, RunRecord } from "@tutorio/ai";
-import { agentRun, course, enrolInModule, listModules, materialChunk, materialChunkConcept, materialUpload, materialUploadLog, seedCurriculum, seedModules, unenrolFromModule, user, type Db } from "@tutorio/db";
+import { agentRun, classDrop, concept, course, enrolInModule, listModules, moduleCurriculum, replaceDropAnalysis, materialChunk, materialChunkConcept, masteryRecord, materialUpload, materialUploadLog, seedCurriculum, seedModules, unenrolFromModule, user, type Db } from "@tutorio/db";
 import { createTestDb } from "@tutorio/db/testing";
 import { eq } from "drizzle-orm";
 import type { z } from "zod";
 import { fenceNotes } from "./prompts";
 import { bytesOf, includesBytes, makeDocx, makeJpeg, makePdf, makePng, SECRET } from "./fixtures";
+import { MAX_FIGURES_PER_FILE } from "./limits";
 import { createMaterialsService, MAP_ROLE, TRANSCRIBE_ROLE, type MaterialEvent, type MaterialResult } from "./service";
+import type { MaterialKindHandler } from "./handlers";
 import { createMemoryObjectStore, materialKey, type ObjectStore } from "./storage";
 import type { LlmGateway } from "../types";
 
@@ -59,7 +61,14 @@ function fakeGateway() {
   };
 }
 
-const transcript = (text: string) => ({ text, confidence: 0.9 });
+const transcript = (text: string, figures: Record<string, unknown>[] = []) => ({ text, confidence: 0.9, figures });
+const figure = (over: Record<string, unknown> = {}) => ({
+  kind: "tree",
+  description: "A binary tree with root 8, left child 3 and right child 10.",
+  structured: "8 -> 3\n8 -> 10",
+  confidence: 0.8,
+  ...over,
+});
 const mapping = (...entries: [string, string[]][]) => ({ mappings: entries.map(([chunk, concepts]) => ({ chunk, concepts })), confidence: 0.9 });
 
 interface Harness {
@@ -72,7 +81,7 @@ interface Harness {
   clock: { now: Date };
 }
 
-async function harness(opts: { limits?: Parameters<typeof createMaterialsService>[0]["limits"]; store?: ObjectStore } = {}): Promise<Harness> {
+async function harness(opts: { limits?: Parameters<typeof createMaterialsService>[0]["limits"]; store?: ObjectStore; handlers?: MaterialKindHandler[]; onDropReady?: Parameters<typeof createMaterialsService>[0]["onDropReady"] } = {}): Promise<Harness> {
   const db = await createTestDb();
   await seedCurriculum(db, recursionCurriculum);
   const courses: Record<string, string> = {};
@@ -93,6 +102,8 @@ async function harness(opts: { limits?: Parameters<typeof createMaterialsService
     now: () => clock.now,
     newId: () => `id${String((n += 1))}`,
     ...(opts.limits === undefined ? {} : { limits: opts.limits }),
+    ...(opts.handlers === undefined ? {} : { handlers: opts.handlers }),
+    ...(opts.onDropReady === undefined ? {} : { onDropReady: opts.onDropReady }),
     onEvent: (e) => events.push(e),
   });
   return { db, fake, store, events, svc, courses, clock };
@@ -518,6 +529,152 @@ describe("owner scoping", () => {
   });
 });
 
+describe("figures in pictures (CD-001)", () => {
+  const chunksOf = async (h: Harness, uploadId: string) =>
+    (await h.db.select().from(materialChunk).where(eq(materialChunk.uploadId, uploadId))).sort((a, b) => a.position - b.position);
+
+  test("the transcript keeps its text exactly and each figure becomes its own ai_described chunk after it", async () => {
+    const h = await harness();
+    h.fake.script(TRANSCRIBE_ROLE, transcript("A binary search tree keeps smaller keys on the left.", [figure(), figure({ kind: "table", description: "Table of three traversals.", structured: "| order | result |\n|---|---|\n| in | 3 8 10 |" })]));
+    const view = expectOk(await h.svc.uploadMaterial("alice", h.courses["alice"] ?? "", { name: "tree.png", bytes: makePng() }));
+    expect(view).toMatchObject({ status: "ready", extraction: "ai", chunkCount: 3 });
+    const rows = await chunksOf(h, view.id);
+    expect(rows.map((r) => r.origin)).toEqual(["transcribed", "ai_described", "ai_described"]);
+    expect(rows[0]?.text).toBe("A binary search tree keeps smaller keys on the left.");
+    expect(rows[1]?.text).toContain("A binary tree with root 8");
+    expect(rows[1]?.text).toContain("8 -> 3");
+    expect(rows[2]?.text).toContain("| order | result |");
+    expect(rows.map((r) => r.position)).toEqual([0, 1, 2]);
+  });
+
+  test("a picture that is only a diagram is read, not rejected as empty", async () => {
+    const h = await harness();
+    h.fake.script(TRANSCRIBE_ROLE, transcript("", [figure()]));
+    const view = expectOk(await h.svc.uploadMaterial("alice", h.courses["alice"] ?? "", { name: "d.png", bytes: makePng() }));
+    expect(view).toMatchObject({ status: "ready", chunkCount: 1 });
+    expect((await chunksOf(h, view.id)).map((r) => r.origin)).toEqual(["ai_described"]);
+  });
+
+  test("empty figures are dropped and the number of figures is capped", async () => {
+    const h = await harness();
+    const many = Array.from({ length: 30 }, (_, i) => figure({ description: `Figure number ${String(i)}.` }));
+    h.fake.script(TRANSCRIBE_ROLE, transcript("Some text.", [figure({ description: " ", structured: "" }), ...many]));
+    const view = expectOk(await h.svc.uploadMaterial("alice", h.courses["alice"] ?? "", { name: "d.png", bytes: makePng() }));
+    expect(view.chunkCount).toBe(1 + MAX_FIGURES_PER_FILE);
+  });
+
+  test("text from a text layer is origin text, and a reply without figures still works", async () => {
+    const h = await harness();
+    const docx = expectOk(await h.svc.uploadMaterial("alice", h.courses["alice"] ?? "", { name: "n.docx", bytes: makeDocx(NOTES.split("\n\n")) }));
+    expect((await chunksOf(h, docx.id)).map((r) => r.origin)).toEqual(["text"]);
+    h.fake.script(TRANSCRIBE_ROLE, { text: "Plain transcript about recursion.", confidence: 0.9 });
+    const img = expectOk(await h.svc.uploadMaterial("alice", h.courses["alice"] ?? "", { name: "n.png", bytes: makePng() }));
+    expect((await chunksOf(h, img.id)).map((r) => r.origin)).toEqual(["transcribed"]);
+  });
+
+  test("the transcription prompt keeps text exact and sends diagrams to figures, not into the text", async () => {
+    const h = await harness();
+    h.fake.script(TRANSCRIBE_ROLE, transcript("x"));
+    expectOk(await h.svc.uploadMaterial("alice", h.courses["alice"] ?? "", { name: "n.png", bytes: makePng() }));
+    const [call] = h.fake.callsFor(TRANSCRIBE_ROLE);
+    expect(call?.system).toContain("figures");
+    expect(call?.system).not.toContain("[diagram:");
+    expect(call?.system).toContain("Do not summarise, correct, translate or add anything");
+  });
+
+  test("search hits say where a passage came from", async () => {
+    const h = await harness();
+    h.fake.script(TRANSCRIBE_ROLE, transcript("Notes about the zebra crossing.", [figure({ description: "A zebra shaped flowchart." })]));
+    expectOk(await h.svc.uploadMaterial("alice", h.courses["alice"] ?? "", { name: "n.png", bytes: makePng() }));
+    const hits = expectOk(await h.svc.searchMyNotes("alice", h.courses["alice"] ?? "", "zebra"));
+    expect(hits.map((x) => x.origin).sort()).toEqual(["ai_described", "transcribed"]);
+  });
+});
+
+describe("re-read this file (CD-001)", () => {
+  const upload = async (h: Harness, reply: unknown) => {
+    h.fake.script(TRANSCRIBE_ROLE, reply as Record<string, unknown>);
+    return expectOk(await h.svc.uploadMaterial("alice", h.courses["alice"] ?? "", { name: "n.png", bytes: makePng() }));
+  };
+
+  test("replaces the old passages with the new reading, using the stored file", async () => {
+    const h = await harness();
+    const first = await upload(h, transcript("Old reading about recursion."));
+    expect(first.chunkCount).toBe(1);
+    h.fake.script(TRANSCRIBE_ROLE, transcript("New reading about recursion.", [figure()]));
+    const again = expectOk(await h.svc.rereadMaterial("alice", first.id));
+    expect(again).toMatchObject({ id: first.id, status: "ready", chunkCount: 2 });
+    const rows = await h.db.select().from(materialChunk).where(eq(materialChunk.uploadId, first.id));
+    expect(rows.map((r) => r.text).join("|")).not.toContain("Old reading");
+    expect(rows.map((r) => r.origin).sort()).toEqual(["ai_described", "transcribed"]);
+    expect(h.store.size()).toBe(1);
+  });
+
+  test("counts against the daily upload limit", async () => {
+    const h = await harness({ limits: { maxFilesPerDay: 1 } });
+    const first = await upload(h, transcript("Old reading about recursion."));
+    h.fake.script(TRANSCRIBE_ROLE, transcript("New reading."));
+    expect(expectCode(await h.svc.rereadMaterial("alice", first.id))).toBe("daily_limit");
+    expect(h.fake.callsFor(TRANSCRIBE_ROLE)).toHaveLength(1);
+    const rows = await h.db.select().from(materialChunk).where(eq(materialChunk.uploadId, first.id));
+    expect(rows[0]?.text).toBe("Old reading about recursion.");
+  });
+
+  test("a failed re-read keeps the earlier reading and reports why", async () => {
+    const h = await harness();
+    const first = await upload(h, transcript("Old reading about recursion."));
+    expect(expectCode(await h.svc.rereadMaterial("alice", first.id))).toBe("ai_unavailable");
+    const [row] = await h.db.select().from(materialUpload).where(eq(materialUpload.id, first.id));
+    expect(row).toMatchObject({ status: "ready", chunkCount: 1 });
+    expect((await h.db.select().from(materialChunk).where(eq(materialChunk.uploadId, first.id)))[0]?.text).toBe("Old reading about recursion.");
+  });
+
+  test("a re-read with nothing readable keeps the earlier reading", async () => {
+    const h = await harness();
+    const first = await upload(h, transcript("Old reading about recursion."));
+    h.fake.script(TRANSCRIBE_ROLE, transcript(" "));
+    expect(expectCode(await h.svc.rereadMaterial("alice", first.id))).toBe("no_text");
+    expect(await h.db.select().from(materialChunk).where(eq(materialChunk.uploadId, first.id))).toHaveLength(1);
+  });
+
+  test("only the owner can re-read, and only files a model read", async () => {
+    const h = await harness();
+    const first = await upload(h, transcript("Old reading about recursion."));
+    expect(expectCode(await h.svc.rereadMaterial("bob", first.id))).toBe("not_found");
+    expect(expectCode(await h.svc.rereadMaterial("alice", "missing"))).toBe("not_found");
+    const docx = expectOk(await h.svc.uploadMaterial("alice", h.courses["alice"] ?? "", { name: "n.docx", bytes: makeDocx(NOTES.split("\n\n")) }));
+    expect(expectCode(await h.svc.rereadMaterial("alice", docx.id))).toBe("cannot_reread");
+  });
+
+  test("a kind with a ready-handler cannot be re-read, because handlers are not idempotent", async () => {
+    let ran = 0;
+    const h = await harness({ handlers: [{ kinds: ["past_paper"], onReady: () => { ran += 1; return Promise.resolve(); } }] });
+    h.fake.script(TRANSCRIBE_ROLE, transcript("Question 1. Prove it."));
+    const paper = expectOk(await h.svc.uploadMaterial("alice", h.courses["alice"] ?? "", { name: "p.png", bytes: makePng() }, { kind: "past_paper" }));
+    expect(ran).toBe(1);
+    expect(expectCode(await h.svc.rereadMaterial("alice", paper.id))).toBe("cannot_reread");
+    expect(ran).toBe(1);
+    expect(h.fake.callsFor(TRANSCRIBE_ROLE)).toHaveLength(1);
+  });
+
+  test("a scanned PDF can be re-read", async () => {
+    const h = await harness();
+    h.fake.script(TRANSCRIBE_ROLE, transcript("Scan one."));
+    const scan = expectOk(await h.svc.uploadMaterial("alice", h.courses["alice"] ?? "", { name: "s.pdf", bytes: makePdf(["", ""]) }));
+    h.fake.script(TRANSCRIBE_ROLE, transcript("Scan two.", [figure()]));
+    expect(expectOk(await h.svc.rereadMaterial("alice", scan.id))).toMatchObject({ status: "ready", chunkCount: 2 });
+  });
+
+  test("the event carries counts only", async () => {
+    const h = await harness();
+    const first = await upload(h, transcript("Old reading about recursion."));
+    h.fake.script(TRANSCRIBE_ROLE, transcript("Fresh private words.", [figure()]));
+    expectOk(await h.svc.rereadMaterial("alice", first.id));
+    expect(JSON.stringify(h.events)).not.toContain("Fresh private");
+    expect(h.events.at(-1)).toMatchObject({ event: "material.upload", outcome: "ready", extraction: "ai", chunks: 2 });
+  });
+});
+
 describe("telemetry never carries content", () => {
   test("events hold type, size, outcome and timing only", async () => {
     const h = await harness();
@@ -642,5 +799,311 @@ describe("module uploads (E-003)", () => {
     expect(h.fake.calls).toHaveLength(0);
     const hits = expectOk(await h.svc.searchModuleNotes("alice", h.mth, "instructions"));
     expect(fenceNotes(hits.map((x) => ({ fileName: x.fileName, position: x.position, text: x.text })))).toContain("DATA");
+  });
+});
+
+describe("class drops (CD-002)", () => {
+  async function dropHarness(opts: Parameters<typeof harness>[0] = {}) {
+    const h = await harness(opts);
+    await seedModules(h.db, unilagCs100FirstSemester);
+    const mods = await listModules(h.db, { institution: "UNILAG", level: 100, semester: "first" });
+    const mth = mods.find((m) => m.code === "MTH101")?.id ?? "";
+    const phy = mods.find((m) => m.code === "PHY101")?.id ?? "";
+    await enrolInModule(h.db, "alice", mth);
+    await enrolInModule(h.db, "bob", mth);
+    return { ...h, mth, phy };
+  }
+  const CLASS = { title: "Week 3: trees", takenOn: "2026-02-26" };
+  type DropHarness = Awaited<ReturnType<typeof dropHarness>>;
+  const newDrop = async (h: DropHarness, user = "alice"): Promise<string> => expectOk(await h.svc.createDrop(user, h.mth, CLASS)).id;
+  const picture = (n: number) => ({ file: { name: `board-${String(n)}.png`, bytes: makePng(`pixels-${String(n)}`) } });
+
+  test("createDrop needs an enrolled module and a sensible title and date", async () => {
+    const h = await dropHarness();
+    expect(expectOk(await h.svc.createDrop("alice", h.mth, { title: "  Week 3  ", takenOn: "2026-02-26" }))).toMatchObject({
+      moduleId: h.mth, title: "Week 3", takenOn: "2026-02-26", status: "processing", fileCount: 0,
+    });
+    expect(expectCode(await h.svc.createDrop("alice", h.phy, CLASS))).toBe("not_found");
+    expect(expectCode(await h.svc.createDrop("alice", h.mth, { title: "   ", takenOn: "2026-02-26" }))).toBe("invalid_drop");
+    expect(expectCode(await h.svc.createDrop("alice", h.mth, { title: "x".repeat(121), takenOn: "2026-02-26" }))).toBe("invalid_drop");
+    for (const takenOn of ["26/02/2026", "2026-02-30", "", "2027-01-01"]) {
+      expect(expectCode(await h.svc.createDrop("alice", h.mth, { title: "ok", takenOn }))).toBe("invalid_drop");
+    }
+  });
+
+  test("pictures go through the normal upload path: sniffed, stripped, transcribed, kept in order", async () => {
+    const h = await dropHarness();
+    const dropId = await newDrop(h);
+    h.fake.script(TRANSCRIBE_ROLE, transcript("The base case stops the recursion."), transcript("A tree has a root and leaves."));
+    const first = expectOk(await h.svc.addToDrop("alice", dropId, picture(1)));
+    const second = expectOk(await h.svc.addToDrop("alice", dropId, picture(2)));
+    expect(first).toMatchObject({ duplicate: false, upload: { status: "ready", kind: "notes", mimeType: "image/png", moduleId: h.mth, extraction: "ai" } });
+    expect(h.fake.callsFor(TRANSCRIBE_ROLE)).toHaveLength(2);
+    const rows = await h.db.select().from(materialUpload).where(eq(materialUpload.dropId, dropId));
+    expect(rows.map((r) => r.dropPosition).sort()).toEqual([0, 1]);
+    expect(rows.every((r) => r.contentHash !== null && r.contentHash.length === 64)).toBe(true);
+    for (const r of rows) expect(includesBytes((await h.store.get(r.storageKey)) ?? new Uint8Array(), SECRET)).toBe(false);
+    const got = await h.svc.getDrop("alice", dropId);
+    expect(got?.uploads.map((u) => u.id)).toEqual([first.upload.id, second.upload.id]);
+    expect(got?.drop).toMatchObject({ fileCount: 2, status: "ready" });
+  });
+
+  test("pasted text is stored as a notes upload and never goes through a model or the outline parser", async () => {
+    const h = await dropHarness();
+    const dropId = await newDrop(h);
+    const text = "Granola notes\n\n1. Binary trees\n- root, left, right\n- height is the longest path to a leaf";
+    const added = expectOk(await h.svc.addToDrop("alice", dropId, { text }));
+    expect(added.upload).toMatchObject({ status: "ready", kind: "notes", mimeType: "text/plain", extraction: "text", moduleId: h.mth });
+    expect(h.fake.callsFor(TRANSCRIBE_ROLE)).toHaveLength(0);
+    const stored = (await h.db.select().from(materialUpload).where(eq(materialUpload.id, added.upload.id)))[0];
+    expect(stored).toMatchObject({ dropId, dropPosition: 0, kind: "notes" });
+    expect(new TextDecoder().decode((await h.store.get(stored?.storageKey ?? "")) ?? new Uint8Array())).toContain("height is the longest path");
+    const chunks = await h.db.select().from(materialChunk).where(eq(materialChunk.uploadId, added.upload.id));
+    expect(chunks.map((c) => c.text).join(" ")).toContain("Binary trees");
+    expect(chunks.every((c) => c.origin === "text")).toBe(true);
+  });
+
+  test("empty, blank and oversized pasted text is refused before anything is stored", async () => {
+    const h = await dropHarness({ limits: { maxFileBytes: 100 } });
+    const dropId = await newDrop(h);
+    expect(expectCode(await h.svc.addToDrop("alice", dropId, { text: "   \n " }))).toBe("empty_file");
+    expect(expectCode(await h.svc.addToDrop("alice", dropId, { text: "word ".repeat(40) }))).toBe("too_large");
+    expect(h.store.keys()).toHaveLength(0);
+  });
+
+  test("an unsupported file is refused like any upload", async () => {
+    const h = await dropHarness();
+    const dropId = await newDrop(h);
+    expect(expectCode(await h.svc.addToDrop("alice", dropId, { file: { name: "a.png", bytes: bytesOf("MZ", new Array(40).fill(0)) } }))).toBe("unsupported_type");
+  });
+
+  test("an identical picture returns the existing upload and costs no quota and no model call", async () => {
+    const h = await dropHarness();
+    const dropId = await newDrop(h);
+    h.fake.script(TRANSCRIBE_ROLE, transcript("The base case stops the recursion."));
+    const first = expectOk(await h.svc.addToDrop("alice", dropId, picture(1)));
+    const logsBefore = (await h.db.select().from(materialUploadLog)).length;
+    const again = expectOk(await h.svc.addToDrop("alice", dropId, picture(1)));
+    expect(again).toMatchObject({ duplicate: true, upload: { id: first.upload.id } });
+    expect(h.fake.callsFor(TRANSCRIBE_ROLE)).toHaveLength(1);
+    expect((await h.db.select().from(materialUpload).where(eq(materialUpload.dropId, dropId))).length).toBe(1);
+    expect((await h.db.select().from(materialUploadLog)).length).toBe(logsBefore);
+    // The same picture with different camera metadata is still the same picture.
+    const withMetadata = expectOk(await h.svc.addToDrop("alice", dropId, { file: { name: "again.png", bytes: makePng("pixels-1") } }));
+    expect(withMetadata.duplicate).toBe(true);
+    // Another class of the same module is the same student and module, so it is skipped too.
+    const other = await newDrop(h);
+    expect(expectOk(await h.svc.addToDrop("alice", other, picture(1))).duplicate).toBe(true);
+  });
+
+  test("the same picture is not a duplicate for another student", async () => {
+    const h = await dropHarness();
+    const a = await newDrop(h, "alice");
+    const b = await newDrop(h, "bob");
+    h.fake.script(TRANSCRIBE_ROLE, transcript("The base case stops the recursion."), transcript("The base case stops the recursion."));
+    const fromAlice = expectOk(await h.svc.addToDrop("alice", a, picture(1)));
+    const fromBob = expectOk(await h.svc.addToDrop("bob", b, picture(1)));
+    expect(fromBob.duplicate).toBe(false);
+    expect(fromBob.upload.id).not.toBe(fromAlice.upload.id);
+  });
+
+  test("a drop stays processing until every file is ready or failed, then becomes ready once", async () => {
+    const ready: string[] = [];
+    const h = await dropHarness({ onDropReady: (d) => void ready.push(`${d.userId}:${d.dropId}:${d.moduleId}`) });
+    const dropId = await newDrop(h);
+    expect((await h.svc.getDrop("alice", dropId))?.drop.status).toBe("processing");
+    // The model is down for the first picture: the file fails, and the drop still settles.
+    const failedOne = expectOk(await h.svc.addToDrop("alice", dropId, picture(1)));
+    expect(failedOne.upload.status).toBe("failed");
+    expect((await h.svc.getDrop("alice", dropId))?.drop.status).toBe("ready");
+    expect(ready).toEqual([`alice:${dropId}:${h.mth}`]);
+    // Adding more reopens the drop, and it becomes ready (and is announced) again.
+    h.fake.script(TRANSCRIBE_ROLE, transcript("The base case stops the recursion."));
+    expectOk(await h.svc.addToDrop("alice", dropId, picture(2)));
+    expect((await h.svc.getDrop("alice", dropId))?.drop.status).toBe("ready");
+    expect(ready).toHaveLength(2);
+  });
+
+  test("a hook that throws never fails the add", async () => {
+    const h = await dropHarness({ onDropReady: () => { throw new Error("boom"); } });
+    const dropId = await newDrop(h);
+    expect(expectOk(await h.svc.addToDrop("alice", dropId, { text: "Some lecture notes about recursion and base cases." })).upload.status).toBe("ready");
+    expect((await h.svc.getDrop("alice", dropId))?.drop.status).toBe("ready");
+  });
+
+  test("a drop holds at most 30 files", async () => {
+    const h = await dropHarness();
+    const dropId = await newDrop(h);
+    for (let i = 0; i < 30; i += 1) {
+      await h.db.insert(materialUpload).values({ id: `x${String(i)}`, userId: "alice", moduleId: h.mth, dropId, dropPosition: i, fileName: "f", mimeType: "text/plain", sizeBytes: 1, storageKey: `x${String(i)}`, status: "ready" });
+    }
+    expect(expectCode(await h.svc.addToDrop("alice", dropId, { text: "One more page of notes." }))).toBe("drop_full");
+  });
+
+  test("pages added together to a nearly full drop take distinct places and stop at 30", async () => {
+    const h = await dropHarness();
+    const dropId = await newDrop(h);
+    for (let i = 0; i < 27; i += 1) {
+      await h.db.insert(materialUpload).values({ id: `y${String(i)}`, userId: "alice", moduleId: h.mth, dropId, dropPosition: i, fileName: "f", mimeType: "text/plain", sizeBytes: 1, storageKey: `y${String(i)}`, status: "ready" });
+    }
+    const results = await Promise.all(Array.from({ length: 6 }, (_, i) => h.svc.addToDrop("alice", dropId, { text: `Concurrent notes number ${String(i)} on recursion.` })));
+    expect(results.filter((r) => r.ok)).toHaveLength(3);
+    expect(results.filter((r) => !r.ok && r.error.code === "drop_full")).toHaveLength(3);
+    const places = (await h.db.select({ p: materialUpload.dropPosition }).from(materialUpload).where(eq(materialUpload.dropId, dropId))).map((r) => r.p).sort((a, b) => (a ?? 0) - (b ?? 0));
+    expect(places).toEqual(Array.from({ length: 30 }, (_, i) => i));
+  });
+
+  test("everything is owner-scoped: another student sees, adds to and deletes nothing", async () => {
+    const h = await dropHarness();
+    const dropId = await newDrop(h, "alice");
+    expectOk(await h.svc.addToDrop("alice", dropId, { text: "Alice's notes about trees." }));
+    expect(await h.svc.getDrop("bob", dropId)).toBeNull();
+    expect(await h.svc.listDrops("bob", h.mth)).toEqual([]);
+    expect(expectCode(await h.svc.addToDrop("bob", dropId, { text: "sneaky" }))).toBe("not_found");
+    expect(expectCode(await h.svc.deleteDrop("bob", dropId))).toBe("not_found");
+    expect((await h.svc.getDrop("alice", dropId))?.uploads).toHaveLength(1);
+  });
+
+  test("adding needs enrolment, but a student who left still lists and deletes their drops", async () => {
+    const h = await dropHarness();
+    const dropId = await newDrop(h);
+    expectOk(await h.svc.addToDrop("alice", dropId, { text: "Notes about trees and recursion." }));
+    await unenrolFromModule(h.db, "alice", h.mth);
+    expect(expectCode(await h.svc.addToDrop("alice", dropId, { text: "more" }))).toBe("not_found");
+    expect((await h.svc.listDrops("alice", h.mth))?.map((d) => d.id)).toEqual([dropId]);
+    expectOk(await h.svc.deleteDrop("alice", dropId));
+    expect(await h.svc.listDrops("alice", h.mth)).toBeNull();
+  });
+
+  test("listDrops gives newest class first with file counts", async () => {
+    const h = await dropHarness();
+    const old = expectOk(await h.svc.createDrop("alice", h.mth, { title: "Week 1", takenOn: "2026-02-10" })).id;
+    const recent = expectOk(await h.svc.createDrop("alice", h.mth, { title: "Week 2", takenOn: "2026-02-20" })).id;
+    expectOk(await h.svc.addToDrop("alice", old, { text: "Week one notes about recursion." }));
+    const list = await h.svc.listDrops("alice", h.mth);
+    expect(list?.map((d) => [d.id, d.fileCount])).toEqual([[recent, 0], [old, 1]]);
+  });
+
+  test("deleting a drop removes its stored files, chunks and rows, and keeps other uploads", async () => {
+    const h = await dropHarness();
+    const dropId = await newDrop(h);
+    h.fake.script(TRANSCRIBE_ROLE, transcript("The base case stops the recursion."));
+    expectOk(await h.svc.addToDrop("alice", dropId, picture(1)));
+    expectOk(await h.svc.addToDrop("alice", dropId, { text: "Pasted notes about recursion." }));
+    const loose = expectOk(await h.svc.uploadModuleMaterial("alice", h.mth, { name: "a.docx", bytes: makeDocx(["Loose module notes about recursion and stacks."]) }));
+    expect(h.store.keys()).toHaveLength(3);
+    expectOk(await h.svc.deleteDrop("alice", dropId));
+    expect(h.store.keys()).toHaveLength(1);
+    expect(await h.svc.getDrop("alice", dropId)).toBeNull();
+    expect((await h.db.select().from(classDrop)).length).toBe(0);
+    expect((await h.db.select().from(materialUpload)).map((r) => r.id)).toEqual([loose.id]);
+    expect((await h.db.select().from(materialChunk)).every((c) => c.uploadId === loose.id)).toBe(true);
+  });
+
+  test("a stored file that cannot be deleted keeps the drop so it can be retried", async () => {
+    let failDeletes = false;
+    const inner = createMemoryObjectStore();
+    const store: ObjectStore = { ...inner, delete: (key) => (failDeletes ? Promise.reject(new Error("down")) : inner.delete(key)) };
+    const h = await dropHarness({ store });
+    const dropId = await newDrop(h);
+    expectOk(await h.svc.addToDrop("alice", dropId, { text: "Notes about recursion to keep." }));
+    failDeletes = true;
+    expect(expectCode(await h.svc.deleteDrop("alice", dropId))).toBe("storage_unavailable");
+    expect((await h.svc.getDrop("alice", dropId))?.uploads).toHaveLength(1);
+    failDeletes = false;
+    expectOk(await h.svc.deleteDrop("alice", dropId));
+    expect(await h.svc.getDrop("alice", dropId)).toBeNull();
+  });
+
+  test("events carry counts and codes, never names or text", async () => {
+    const h = await dropHarness();
+    const dropId = await newDrop(h);
+    expectOk(await h.svc.addToDrop("alice", dropId, { text: "Secret lecture content about trees." }));
+    expect(JSON.stringify(h.events)).not.toContain("Secret");
+    expect(JSON.stringify(h.events)).not.toContain("Week 3");
+  });
+
+  test("drop files stay out of the module's file list but are still searchable (CD-004)", async () => {
+    const h = await dropHarness();
+    const dropId = await newDrop(h);
+    expectOk(await h.svc.addToDrop("alice", dropId, { text: "Quadratic formula solves ax squared plus bx plus c." }));
+    expectOk(await h.svc.uploadModuleMaterial("alice", h.mth, { name: "own.docx", bytes: makeDocx(["Quadratic notes of my own about roots, long enough to read."]) }));
+    expect((await h.svc.listModuleMaterials("alice", h.mth))?.map((m) => m.fileName)).toEqual(["own.docx"]);
+    expect(expectOk(await h.svc.searchModuleNotes("alice", h.mth, "quadratic")).length).toBe(2);
+    // A module holding only drop files is still the student's, not "not found".
+    expect(await h.svc.listModuleMaterials("alice", h.mth)).not.toBeNull();
+  });
+
+  test("a drop with no files, or only failed files, needs files; one with a good file does not", async () => {
+    const h = await dropHarness();
+    const dropId = await newDrop(h);
+    expect((await h.svc.getDrop("alice", dropId))?.drop).toMatchObject({ status: "processing", needsFiles: true });
+    expect((await h.svc.listDrops("alice", h.mth))?.[0]?.needsFiles).toBe(true);
+    // The model is down, so the only picture fails; the drop settles but has nothing readable.
+    expect(expectOk(await h.svc.addToDrop("alice", dropId, picture(1))).upload.status).toBe("failed");
+    expect((await h.svc.getDrop("alice", dropId))?.drop).toMatchObject({ status: "ready", needsFiles: true });
+    expectOk(await h.svc.addToDrop("alice", dropId, { text: "The base case stops the recursion." }));
+    expect((await h.svc.getDrop("alice", dropId))?.drop.needsFiles).toBe(false);
+  });
+
+  test("getDropSummary is owner-scoped; topics can be accepted once and only by the owner (CD-004)", async () => {
+    const h = await dropHarness();
+    const dropId = await newDrop(h);
+    expect((await h.svc.getDropSummary("alice", dropId))?.analysed).toBe(false);
+    expect(await h.svc.getDropSummary("bob", dropId)).toBeNull();
+    const [conceptRow] = await h.db.select({ id: concept.id, name: concept.name }).from(concept).limit(2);
+    expect(conceptRow).toBeDefined();
+    // Accepting writes an overlay beside the module's shared map, so the module needs one.
+    await h.db.insert(moduleCurriculum).values({ moduleId: h.mth, curriculumId: recursionCurriculum.id, builtBy: "alice", builtFrom: { outline: true, syllabusFiles: 0, notesFiles: 0 } });
+    expectOk(await h.svc.addToDrop("alice", dropId, { text: "Graphs have nodes and edges." }));
+    const [chunk] = await h.db.select({ id: materialChunk.id }).from(materialChunk).where(eq(materialChunk.userId, "alice"));
+    const now = new Date("2026-03-01T12:00:00Z");
+    const stored = await replaceDropAnalysis(
+      h.db, "alice", dropId,
+      { concepts: [{ conceptId: conceptRow?.id ?? "", role: "covered", chunkCount: 3 }], topics: [{ name: "Graphs", description: "Nodes and edges.", chunkIds: [chunk?.id ?? ""] }] },
+      now,
+    );
+    expect(stored).toBe(true);
+    const summary = await h.svc.getDropSummary("alice", dropId);
+    expect(summary).toMatchObject({ analysed: true, covered: [{ name: conceptRow?.name, chunkCount: 3 }], assumed: [], files: [{ status: "ready" }] });
+    const topicId = summary?.topics[0]?.id ?? "";
+    expect(summary?.topics[0]).toMatchObject({ name: "Graphs", status: "proposed", passageCount: 1 });
+    const strangers = await h.svc.acceptTopic("bob", topicId);
+    expect(strangers).toMatchObject({ ok: false, error: { code: "not_found" } });
+    const accepted = await h.svc.acceptTopic("alice", topicId);
+    expect(accepted).toMatchObject({ ok: true, value: { dropId } });
+    expect(await h.svc.dismissTopic("alice", topicId)).toBeNull();
+    const after = (await h.svc.getDropSummary("alice", dropId))?.topics[0];
+    expect(after?.status).toBe("accepted");
+    expect(after?.conceptId).toBe(accepted.ok ? accepted.value.conceptId : null);
+  });
+  test("getDropQueue orders the class, marks done, is owner-scoped; getNextDropStep skips finished classes (CD-006)", async () => {
+    const h = await dropHarness();
+    const dropId = await newDrop(h);
+    expect(await h.svc.getDropQueue("bob", dropId)).toBeNull();
+    expect(await h.svc.getNextDropStep("alice")).toBeNull();
+    const [a, b] = await h.db.select({ id: concept.id }).from(concept).orderBy(concept.position).limit(2);
+    expect(a && b).toBeTruthy();
+    await h.db.insert(moduleCurriculum).values({ moduleId: h.mth, curriculumId: recursionCurriculum.id, builtBy: "alice", builtFrom: { outline: true, syllabusFiles: 0, notesFiles: 0 } });
+    expectOk(await h.svc.addToDrop("alice", dropId, { text: "Graphs have nodes and edges." }));
+    const [chunk] = await h.db.select({ id: materialChunk.id }).from(materialChunk).where(eq(materialChunk.userId, "alice"));
+    const now = new Date("2026-03-01T12:00:00Z");
+    await replaceDropAnalysis(
+      h.db, "alice", dropId,
+      { concepts: [{ conceptId: a?.id ?? "", role: "covered", chunkCount: 2 }], topics: [{ name: "Graphs", description: "Nodes and edges.", chunkIds: [chunk?.id ?? ""] }] },
+      now,
+    );
+    const summary = await h.svc.getDropSummary("alice", dropId);
+    const accepted = await h.svc.acceptTopic("alice", summary?.topics[0]?.id ?? "");
+    const queue = await h.svc.getDropQueue("alice", dropId);
+    expect(queue?.items.map((i) => [i.reason, i.kind, i.done])).toEqual([["covered", "shared", false], ["extra", "overlay", false]]);
+    expect(queue?.next?.conceptId).toBe(a?.id);
+    expect(await h.svc.getNextDropStep("alice")).toMatchObject({ dropId, moduleId: h.mth, next: { conceptId: a?.id, kind: "shared" } });
+    // Once the covered concept is solid, the extra topic is next.
+    await h.db.insert(masteryRecord).values({ id: "mr-a", userId: "alice", conceptId: a?.id ?? "", state: "PROFICIENT" });
+    expect((await h.svc.getNextDropStep("alice"))?.next).toMatchObject({ kind: "overlay", conceptId: accepted.ok ? accepted.value.conceptId : "" });
+    await h.db.insert(masteryRecord).values({ id: "mr-x", userId: "alice", conceptId: accepted.ok ? accepted.value.conceptId : "", state: "MASTERED" });
+    expect((await h.svc.getDropQueue("alice", dropId))?.finished).toBe(true);
+    expect(await h.svc.getNextDropStep("alice")).toBeNull();
   });
 });

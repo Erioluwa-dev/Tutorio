@@ -1,4 +1,4 @@
-import { and, asc, eq, inArray, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import type { Db } from "../client";
 import { concept, conceptPrerequisite, module, moduleEnrolment } from "../schema";
@@ -15,7 +15,7 @@ interface ModulePrerequisiteSeed {
 export async function seedModulePrerequisites(db: Db, seeds: readonly ModulePrerequisiteSeed[]): Promise<void> {
   if (seeds.length === 0) return;
   const institutions = [...new Set(seeds.map((seed) => seed.institution))];
-  const modules = await db.select().from(module).where(inArray(module.institution, institutions));
+  const modules = await db.select().from(module).where(and(isNull(module.ownerUserId), inArray(module.institution, institutions)));
   const ids = new Map(modules.map((mod) => [JSON.stringify([mod.institution, mod.code]), mod.id]));
   const pairs = seeds.flatMap(({ institution, code, prerequisiteCode }) => {
     const moduleId = ids.get(JSON.stringify([institution, code]));

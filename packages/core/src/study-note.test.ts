@@ -1,5 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
+  CitationSchema,
+  citationLabel,
   codeVisualRequest,
   NOTE_CAPS,
   numbersIn,
@@ -190,5 +192,28 @@ describe("StudyNoteContentSchema", () => {
     expect(StudyNoteContentSchema.safeParse(base).success).toBe(true);
     expect(StudyNoteContentSchema.safeParse({ ...base, tldr: "x".repeat(NOTE_CAPS.tldr + 1) }).success).toBe(false);
     expect(StudyNoteContentSchema.safeParse({ ...base, keyIdeas: Array<string>(6).fill("x") }).success).toBe(false);
+  });
+});
+
+describe("citationLabel for class drops (CD-007)", () => {
+  const base = { n: 1, uploadId: "u1", fileName: "IMG_1.jpg", pageFrom: null, pageTo: null, passage: 1 };
+
+  test("names the class and the picture", () => {
+    expect(citationLabel({ ...base, classOn: "2026-12-03", picture: 4 })).toBe("Thu 3 Dec class, picture 4");
+  });
+
+  test("pasted text has no picture", () => {
+    expect(citationLabel({ ...base, classOn: "2026-12-03" })).toBe("Thu 3 Dec class, pasted notes");
+  });
+
+  test("a figure described by a model keeps its label", () => {
+    expect(citationLabel({ ...base, classOn: "2026-12-03", picture: 2, origin: "ai_described" })).toBe("Thu 3 Dec class, picture 2 (described by AI)");
+  });
+
+  test("a citation stored before class drops is unchanged and still valid", () => {
+    const old = { n: 1, uploadId: "u1", fileName: "notes.pdf", pageFrom: 2, pageTo: 3 };
+    expect(CitationSchema.safeParse(old).success).toBe(true);
+    expect(citationLabel(old)).toBe("notes.pdf, pp. 2\u20133");
+    expect(CitationSchema.safeParse({ ...old, classOn: "soon" }).success).toBe(false);
   });
 });

@@ -1,4 +1,4 @@
-//! Where the learner stands and a week plan (K-006, D-40): readiness against their self-rating and target, mastery per
+//! Where the learner stands and a week plan (K-006, D-44): readiness against their self-rating and target, mastery per
 //! topic, and study sessions that fit their weekly hours. Everything is computed here, never by a model; it reads the
 //! study record's existing readiness and mastery and changes nothing.
 

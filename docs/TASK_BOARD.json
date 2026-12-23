@@ -1531,12 +1531,109 @@
       "title": "Review Phase 8 against D-39 with end-to-end runs"
     },
     {
+      "id": "CD-001",
+      "owner": "builder",
+      "phase": 9,
+      "depends_on": [],
+      "status": "done",
+      "title": "Keep diagrams when transcribing pictures: figures as ai_described passages, chunk origin, Re-read this file"
+    },
+    {
+      "id": "CD-002",
+      "owner": "builder",
+      "phase": 9,
+      "depends_on": [
+        "CD-001"
+      ],
+      "status": "done",
+      "title": "Class drop data model"
+    },
+    {
+      "id": "CD-003",
+      "owner": "builder",
+      "phase": 9,
+      "depends_on": [
+        "CD-002"
+      ],
+      "status": "done",
+      "title": "Add a class screen"
+    },
+    {
+      "id": "CD-004",
+      "owner": "builder",
+      "phase": 9,
+      "depends_on": [
+        "CD-002"
+      ],
+      "status": "done",
+      "title": "Drop analysis job"
+    },
+    {
+      "id": "CD-005",
+      "owner": "builder",
+      "phase": 9,
+      "depends_on": [
+        "CD-003",
+        "CD-004"
+      ],
+      "status": "done",
+      "title": "Per-student overlay topics"
+    },
+    {
+      "id": "CD-006",
+      "owner": "builder",
+      "phase": 9,
+      "depends_on": [
+        "CD-005"
+      ],
+      "status": "done",
+      "title": "Learn this class: interactive"
+    },
+    {
+      "id": "CD-007",
+      "owner": "builder",
+      "phase": 9,
+      "depends_on": [
+        "CD-005"
+      ],
+      "status": "done",
+      "title": "Learn this class: generated notes"
+    },
+    {
+      "id": "CD-008",
+      "owner": "builder",
+      "phase": 9,
+      "depends_on": [
+        "CD-004",
+        "CD-005"
+      ],
+      "status": "done",
+      "title": "Custom modules"
+    },
+    {
+      "id": "CD-009",
+      "owner": "architect",
+      "phase": 9,
+      "depends_on": [
+        "CD-001",
+        "CD-002",
+        "CD-003",
+        "CD-004",
+        "CD-005",
+        "CD-006",
+        "CD-007",
+        "CD-008"
+      ],
+      "status": "done",
+      "title": "Review and end-to-end run for class drops"
+    },
+    {
       "id": "K-001",
       "owner": "architect",
       "phase": 9,
       "depends_on": [],
       "status": "done",
-      "title": "D-40 chat-first Dev Mode decision and doc fixes"
+      "title": "D-44 chat-first Dev Mode decision and doc fixes"
     },
     {
       "id": "K-002",
@@ -1629,7 +1726,7 @@
         "K-010"
       ],
       "status": "todo",
-      "title": "Review Phase 9 against D-40"
+      "title": "Review Phase 9 against D-44"
     },
     {
       "id": "P-001",

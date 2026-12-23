@@ -33,7 +33,7 @@ export async function grantTeacherRole(
     .where(eq(sql`lower(${user.email})`, email.trim().toLowerCase())).limit(2);
   const account = accounts[0];
   if (accounts.length !== 1 || account === undefined) return "account_not_found";
-  const modules = await db.select({ code: module.code }).from(module).where(eq(module.institution, institutionCode));
+  const modules = await db.select({ code: module.code }).from(module).where(and(isNull(module.ownerUserId), eq(module.institution, institutionCode)));
   if (modules.length === 0 || (codes !== null && (codes.length === 0 || codes.some((code) => !modules.some((row) => row.code === code))))) {
     return "invalid_scope";
   }
@@ -76,6 +76,6 @@ export async function listTeacherGrants(db: Db, reviewer: Reviewer) {
 
 export async function listTeacherInstitutions(db: Db, reviewer: Reviewer): Promise<string[]> {
   if (!canGrant(reviewer)) return [];
-  const rows = await db.selectDistinct({ institution: module.institution }).from(module).orderBy(asc(module.institution));
+  const rows = await db.selectDistinct({ institution: module.institution }).from(module).where(isNull(module.ownerUserId)).orderBy(asc(module.institution));
   return rows.map(({ institution }) => institution);
 }

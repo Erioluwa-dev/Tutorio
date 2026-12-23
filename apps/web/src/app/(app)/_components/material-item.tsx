@@ -2,7 +2,7 @@ import { MATERIAL_KIND_LABELS } from "@tutorio/core";
 import { materialMessage, type MaterialView } from "@tutorio/learning";
 import type { FormState } from "@/lib/form-state";
 import { MakeFlashcardsButton, MakeStudyPackButton } from "./flashcard-forms";
-import { DeleteButton } from "./material-forms";
+import { DeleteButton, RereadButton } from "./material-forms";
 
 const STATUS_LABEL = { processing: "Processing", ready: "Ready", failed: "Failed" } as const;
 
@@ -15,6 +15,7 @@ export function MaterialItem({
   upload: u,
   downloadHref,
   deleteAction,
+  rereadAction,
   showConceptLinks,
   showKind,
   headingLevel = 3,
@@ -24,6 +25,8 @@ export function MaterialItem({
   upload: MaterialView;
   downloadHref: string;
   deleteAction: () => Promise<FormState>;
+  /** Present only when the file can be read again (the service decides); it is bound to this upload. */
+  rereadAction?: (() => Promise<FormState>) | undefined;
   /** Course uploads are linked to concepts; module uploads are not until a module has a concept map. */
   showConceptLinks: boolean;
   /** Off where uploads are already grouped under a heading for their kind. */
@@ -60,6 +63,7 @@ export function MaterialItem({
         )}
         {u.status === "ready" && flashcards !== undefined && <MakeFlashcardsButton action={flashcards.action} fileName={u.fileName} deckHref={flashcards.deckHref} />}
         {u.status === "ready" && studyPack !== undefined && <MakeStudyPackButton action={studyPack.action} fileName={u.fileName} {...(flashcards !== undefined && { deckHref: flashcards.deckHref })} />}
+        {rereadAction !== undefined && <RereadButton action={rereadAction} fileName={u.fileName} />}
         <DeleteButton action={deleteAction} fileName={u.fileName} />
       </div>
     </li>

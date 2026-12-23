@@ -1,7 +1,7 @@
 import { useId, type KeyboardEvent, type SyntheticEvent } from "react"
 import { confirmCard, dismissCard, errorText, type CardResult, type Goal, type Invoke, type SetupCard, type SetupPayload } from "./host"
 
-// K-004 (D-40): the goal setup the agent proposes sits in the conversation as a form. The learner edits it, then
+// K-004 (D-44): the goal setup the agent proposes sits in the conversation as a form. The learner edits it, then
 // confirms or dismisses it; only a confirm changes the study record, and what is saved is the learner's version.
 
 /** Mirrors study.rs validate_goal so the stepper and target stop where the backend would refuse. */

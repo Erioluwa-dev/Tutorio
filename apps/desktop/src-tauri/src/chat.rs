@@ -1,4 +1,4 @@
-//! Dev Mode chat with the learner's study agent (D-40, K-002). One conversation per course plus a general one, stored
+//! Dev Mode chat with the learner's study agent (D-44, K-002). One conversation per course plus a general one, stored
 //! in the desktop database. Each learner message starts one run of the lead CLI; CLI sessions are never resumed, so the
 //! prompt itself carries the course state and the latest turns.
 

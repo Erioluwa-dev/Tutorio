@@ -1,6 +1,6 @@
-import { asc, eq, gt, sql } from "drizzle-orm";
+import { asc, eq, gt, isNull, sql } from "drizzle-orm";
 import type { Db } from "../client";
-import { agentRun, course, entailmentReview, factCard, learningSession, question, questionFlag, questionReport, user, contentReport } from "../schema";
+import { agentRun, course, curriculum, entailmentReview, factCard, learningSession, question, questionFlag, questionReport, user, contentReport } from "../schema";
 
 /** Totals for the internal admin screen. Counts only: no user content, no names or emails. */
 export interface AdminOverview {
@@ -23,7 +23,7 @@ const n = sql<number>`count(*)::int`;
 export async function adminOverview(db: Db, since: Date): Promise<AdminOverview> {
   const [[users], [courses], [sessions], [active], [pending], [reported], [flagged], [contentReports], [runs]] = await Promise.all([
     db.select({ n }).from(user),
-    db.select({ n }).from(course),
+    db.select({ n }).from(course).innerJoin(curriculum, eq(curriculum.id, course.curriculumId)).where(isNull(curriculum.ownerUserId)),
     db.select({ n }).from(learningSession),
     db.select({ n }).from(learningSession).where(sql`${learningSession.state} not in ('COMPLETED', 'PAUSED')`),
     db.select({ n }).from(entailmentReview).where(eq(entailmentReview.status, "pending")),

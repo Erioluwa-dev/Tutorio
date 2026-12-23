@@ -1,5 +1,5 @@
 // The pane's only contact with the backend: chat_view / chat_send / chat_card_confirm / chat_card_dismiss (chat.rs,
-// D-40), study_view for the goal header, and list_courses. Tauri maps camelCase args (`courseId`, `cardId`) onto the
+// D-44), study_view for the goal header, and list_courses. Tauri maps camelCase args (`courseId`, `cardId`) onto the
 // commands' snake_case parameters; a null course id means the general conversation. While a run works, the app emits
 // STEPS_EVENT with the run's steps so far (K-003), and MESSAGE_EVENT when an agent comment arrives outside a send. A
 // confirmed diagnostic is answered through diagnostic_current / diagnostic_answer (K-005). A shown plan card opens the

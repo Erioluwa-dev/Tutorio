@@ -37,3 +37,10 @@ Fixes two crashes in 0.5.7 (PR #13, chat-first Dev Mode).
 - **Keyboard use.** Focus stays in place after Stop, Confirm, starting an assessment, choosing a Council thinking level and
   closing the plan. Arrow keys move between answers, the goal button shows its focus ring, and copy buttons can be reached
   and have names. In a narrow window the plan takes the place of the thread instead of covering part of it.
+- **Flashcards.** Make a deck from any saved study guide, then review it in Study: recall the answer, show it, and rate how
+  well you knew it. Cards come back on a spaced schedule, and each one quotes the notes it came from.
+- **Study packs.** One button on a topic writes the guide, a practice quiz and flashcards as a single run.
+- **Reminders on Today** for due reviews, due flashcards, an exam under 14 days away and a streak at risk.
+- **Exam readiness score** on Today and in Readiness, with the topic that would raise it most. The plan in the chat uses the
+  same score, so the two never disagree.
+- **How we checked this.** Each scored question shows whether an independent checker reached the same answer.

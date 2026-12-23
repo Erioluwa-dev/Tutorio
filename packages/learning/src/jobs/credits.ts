@@ -19,6 +19,8 @@ export const JOB_CREDIT_ESTIMATE: Readonly<Record<string, number>> = {
   "keys.mark_scheme": 100,
   "keys.regrade": 150,
   "module.link": 40,
+  "drop.analyse": 40,
+  "drop.notes": 120,
   // A whole new-topic course: a plan, questions for each concept and their checks. The largest job a student starts.
   "course.build": 400,
   // One fast-tier call over an upload's passages (P-005).

@@ -1,6 +1,6 @@
-import { and, asc, desc, eq, gt, inArray, sql } from "drizzle-orm";
+import { and, asc, desc, eq, gt, inArray, isNull, sql } from "drizzle-orm";
 import type { Db } from "../client";
-import { concept, course, materialChunk, materialChunkConcept, materialUpload, materialUploadLog, moduleEnrolment } from "../schema";
+import { classDrop, concept, course, materialChunk, materialChunkConcept, materialUpload, materialUploadLog, moduleEnrolment, type MaterialChunkOrigin } from "../schema";
 import { newId } from "./ids";
 import { clearExtractedUploadRunOutput, withdrawKeyEvidence } from "./keys";
 import { lockModuleRowsTx } from "./modules";
@@ -79,6 +79,10 @@ export type NewMaterialUpload = {
   mimeType: string;
   sizeBytes: number;
   storageKey: string;
+  /** Only for a module upload: the class drop it joins (the student's own, in the same module), its place, and the picture's sha256. */
+  dropId?: string;
+  dropPosition?: number;
+  contentHash?: string;
 } & MaterialOwner;
 
 /** Records a previously reserved upload. A course must belong to the user; a module must be one they are enrolled in. */
@@ -89,6 +93,15 @@ export async function createMaterialUpload(db: Db, userId: string, input: NewMat
   } else if (!(await isEnrolledInModule(db, userId, input.moduleId))) {
     return null;
   }
+  if (input.dropId !== undefined) {
+    // A drop holds only its student's files of its own module.
+    if (!("moduleId" in input)) return null;
+    const [mine] = await db
+      .select({ id: classDrop.id })
+      .from(classDrop)
+      .where(and(eq(classDrop.id, input.dropId), eq(classDrop.userId, userId), eq(classDrop.moduleId, input.moduleId)));
+    if (mine === undefined) return null;
+  }
   const [row] = await db
     .insert(materialUpload)
     .values({
@@ -98,6 +111,9 @@ export async function createMaterialUpload(db: Db, userId: string, input: NewMat
       mimeType: input.mimeType,
       sizeBytes: input.sizeBytes,
       storageKey: input.storageKey,
+      dropId: input.dropId ?? null,
+      dropPosition: input.dropPosition ?? null,
+      contentHash: input.contentHash ?? null,
       ...ownerColumns(input),
       userId,
       status: "processing",
@@ -117,12 +133,15 @@ export async function getMaterialUpload(db: Db, userId: string, uploadId: string
   return row ?? null;
 }
 
-/** Newest first. */
-export async function listMaterialUploads(db: Db, userId: string, owner: MaterialOwner): Promise<MaterialUploadRow[]> {
+/**
+ * Newest first. `excludeDrops` leaves out class-drop files: they belong to their class's page, not a module's file list
+ * (their passages are still searched and still ground notes).
+ */
+export async function listMaterialUploads(db: Db, userId: string, owner: MaterialOwner, options: { excludeDrops?: boolean } = {}): Promise<MaterialUploadRow[]> {
   return db
     .select()
     .from(materialUpload)
-    .where(and(eq(materialUpload.userId, userId), ownerOfUpload(owner)))
+    .where(and(eq(materialUpload.userId, userId), ownerOfUpload(owner), options.excludeDrops === true ? isNull(materialUpload.dropId) : undefined))
     .orderBy(desc(materialUpload.createdAt), desc(materialUpload.id));
 }
 
@@ -153,16 +172,17 @@ export async function updateMaterialUpload(db: Db, userId: string, uploadId: str
 
 /** Deletes the upload; its chunks and concept links go with it (foreign keys). Returns the storage key to delete, or null if not the user's. */
 export async function deleteMaterialUpload(db: Db, userId: string, uploadId: string, now = new Date()): Promise<string | null> {
-  const [key] = await deleteUploads(db, userId, eq(materialUpload.id, uploadId), now);
+  const [key] = await deleteUploadsWhere(db, userId, eq(materialUpload.id, uploadId), now);
   return key ?? null;
 }
 
 /** Deletes every upload of a user, or of one of their courses or modules. Returns the storage keys of the removed files. */
 export async function deleteMaterialUploads(db: Db, userId: string, owner?: MaterialOwner, now = new Date()): Promise<string[]> {
-  return deleteUploads(db, userId, owner === undefined ? undefined : ownerOfUpload(owner), now);
+  return deleteUploadsWhere(db, userId, owner === undefined ? undefined : ownerOfUpload(owner), now);
 }
 
-async function deleteUploads(db: Db, userId: string, scope: ReturnType<typeof and>, now: Date): Promise<string[]> {
+/** Deletes the matching uploads of one user, with the key-evidence clean-up that past papers and mark schemes need. Returns their storage keys. */
+export async function deleteUploadsWhere(db: Db, userId: string, scope: ReturnType<typeof and>, now: Date): Promise<string[]> {
   return db.transaction(async (tx) => {
     const uploads = await tx.select({ id: materialUpload.id, kind: materialUpload.kind, moduleId: materialUpload.moduleId })
       .from(materialUpload).where(and(eq(materialUpload.userId, userId), scope));
@@ -187,6 +207,13 @@ export interface NewMaterialChunk {
   id: string;
   position: number;
   text: string;
+  /** Defaults to `text` (a text layer). */
+  origin?: MaterialChunkOrigin;
+}
+
+/** Removes a student's passages for one upload (their concept links and page ranges go with them), so a re-read can replace them. */
+export async function deleteMaterialChunks(db: Db, userId: string, uploadId: string): Promise<void> {
+  await db.delete(materialChunk).where(and(eq(materialChunk.userId, userId), eq(materialChunk.uploadId, uploadId)));
 }
 
 export async function insertMaterialChunks(db: Db, userId: string, uploadId: string, owner: MaterialOwner, chunks: readonly NewMaterialChunk[]): Promise<void> {
@@ -210,11 +237,12 @@ export interface MaterialChunkRow {
   uploadId: string;
   position: number;
   text: string;
+  origin: MaterialChunkOrigin;
 }
 
 export async function listMaterialChunks(db: Db, userId: string, uploadId: string): Promise<MaterialChunkRow[]> {
   return db
-    .select({ id: materialChunk.id, uploadId: materialChunk.uploadId, position: materialChunk.position, text: materialChunk.text })
+    .select({ id: materialChunk.id, uploadId: materialChunk.uploadId, position: materialChunk.position, text: materialChunk.text, origin: materialChunk.origin })
     .from(materialChunk)
     .where(and(eq(materialChunk.userId, userId), eq(materialChunk.uploadId, uploadId)))
     .orderBy(asc(materialChunk.position));
@@ -256,6 +284,7 @@ export interface MaterialSearchHit {
   fileName: string;
   position: number;
   text: string;
+  origin: MaterialChunkOrigin;
   rank: number;
 }
 
@@ -287,6 +316,7 @@ export async function searchMaterialChunks(db: Db, input: MaterialSearchInput): 
       fileName: materialUpload.fileName,
       position: materialChunk.position,
       text: materialChunk.text,
+      origin: materialChunk.origin,
       rank,
     })
     .from(materialChunk)

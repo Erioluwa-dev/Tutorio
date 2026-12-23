@@ -1,4 +1,4 @@
-import { getModule } from "@tutorio/db";
+import { getModuleForUser } from "@tutorio/db";
 import { headers } from "next/headers";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
@@ -21,7 +21,7 @@ export default async function ModuleNotesPage({
   const topic = parseOutlineTopic((await searchParams).topic);
   if (topic === undefined) notFound();
   const [mod, sheet] = await Promise.all([
-    getModule(getDb(), moduleId),
+    getModuleForUser(getDb(), session.user.id, moduleId),
     getModuleSheets().getSheet(session.user.id, moduleId, topic),
   ]);
   if (mod === null || !sheet.ok) notFound();

@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { renderToStaticMarkup } from "react-dom/server";
-import type { Dashboard, DashboardCourse } from "@tutorio/learning";
+import type { Dashboard, DashboardCourse, DropStep } from "@tutorio/learning";
 import { AlsoToday, daysLeft, pickStartHere, SemesterTiles, StartHereCard, type TodayModule } from "./today-view";
 
 const NOW = Date.parse("2026-11-23T10:00:00Z");
@@ -65,6 +65,26 @@ describe("Start here", () => {
     expect(html).toContain("You are close.");
     expect(html).toContain('name="targetConceptId" value="k2"');
     expect(html).toContain('class="btn btn-accent">Start this step<');
+  });
+
+  const dropStep: DropStep = { dropId: "d1", moduleId: "m1", title: "Tue 3 Dec", next: { conceptId: "k9", name: "Graphs", kind: "overlay" } };
+
+  test("a class with something left is offered when nothing else is, and links to the class page (CD-006)", () => {
+    for (const dashboard of [null, dash()]) {
+      const start = pickStartHere(dashboard, [], dropStep);
+      expect(start).toMatchObject({ kind: "drop", dropId: "d1", conceptName: "Graphs", overlay: true });
+      const html = renderToStaticMarkup(<StartHereCard start={start} />);
+      expect(html).toContain("Continue your Tue 3 Dec class");
+      expect(html).toContain('href="/semester/m1/drops/d1"');
+    }
+  });
+
+  test("a class never outranks a due review, the stored recommendation or an open session (CD-006)", () => {
+    expect(pickStartHere(dash({ dueReviews: [review("Base case")], nextRecommendedAction: rec }), [mth], dropStep).kind).toBe("review");
+    expect(pickStartHere(dash({ nextRecommendedAction: rec }), [mth], dropStep).kind).toBe("step");
+    const session = { sessionId: "s2", courseId: "c1", courseTitle: "Recursion", mode: "learning" as const, status: "ACTIVE", conceptId: "k1", conceptName: "Base case", startedAt: "2026-11-23T08:00:00Z" };
+    expect(pickStartHere(dash({ resumableSessions: [session] }), [], dropStep).kind).toBe("resume");
+    expect(pickStartHere(dash({ nextRecommendedAction: rec }), [mth], null).kind).toBe("step");
   });
 
   test("an open session for the recommendation is resumed rather than restarted", () => {

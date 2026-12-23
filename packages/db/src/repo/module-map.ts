@@ -1,12 +1,12 @@
-import { and, asc, eq, inArray, notExists, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, max, notExists, sql } from "drizzle-orm";
 import type { Curriculum } from "@tutorio/core";
 import type { Db } from "../client";
-import { concept, course, curriculum, materialChunk, materialChunkConcept, materialUpload, module, moduleEnrolment, user } from "../schema";
+import { classDrop, concept, conceptPrerequisite, course, curriculum, materialChunk, materialChunkConcept, materialUpload, misconceptionType, module, moduleEnrolment, user } from "../schema";
 import { job } from "../schema/jobs";
 import { conceptGenerationState, moduleConcept, moduleCourse, moduleCurriculum, type ConceptGenerationStatus, type ModuleBuiltFrom } from "../schema/modules-map";
 import { createCurriculumIfAbsent } from "./curriculum";
 import { newId } from "./ids";
-import type { ModuleRow } from "./modules";
+import { lockModuleRowsTx, type ModuleRow } from "./modules";
 
 export async function getModuleCurriculum(db: Db, moduleId: string): Promise<{ curriculumId: string; slug: string } | null> {
   const [row] = await db
@@ -83,12 +83,12 @@ export async function listModuleConcepts(
  */
 export async function storeModuleMap(
   db: Db,
-  input: { moduleId: string; curriculum: Curriculum; builtBy: string; builtFrom: ModuleBuiltFrom; outlineTopics: ReadonlyMap<string, number | null> },
+  input: { moduleId: string; curriculum: Curriculum; builtBy: string; builtFrom: ModuleBuiltFrom; outlineTopics: ReadonlyMap<string, number | null>; ownerUserId?: string | null },
 ): Promise<boolean> {
   class AlreadyBuilt extends Error {}
   try {
     await db.transaction(async (tx) => {
-      if (!(await createCurriculumIfAbsent(tx, input.curriculum, input.builtBy))) throw new AlreadyBuilt();
+      if (!(await createCurriculumIfAbsent(tx, input.curriculum, input.builtBy, input.ownerUserId ?? null))) throw new AlreadyBuilt();
       const linked = await tx
         .insert(moduleCurriculum)
         .values({ moduleId: input.moduleId, curriculumId: input.curriculum.id, builtBy: input.builtBy, builtFrom: input.builtFrom })
@@ -235,4 +235,52 @@ export async function getModuleCourseId(db: Db, userId: string, moduleId: string
     .from(moduleCourse)
     .where(and(eq(moduleCourse.userId, userId), eq(moduleCourse.moduleId, moduleId)));
   return row?.courseId ?? null;
+}
+
+/**
+ * Grows a custom module's map (CD-008). `curriculum` is the whole assembled map (existing plus new concepts) and
+ * `newConceptIds` names the ones to add; nothing else in it is written. The module row is locked, so two growths cannot
+ * interleave. With no map yet, the whole curriculum is stored as a private map of `ownerUserId`. Returns the concepts added.
+ */
+export async function appendModuleConcepts(
+  db: Db,
+  input: { moduleId: string; ownerUserId: string; curriculum: Curriculum; newConceptIds: ReadonlySet<string>; builtFrom: ModuleBuiltFrom; outlineTopics?: ReadonlyMap<string, number | null> },
+): Promise<string[]> {
+  return db.transaction(async (tx) => {
+    await lockModuleRowsTx(tx, [input.moduleId]);
+    const link = await getModuleCurriculum(tx, input.moduleId);
+    const fresh = input.curriculum.concepts.filter((c) => input.newConceptIds.has(c.id));
+    if (link === null) {
+      const stored = await storeModuleMap(tx, { moduleId: input.moduleId, curriculum: input.curriculum, builtBy: input.ownerUserId, builtFrom: input.builtFrom, outlineTopics: input.outlineTopics ?? new Map(), ownerUserId: input.ownerUserId });
+      return stored ? input.curriculum.concepts.map((c) => c.id) : [];
+    }
+    if (link.curriculumId !== input.curriculum.id || fresh.length === 0) return [];
+    const [last] = await tx.select({ at: max(concept.position) }).from(concept).where(eq(concept.curriculumId, link.curriculumId));
+    let position = (last?.at ?? -1) + 1;
+    for (const c of fresh) {
+      await tx.insert(concept).values({ id: c.id, curriculumId: link.curriculumId, name: c.name, description: c.description, difficulty: c.difficulty, position });
+      position += 1;
+    }
+    for (const c of fresh) {
+      if (c.prerequisite_concept_ids.length === 0) continue;
+      await tx.insert(conceptPrerequisite).values(c.prerequisite_concept_ids.map((prerequisiteId, at) => ({ conceptId: c.id, prerequisiteId, position: at })));
+    }
+    const mine = input.curriculum.misconceptions.filter((m) => input.newConceptIds.has(m.concept_id));
+    if (mine.length > 0) {
+      await tx.insert(misconceptionType).values(mine.map((m, at) => ({ id: m.id, conceptId: m.concept_id, description: m.description, indicators: m.indicators, position: at })));
+    }
+    await tx.insert(moduleConcept).values(fresh.map((c) => ({ conceptId: c.id, moduleId: input.moduleId, outlineTopic: input.outlineTopics?.get(c.id) ?? null })));
+    await tx.insert(conceptGenerationState).values(fresh.map((c) => ({ conceptId: c.id })));
+    return fresh.map((c) => c.id);
+  });
+}
+
+/** Marks the drop as having had its one map-growth attempt, so a retry or a re-analysis cannot spend another planner call. */
+export async function setDropMapExtended(db: Db, userId: string, dropId: string, now: Date): Promise<boolean> {
+  const rows = await db
+    .update(classDrop)
+    .set({ mapExtendedAt: now })
+    .where(and(eq(classDrop.id, dropId), eq(classDrop.userId, userId), sql`${classDrop.mapExtendedAt} is null`))
+    .returning({ id: classDrop.id });
+  return rows.length > 0;
 }

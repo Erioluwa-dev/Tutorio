@@ -733,7 +733,7 @@ createDialog.addEventListener('cancel', (event) => {
   if (state.createPromise || state.transitioning) event.preventDefault();
 });
 const closeConfirmationReady = registerCloseConfirmation();
-// Dev Mode opens on Chat (D-40). Deferred scripts have all run by now, so the pane bundle and study.js are ready.
+// Dev Mode opens on Chat (D-44). Deferred scripts have all run by now, so the pane bundle and study.js are ready.
 document.addEventListener('DOMContentLoaded', () => {
   showChat();
   void loadCourses();

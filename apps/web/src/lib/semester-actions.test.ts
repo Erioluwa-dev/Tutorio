@@ -62,7 +62,7 @@ describe("enrol, unenrol and enrol-all flows", () => {
 });
 
 describe("semester summary", () => {
-  const modules = unilagCs100FirstSemester.map((m, i) => ({ ...m, id: `m${String(i)}`, createdAt: new Date(0) }));
+  const modules = unilagCs100FirstSemester.map((m, i) => ({ ...m, id: `m${String(i)}`, createdAt: new Date(0), ownerUserId: null }));
 
   test("totals units over the enrolled courses only", () => {
     expect(summariseSemester(modules, new Set()).enrolledUnits).toBe(0);

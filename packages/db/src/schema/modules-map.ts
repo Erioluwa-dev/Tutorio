@@ -1,4 +1,4 @@
-import { index, integer, jsonb, pgEnum, pgTable, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
+import { index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uniqueIndex } from "drizzle-orm/pg-core";
 import { concept, course, curriculum, module, user } from "../schema";
 
 const ts = (name: string) => timestamp(name, { withTimezone: true, mode: "date" });
@@ -51,4 +51,29 @@ export const moduleCourse = pgTable(
     userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
   },
   (t) => [uniqueIndex("module_course_user_module_uq").on(t.userId, t.moduleId)],
+);
+
+/**
+ * A student's private overlay for a module (D-42): one curriculum and one course, holding the concepts that came from
+ * their accepted class-drop topics. Neither is linked to the module's shared map (`module_curriculum`, `module_concept`).
+ */
+export const moduleOverlay = pgTable(
+  "module_overlay",
+  {
+    userId: text("user_id").notNull().references(() => user.id, { onDelete: "cascade" }),
+    moduleId: text("module_id").notNull().references(() => module.id, { onDelete: "cascade" }),
+    curriculumId: text("curriculum_id").notNull().unique().references(() => curriculum.id, { onDelete: "cascade" }),
+    courseId: text("course_id").notNull().unique().references(() => course.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.moduleId] })],
+);
+
+/** Shared concepts an overlay concept builds on: the covered concepts of the drop it came from. Not part of `concept_prerequisite`, which stays within one curriculum. */
+export const overlayConceptPrerequisite = pgTable(
+  "overlay_concept_prerequisite",
+  {
+    conceptId: text("concept_id").notNull().references(() => concept.id, { onDelete: "cascade" }),
+    prerequisiteConceptId: text("prerequisite_concept_id").notNull().references(() => concept.id, { onDelete: "cascade" }),
+  },
+  (t) => [primaryKey({ columns: [t.conceptId, t.prerequisiteConceptId] })],
 );
