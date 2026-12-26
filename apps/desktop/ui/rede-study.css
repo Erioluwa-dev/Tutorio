@@ -391,3 +391,23 @@
 .fs-root .fs-source-preview:hover {
   text-decoration: underline;
 }
+.fs-root .fs-topic .fs-deeper,
+.fs-root .fs-depth-actions button {
+  color: var(--accent);
+  font-size: 12px;
+  padding: 4px 8px;
+  background: var(--panel);
+}
+.fs-root .fs-topic .fs-deeper:hover,
+.fs-root .fs-depth-actions button:hover {
+  background: var(--soft);
+}
+.fs-root .fs-depth-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-bottom: 8px;
+}
+.fs-root .fs-depth-actions button {
+  min-height: 27px;
+}

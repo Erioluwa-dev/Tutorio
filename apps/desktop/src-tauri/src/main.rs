@@ -430,6 +430,7 @@ fn main() {
             chat_view,
             chat_send,
             rede::rede_chat,
+            study::depth::rede_depth_evidence,
             rede::rede_codex_models,
             chat_card_confirm,
             chat_card_dismiss,

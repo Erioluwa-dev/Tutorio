@@ -1,4 +1,5 @@
 mod checks;
+pub mod depth;
 mod pilot;
 mod readiness;
 mod sql;

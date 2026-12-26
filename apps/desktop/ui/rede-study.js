@@ -249,7 +249,7 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
       if (view === 'topic')
         return `<form class="fs-form" data-form="topic">
         <div class="fs-row"><b>${n.index == null ? 'New subtopic' : 'Edit subtopic'}</b><i></i>${button('back', 'Cancel')}<button class="fs-primary">Save</button></div>
-        <small>In ${esc(note().title)}</small>
+        <small>In ${esc(note().title)}${n.optional ? ' · Saving adds an optional section. Exam topics stay the same.' : ''}</small>
         <input aria-label="Subtopic title" required pattern=".*\\S.*" value="${esc(n.title)}" placeholder="Subtopic title">
         <textarea aria-label="Subtopic body" placeholder="Add an explanation, example or question…" rows="12">${esc(n.body)}</textarea>
         <small>Draft saved locally · **Bold** · &gt; Callout</small></form>`;
@@ -284,6 +284,7 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
         ${button('ask-' + i, icon('M20 3H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h3v3l5-3h8a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2Z'), 'Ask about this subtopic')}
         ${button('topic-' + i, icon('m15 5 4 4M4 20l5-1L21 7l-4-4L5 15z'), 'Edit subtopic')}</div>
         ${prose(n.body.slice(part.content, part.end), thread.id === 'trees')}
+        ${button('deeper-' + i, icon('M4 5h16M4 11h10M4 17h5M18 12v9m-4-4 4 4 4-4') + ' Go deeper', '', 'fs-deeper')}
         </section>`,
         )
         .join('');
@@ -366,17 +367,20 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
       chat.hidden = !!(view || (timed && state.Exam && !state.Exam.done));
       if (chat.hidden) return;
       const log = state.chats[chatKey()] || [];
+      const last = log.at(-1);
+      const depth = last?.depth;
       chat.innerHTML = `${
         log.length
           ? `<div class="fs-row"><b>Side chat</b><i></i>
-      ${kind === 'Notes' && log.at(-1).role === 'Tutor' ? button('append', '+ Add to note') : ''}${button('clear', 'Clear')}</div>
-      <section aria-live="polite">${log.map((entry) => `<div><b>${entry.role}</b> ${esc(entry.text)}</div>`).join('')}</section>`
+      ${kind === 'Notes' && last.role === 'Tutor' && !depth ? button('append', '+ Add to note') : ''}${button('clear', 'Clear')}</div>
+      <section aria-live="polite">${log.map((entry) => `<div><b>${esc(entry.role)}</b> ${esc(entry.text)}</div>`).join('')}</section>
+      ${depth ? `<div class="fs-depth-actions">${depth.level > 1 ? button('simplify', 'Simplify') : ''}${depth.level < 5 ? button('deeper', 'Go deeper') : ''}${button('keep', '+ Save as subtopic')}</div>` : ''}`
           : ''
       }
       <div class="fs-selection fs-row" hidden><span></span>${kind === 'Notes' ? button('add', '+ Card') : ''}${button('dismiss', '×', 'Clear selection')}</div>
       <form data-form="ask"><input required aria-label="Ask about this" placeholder="Ask about this ${kind === 'Notes' ? 'note' : kind === 'Cards' ? 'deck' : kind.toLowerCase()}…" autocomplete="off">
       <button aria-label="Send side message">${icon('M12 20V4m-7 7 7-7 7 7')}</button></form>`;
-      if (log.length) find('section').scrollTop = find('section').scrollHeight;
+      if (log.length) chat.querySelector('section').scrollTop = chat.querySelector('section').scrollHeight;
       if (pending.has(requestKey())) {
         chat.querySelector('input').placeholder = 'Thinking…';
         chat.querySelector('input').disabled = true;
@@ -463,6 +467,33 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
         case 'jump':
           jump(num);
           return;
+        case 'deeper':
+        case 'simplify': {
+          if (pending.has(requestKey())) return;
+          const previous = state.chats[chatKey()]?.at(-1);
+          const part = splitTopics(note().body)[Number(num)];
+          const section = part?.title || previous.depth.section;
+          const level = part ? 2 : previous.depth.level + (op === 'deeper' ? 1 : -1);
+          const prompt =
+            op === 'simplify'
+              ? `Explain “${section}” more simply in ${note().title}.`
+              : `Go deeper into “${section}” in ${note().title}.`;
+          const context = part ? note().body.slice(part.start, part.end) : previous.text;
+          void ask(prompt, { level, topic: note().title, section }, context);
+          return;
+        }
+        case 'keep': {
+          const explanation = state.chats[chatKey()].at(-1);
+          state.draft = {
+            type: 'topic',
+            index: null,
+            optional: true,
+            title: 'Optional · ' + explanation.depth.section,
+            body: explanation.text.replace(/^#{1,4}\s+/gm, ''),
+          };
+          view = 'topic';
+          break;
+        }
         case 'ask': {
           const section = splitTopics(note().body)[Number(num)];
           useQuote(note().body.slice(section.start, section.end));
@@ -579,6 +610,58 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
       draw();
       if (view === 'edit' || view === 'topic') find('.fs-form input').select();
     };
+    async function ask(prompt, depth, excerpt) {
+      const id = chatKey();
+      const request = requestKey();
+      if (pending.has(request)) return;
+      const token = Symbol();
+      pending.set(request, token);
+      const log = (state.chats[id] ||= []);
+      const context = excerpt || quote || (kind === 'Notes' ? note().title + '\n' + note().body : body.innerText);
+      const history = depth
+        ? ''
+        : log
+            .slice(-6)
+            .map((m) => m.role + ' ' + m.text)
+            .join('\n')
+            .slice(-3000);
+      const instruction = depth
+        ? [
+            'Explain this optional detour in fewer than 160 words. Do not change the required syllabus or examination scope.',
+            [
+              'Use plain language and a familiar analogy, defining any technical terms.',
+              'Explain why the idea works with one concrete example.',
+              'Give a worked example with the intermediate reasoning and one edge case.',
+              'State the underlying assumptions and explain a counterexample or limitation.',
+              'Develop a precise argument or proof, then relate the result to an advanced application.',
+            ][depth.level - 1],
+            'Answer the question with a self-contained explanation. No headings.',
+          ].join(' ')
+        : '';
+      log.push({ role: 'You', text: prompt });
+      save();
+      showChat();
+      let response;
+      try {
+        const text = await window.redeAsk(
+          `${instruction}\nStudy material:\n${context.slice(0, 10000)}\n${history}\nQuestion: ${prompt}`,
+          thread,
+          depth,
+        );
+        response = { role: 'Tutor', text, depth };
+      } catch (error) {
+        response = { role: 'Error', text: error.message || String(error) };
+      }
+      if (pending.get(request) !== token) return;
+      pending.delete(request);
+      // Keep edits made in another panel while the tutor was working.
+      const current = read(thread);
+      if (!current.chats[id]) return;
+      current.chats[id].push(response);
+      state = current;
+      save();
+      mounted?.(key(thread), id);
+    }
     root.onsubmit = async (event) => {
       event.preventDefault();
       const form = event.target;
@@ -614,39 +697,7 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
       } else {
         const prompt = a.value.trim();
         if (!prompt) return;
-        const id = chatKey();
-        const request = requestKey();
-        if (pending.has(request)) return;
-        const token = Symbol();
-        pending.set(request, token);
-        const log = (state.chats[id] ||= []);
-        const context = quote || (kind === 'Notes' ? note().title + '\n' + note().body : body.innerText);
-        const history = log
-          .slice(-6)
-          .map((m) => m.role + ' ' + m.text)
-          .join('\n');
-        log.push({ role: 'You', text: prompt });
-        save();
-        showChat();
-        let reply;
-        try {
-          reply = await window.redeAsk(
-            `Study material:\n${context.slice(0, 12000)}\n${history}\nQuestion: ${prompt}`,
-            thread,
-          );
-        } catch (error) {
-          reply = error.message || 'Unable to reach the tutor.';
-        }
-        if (pending.get(request) !== token) return;
-        pending.delete(request);
-        // Keep edits made in another panel while the tutor was working.
-        const current = read(thread);
-        if (!current.chats[id]) return;
-        current.chats[id].push({ role: 'Tutor', text: reply });
-        state = current;
-        save();
-        mounted?.(key(thread), id);
-        return;
+        return ask(prompt);
       }
       view = '';
       draw();

@@ -10,6 +10,7 @@
     <link rel="stylesheet" href="rede-composer.css" />
     <script defer src="rede-agent.js"></script>
     <script defer src="rede-study.js"></script>
+    <script defer src="rede-depth.js"></script>
     <script defer src="rede.js"></script>
   </head>
   <body>
@@ -54,6 +55,14 @@
                   <span id="role-icon"></span>
                   <select name="role" id="chat-role" aria-label="Conversation role"></select>
                 </label>
+                <select id="depth-mode" name="depth" aria-label="Teaching depth" hidden>
+                  <option value="auto">Adaptive</option>
+                  <option value="1" data-label="Intuition">1 · Intuition</option>
+                  <option value="2" data-label="Understanding">2 · Understanding</option>
+                  <option value="3" data-label="Application">3 · Application</option>
+                  <option value="4" data-label="Derivation">4 · Derivation</option>
+                  <option value="5" data-label="Advanced">5 · Advanced</option>
+                </select>
                 <button
                   id="agent-trigger"
                   aria-expanded="false"

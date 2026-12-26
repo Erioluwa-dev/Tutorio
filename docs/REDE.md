@@ -29,3 +29,19 @@ Exercise chat, switching threads, search, study tabs, note persistence, settings
 ## Follow-on work
 
 Unify document storage with native SQLite, add source citations and section-level change review, integrate existing structured assessments and live run events into the pane, and validate packaged builds on macOS and Windows before retiring the classic view.
+
+## Hybrid adaptive teaching
+
+Select **Tutor** in the composer. Adaptive is the default. The five teaching depths are Intuition, Understanding, Application, Derivation and Advanced. A learner can pin a depth or request a one-off change. Model effort remains a separate provider control.
+
+1. The desktop reads a summary of the selected course. The Rust command returns concept IDs, titles, mastery states and an indicator of independent transfer success. This read does not grade work, write progress or export answers. Desktop prerequisite and misconception lists are currently empty.
+2. The [decision function](../apps/desktop/ui/rede-depth.js) matches a normalized concept title in the message or uses the active concept or thread title. A comparison of unrelated known concepts does not select a single grade. This is phrase matching. It can miss synonyms or changes in topic. Without a match, teaching starts at Understanding.
+3. Prior proficiency starts at Application. Regression starts at Intuition. A successful independent transfer can prompt an invitation to explore further. A learner saying “That makes sense” can also prompt an invitation. Neither updates the stored grade.
+4. The selected CLI gets the teaching instructions with the ordinary chat history. Only a successful turn advances the thread’s depth. **Go deeper** and **Simplify** adjust one step. A direct proof request can move straight to Derivation. **Back to lesson** restores the starting depth. Explicit controls work independently of the English phrase rules.
+5. The study pane uses separate side conversations. **Go deeper** on a subtopic opens an explanation. **Save as subtopic** creates an editable optional draft. Only saving the draft updates the note. Course evidence, deck and exam scope are unchanged.
+
+![Adaptive tutor offering an optional extension](rede/adaptive.png)
+
+### Try the same case in a preview
+
+Open the static preview with `?lesson=depth`. In a fresh browser, send the prefilled question, then “That makes sense”. Take the offered detour, ask “Show me the proof”, and say “I am stuck on the first line”. Use **Back to lesson**. This demo uses illustrative replies about trees and recursion and runs the same policy as the desktop. It does not retrieve student data.

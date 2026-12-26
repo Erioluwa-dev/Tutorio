@@ -28,6 +28,7 @@
       messages,
       draft: '',
       mode: 'Chat',
+      depthMode: 'auto',
       agent: state?.roles[0] || 'Claude Code',
       model: 'Auto',
       effort: 'Auto',
@@ -203,8 +204,7 @@
     Chat: { icon: 'message-square', prompt: '' },
     Tutor: {
       icon: 'graduation-cap',
-      prompt:
-        'Tutor the learner step by step. Use a short worked example and finish with one question to check understanding.',
+      prompt: 'Tutor the learner at the requested depth.',
     },
     Examiner: {
       icon: 'circle-check',
@@ -228,8 +228,55 @@
   role.onchange = () => {
     current().mode = role.value;
     $('role-icon').innerHTML = icon(modes[role.value].icon);
+    depthControls(current());
+    messages();
     save();
   };
+  // Depth is a per-thread teaching preference. It does not change model effort or Council roles.
+  const depthMode = $('depth-mode');
+  const depthPrompts = {
+    deeper: 'Go one level deeper.',
+    simplify: 'Explain that more simply.',
+    example: 'Show me a worked example.',
+    accept: 'Take the suggested detour.',
+    return: 'Back to the lesson.',
+  };
+  function depthControls(t) {
+    depthMode.hidden = t.mode !== 'Tutor';
+    depthMode.value = /^[1-5]$/.test(t.depthMode) ? t.depthMode : 'auto';
+    for (const option of depthMode.options) {
+      if (option.value === 'auto') continue;
+      option.textContent = option.selected ? 'Level ' + option.value : option.value + ' · ' + option.dataset.label;
+    }
+    depthMode.title =
+      depthMode.value === 'auto'
+        ? 'Let the tutor adapt the depth of each explanation'
+        : 'Level ' + depthMode.value + ' · ' + depthMode.selectedOptions[0].dataset.label;
+  }
+  depthMode.onchange = () => {
+    const t = current();
+    t.depthMode = depthMode.value;
+    depthControls(t);
+    save();
+  };
+  function depthSummary(plan) {
+    if (!plan) return '';
+    return `<div class="depth-info"><strong>Level ${escape(plan.level)} · ${escape(plan.label)}</strong><span>${escape(plan.why)}</span></div>`;
+  }
+  function depthActions(plan) {
+    const action = (name, label) => `<button data-depth="${name}">${label}</button>`;
+    const adjust = [
+      plan.level < 5 && !plan.offer ? action('deeper', 'Go deeper') : '',
+      plan.level > 1 ? action('simplify', 'Simplify') : '',
+      action('example', 'Example'),
+      plan.detour ? action('return', 'Back to lesson') : '',
+    ].join('');
+    const offer =
+      plan.offer && !plan.detour
+        ? `<div class="depth-offer"><span>Explore level ${Number(plan.level) + 1}?</span>${action('accept', 'Take detour')}${action('stay', 'Stay here')}</div>`
+        : '';
+    return `<div class="depth-actions">${adjust}</div>${offer}`;
+  }
   function sizeQuestion() {
     if (!question.value) {
       question.style.removeProperty('height');
@@ -290,6 +337,7 @@
       Object.assign(t, { agent: available[0] || Object.keys(agents)[0], model: 'Auto', effort: 'Auto' });
     if (!Object.hasOwn(modes, t.mode)) t.mode = 'Chat';
     role.value = t.mode;
+    depthControls(t);
     $('role-icon').innerHTML = icon(modes[t.mode].icon);
     $('agent-list').innerHTML = available.length
       ? available
@@ -344,8 +392,12 @@
   function answer(m, i) {
     if (m.example) return example();
     if (m.error) return '<div class="msg">' + escape(m.text) + '</div>';
+    const t = current();
+    const latestTutor = m.depth && i === t.messages.length - 1 && t.mode === 'Tutor';
     return (
+      depthSummary(m.depth) +
       window.redeProse(m.text) +
+      (latestTutor ? depthActions(m.depth) : '') +
       '<div class="assets"><button data-note="' +
       i +
       '">' +
@@ -358,7 +410,17 @@
   $('messages').onclick = async (e) => {
     const button = e.target.closest('button');
     if (!button) return;
-    const { note, deck } = button.dataset;
+    const { note, deck, depth } = button.dataset;
+    if (depth === 'stay') {
+      const t = current();
+      t.depth.offer = false;
+      t.depth.declined = true;
+      t.messages.at(-1).depth.offer = false;
+      save();
+      messages();
+      return;
+    }
+    if (depth) return send(depth);
     if (note === undefined && deck === undefined) return;
     const t = current(),
       text = t.messages[note ?? deck].text;
@@ -581,13 +643,12 @@
   setInterval(() => {
     if (jobs.some((j) => !j.end)) renderJobs();
   }, 1000);
-  async function sample(prompt, mode) {
+  async function sample(prompt, mode, plan) {
     await new Promise((resolve) => setTimeout(resolve, 2400));
+    if (plan) return window.redeDepth.sample(plan, prompt);
     const q = prompt.split('Question: ').at(-1).toLowerCase();
     if (mode === 'Examiner')
       return 'A binary search tree has root 8, with 3 on the left and 10 on the right. To find 6, which branch would you take first, and why?';
-    if (mode === 'Tutor')
-      return 'Start by comparing 6 with 8. Since 6 is smaller, go left to 3. What should you do now that the target is larger than 3?';
     if (mode === 'Reviewer')
       return 'When you explain a search, give the reason for each turn. For example, “6 is smaller than 8, so go left.” Include the number of comparisons.';
     if (/10|ten/.test(q))
@@ -600,10 +661,16 @@
       return 'Try finding 14. Start at 8 and go right to 10. Since 14 is greater than 10, go right once more. You visited 8 → 10 → 14.';
     return 'This browser preview has sample replies about binary search trees. Try “How do I find 14?” or “Why does balance matter?” The desktop app uses your selected CLI for open-ended questions.';
   }
-  async function run(prompt, t, main = false, type = main ? 'Chat' : 'Study question') {
+  async function run(
+    prompt,
+    t,
+    main = false,
+    type = main ? 'Chat' : 'Study question',
+    { action = 'send', sideDepth } = {},
+  ) {
     const { agent, model, effort } = t;
     const mode = main && Object.hasOwn(modes, t.mode) ? t.mode : 'Chat';
-    const instruction = modes[mode].prompt;
+    const depthSetting = t.depthMode || 'auto';
     if (main) type = mode;
     const job = {
       thread: t,
@@ -621,8 +688,15 @@
     renderJobs();
     if (main) messages(true);
     try {
+      let plan;
+      let instruction = modes[mode].prompt;
+      if (mode === 'Tutor') {
+        const evidence = demo ? undefined : await window.redeDepth.evidence(t);
+        plan = window.redeDepth.plan({ thread: { ...t, depthMode: depthSetting }, prompt, action, evidence });
+        instruction += '\n' + plan.instruction;
+      }
       const reply = demo
-        ? await sample(prompt, mode)
+        ? await sample(prompt, mode, plan || sideDepth)
         : await window.redeSend({
             agent,
             model,
@@ -630,6 +704,10 @@
             prompt: instruction ? instruction + '\n\nLearner message:\n' + prompt : prompt,
             history: main ? t.messages.slice(0, -1).filter((m) => !m.error) : [],
           });
+      if (plan) {
+        const { instruction: _prompt, ...savedDepth } = plan;
+        t.depth = savedDepth;
+      }
       const times = (state.timings[job.key] ??= []);
       times.push((Date.now() - job.start) / 1000);
       if (times.length > 10) times.shift();
@@ -644,16 +722,18 @@
       save();
     }
   }
-  window.redeAsk = (prompt, t) => run(prompt, t);
-  async function send() {
+  window.redeAsk = (prompt, t, sideDepth) => run(prompt, t, false, 'Study question', { sideDepth });
+  async function send(action = 'send') {
     const t = current(),
-      prompt = question.value.trim();
+      prompt = action === 'send' ? question.value.trim() : depthPrompts[action];
     if (!prompt) return;
     const command = ['/notes', '/flashcards', '/quiz', '/exam'].indexOf(prompt.toLowerCase());
     if (command < 0 && $('send').disabled) return;
-    t.draft = question.value = '';
-    sizeQuestion();
-    $('commands').hidden = true;
+    if (action === 'send') {
+      t.draft = question.value = '';
+      sizeQuestion();
+      $('commands').hidden = true;
+    }
     if (command >= 0) {
       study(kinds[command]);
       save();
@@ -665,11 +745,15 @@
     save();
     const reply = { agent: t.agent, role: 'assistant', mode: t.mode };
     try {
-      reply.text = await run(prompt, t, true);
+      reply.text = await run(prompt, t, true, t.mode, { action });
+      if (reply.mode === 'Tutor') {
+        const { level, label, why, offer, detour } = t.depth;
+        reply.depth = { level, label, why, offer, detour };
+      }
     } catch (e) {
       reply.error = true;
       reply.text = String(e.message || e);
-      if (!t.draft) t.draft = prompt;
+      if (action === 'send' && !t.draft) t.draft = prompt;
     }
     t.messages.push(reply);
     save();
@@ -679,7 +763,7 @@
       sizeQuestion();
     }
   }
-  $('send').onclick = send;
+  $('send').onclick = () => send();
   question.oninput = () => {
     sizeQuestion();
     current().draft = question.value;
@@ -744,6 +828,18 @@
       : available.length
         ? 'Local workspace · Your CLI subscription'
         : 'Install and sign in to a supported agent CLI, then restart rede to chat.';
+    if (demo && new URLSearchParams(location.search).get('lesson') === 'depth') {
+      const lesson = state.threads.find((t) => t.id === 'trees');
+      if (lesson) {
+        state.current = lesson.id;
+        lesson.mode = 'Tutor';
+        lesson.draft ||= 'Why does a balanced tree make search faster?';
+      }
+      // Consume the link once so reloading after a role or thread change keeps the learner's choice.
+      const url = new URL(location.href);
+      url.searchParams.delete('lesson');
+      history.replaceState(null, '', url.href);
+    }
     if (innerWidth <= 1020) shell.classList.add('collapsed');
     if (current()) open(state.current, demo && !narrow());
     else create();

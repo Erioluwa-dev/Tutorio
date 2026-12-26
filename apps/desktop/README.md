@@ -14,6 +14,12 @@ Open **Notebook → New standalone note**, enter a title and body, then save. Us
 
 New threads, notes and decks use local WebView storage. Export important notes as Markdown before clearing site data. **Course workspace** opens the existing SQLite-backed study tools, previous conversations, material uploads, verified assessments and PDF export.
 
+## Adaptive tutoring
+
+In **Tutor**, leave the depth selector on **Adaptive** or choose a specific level. Each answer shows its level and a short reason. Use **Simplify**, **Example** or **Go deeper** to adjust the lesson. **Back to lesson** returns from an extension. These controls do not change assessment scores. Course-based calibration requires a matching concept and graded evidence. See [the decision rules](../../docs/REDE.md#hybrid-adaptive-teaching).
+
+A subtopic’s **Go deeper** action opens a side explanation. To keep it, choose **Save as subtopic**, review the draft, then save. Its inclusion in the note does not add it to verified exams.
+
 ## Structured courses
 
 From **Course workspace**, open an existing course or create one. In **Study**, set your topic, target, exam date, and attach course images (lecture slides, syllabus photos, or past-question screenshots). Load a local pilot for statistics, history, or programming, or ask your selected lead tutor to generate a plan. In **Assessments**, you can also attach photos of handwritten work or equations to written assignments for multimodal rubric grading. Built-in pilots and PDF study-note typesetting work offline, and all drafts, images, submissions, PDFs, and progress stay in your local SQLite workspace.
@@ -45,4 +51,4 @@ Council's **Run** pane is a React island in `apps/desktop/run-pane`, built with 
 
 Run `sh scripts/preview.sh /absolute/path/to/new-directory` from this folder to create a static browser demo. Serve the resulting directory over HTTPS or localhost. Sample replies run locally. The preview has no API server or CLI credentials. The [exam sources walkthrough](../../docs/REDE_RETRIEVAL.md) illustrates the proposed evidence rules with local sample passages.
 
-Run `node --test tests/rede-agent.test.mjs` for the bridge tests and `node tests/rede-workspace.cjs` with Playwright and its Chromium browser available for browser and mocked IPC checks. Run `cargo test --locked` from `src-tauri` for the desktop suite.
+Run `node --test tests/rede-agent.test.mjs tests/rede-depth.test.mjs` for the bridge tests and `node tests/rede-workspace.cjs` with Playwright and its Chromium browser available for browser and mocked IPC checks. Run `cargo test --locked` from `src-tauri` for the desktop suite.

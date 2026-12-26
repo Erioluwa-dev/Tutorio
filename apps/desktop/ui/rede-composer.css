@@ -140,3 +140,67 @@
 #agent-settings select:disabled {
   cursor: default;
 }
+#choices #depth-mode {
+  min-width: 0;
+  max-width: 95px;
+  padding: 5px 3px;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--accent);
+  background: var(--soft);
+  border-radius: 7px;
+}
+.depth-info,
+.depth-actions,
+.depth-offer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 10px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.depth-info {
+  margin-bottom: 12px;
+  color: var(--muted);
+}
+.depth-info strong {
+  color: var(--accent);
+  font-weight: 600;
+}
+.depth-actions,
+.depth-offer {
+  margin-bottom: 12px;
+  gap: 5px;
+}
+.depth-actions button,
+.depth-offer button {
+  padding: 5px 9px;
+  font-weight: 550;
+  color: var(--accent);
+  background: var(--soft);
+}
+.depth-actions button:hover,
+.depth-offer button:hover {
+  color: var(--paper);
+  background: var(--accent);
+}
+.depth-offer {
+  border-left: 2px solid var(--accent);
+  padding: 3px 8px;
+}
+.depth-offer span {
+  margin-right: 5px;
+}
+@media (max-width: 390px) {
+  #choices #chat-role,
+  #choices #depth-mode {
+    font-size: 11px;
+  }
+  #choices #chat-role {
+    padding-left: 4px;
+  }
+  #role-icon {
+    display: none;
+  }
+}

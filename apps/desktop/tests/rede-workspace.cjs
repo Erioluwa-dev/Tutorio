@@ -23,6 +23,10 @@ async function exercise(browser, native) {
         core: {
           invoke: async (name, args) => {
             window.calls.push({ name, args });
+            if (name === 'rede_depth_evidence') {
+              if (args.courseId !== 'test') throw Error('wrong course');
+              return [{ id: 'rec', title: 'Recursion', mastery: 'PROFICIENT', transferCorrect: true }];
+            }
             if (name === 'list_courses') return [{ id: 'test', title: 'Systems' }];
             if (name === 'council_view')
               return { lead: 'codex', checker: 'codex', agents: [{ id: 'codex', mode: 'automatic' }] };
@@ -81,6 +85,23 @@ async function exercise(browser, native) {
     const tutor = await page.evaluate(() => window.calls.filter((c) => c.name === 'rede_chat').at(-1).args);
     assert.match(tutor.prompt, /Tutor the learner.*[\s\S]*Teach recursion/);
     assert.equal(tutor.agent, 'codex');
+    assert.match(tutor.prompt, /Teaching depth 3 of 5/);
+    await page.click('[data-depth=accept]');
+    await page.waitForSelector('[data-depth=return]');
+    assert.match(await page.locator('.depth-info').last().innerText(), /Level 4/);
+    await page.click('[data-depth=simplify]');
+    await page.waitForFunction(() => document.querySelectorAll('.depth-info').length === 3);
+    await page.click('[data-depth=return]');
+    await page.waitForFunction(() => document.querySelectorAll('.depth-info').length === 4);
+    assert.match(await page.locator('.depth-info').last().innerText(), /Back to your lesson/);
+    await page.selectOption('#depth-mode', '5');
+    await page.fill('#question', 'Reason formally');
+    await page.click('#send');
+    await page.waitForFunction(() => document.querySelectorAll('.depth-info').length === 5);
+    assert.match(await page.locator('.depth-info').last().innerText(), /Level 5/);
+    await page.reload();
+    assert.equal(await page.inputValue('#depth-mode'), '5');
+    assert.equal(await page.inputValue('#chat-role'), 'Tutor');
   } else {
     assert.ok((await page.locator('#composer').boundingBox()).height <= 80);
     await page.click('#agent-trigger');
