@@ -56,12 +56,12 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
   };
   window.redeNote = (thread) =>
     read(thread)
-      .notes.filter((n) => n.body)
+      .notes.filter((n) => n.body || n.authored)
       .map((n) => n.title + '\n' + n.body)
       .join('\n');
   window.redeHas = (thread, kind) => {
     const data = read(thread);
-    if (kind === 'Notes') return data.notes.some((n) => n.body.trim());
+    if (kind === 'Notes') return data.notes.some((n) => n.body.trim() || n.authored);
     if (kind === 'Cards') return data.cards.length > 0;
     return (kind === 'Quiz' || kind === 'Exam') && !!data[kind];
   };
@@ -70,7 +70,13 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
     const data = read(thread);
     if (kind === 'Notes') {
       const item = { title: thread.title, body: value, versions: [] };
-      if (!data.draft && data.notes.length === 1 && !data.notes[0].body && !data.notes[0].versions.length)
+      if (
+        !data.draft &&
+        data.notes.length === 1 &&
+        !data.notes[0].authored &&
+        !data.notes[0].body &&
+        !data.notes[0].versions.length
+      )
         data.notes[0] = item;
       else {
         data.notes.push(item);
@@ -141,6 +147,29 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
     esc(text)
       .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
       .replace(/`([^`]+)`/g, '<code>$1</code>');
+  // Headings are the source of truth for both the outline and exported Markdown.
+  // Keep the ranges so editing one section preserves the others verbatim.
+  function splitTopics(body) {
+    const topics = [];
+    let fence = '';
+    for (const match of body.matchAll(/^(`{3,}|~{3,}|#{1,4}[ \t]+)(.*)$/gm)) {
+      const [, marker, title] = match;
+      if (marker[0] !== '#') {
+        if (!fence) fence = marker;
+        else if (marker.startsWith(fence) && !title.trim()) fence = '';
+      } else if (!fence && title.trim()) {
+        if (topics.length) topics.at(-1).end = match.index;
+        topics.push({
+          title: title.trim(),
+          marker,
+          start: match.index,
+          content: match.index + match[0].length,
+          end: body.length,
+        });
+      }
+    }
+    return topics;
+  }
   function prose(body, example) {
     return body
       .split(/\n+/)
@@ -191,7 +220,7 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
     let state = read(thread);
     const note = () => state.notes[state.active];
     const timed = kind === 'Exam';
-    let view = kind === 'Notes' && state.draft ? 'edit' : '',
+    let view = kind === 'Notes' && state.draft ? state.draft.type || 'edit' : '',
       quote = '',
       flipped = false;
     const save = () => {
@@ -203,25 +232,33 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
     };
     function updateNote(title, text) {
       const n = note();
-      if (n.body === text && n.title === title) return;
-      if (n.body) {
+      if (n.body === text && n.title === title && (n.authored || n.body)) return;
+      if (n.body || n.authored) {
         n.versions.unshift({ title: n.title, body: n.body, date: Date.now() });
         n.versions.length = Math.min(n.versions.length, 20);
       }
       n.title = title;
       n.body = text;
+      n.authored = true;
       if (thread.document && state.active === 0)
         window.dispatchEvent(new CustomEvent('rede-note-title', { detail: { id: thread.id, title } }));
       save();
     }
     function notes() {
       const n = state.draft || note();
+      if (view === 'topic')
+        return `<form class="fs-form" data-form="topic">
+        <div class="fs-row"><b>${n.index == null ? 'New subtopic' : 'Edit subtopic'}</b><i></i>${button('back', 'Cancel')}<button class="fs-primary">Save</button></div>
+        <small>In ${esc(note().title)}</small>
+        <input aria-label="Subtopic title" required pattern=".*\\S.*" value="${esc(n.title)}" placeholder="Subtopic title">
+        <textarea aria-label="Subtopic body" placeholder="Add an explanation, example or question…" rows="12">${esc(n.body)}</textarea>
+        <small>Draft saved locally · **Bold** · &gt; Callout</small></form>`;
       if (view === 'edit')
         return `<form class="fs-form" data-form="edit">
-        <div class="fs-row"><b>Edit note</b><i></i>${button('back', 'Cancel')}<button class="fs-primary">Save</button></div>
+        <div class="fs-row"><b>${n.create || !note().body ? 'New note' : 'Edit note'}</b><i></i>${button('back', 'Cancel')}<button class="fs-primary">Save</button></div>
         <input aria-label="Note title" required maxlength="160" value="${esc(n.title)}" placeholder="Note title">
         <textarea aria-label="Note body" placeholder="Write your note…" rows="16">${esc(n.body)}</textarea>
-        <small>## Heading · **Bold** · &gt; Callout</small></form>`;
+        <small>Use ## for a subtopic or save and choose + Subtopic.</small></form>`;
       if (view === 'versions')
         return `<div class="fs-row"><b>Version history</b><i></i>${button('back', 'Done')}</div>
         ${
@@ -232,16 +269,39 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
             )
             .join('') || '<p>Your last 20 saved revisions will appear here.</p>'
         }`;
-      return `<div class="fs-row">
+      const topics = splitTopics(n.body);
+      const outline = topics
+        .map(
+          (part, i) =>
+            `<button type="button" data-study="jump-${i}"><span>${String(i + 1).padStart(2, '0')}</span>${esc(part.title)}</button>`,
+        )
+        .join('');
+      const intro = n.body.slice(0, topics[0]?.start);
+      const sections = topics
+        .map(
+          (part, i) => `<section class="fs-topic" data-part="${i}" tabindex="-1">
+        <div class="fs-row"><h3>${formatted(part.title)}</h3><i></i>
+        ${button('ask-' + i, icon('M20 3H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h3v3l5-3h8a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2Z'), 'Ask about this subtopic')}
+        ${button('topic-' + i, icon('m15 5 4 4M4 20l5-1L21 7l-4-4L5 15z'), 'Edit subtopic')}</div>
+        ${prose(n.body.slice(part.content, part.end), thread.id === 'trees')}
+        </section>`,
+        )
+        .join('');
+      return `<div class="fs-row fs-tools">
         <select aria-label="Choose note">${state.notes.map((item, i) => `<option value="${i}" ${i === state.active ? 'selected' : ''}>${state.notes.length === 1 ? 'Study notes' : esc(item.title)}</option>`).join('')}</select>
-        ${button('new', icon('M12 5v14M5 12h14'), 'New note')}
+        ${button('new', icon('M12 5v14M5 12h14') + ' New note', 'New note')}
         <i></i>
         ${button('versions', icon('M3 4v6h6M3 10a9 9 0 1 1 2 8M12 7v5l3 2'), 'Version history')}
         ${button('download', icon('M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4'), 'Export Markdown')}
         ${button('edit', icon('m15 5 4 4M4 20l5-1L21 7l-4-4L5 15z') + ' Edit')}
       </div>
       <article><h2>${esc(n.title)}</h2>
-      ${n.body ? prose(n.body, thread.id === 'trees') : `<p>Start a note here or turn a conversation into a study guide.</p>${primary('edit', 'Write a note')} ${thread.messages?.some((m) => m.role === 'assistant' && !m.error) ? button('copy', 'Use last reply') : ''}`}
+      <div class="fs-row fs-topic-tools">
+        ${topics.length ? `<button data-study="contents" aria-expanded="false">${icon('M8 5h14M8 12h14M8 19h14M2 5h1M2 12h1M2 19h1')} Contents · ${topics.length}</button>` : ''}
+        ${button('topic', icon('M12 5v14M5 12h14') + ' Subtopic', 'Add subtopic')}
+      </div>
+      <nav class="fs-outline" aria-label="Note contents" hidden>${outline}</nav>
+      ${n.body ? prose(intro, thread.id === 'trees') + sections : `<p>Start a note here or turn a conversation into a study guide.</p>${primary('edit', 'Write a note')} ${thread.messages?.some((m) => m.role === 'assistant' && !m.error) ? button('copy', 'Use last reply') : ''}`}
       </article>`;
     }
     function practice() {
@@ -271,8 +331,10 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
       const test = state[kind];
       if (!test) {
         const ready = new Set(cards.map((c) => c[1])).size > 1;
+        const preview = timed && !window.__TAURI__ && thread.id === 'trees';
         return `<h2>${timed ? 'Mock exam' : 'Practice quiz'}</h2><p>${ready ? `${cards.length} questions from your deck. ${timed ? '30 seconds per question, shared across the exam. Side chat closes until submission.' : 'Check your answer after each question.'}` : 'Add at least two cards with different answers to practise.'}</p>
-          ${ready ? primary('start', timed ? 'Start exam' : 'Start quiz') : button('add', '+ New card')}`;
+          ${ready ? primary('start', timed ? 'Start exam' : 'Start quiz') : button('add', '+ New card')}
+          ${preview ? '<a class="fs-source-preview" href="retrieval.html" target="_blank" rel="noopener">Explore how exam sources could work ↗</a>' : ''}`;
       }
       const { questions, responses, index } = test;
       if (test.done) {
@@ -341,13 +403,22 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
       showChat();
       if (timed) tick();
     }
-    function selectQuote() {
-      const selection = window.getSelection();
-      if (chat.hidden || !body.contains(selection?.anchorNode)) return;
-      quote = selection.toString().trim().slice(0, 3000);
+    function jump(index) {
+      const section = find(`[data-part="${index}"]`);
+      if (!section) return;
+      section.focus({ preventScroll: true });
+      section.scrollIntoView({ block: 'start' });
+    }
+    function useQuote(text) {
+      quote = text.trim().slice(0, 3000);
       const area = find('.fs-selection');
       area.hidden = !quote;
       area.querySelector('span').textContent = quote;
+    }
+    function selectQuote() {
+      const selection = window.getSelection();
+      if (chat.hidden || !body.contains(selection?.anchorNode)) return;
+      useQuote(selection.toString());
     }
     body.onmouseup = body.onkeyup = selectQuote;
     body.onkeydown = (event) => {
@@ -357,12 +428,12 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
       }
     };
     body.oninput = (event) => {
-      if (view !== 'edit') return;
+      if (view !== 'edit' && view !== 'topic') return;
       const form = event.target.form;
       state.draft = {
+        ...state.draft,
         title: form.querySelector('input').value,
         body: form.querySelector('textarea').value,
-        create: !!state.draft?.create,
       };
       save();
     };
@@ -383,6 +454,32 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
         return;
       }
       switch (op) {
+        case 'contents': {
+          const nav = find('.fs-outline');
+          nav.hidden = !nav.hidden;
+          find('[data-study=contents]').setAttribute('aria-expanded', String(!nav.hidden));
+          return;
+        }
+        case 'jump':
+          jump(num);
+          return;
+        case 'ask': {
+          const section = splitTopics(note().body)[Number(num)];
+          useQuote(note().body.slice(section.start, section.end));
+          chat.querySelector('input').focus();
+          return;
+        }
+        case 'topic': {
+          const section = splitTopics(note().body)[Number(num)];
+          state.draft = {
+            type: 'topic',
+            index: section ? Number(num) : null,
+            title: section?.title || '',
+            body: section ? note().body.slice(section.content, section.end).trim() : '',
+          };
+          view = 'topic';
+          break;
+        }
         case 'trace': {
           const figure = event.target.closest('figure');
           const keyboard = !event.detail;
@@ -391,7 +488,12 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
           return;
         }
         case 'new':
-          state.draft = { title: 'Untitled note', body: '', create: true };
+          // Reuse a new thread’s untouched placeholder, including its note title event.
+          state.draft = {
+            title: 'Untitled note',
+            body: '',
+            create: !!(note().body || note().authored || note().versions.length),
+          };
           view = 'edit';
           break;
         case 'dismiss':
@@ -426,7 +528,7 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
           break;
         }
         case 'back':
-          if (view === 'edit') delete state.draft;
+          if (view === 'edit' || view === 'topic') delete state.draft;
           view = '';
           break;
         case 'clear':
@@ -475,12 +577,28 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
       }
       save();
       draw();
+      if (view === 'edit' || view === 'topic') find('.fs-form input').select();
     };
     root.onsubmit = async (event) => {
       event.preventDefault();
       const form = event.target;
       const [a, b] = form.elements;
-      if (form.dataset.form === 'edit') {
+      if (form.dataset.form === 'topic') {
+        const n = note();
+        const sections = splitTopics(n.body);
+        const { index, title, body: text } = state.draft;
+        const section = sections[index];
+        const before = section ? n.body.slice(0, section.start) : n.body.trimEnd() + (n.body.trim() ? '\n\n' : '');
+        const after = section ? n.body.slice(section.end) : '';
+        const replacement = (section?.marker || '## ') + title.trim() + (text.trim() ? '\n\n' + text.trim() : '');
+        delete state.draft;
+        updateNote(n.title, before + replacement + (after ? '\n\n' + after : ''));
+        save();
+        view = '';
+        draw();
+        jump(index ?? sections.length);
+        return;
+      } else if (form.dataset.form === 'edit') {
         if (state.draft?.create) state.active = state.notes.push({ title: '', body: '', versions: [] }) - 1;
         delete state.draft;
         updateNote(

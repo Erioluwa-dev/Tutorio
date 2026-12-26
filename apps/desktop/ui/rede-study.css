@@ -293,18 +293,101 @@
   letter-spacing: -0.02em;
 }
 .fs-root figure {
-  background-color: #17181f;
+  background-color: var(--panel);
 }
 .fs-root blockquote {
-  color: #d9d4f7;
-  background: #2c293f;
-  border-left: 2px solid #9985ea;
+  color: var(--ink);
+  background: var(--panel);
+  border-left: 2px solid var(--accent);
   padding: 11px 15px;
 }
 .fs-root .fs-chat form {
-  background: var(--surface);
-  border-color: var(--edge);
+  background: var(--paper);
+  padding: 5px;
+}
+.fs-root .fs-chat {
+  padding: 10px clamp(12px, 4cqw, 26px);
 }
 .fs-root .fs-chat input {
   color: var(--ink);
+  font-size: 13px;
+}
+.fs-root .fs-tools button,
+.fs-root .fs-topic button {
+  padding: 5px;
+  white-space: nowrap;
+}
+.fs-root .fs-tools select {
+  max-width: 37%;
+}
+.fs-root .fs-tools button[data-study='new'] {
+  color: var(--accent);
+}
+.fs-root .fs-topic-tools {
+  gap: 6px;
+  margin-bottom: 16px;
+}
+.fs-root .fs-topic-tools button {
+  background: var(--panel);
+  color: var(--accent);
+  padding: 5px 10px;
+  font-size: 12px;
+}
+.fs-root .fs-topic-tools button:hover,
+.fs-root .fs-topic-tools button[aria-expanded='true'] {
+  background: var(--soft);
+}
+.fs-root .fs-outline {
+  margin-bottom: 18px;
+  padding: 6px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+.fs-root .fs-outline button {
+  display: flex;
+  justify-content: flex-start;
+  text-align: left;
+  color: var(--ink);
+  gap: 10px;
+  width: 100%;
+}
+.fs-root .fs-outline button span {
+  color: var(--accent);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+.fs-root .fs-topic {
+  margin-top: 23px;
+  scroll-margin-top: 12px;
+}
+.fs-root .fs-topic h3 {
+  margin: 0;
+}
+.fs-root .fs-topic > .fs-row {
+  margin-bottom: 7px;
+}
+.fs-root .fs-topic:focus {
+  outline: none;
+}
+.fs-root .fs-topic:focus h3 {
+  color: var(--accent);
+}
+@container (max-width:350px) {
+  .fs-root .fs-tools button {
+    font-size: 12px;
+    padding: 3px;
+  }
+  .fs-root .fs-tools select {
+    max-width: 30%;
+  }
+}
+.fs-root .fs-source-preview {
+  display: block;
+  margin-top: 18px;
+  color: var(--accent);
+  font-size: 13px;
+  text-decoration: none;
+}
+.fs-root .fs-source-preview:hover {
+  text-decoration: underline;
 }

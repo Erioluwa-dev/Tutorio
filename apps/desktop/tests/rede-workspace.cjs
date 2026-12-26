@@ -12,7 +12,9 @@ async function exercise(browser, native) {
   await page.route('**/*', (route) => {
     const file = new URL(route.request().url());
     if (file.origin !== 'https://rede.test') return route.abort();
-    return route.fulfill({ path: path.join(__dirname, '../ui', file.pathname) });
+    return route.fulfill({
+      path: path.join(__dirname, file.pathname.startsWith('/retrieval.') ? '../preview' : '../ui', file.pathname),
+    });
   });
   if (native)
     await page.addInitScript(() => {
@@ -41,8 +43,13 @@ async function exercise(browser, native) {
   if (native) {
     await page.click('#settings');
     await page.click('#modal .primary');
+    await page.click('#agent-trigger');
+    assert.equal(await page.locator('#agent-list button').count(), 1);
+    assert.equal(await page.innerText('#agent-trigger'), '');
+    assert.equal(await page.inputValue('#chat-role'), 'Chat');
     await page.selectOption('[name=model]', 'test-model');
     await page.selectOption('[name=effort]', 'High');
+    await page.keyboard.press('Escape');
     await page.fill('#question', 'Help me study');
     await page.click('#send');
     await page.waitForSelector('.answer');
@@ -67,13 +74,27 @@ async function exercise(browser, native) {
     await page.click('[data-folder=test]');
     await page.click('[data-new=test]');
     assert.match(await page.innerText('#crumb'), /Systems/);
+    await page.selectOption('#chat-role', 'Tutor');
+    await page.fill('#question', 'Teach recursion');
+    await page.click('#send');
+    await page.waitForSelector('.answer');
+    const tutor = await page.evaluate(() => window.calls.filter((c) => c.name === 'rede_chat').at(-1).args);
+    assert.match(tutor.prompt, /Tutor the learner.*[\s\S]*Teach recursion/);
+    assert.equal(tutor.agent, 'codex');
   } else {
+    assert.ok((await page.locator('#composer').boundingBox()).height <= 80);
+    await page.click('#agent-trigger');
+    await page.click('[data-agent=OpenCode]');
+    assert.equal(await page.isDisabled('#agent-effort'), true);
+    await page.click('[data-agent=Codex]');
+    await page.click('#picker-done');
     await page.click('#tabs [data-tool=Cards]');
     await page.click('[data-study=flip]');
     await page.click('#tabs [data-tool=Quiz]');
     await page.click('[data-study=start]');
     await page.click('[data-study=option-0]');
     await page.click('#tabs [data-tool=Exam]');
+    assert.equal(await page.getAttribute('.fs-source-preview', 'href'), 'retrieval.html');
     await page.click('[data-study=start]');
     assert.equal(await page.isVisible('.fs-chat'), false);
     await page.click('#library');
@@ -81,11 +102,18 @@ async function exercise(browser, native) {
     await page.fill('[aria-label="Note title"]', 'Memorable');
     await page.fill('[aria-label="Note body"]', 'Recall this');
     await page.click('[data-form=edit] .fs-primary');
+    await page.click('[data-study=topic]');
+    await page.fill('[aria-label="Subtopic title"]', 'Search cost');
+    await page.fill('[aria-label="Subtopic body"]', 'Search depends on tree height.');
+    await page.click('[data-form=topic] .fs-primary');
     await page.reload();
     await page.click('#library');
     await page.fill('#query', 'recall this');
     await page.click('#results button');
     assert.match(await page.innerText('#document'), /Memorable/);
+    await page.click('[data-study=contents]');
+    await page.click('[data-study=jump-0]');
+    assert.match(await page.innerText('.fs-topic'), /Search depends on tree height/);
     await page.click('#new');
     await page.fill('#question', 'Why balance?');
     await page.click('#send');
@@ -105,6 +133,19 @@ async function exercise(browser, native) {
     await page.click('#close');
     await page.click('#expand');
     assert(await page.isVisible('#library'));
+    await page.goto('https://rede.test/retrieval.html');
+    assert.equal(await page.locator('article').count(), 2);
+    await page.uncheck('#lecture');
+    await page.check('#personal');
+    assert(await page.isDisabled('#start'));
+    await page.check('#lecture');
+    await page.selectOption('#objective', 'traversal');
+    await page.click('#start');
+    assert.equal(await page.isVisible('#paper .link'), false);
+    await page.click('[data-choice="0"]');
+    assert.match(await page.innerText('#paper'), /Correct/);
+    await page.click('#paper .link');
+    assert.equal(await page.evaluate(() => document.activeElement.id), 'lecture-passage');
   }
   assert.deepEqual(errors, []);
   await page.close();

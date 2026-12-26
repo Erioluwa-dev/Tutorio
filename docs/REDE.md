@@ -12,9 +12,15 @@ The desktop name is **rede**, pronounced “read”, from the Old English word f
 
 ## Identity
 
-The Dusk palette pairs graphite panels (#191A20) with a violet sidebar, periwinkle actions (#B7A5FF) and apricot activity markers (#FFAD79). DM Sans is used throughout. An original mountain landscape appears in the sidebar and new chats. The r mark also identifies desktop installers.
+The Snow palette uses snow white (#FBFDFF), ice blue (#EDF5FF), deep navy (#152C4B) and blue actions (#165FD5). DM Sans is used throughout. An original alpine landscape appears in the sidebar and new chats. The r mark also identifies desktop installers.
 
 ![rede study workspace](rede/workspace.png)
+
+## Composer and notes
+
+The logo at the bottom right opens the detected agent list, model menu and effort control. The separate role selector sets Chat, Tutor, Examiner or Reviewer for the current thread. Council settings continue to govern course authoring and blind verification. Provider marks come from [Lobe Icons](https://github.com/lobehub/lobe-icons) under the [MIT license](../apps/desktop/ui/lobe-icons-LICENSE.txt).
+
+A learner can create a standalone document in Notebook or use New note in the study panel. Subtopics are Markdown sections with a clickable contents list, section editing and a contextual question action. Each save preserves the previous note body in version history. See [the exam retrieval proposal](REDE_RETRIEVAL.md) for the next step.
 
 ## Release checks
 

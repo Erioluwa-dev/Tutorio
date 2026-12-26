@@ -27,6 +27,7 @@
       course,
       messages,
       draft: '',
+      mode: 'Chat',
       agent: state?.roles[0] || 'Claude Code',
       model: 'Auto',
       effort: 'Auto',
@@ -197,45 +198,145 @@
     tree();
     save();
   };
+  // Roles change the conversation, never the Council's authoring and checking configuration.
+  const modes = {
+    Chat: { icon: 'message-square', prompt: '' },
+    Tutor: {
+      icon: 'graduation-cap',
+      prompt:
+        'Tutor the learner step by step. Use a short worked example and finish with one question to check understanding.',
+    },
+    Examiner: {
+      icon: 'circle-check',
+      prompt:
+        'Act as a practice examiner. Ask one question at a time, wait for the attempt before revealing the answer, then give feedback.',
+    },
+    Reviewer: {
+      icon: 'pen-line',
+      prompt:
+        'Review the learner’s work. Identify a strength, correct mistakes with reasons and propose one specific improvement.',
+    },
+  };
+  const trigger = $('agent-trigger');
+  const picker = $('agent-picker');
+  const role = $('chat-role');
+  const logo = (name) =>
+    !Object.hasOwn(agents, name)
+      ? icon('sparkles')
+      : `<svg class="provider-logo" aria-hidden="true"><use href="rede-logos.svg#${agents[name].id}"/></svg>`;
+  role.innerHTML = options(Object.keys(modes), 'Chat');
+  role.onchange = () => {
+    current().mode = role.value;
+    $('role-icon').innerHTML = icon(modes[role.value].icon);
+    save();
+  };
+  function sizeQuestion() {
+    if (!question.value) {
+      question.style.removeProperty('height');
+      return;
+    }
+    question.style.height = '0px';
+    question.style.height = Math.min(140, question.scrollHeight + 1) + 'px';
+  }
+  let composerWidth = 0;
+  new ResizeObserver(([entry]) => {
+    if (entry.contentRect.width > 0 && entry.contentRect.width !== composerWidth) {
+      composerWidth = entry.contentRect.width;
+      sizeQuestion();
+    }
+  }).observe(question);
+  function closePicker(returnFocus = false) {
+    picker.hidden = true;
+    trigger.setAttribute('aria-expanded', 'false');
+    if (returnFocus) trigger.focus();
+  }
+  function placePicker() {
+    // The composer sits mid-screen in an empty chat and near the bottom in a conversation.
+    const rect = trigger.getBoundingClientRect();
+    const above = rect.top - 18;
+    const below = innerHeight - rect.bottom - 18;
+    const openUp = above >= picker.scrollHeight + 2 || above >= below;
+    picker.style.maxHeight = Math.max(100, openUp ? above : below) + 'px';
+    picker.style.top = (openUp ? rect.top - picker.offsetHeight - 8 : rect.bottom + 8) + 'px';
+    picker.style.left = Math.max(10, Math.min(rect.right + 36, innerWidth - 10) - picker.offsetWidth) + 'px';
+  }
+  trigger.onclick = () => {
+    if (!picker.hidden) return closePicker(true);
+    picker.hidden = false;
+    trigger.setAttribute('aria-expanded', 'true');
+    placePicker();
+    (picker.querySelector('[aria-pressed=true]') || picker.querySelector('button')).focus({ preventScroll: true });
+  };
+  function outsidePicker(e) {
+    if (!picker.hidden && !picker.contains(e.target) && !trigger.contains(e.target)) closePicker();
+  }
+  document.addEventListener('pointerdown', outsidePicker);
+  document.addEventListener('focusin', outsidePicker);
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !picker.hidden) {
+      event.preventDefault();
+      closePicker(true);
+    }
+  });
+  window.addEventListener('resize', () => {
+    if (!picker.hidden) placePicker();
+  });
+  $('picker-done').onclick = () => closePicker(true);
+
   function controls() {
+    closePicker();
     const t = current();
-    if (available.length && !available.includes(t.agent))
-      Object.assign(t, { agent: available[0], model: 'Auto', effort: 'Auto' });
+    if (!Object.hasOwn(agents, t.agent) || (available.length && !available.includes(t.agent)))
+      Object.assign(t, { agent: available[0] || Object.keys(agents)[0], model: 'Auto', effort: 'Auto' });
+    if (!Object.hasOwn(modes, t.mode)) t.mode = 'Chat';
+    role.value = t.mode;
+    $('role-icon').innerHTML = icon(modes[t.mode].icon);
+    $('agent-list').innerHTML = available.length
+      ? available
+          .map(
+            (name) =>
+              `<button data-agent="${escape(name)}" name="agent" value="${escape(name)}">${logo(name)}${escape(name)}${icon('check')}</button>`,
+          )
+          .join('')
+      : '<p>No compatible CLI detected. Install a supported CLI and restart rede.</p>';
+    $('agent-settings').hidden = !available.length;
+    refreshAgent();
+  }
+  function refreshAgent() {
+    const t = current();
     const a = agents[t.agent];
     if (!a.models.includes(t.model)) t.model = 'Auto';
     if (!a.efforts.includes(t.effort)) t.effort = 'Auto';
-    $('choices').innerHTML = Object.entries({ agent: Object.keys(agents), model: a.models, effort: a.efforts })
-      .map(
-        ([name, list]) =>
-          `<select title="${name}" aria-label="${name}" name="${name}">${options(list, t[name])}</select>`,
-      )
-      .join('');
-    for (const s of $('choices').children) {
-      if (s.name === 'agent' && !demo) {
-        for (const opt of s.options)
-          if (!available.includes(opt.value)) {
-            opt.disabled = true;
-            opt.textContent += ' (unavailable)';
-          }
-      }
-      if (s.name !== 'agent') s.options[0].textContent = s.name === 'effort' ? 'Auto effort' : 'Auto model';
-      s.onchange = () => {
-        t[s.name] = s.value;
-        if (s.name === 'agent') {
-          t.model = 'Auto';
-          t.effort = 'Auto';
-        }
-        controls();
-        save();
-      };
+    trigger.innerHTML = (available.length ? logo(t.agent) : icon('sparkles')) + icon('chevron-down');
+    trigger.title = available.length ? `${t.agent} · ${t.model} · ${t.effort} effort` : 'No agents detected';
+    trigger.setAttribute('aria-label', 'Choose agent, model and effort. ' + trigger.title);
+    for (const button of $('agent-list').children) {
+      if (button.dataset.agent) button.setAttribute('aria-pressed', String(button.dataset.agent === t.agent));
+    }
+    for (const [name, list] of Object.entries({ model: a.models, effort: a.efforts })) {
+      const field = $('agent-' + name);
+      field.innerHTML = options(list, t[name]);
+      field.disabled = list.length === 1;
     }
   }
+  $('agent-list').onclick = (e) => {
+    const agent = e.target.closest('button')?.dataset.agent;
+    if (!agent || agent === current().agent) return;
+    Object.assign(current(), { agent, model: 'Auto', effort: 'Auto' });
+    refreshAgent();
+    save();
+  };
+  $('agent-settings').onchange = (e) => {
+    current()[e.target.name] = e.target.value;
+    refreshAgent();
+    save();
+  };
   function assets() {
     return `<div class="assets">${kinds.map((k, i) => `<button data-tool="${k}">${icon(icons[i])}${['Notes', 'Flashcards', 'Quiz', 'Exam'][i]}</button>`).join('')}</div>`;
   }
   function example() {
     return `<h2>One comparison at a time</h2><p>Think of a binary search tree as a series of signposts. At each node, <b>smaller values go left</b> and <b>larger values go right</b>.</p>
-  <div class="example"><span class="trace-label">${icon("activity")} Search trace</span><strong>Find 6 in the tree</strong>
+  <div class="example"><span class="trace-label">${icon('activity')} Search trace</span><strong>Find 6 in the tree</strong>
   <div class="path"><b>8</b><span>left</span><b>3</b><span>right</span><b>6</b></div>
   Go left at 8, then right at 3. We found 6 in three comparisons.</div>
   <p>Each choice skips an entire branch. In a balanced tree, that makes search <b>O(log n)</b>. Can you trace the path to 10?</p>${assets()}`;
@@ -291,10 +392,9 @@
         .map((m, i) =>
           m.role === 'user'
             ? `<div class="msg user">${escape(m.text)}</div>`
-            : `<div class="answer"><div class="row speaker"><i class="agent-mark"></i>${escape(m.agent)} <small>${m.error ? 'Failed' : demo ? 'Sample reply' : 'Tutor'}</small></div>${answer(m, i)}</div>`,
+            : `<div class="answer"><div class="row speaker">${logo(m.agent)}${escape(m.agent)} <small>${m.error ? 'Failed' : demo ? 'Sample reply' : escape(m.mode || 'Chat')}</small></div>${answer(m, i)}</div>`,
         )
-        .join('') ||
-      `<div class="welcome-title">${leaf}<h2>What are we learning today?</h2></div>${assets()}`;
+        .join('') || `<div class="welcome-title">${leaf}<h2>What are we learning today?</h2></div>${assets()}`;
     if (pending)
       $('messages').insertAdjacentHTML(
         'beforeend',
@@ -309,6 +409,7 @@
     state.current = id;
     if (innerWidth <= 1020) shell.classList.add('collapsed');
     question.value = current().draft;
+    sizeQuestion();
     $('commands').hidden = question.value !== '/';
     tree();
     heading();
@@ -367,7 +468,10 @@
     e.target.value = '';
     if (f.size > 15000) return showError('Choose a text file under 15 KB.');
     t.draft += '\n' + (await f.text());
-    if (current() === t) question.value = t.draft;
+    if (current() === t) {
+      question.value = t.draft;
+      sizeQuestion();
+    }
     save();
   };
 
@@ -477,9 +581,15 @@
   setInterval(() => {
     if (jobs.some((j) => !j.end)) renderJobs();
   }, 1000);
-  async function sample(prompt) {
+  async function sample(prompt, mode) {
     await new Promise((resolve) => setTimeout(resolve, 2400));
     const q = prompt.split('Question: ').at(-1).toLowerCase();
+    if (mode === 'Examiner')
+      return 'A binary search tree has root 8, with 3 on the left and 10 on the right. To find 6, which branch would you take first, and why?';
+    if (mode === 'Tutor')
+      return 'Start by comparing 6 with 8. Since 6 is smaller, go left to 3. What should you do now that the target is larger than 3?';
+    if (mode === 'Reviewer')
+      return 'When you explain a search, give the reason for each turn. For example, “6 is smaller than 8, so go left.” Include the number of comparisons.';
     if (/10|ten/.test(q))
       return 'Yes, 10 is greater than 8. Go right from the root and you find 10 in two comparisons.';
     if (/balance|complex|log/.test(q))
@@ -492,6 +602,9 @@
   }
   async function run(prompt, t, main = false, type = main ? 'Chat' : 'Study question') {
     const { agent, model, effort } = t;
+    const mode = main && Object.hasOwn(modes, t.mode) ? t.mode : 'Chat';
+    const instruction = modes[mode].prompt;
+    if (main) type = mode;
     const job = {
       thread: t,
       type,
@@ -509,12 +622,12 @@
     if (main) messages(true);
     try {
       const reply = demo
-        ? await sample(prompt)
+        ? await sample(prompt, mode)
         : await window.redeSend({
             agent,
             model,
             effort,
-            prompt,
+            prompt: instruction ? instruction + '\n\nLearner message:\n' + prompt : prompt,
             history: main ? t.messages.slice(0, -1).filter((m) => !m.error) : [],
           });
       const times = (state.timings[job.key] ??= []);
@@ -539,6 +652,7 @@
     const command = ['/notes', '/flashcards', '/quiz', '/exam'].indexOf(prompt.toLowerCase());
     if (command < 0 && $('send').disabled) return;
     t.draft = question.value = '';
+    sizeQuestion();
     $('commands').hidden = true;
     if (command >= 0) {
       study(kinds[command]);
@@ -549,7 +663,7 @@
     t.messages.push({ role: 'user', text: prompt });
     heading();
     save();
-    const reply = { agent: t.agent, role: 'assistant' };
+    const reply = { agent: t.agent, role: 'assistant', mode: t.mode };
     try {
       reply.text = await run(prompt, t, true);
     } catch (e) {
@@ -562,10 +676,12 @@
     if (current() === t) {
       messages(true);
       question.value = t.draft;
+      sizeQuestion();
     }
   }
   $('send').onclick = send;
   question.oninput = () => {
+    sizeQuestion();
     current().draft = question.value;
     save();
     $('commands').hidden = question.value !== '/';
@@ -573,6 +689,7 @@
   $('commands').innerHTML = assets();
   $('commands').onclick = () => {
     question.value = current().draft = '';
+    sizeQuestion();
     $('commands').hidden = true;
     save();
   };

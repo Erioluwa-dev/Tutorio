@@ -7,6 +7,7 @@
     <link rel="icon" href="rede-mark.svg" />
     <link rel="stylesheet" href="rede.css" />
     <link rel="stylesheet" href="rede-study.css" />
+    <link rel="stylesheet" href="rede-composer.css" />
     <script defer src="rede-agent.js"></script>
     <script defer src="rede-study.js"></script>
     <script defer src="rede.js"></script>
@@ -48,7 +49,18 @@
             <textarea id="question" placeholder="Ask anything, or type / for tools" aria-label="Message"></textarea>
             <div class="row">
               <button id="add" data-icon="plus" title="Study tools and attachments"></button>
-              <div id="choices"></div>
+              <div id="choices">
+                <label id="role-control" title="Conversation role">
+                  <span id="role-icon"></span>
+                  <select name="role" id="chat-role" aria-label="Conversation role"></select>
+                </label>
+                <button
+                  id="agent-trigger"
+                  aria-expanded="false"
+                  aria-controls="agent-picker"
+                  aria-haspopup="dialog"
+                ></button>
+              </div>
               <button id="send" data-icon="arrow-up" title="Send message"></button>
             </div>
           </div>
@@ -65,6 +77,14 @@
         <div id="document"></div>
       </aside>
     </div>
+    <section id="agent-picker" role="dialog" aria-label="Agent settings" hidden>
+      <div class="picker-heading"><strong>Agent</strong><button id="picker-done">Done</button></div>
+      <div id="agent-list"></div>
+      <div id="agent-settings">
+        <label>Model<select id="agent-model" name="model"></select></label>
+        <label>Effort<select id="agent-effort" name="effort"></select></label>
+      </div>
+    </section>
     <dialog id="modal">
       <header><strong></strong><button title="Close" data-icon="x"></button></header>
       <section></section>

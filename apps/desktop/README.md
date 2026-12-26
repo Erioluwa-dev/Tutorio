@@ -6,9 +6,9 @@ Pronounced “read”, rede takes its name from an Old English word for counsel.
 
 ## Start a session
 
-Use **New chat** for a standalone conversation or the plus beside a course to create a thread. Click its title to rename it or assign a course. Ctrl/Cmd K searches the workspace. Ctrl/Cmd J opens a chat. Choose an installed CLI, a model and a supported effort setting below the message. Model access depends on your plan.
+Use **New chat** for a standalone conversation or the plus beside a course to create a thread. Click its title to rename it or assign a course. Ctrl/Cmd K searches the workspace. Ctrl/Cmd J opens a chat. Click the logo on the bottom right of the message box to choose an installed CLI, model and supported effort. The separate selector on the left changes the conversation role between Chat, Tutor, Examiner and Reviewer. Model access depends on your plan.
 
-Open **Notebook** to create a standalone note. The study pane accepts `/notes`, `/flashcards`, `/quiz` and `/exam` in the composer. Highlight a passage to discuss it or make a card. You can save agent replies to notes and generate practice decks. These local drills are self-study exercises. Only the structured course flow records mastery.
+Open **Notebook → New standalone note**, enter a title and body, then save. Use **+ Subtopic** to write each section. **Contents** jumps between sections. The speech bubble next to each heading asks about that section. The pencil edits it. Existing Markdown headings appear in Contents too. The study pane accepts `/notes`, `/flashcards`, `/quiz` and `/exam` in the composer. Highlight a passage to discuss it or make a card. You can save agent replies to notes and generate practice decks. These local drills are self-study exercises. Only the structured course flow records mastery.
 
 **Activity** tracks chat, side questions and deck requests for this session. Time remaining appears after three comparable completions. A second agent can work in a different thread while the first is running.
 
@@ -43,6 +43,6 @@ Council's **Run** pane is a React island in `apps/desktop/run-pane`, built with 
 
 ## Preview and tests
 
-Run `sh scripts/preview.sh /absolute/path/to/new-directory` from this folder to create a static browser demo. Serve the resulting directory over HTTPS or localhost. Sample replies run locally. The preview has no API server or CLI credentials.
+Run `sh scripts/preview.sh /absolute/path/to/new-directory` from this folder to create a static browser demo. Serve the resulting directory over HTTPS or localhost. Sample replies run locally. The preview has no API server or CLI credentials. The [exam sources walkthrough](../../docs/REDE_RETRIEVAL.md) illustrates the proposed evidence rules with local sample passages.
 
 Run `node --test tests/rede-agent.test.mjs` for the bridge tests and `node tests/rede-workspace.cjs` with Playwright and its Chromium browser available for browser and mocked IPC checks. Run `cargo test --locked` from `src-tauri` for the desktop suite.

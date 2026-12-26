@@ -10,9 +10,9 @@
   font-weight: 100 1000;
 }
 
-/* Course workspace inherits the Dusk palette. Exported diagrams keep a light canvas. */
+/* Course workspace inherits the Snow palette. Exported diagrams keep a light canvas. */
 :root {
-  color-scheme: dark;
+  color-scheme: light;
   color: var(--ink);
   background: var(--paper);
   font-family: 'DM Sans', system-ui, sans-serif;
@@ -21,55 +21,55 @@
   --hand: 'DM Sans', system-ui, sans-serif;
   --figure-paper: #ffffff;
   --figure-wash: rgba(255,255,255,.7);
-  --ink: #ededf5;
-  --forest: #b7a5ff;
-  --forest-hover: #d5caff;
-  --muted: #acacbf;
-  --line: #323340;
-  --paper: #191a20;
-  --white: #23242d;
-  --sidebar: #1e1f31;
-  --focus: #b7a5ff;
-  --pen: #dedede;
-  --grid: #363636;
-  --margin-red: #6e6e6e;
-  --heading: #ededf5;
-  --on-forest: #171526;
-  --hover-tint: #2f2f2f;
-  --hover-soft: #30303f;
-  --hover-button: #343434;
-  --current-bg: #30303f;
-  --button-line: #484859;
-  --disabled-ink: #9b9b9b;
-  --disabled-bg: #30303f;
-  --danger-ink: #ffc9c9;
-  --danger-bg: #3a1414;
-  --danger-hover: #4a1a1a;
-  --error-ink: #ffc9c9;
-  --error-bg: #3a1414;
-  --warn-ink: #d5caff;
-  --warn-bg: #323340;
-  --placeholder: #a3a3a3;
-  --field-line: #484859;
-  --field-bg: #23242d;
-  --kbd-line: #484859;
-  --kbd-bg: #30303f;
-  --track: #424242;
-  --summary-bg: #30303f;
-  --code-line: #424242;
-  --code-ink: #dedede;
-  --code-bg: #1e1f31;
-  --table-rule: #323340;
-  --table-head: #30303f;
-  --callout-line: #8f8f8f;
-  --callout-bg: #282836;
-  --callout-warn-bg: #30303f;
-  --callout-important-bg: #30303f;
-  --notebook: #23242d;
+  --ink: #152c4b;
+  --forest: #165fd5;
+  --forest-hover: #184f9f;
+  --muted: #506783;
+  --line: #d4e2f5;
+  --paper: #fbfdff;
+  --white: #ffffff;
+  --sidebar: #edf5ff;
+  --focus: #165fd5;
+  --pen: #17385b;
+  --grid: #d2e1f3;
+  --margin-red: #8badd3;
+  --heading: #152c4b;
+  --on-forest: #ffffff;
+  --hover-tint: #deeaff;
+  --hover-soft: #e8f2ff;
+  --hover-button: #e2edfe;
+  --current-bg: #e8f2ff;
+  --button-line: #b9cde6;
+  --disabled-ink: #5c708a;
+  --disabled-bg: #e8f2ff;
+  --danger-ink: #983431;
+  --danger-bg: #ffeded;
+  --danger-hover: #ffdddd;
+  --error-ink: #983431;
+  --error-bg: #ffeded;
+  --warn-ink: #184f9f;
+  --warn-bg: #d4e2f5;
+  --placeholder: #5a7396;
+  --field-line: #b9cde6;
+  --field-bg: #ffffff;
+  --kbd-line: #b9cde6;
+  --kbd-bg: #e8f2ff;
+  --track: #c6d7ef;
+  --summary-bg: #e8f2ff;
+  --code-line: #c6d7ef;
+  --code-ink: #17385b;
+  --code-bg: #edf5ff;
+  --table-rule: #d4e2f5;
+  --table-head: #e8f2ff;
+  --callout-line: #5580be;
+  --callout-bg: #f4f8ff;
+  --callout-warn-bg: #e8f2ff;
+  --callout-important-bg: #e8f2ff;
+  --notebook: #ffffff;
   --notebook-shadow: rgba(0, 0, 0, 0.35);
   --diagram-wash: rgba(255, 255, 255, 0.04);
-  --highlight: #4d4d4d;
-  --calc-bg: #30303f;
+  --highlight: #c6e0ff;
+  --calc-bg: #e8f2ff;
   --dialog-shadow: #00000080;
   --scrim: rgb(0 0 0 / 0.5);
 }
@@ -88,7 +88,7 @@ html .chat-pane {
   --chat-focus: var(--focus);
   --chat-alert-bg: var(--error-bg);
   --chat-alert-ink: var(--error-ink);
-  --chat-ok: #a9dc8c;
+  --chat-ok: #18623d;
 }
 
 /* AgentChat injects its own inline variables for the OS theme. */
