@@ -4,129 +4,106 @@
   font-display: swap;
 }
 
-/* White, black and grey only. Actions are near-black (white in dark); the one place hue is allowed is a state that must
-   not be missed: a marked answer, an error, a delete. --forest is the action colour: the name predates
-   this palette and is kept because the panes and open branches read it. */
-:root {
-  color: var(--ink);
-  background: var(--paper);
-  font-family: -apple-system, 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
-  font-size: 15px;
-  line-height: 1.5;
-  --ink: #0d0d0d;
-  --forest: #0d0d0d;
-  --forest-hover: #333333;
-  --muted: #5d5d5d;
-  --line: #e5e5e5;
-  --paper: #ffffff;
-  --white: #ffffff;
-  --sidebar: #f9f9f9;
-  --focus: #0d0d0d;
-  --hand: 'Patrick Hand', Noteworthy, 'Bradley Hand', 'Segoe Print', cursive;
-  --pen: #262626;
-  --grid: #e8e8e8;
-  --margin-red: #a3a3a3;
-  --heading: #0d0d0d;
-  --on-forest: #ffffff;
-  --hover-tint: #ececec;
-  --hover-soft: #f4f4f4;
-  --hover-button: #f4f4f4;
-  --current-bg: #ececec;
-  --button-line: #d4d4d4;
-  --disabled-ink: #666666;
-  --disabled-bg: #ececec;
-  --danger-ink: #8e342b;
-  --danger-bg: #f8ebe6;
-  --danger-hover: #f4e0d9;
-  --error-ink: #96372c;
-  --error-bg: #fdf5f1;
-  --warn-ink: #404040;
-  --warn-bg: #ececec;
-  --placeholder: #6b6b6b;
-  --field-line: #cfcfcf;
-  --field-bg: #ffffff;
-  --kbd-line: #dcdcdc;
-  --kbd-bg: #f4f4f4;
-  --track: #e0e0e0;
-  --summary-bg: #f4f4f4;
-  --code-line: #e0e0e0;
-  --code-ink: #262626;
-  --code-bg: #f4f4f4;
-  --table-rule: #e8e8e8;
-  --table-head: #f4f4f4;
-  --callout-line: #8f8f8f;
-  --callout-bg: #f7f7f7;
-  --callout-warn-bg: #f0f0f0;
-  --callout-important-bg: #f4f4f4;
-  --notebook: #ffffff;
-  --notebook-shadow: rgba(0, 0, 0, 0.06);
-  --diagram-wash: rgba(255, 255, 255, 0.75);
-  --figure-paper: #ffffff;
-  --figure-wash: rgba(255, 255, 255, 0.7);
-  --highlight: #e0e0e0;
-  --calc-bg: #f0f0f0;
-  --dialog-shadow: #00000030;
-  --scrim: #00000061;
+@font-face {
+  font-family: 'DM Sans';
+  src: url('fonts/dm-sans-latin-wght-normal.woff2');
+  font-weight: 100 1000;
 }
 
-/* Dark: neutral greys (#212121 page, #171717 sidebar, #2a2a2a raised surface), shared with chat-pane.css so the shell and
-   the pane read as one window. Contrast: ink #ececec on #212121 13.6:1, on #2a2a2a 12.1:1; muted #b4b4b4 on #212121
-   7.8:1, on #2a2a2a 6.9:1; placeholder #a3a3a3 on #2a2a2a 5.7:1. Figure images keep a white card: they are drawn in dark
-   ink. */
-@media (prefers-color-scheme: dark) {
-  :root {
-    --ink: #ececec;
-    --forest: #ffffff;
-    --forest-hover: #d9d9d9;
-    --muted: #b4b4b4;
-    --line: #383838;
-    --paper: #212121;
-    --white: #2a2a2a;
-    --sidebar: #171717;
-    --focus: #ffffff;
-    --pen: #dedede;
-    --grid: #363636;
-    --margin-red: #6e6e6e;
-    --heading: #ececec;
-    --on-forest: #0d0d0d;
-    --hover-tint: #2f2f2f;
-    --hover-soft: #303030;
-    --hover-button: #343434;
-    --current-bg: #303030;
-    --button-line: #4a4a4a;
-    --disabled-ink: #9b9b9b;
-    --disabled-bg: #303030;
-    --danger-ink: #ffc9c9;
-    --danger-bg: #3a1414;
-    --danger-hover: #4a1a1a;
-    --error-ink: #ffc9c9;
-    --error-bg: #3a1414;
-    --warn-ink: #d9d9d9;
-    --warn-bg: #383838;
-    --placeholder: #a3a3a3;
-    --field-line: #4a4a4a;
-    --field-bg: #2a2a2a;
-    --kbd-line: #4a4a4a;
-    --kbd-bg: #303030;
-    --track: #424242;
-    --summary-bg: #303030;
-    --code-line: #424242;
-    --code-ink: #dedede;
-    --code-bg: #171717;
-    --table-rule: #383838;
-    --table-head: #303030;
-    --callout-line: #8f8f8f;
-    --callout-bg: #262626;
-    --callout-warn-bg: #303030;
-    --callout-important-bg: #303030;
-    --notebook: #2a2a2a;
-    --notebook-shadow: rgba(0, 0, 0, 0.35);
-    --diagram-wash: rgba(255, 255, 255, 0.04);
-    --highlight: #4d4d4d;
-    --calc-bg: #303030;
-    --dialog-shadow: #00000080;
-    --scrim: rgb(0 0 0 / 0.5);
-  }
+/* Course workspace inherits the Dusk palette. Exported diagrams keep a light canvas. */
+:root {
+  color-scheme: dark;
+  color: var(--ink);
+  background: var(--paper);
+  font-family: 'DM Sans', system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+  --hand: 'DM Sans', system-ui, sans-serif;
+  --figure-paper: #ffffff;
+  --figure-wash: rgba(255,255,255,.7);
+  --ink: #ededf5;
+  --forest: #b7a5ff;
+  --forest-hover: #d5caff;
+  --muted: #acacbf;
+  --line: #323340;
+  --paper: #191a20;
+  --white: #23242d;
+  --sidebar: #1e1f31;
+  --focus: #b7a5ff;
+  --pen: #dedede;
+  --grid: #363636;
+  --margin-red: #6e6e6e;
+  --heading: #ededf5;
+  --on-forest: #171526;
+  --hover-tint: #2f2f2f;
+  --hover-soft: #30303f;
+  --hover-button: #343434;
+  --current-bg: #30303f;
+  --button-line: #484859;
+  --disabled-ink: #9b9b9b;
+  --disabled-bg: #30303f;
+  --danger-ink: #ffc9c9;
+  --danger-bg: #3a1414;
+  --danger-hover: #4a1a1a;
+  --error-ink: #ffc9c9;
+  --error-bg: #3a1414;
+  --warn-ink: #d5caff;
+  --warn-bg: #323340;
+  --placeholder: #a3a3a3;
+  --field-line: #484859;
+  --field-bg: #23242d;
+  --kbd-line: #484859;
+  --kbd-bg: #30303f;
+  --track: #424242;
+  --summary-bg: #30303f;
+  --code-line: #424242;
+  --code-ink: #dedede;
+  --code-bg: #1e1f31;
+  --table-rule: #323340;
+  --table-head: #30303f;
+  --callout-line: #8f8f8f;
+  --callout-bg: #282836;
+  --callout-warn-bg: #30303f;
+  --callout-important-bg: #30303f;
+  --notebook: #23242d;
+  --notebook-shadow: rgba(0, 0, 0, 0.35);
+  --diagram-wash: rgba(255, 255, 255, 0.04);
+  --highlight: #4d4d4d;
+  --calc-bg: #30303f;
+  --dialog-shadow: #00000080;
+  --scrim: rgb(0 0 0 / 0.5);
+}
+
+html .chat-pane {
+  --chat-bg: var(--paper);
+  --chat-surface: var(--white);
+  --chat-fill: var(--current-bg);
+  --chat-fill-hover: var(--hover-button);
+  --chat-ink: var(--ink);
+  --chat-muted: var(--muted);
+  --chat-line: var(--line);
+  --chat-line-strong: var(--button-line);
+  --chat-primary: var(--forest);
+  --chat-on-primary: var(--on-forest);
+  --chat-focus: var(--focus);
+  --chat-alert-bg: var(--error-bg);
+  --chat-alert-ink: var(--error-ink);
+  --chat-ok: #a9dc8c;
+}
+
+/* AgentChat injects its own inline variables for the OS theme. */
+html .an-root {
+  --an-background: var(--paper) !important;
+  --an-background-secondary: var(--sidebar) !important;
+  --an-background-tertiary: var(--white) !important;
+  --an-foreground: var(--ink) !important;
+  --an-foreground-muted: var(--muted) !important;
+  --an-border-color: var(--line) !important;
+  --an-primary-color: var(--forest) !important;
+  --an-tool-background: var(--white) !important;
+  --an-input-background: var(--white) !important;
+  --an-code-background: var(--sidebar) !important;
+  --an-code-foreground: var(--ink) !important;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -701,3 +678,13 @@ input { width: 100%; min-height: 44px; padding: 8px 14px; border: 1px solid var(
 .flashcard-front { font-size: 20px; font-weight: 500; line-height: 1.4; overflow-wrap: anywhere; }
 .flashcard-back { color: var(--ink); overflow-wrap: anywhere; }
 .flashcard-body > .learning-meta { margin: 18px 0 8px; }
+.brand-name::before {
+  content: '';
+  display: inline-block;
+  vertical-align: middle;
+  width: 24px;
+  height: 24px;
+  margin-right: 7px;
+  background: url(rede-mark.svg) center/contain no-repeat;
+}
+.nav-item[href="rede.html"] {text-decoration:none;color:var(--forest)}

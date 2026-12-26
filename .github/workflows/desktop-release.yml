@@ -75,22 +75,25 @@ jobs:
           VER="${TAG#dev-v}"
           VER="${VER#desktop-v}"
           cat > notes.md <<'EOF'
-          ### Tutorio Dev Mode — CLI Agent Edition
-          *(The everyday API-key edition of Tutorio uses a separate app identifier so both editions can coexist on the same computer.)*
+          ### rede — CLI Agent Edition
+          Formerly Tutorio Dev Mode. Existing course data uses the same application identifier.
 
           ### Installers
-          - **Windows (x64):** run the `Tutorio.Dev.Mode_*-setup.exe` installer.
-          - **macOS 12 Monterey or newer (Intel x86_64):** open the `_x64.dmg` and drag **Tutorio Dev Mode** to `Applications`. Because the app is not notarized, remove the download quarantine once before first launch:
+          - **Windows (x64):** run the `rede_*-setup.exe` installer.
+          - **macOS 12 Monterey or newer (Intel x86_64):** open the `_x64.dmg` and drag **rede** to `Applications`. Because the app is not notarized, remove the download quarantine once before first launch:
 
           ```sh
-          xattr -dr com.apple.quarantine "/Applications/Tutorio Dev Mode.app"
+          xattr -dr com.apple.quarantine "/Applications/rede.app"
           ```
 
           ### What's new
+          - Create multiple study chats per course and choose the agent, model and effort in the composer.
+          - Open editable notes, side chats, flashcards and timed practice in a resizable panel.
+          - Assign one CLI subscription to both Council roles with a fresh checker session.
           - Paste pictures and course outlines into the study setup. Pictures go through the upload checks with their metadata removed; an outline goes through a "Check your outline" step first.
           - A course built from a confirmed outline follows it, up to 12 modules.
-          - Choose a thinking level for the agent (Claude Code and Antigravity), with limits on turns, time and tool output for each run.
-          - The run pane shows each step's real state, with readable buttons and Tutorio colours.
+          - Choose a thinking level for the agent (Claude Code, Codex and Antigravity), with limits on turns, time and tool output for each run.
+          - The run pane shows each step's real state, with readable buttons and rede colours.
           - Run logs hide secrets in flags, URLs, quotes and auth headers.
           EOF
-          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "Tutorio Dev Mode ${VER}" --notes-file notes.md
+          gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "rede ${VER}" --notes-file notes.md

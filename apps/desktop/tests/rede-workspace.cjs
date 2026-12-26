@@ -1,0 +1,123 @@
+// Run with Playwright and its Chromium browser installed. All routes stay in memory.
+const { chromium } = require('playwright');
+const assert = require('node:assert/strict');
+const path = require('node:path');
+const url = 'https://rede.test/rede.html';
+
+async function exercise(browser, native) {
+  const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  const errors = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  page.setDefaultTimeout(5000);
+  await page.route('**/*', (route) => {
+    const file = new URL(route.request().url());
+    if (file.origin !== 'https://rede.test') return route.abort();
+    return route.fulfill({ path: path.join(__dirname, '../ui', file.pathname) });
+  });
+  if (native)
+    await page.addInitScript(() => {
+      window.calls = [];
+      window.__TAURI__ = {
+        core: {
+          invoke: async (name, args) => {
+            window.calls.push({ name, args });
+            if (name === 'list_courses') return [{ id: 'test', title: 'Systems' }];
+            if (name === 'council_view')
+              return { lead: 'codex', checker: 'codex', agents: [{ id: 'codex', mode: 'automatic' }] };
+            if (name === 'rede_codex_models') return ['test-model'];
+            if (name === 'rede_chat' && args.prompt.startsWith('Create 5'))
+              return JSON.stringify([
+                ['Which animal barks?', 'Dog'],
+                ['Which animal purrs?', 'Cat'],
+              ]);
+            if (name === 'rede_chat') return 'An answer from the test bridge';
+            if (!['disable_close_confirmation', 'council_action'].includes(name)) throw Error(name);
+          },
+        },
+      };
+    });
+  await page.goto(url);
+  await page.waitForSelector('#choices select');
+  if (native) {
+    await page.click('#settings');
+    await page.click('#modal .primary');
+    await page.selectOption('[name=model]', 'test-model');
+    await page.selectOption('[name=effort]', 'High');
+    await page.fill('#question', 'Help me study');
+    await page.click('#send');
+    await page.waitForSelector('.answer');
+    const calls = await page.evaluate(() => window.calls);
+    assert.deepEqual(calls.find((c) => c.name === 'council_action').args.action, {
+      type: 'configure',
+      lead: 'codex',
+      checker: 'codex',
+    });
+    assert.deepEqual(calls.find((c) => c.name === 'rede_chat').args, {
+      prompt: 'Help me study',
+      history: [],
+      agent: 'codex',
+      model: 'test-model',
+      effort: 'high',
+    });
+    await page.click('[data-note]');
+    assert.match(await page.innerText('#document'), /answer from the test bridge/);
+    await page.click('[data-deck]');
+    await page.waitForSelector('[data-study=flip]');
+    assert.match(await page.innerText('#document'), /Which animal barks/);
+    await page.click('[data-folder=test]');
+    await page.click('[data-new=test]');
+    assert.match(await page.innerText('#crumb'), /Systems/);
+  } else {
+    await page.click('#tabs [data-tool=Cards]');
+    await page.click('[data-study=flip]');
+    await page.click('#tabs [data-tool=Quiz]');
+    await page.click('[data-study=start]');
+    await page.click('[data-study=option-0]');
+    await page.click('#tabs [data-tool=Exam]');
+    await page.click('[data-study=start]');
+    assert.equal(await page.isVisible('.fs-chat'), false);
+    await page.click('#library');
+    await page.click('#blank');
+    await page.fill('[aria-label="Note title"]', 'Memorable');
+    await page.fill('[aria-label="Note body"]', 'Recall this');
+    await page.click('[data-form=edit] .fs-primary');
+    await page.reload();
+    await page.click('#library');
+    await page.fill('#query', 'recall this');
+    await page.click('#results button');
+    assert.match(await page.innerText('#document'), /Memorable/);
+    await page.click('#new');
+    await page.fill('#question', 'Why balance?');
+    await page.click('#send');
+    await page.click('#activity');
+    assert.match(await page.innerText('#jobs'), /Estimating/);
+    await page.click('#modal header button');
+    await page.click('[data-thread=trees]');
+    await page.waitForFunction(() => !document.getElementById('running').textContent);
+    assert.doesNotMatch(await page.innerText('#feed'), /roughly halves/);
+    await page.click('#search');
+    await page.fill('#query', 'roughly halves');
+    await page.click('#results button');
+    assert.match(await page.innerText('#feed'), /roughly halves/);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.reload();
+    await page.click('#tools');
+    await page.click('#close');
+    await page.click('#expand');
+    assert(await page.isVisible('#library'));
+  }
+  assert.deepEqual(errors, []);
+  await page.close();
+}
+(async () => {
+  const browser = await chromium.launch();
+  try {
+    for (const native of [true, false]) await exercise(browser, native);
+  } finally {
+    await browser.close();
+  }
+  console.log('rede browser and simulated desktop checks passed.');
+})().catch((err) => {
+  console.error(err);
+  process.exitCode = 1;
+});

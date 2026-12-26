@@ -1,0 +1,544 @@
+(() => {
+  'use strict';
+  const esc = (value) =>
+    String(value)
+      .replaceAll('&', '&amp;')
+      .replaceAll('<', '&lt;')
+      .replaceAll('>', '&gt;')
+      .replaceAll('"', '&quot;');
+  const icon = (path) =>
+    `<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
+  const button = (action, label, title = '', css = '') =>
+    `<button type="button" class="${css}" data-study="${action}" ${title ? `title="${title}" aria-label="${title}"` : ''}>${label}</button>`;
+  const primary = (action, label) => button(action, label, '', 'fs-primary');
+  const demoText = `A **binary search tree** (BST) stores values in order. At every node, smaller values go to the left and larger values go to the right.
+
+[tree]
+
+## How search works
+
+Start at the root and compare the target with the current value. Each comparison rules out an entire subtree.
+
+> To find 6, go left from 8 to 3, then right from 3 to 6.
+
+## Time complexity
+
+Search takes **O(h)** steps for a tree of height h. A balanced tree keeps the height near log₂ n. A chain of n nodes can take **O(n)** steps.
+
+## In-order traversal
+
+Visit the left subtree, then the node, then the right subtree. For the tree above, the sorted sequence is **1, 3, 6, 8, 10, 14**.`;
+  const demoCards = [
+    ['Where do values smaller than a node belong in a binary search tree?', 'In its left subtree'],
+    ['Which traversal reads a binary search tree in ascending order?', 'In-order traversal'],
+    ['What is the worst-case search cost in a balanced BST?', 'O(log n)'],
+    ['What is the worst-case search cost in a chain of n nodes?', 'O(n)'],
+    ['Where does a value larger than the current node belong?', 'In its right subtree'],
+    ['Which nodes do you visit to find 6 in the example tree?', '8 → 3 → 6'],
+  ];
+  const key = (thread) => 'rede.study.v1.' + thread.id;
+  const pending = new Map();
+  let mounted;
+  const read = (thread) => {
+    const saved = localStorage.getItem(key(thread));
+    if (saved) return JSON.parse(saved);
+    const example = thread.id === 'trees';
+    return {
+      notes: [
+        { title: example ? 'Binary search trees' : thread.title, body: example ? demoText : '', versions: [] },
+      ],
+      active: 0,
+      cards: example ? demoCards : [],
+      pos: 0,
+      learned: [],
+      chats: {},
+    };
+  };
+  window.redeNote = (thread) =>
+    read(thread)
+      .notes.filter((n) => n.body)
+      .map((n) => n.title + '\n' + n.body)
+      .join('\n');
+  window.redeHas = (thread, kind) => {
+    const data = read(thread);
+    if (kind === 'Notes') return data.notes.some((n) => n.body.trim());
+    if (kind === 'Cards') return data.cards.length > 0;
+    return (kind === 'Quiz' || kind === 'Exam') && !!data[kind];
+  };
+  // Merge against the latest edit even if the learner changed tabs during generation.
+  window.redeAddMaterial = (thread, kind, value) => {
+    const data = read(thread);
+    if (kind === 'Notes') {
+      const item = { title: thread.title, body: value, versions: [] };
+      if (!data.draft && data.notes.length === 1 && !data.notes[0].body && !data.notes[0].versions.length)
+        data.notes[0] = item;
+      else {
+        data.notes.push(item);
+        if (!data.draft) data.active = data.notes.length - 1;
+      }
+    } else {
+      const cards = JSON.parse(
+        value
+          .trim()
+          .replace(/^```(?:json)?/i, '')
+          .replace(/```$/, ''),
+      );
+      if (
+        !Array.isArray(cards) ||
+        cards.length < 2 ||
+        cards.length > 12 ||
+        !cards.every(
+          (c) =>
+            Array.isArray(c) &&
+            c.length === 2 &&
+            c.every((v) => typeof v === 'string' && v.trim() && v.length < 2000),
+        )
+      )
+        throw Error('The agent did not return valid flashcards. Try again.');
+      data.pos = data.cards.length;
+      data.cards.push(...cards);
+    }
+    localStorage.setItem(key(thread), JSON.stringify(data));
+    mounted?.(key(thread), null);
+  };
+  const diagram = (target = 6) => {
+    const nodes = [
+      [8, 150, 26],
+      [3, 83, 83],
+      [10, 217, 83],
+      [1, 43, 140],
+      [6, 123, 140],
+      [14, 257, 140],
+    ];
+    const parents = { 1: 3, 6: 3, 3: 8, 10: 8, 14: 10 };
+    const route = [target];
+    while (parents[route[0]]) route.unshift(parents[route[0]]);
+    const path = route
+      .map((value) =>
+        nodes
+          .find((n) => n[0] === value)
+          .slice(1)
+          .join(' '),
+      )
+      .join(' ');
+    return `<figure>
+      <svg viewBox="0 0 300 168" role="group" aria-label="Choose a node to trace its search path. Root 8 has children 3 and 10. 3 has children 1 and 6. 10 has right child 14.">
+        <path d="M43 140 83 83 150 26 217 83 257 140 M83 83 123 140" stroke="var(--muted)" stroke-opacity=".6" stroke-width="1.6" fill="none"/>
+        <path d="M${path}" stroke="var(--accent)" stroke-width="2.5" fill="none"/>
+        ${nodes
+          .map(([value, x, y]) => {
+            const active = route.includes(value);
+            return `<g role="button" aria-label="Find ${value}" aria-pressed="${target === value}" tabindex="0" data-study="trace-${value}">
+          <circle cx="${x}" cy="${y}" r="18" stroke="${active ? 'var(--accent)' : 'var(--muted)'}" fill="${value === target ? 'var(--accent)' : active ? 'var(--soft)' : 'var(--paper)'}" stroke-width="${active ? 1.8 : 1}"/>
+          <text x="${x}" y="${y + 5}" text-anchor="middle" fill="${value === target ? 'var(--paper)' : 'var(--ink)'}" font-size="15" font-weight="600">${value}</text></g>`;
+          })
+          .join('')}
+      </svg>
+      <figcaption aria-live="polite"><span>Fig. 1</span> Search path · ${route.join(' → ')}</figcaption>
+    </figure>`;
+  };
+  const formatted = (text) =>
+    esc(text)
+      .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
+      .replace(/`([^`]+)`/g, '<code>$1</code>');
+  function prose(body, example) {
+    return body
+      .split(/\n+/)
+      .map((line) => {
+        if (line === '[tree]' && example) return diagram();
+        if (/^#{1,4} /.test(line)) return `<h3>${formatted(line.replace(/^#+ /, ''))}</h3>`;
+        if (line.startsWith('> ')) return `<blockquote>${formatted(line.slice(2))}</blockquote>`;
+        return line ? `<p>${formatted(line)}</p>` : '';
+      })
+      .join('');
+  }
+  window.redeProse = (text) =>
+    text
+      .split('```')
+      .map((part, i) => (i % 2 ? '<pre>' + esc(part) + '</pre>' : prose(part, false)))
+      .join('');
+  const shuffle = (values) => {
+    const result = values.slice();
+    for (let i = result.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [result[i], result[j]] = [result[j], result[i]];
+    }
+    return result;
+  };
+  // Each test snapshots its questions so adding cards mid-session cannot change the score.
+  function testFrom(cards, timed) {
+    const answers = [...new Set(cards.map((c) => c[1]))];
+    return {
+      questions: shuffle(cards).map(([q, a]) => ({
+        q,
+        a,
+        options: shuffle([a, ...shuffle(answers.filter((x) => x !== a)).slice(0, 3)]),
+      })),
+      responses: {},
+      index: 0,
+      until: timed ? Date.now() + cards.length * 30000 : null,
+      done: false,
+    };
+  }
+  let timer;
+  window.renderStudy = (el, kind, thread) => {
+    clearInterval(timer);
+    el.innerHTML = '<div class="fs-root"><div class="fs-scroll"></div><div class="fs-chat"></div></div>';
+    const root = el.firstElementChild;
+    const find = (selector) => root.querySelector(selector);
+    const body = find('.fs-scroll');
+    const chat = find('.fs-chat');
+    let state = read(thread);
+    const note = () => state.notes[state.active];
+    const timed = kind === 'Exam';
+    let view = kind === 'Notes' && state.draft ? 'edit' : '',
+      quote = '',
+      flipped = false;
+    const save = () => {
+      try {
+        localStorage.setItem(key(thread), JSON.stringify(state));
+      } catch {
+        alert('Storage is full. Copy your work before leaving this panel.');
+      }
+    };
+    function updateNote(title, text) {
+      const n = note();
+      if (n.body === text && n.title === title) return;
+      if (n.body) {
+        n.versions.unshift({ title: n.title, body: n.body, date: Date.now() });
+        n.versions.length = Math.min(n.versions.length, 20);
+      }
+      n.title = title;
+      n.body = text;
+      if (thread.document && state.active === 0)
+        window.dispatchEvent(new CustomEvent('rede-note-title', { detail: { id: thread.id, title } }));
+      save();
+    }
+    function notes() {
+      const n = state.draft || note();
+      if (view === 'edit')
+        return `<form class="fs-form" data-form="edit">
+        <div class="fs-row"><b>Edit note</b><i></i>${button('back', 'Cancel')}<button class="fs-primary">Save</button></div>
+        <input aria-label="Note title" required maxlength="160" value="${esc(n.title)}" placeholder="Note title">
+        <textarea aria-label="Note body" placeholder="Write your note…" rows="16">${esc(n.body)}</textarea>
+        <small>## Heading · **Bold** · &gt; Callout</small></form>`;
+      if (view === 'versions')
+        return `<div class="fs-row"><b>Version history</b><i></i>${button('back', 'Done')}</div>
+        ${
+          n.versions
+            .map(
+              (v, i) => `<details><summary>${esc(v.title)} · ${new Date(v.date).toLocaleString()}</summary>
+        <p class="fs-text">${esc(v.body)}</p>${primary('restore-' + i, 'Restore version')}</details>`,
+            )
+            .join('') || '<p>Your last 20 saved revisions will appear here.</p>'
+        }`;
+      return `<div class="fs-row">
+        <select aria-label="Choose note">${state.notes.map((item, i) => `<option value="${i}" ${i === state.active ? 'selected' : ''}>${state.notes.length === 1 ? 'Study notes' : esc(item.title)}</option>`).join('')}</select>
+        ${button('new', icon('M12 5v14M5 12h14'), 'New note')}
+        <i></i>
+        ${button('versions', icon('M3 4v6h6M3 10a9 9 0 1 1 2 8M12 7v5l3 2'), 'Version history')}
+        ${button('download', icon('M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4'), 'Export Markdown')}
+        ${button('edit', icon('m15 5 4 4M4 20l5-1L21 7l-4-4L5 15z') + ' Edit')}
+      </div>
+      <article><h2>${esc(n.title)}</h2>
+      ${n.body ? prose(n.body, thread.id === 'trees') : `<p>Start a note here or turn a conversation into a study guide.</p>${primary('edit', 'Write a note')} ${thread.messages?.some((m) => m.role === 'assistant' && !m.error) ? button('copy', 'Use last reply') : ''}`}
+      </article>`;
+    }
+    function practice() {
+      const cards = state.cards;
+      if (view === 'add')
+        return `<form class="fs-form" data-form="card"><b>New flashcard</b>
+        <textarea required rows="4" placeholder="Question" aria-label="Question"></textarea>
+        <textarea required rows="4" placeholder="Answer" aria-label="Answer">${esc(quote)}</textarea>
+        <div class="fs-row">${button('back', 'Cancel')}<button class="fs-primary">Save card</button></div></form>`;
+      if (kind === 'Cards') {
+        const card = cards[state.pos];
+        const done = cards.length && state.learned.length === cards.length;
+        return `<div class="fs-row"><b>Flashcards</b><i></i>${button('add', '+ New card')}</div>
+          <h2>${esc(thread.title)}</h2>
+          ${
+            !card
+              ? '<p>Add a question and answer to start your deck.</p>'
+              : done
+                ? `<p>All ${cards.length} cards learned.</p>${primary('restart', 'Review again')}`
+                : `<small>Card ${state.pos + 1} of ${cards.length} · ${state.learned.length} learned</small>
+          <button type="button" data-study="flip" class="fs-card">
+            <small>${flipped ? 'Answer' : 'Question'}</small><strong>${esc(card[Number(flipped)])}</strong>
+            <small>${flipped ? 'Show question' : 'Reveal answer'}</small></button>
+          <div class="fs-row">${button('prev', 'Previous')}${button('next', flipped ? 'Review again' : 'Next')}<i></i>${flipped ? primary('learn', 'Got it') : ''}</div>`
+          }`;
+      }
+      const test = state[kind];
+      if (!test) {
+        const ready = new Set(cards.map((c) => c[1])).size > 1;
+        return `<h2>${timed ? 'Mock exam' : 'Practice quiz'}</h2><p>${ready ? `${cards.length} questions from your deck. ${timed ? '30 seconds per question, shared across the exam. Side chat closes until submission.' : 'Check your answer after each question.'}` : 'Add at least two cards with different answers to practise.'}</p>
+          ${ready ? primary('start', timed ? 'Start exam' : 'Start quiz') : button('add', '+ New card')}`;
+      }
+      const { questions, responses, index } = test;
+      if (test.done) {
+        const score = questions.filter((item, i) => item.a === responses[i]).length;
+        return `<div class="fs-row"><b>${kind} results</b><i></i>${button('reset', 'Try again')}</div>
+          <h2>${score} of ${questions.length} correct</h2>
+          ${questions
+            .map(
+              (item, i) => `<div class="fs-result"><b>${i + 1}. ${esc(item.q)}</b>
+          <p>${responses[i] === item.a ? '✓ Correct' : 'Your answer · ' + esc(responses[i] || 'Skipped')}</p>
+          <strong>${esc(item.a)}</strong></div>`,
+            )
+            .join('')}`;
+      }
+      const item = questions[index];
+      const answered = responses[index] !== undefined;
+      const locked = !timed && answered;
+      const last = index === questions.length - 1;
+      return `<div class="fs-row"><b>${kind} · ${index + 1} / ${questions.length}</b><i></i><b class="fs-clock"></b></div>
+        <h2>${esc(item.q)}</h2>
+        ${item.options.map((o, i) => `<button class="fs-option" data-study="option-${i}" aria-pressed="${responses[index] === o}" ${locked ? 'disabled' : ''}>${String.fromCharCode(65 + i)}. ${esc(o)}</button>`).join('')}
+        ${locked ? `<p>${responses[index] === item.a ? 'Correct!' : 'Correct answer · ' + esc(item.a)}</p>` : ''}
+        <div class="fs-row">${index ? button('previous', 'Back') : ''}<i></i>
+        ${timed || answered ? primary(last ? 'submit' : 'advance', last ? 'Submit' : answered ? 'Next' : 'Skip') : ''}</div>`;
+    }
+    const chatKey = () => (kind === 'Notes' ? 'note' + state.active : kind);
+    const requestKey = () => key(thread) + '.' + chatKey();
+    function showChat() {
+      chat.hidden = !!(view || (timed && state.Exam && !state.Exam.done));
+      if (chat.hidden) return;
+      const log = state.chats[chatKey()] || [];
+      chat.innerHTML = `${
+        log.length
+          ? `<div class="fs-row"><b>Side chat</b><i></i>
+      ${kind === 'Notes' && log.at(-1).role === 'Tutor' ? button('append', '+ Add to note') : ''}${button('clear', 'Clear')}</div>
+      <section aria-live="polite">${log.map((entry) => `<div><b>${entry.role}</b> ${esc(entry.text)}</div>`).join('')}</section>`
+          : ''
+      }
+      <div class="fs-selection fs-row" hidden><span></span>${kind === 'Notes' ? button('add', '+ Card') : ''}${button('dismiss', '×', 'Clear selection')}</div>
+      <form data-form="ask"><input required aria-label="Ask about this" placeholder="Ask about this ${kind === 'Notes' ? 'note' : kind === 'Cards' ? 'deck' : kind.toLowerCase()}…" autocomplete="off">
+      <button aria-label="Send side message">${icon('M12 20V4m-7 7 7-7 7 7')}</button></form>`;
+      if (log.length) find('section').scrollTop = find('section').scrollHeight;
+      if (pending.has(requestKey())) {
+        chat.querySelector('input').placeholder = 'Thinking…';
+        chat.querySelector('input').disabled = true;
+      }
+      quote = '';
+    }
+    const tick = () => {
+      if (!root.isConnected) {
+        clearInterval(timer);
+        return;
+      }
+      const exam = state.Exam;
+      if (!exam || exam.done) return;
+      const left = Math.ceil((exam.until - Date.now()) / 1000);
+      if (left <= 0) {
+        exam.done = true;
+        save();
+        draw();
+      } else find('.fs-clock').textContent = Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
+    };
+    function draw() {
+      body.innerHTML = kind === 'Notes' && view !== 'add' ? notes() : practice();
+      body.scrollTop = 0;
+      showChat();
+      if (timed) tick();
+    }
+    function selectQuote() {
+      const selection = window.getSelection();
+      if (chat.hidden || !body.contains(selection?.anchorNode)) return;
+      quote = selection.toString().trim().slice(0, 3000);
+      const area = find('.fs-selection');
+      area.hidden = !quote;
+      area.querySelector('span').textContent = quote;
+    }
+    body.onmouseup = body.onkeyup = selectQuote;
+    body.onkeydown = (event) => {
+      if (event.target.matches('g[role=button]') && ['Enter', ' '].includes(event.key)) {
+        event.preventDefault();
+        event.target.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+      }
+    };
+    body.oninput = (event) => {
+      if (view !== 'edit') return;
+      const form = event.target.form;
+      state.draft = {
+        title: form.querySelector('input').value,
+        body: form.querySelector('textarea').value,
+        create: !!state.draft?.create,
+      };
+      save();
+    };
+    body.onchange = (event) => {
+      if (event.target.matches('select')) {
+        state.active = Number(event.target.value);
+        save();
+        draw();
+      }
+    };
+    root.onclick = (event) => {
+      const action = event.target.closest('[data-study]')?.dataset.study;
+      if (!action) return;
+      const [op, num] = action.split('-');
+      const test = state[kind];
+      if (timed && test && !test.done && test.until <= Date.now()) {
+        tick();
+        return;
+      }
+      switch (op) {
+        case 'trace': {
+          const figure = event.target.closest('figure');
+          const keyboard = !event.detail;
+          figure.outerHTML = diagram(Number(num));
+          if (keyboard) find(`[data-study="${action}"]`).focus();
+          return;
+        }
+        case 'new':
+          state.draft = { title: 'Untitled note', body: '', create: true };
+          view = 'edit';
+          break;
+        case 'dismiss':
+          quote = '';
+          find('.fs-selection').hidden = true;
+          return;
+        case 'append':
+          updateNote(note().title, [note().body, state.chats[chatKey()].at(-1).text].filter(Boolean).join('\n\n'));
+          break;
+        case 'copy':
+          updateNote(note().title, thread.messages.filter((m) => m.role === 'assistant' && !m.error).at(-1).text);
+          break;
+        case 'download': {
+          const link = document.createElement('a');
+          const text =
+            '# ' + note().title + '\n\n' + note().body.replace('[tree]', '8 → (3 → (1, 6), 10 → (∅, 14))');
+          link.href = URL.createObjectURL(new Blob([text], { type: 'text/markdown' }));
+          link.download = note().title + '.md';
+          link.click();
+          setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+          return;
+        }
+        case 'edit':
+        case 'add':
+        case 'versions':
+          view = op;
+          break;
+        case 'restore': {
+          const v = note().versions[Number(num)];
+          updateNote(v.title, v.body);
+          view = '';
+          break;
+        }
+        case 'back':
+          if (view === 'edit') delete state.draft;
+          view = '';
+          break;
+        case 'clear':
+          pending.delete(requestKey());
+          delete state.chats[chatKey()];
+          save();
+          showChat();
+          return;
+        case 'flip':
+          flipped = !flipped;
+          break;
+        case 'restart':
+          state.pos = 0;
+          state.learned = [];
+          flipped = false;
+          break;
+        case 'learn':
+        case 'next':
+        case 'prev':
+          if (op === 'learn') state.learned.push(state.pos);
+          do {
+            state.pos = (state.pos + (op === 'prev' ? -1 : 1) + state.cards.length) % state.cards.length;
+          } while (state.learned.length < state.cards.length && state.learned.includes(state.pos));
+          flipped = false;
+          break;
+        case 'start':
+          state[kind] = testFrom(state.cards, timed);
+          break;
+        case 'reset':
+          delete state[kind];
+          break;
+        case 'option':
+          test.responses[test.index] = test.questions[test.index].options[Number(num)];
+          break;
+        case 'previous':
+          test.index--;
+          break;
+        case 'advance':
+          test.index++;
+          break;
+        case 'submit':
+          test.done = true;
+          break;
+        default:
+          return;
+      }
+      save();
+      draw();
+    };
+    root.onsubmit = async (event) => {
+      event.preventDefault();
+      const form = event.target;
+      const [a, b] = form.elements;
+      if (form.dataset.form === 'edit') {
+        if (state.draft?.create) state.active = state.notes.push({ title: '', body: '', versions: [] }) - 1;
+        delete state.draft;
+        updateNote(
+          form.querySelector('input').value.trim() || 'Untitled note',
+          form.querySelector('textarea').value,
+        );
+        save();
+      } else if (form.dataset.form === 'card') {
+        if (!a.value.trim() || !b.value.trim()) return;
+        state.pos = state.cards.push([a.value.trim(), b.value.trim()]) - 1;
+        flipped = false;
+        save();
+      } else {
+        const prompt = a.value.trim();
+        if (!prompt) return;
+        const id = chatKey();
+        const request = requestKey();
+        if (pending.has(request)) return;
+        const token = Symbol();
+        pending.set(request, token);
+        const log = (state.chats[id] ||= []);
+        const context = quote || (kind === 'Notes' ? note().title + '\n' + note().body : body.innerText);
+        const history = log
+          .slice(-6)
+          .map((m) => m.role + ' ' + m.text)
+          .join('\n');
+        log.push({ role: 'You', text: prompt });
+        save();
+        showChat();
+        let reply;
+        try {
+          reply = await window.redeAsk(
+            `Study material:\n${context.slice(0, 12000)}\n${history}\nQuestion: ${prompt}`,
+            thread,
+          );
+        } catch (error) {
+          reply = error.message || 'Unable to reach the tutor.';
+        }
+        if (pending.get(request) !== token) return;
+        pending.delete(request);
+        // Keep edits made in another panel while the tutor was working.
+        const current = read(thread);
+        if (!current.chats[id]) return;
+        current.chats[id].push({ role: 'Tutor', text: reply });
+        state = current;
+        save();
+        mounted?.(key(thread), id);
+        return;
+      }
+      view = '';
+      draw();
+    };
+    mounted = (storageKey, id) => {
+      if (storageKey !== key(thread) || !root.isConnected) return;
+      state = read(thread);
+      if (id === chatKey()) showChat();
+    };
+    draw();
+    if (timed) timer = setInterval(tick, 1000);
+  };
+})();

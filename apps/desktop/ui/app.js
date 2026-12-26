@@ -352,7 +352,7 @@ async function loadDraft(courseId) {
     draftInput.readOnly = !canEdit;
     elements['editor-body'].hidden = false;
     if (!canEdit) {
-      setDraftStatus('Draft is read-only. Restart Tutorio to resume editing.', 'error');
+      setDraftStatus('Draft is read-only. Restart rede to resume editing.', 'error');
     } else if (draft.updatedAt) {
       showTimestamp('Restored saved draft');
     } else {
@@ -609,7 +609,7 @@ async function requestClose() {
     try {
       await invoke('close_window');
     } catch {
-      const message = 'Couldn’t close Tutorio. Try closing it again.';
+      const message = 'Couldn’t close rede. Try closing it again.';
       if (createDialog.open) setCreateError(message);
       else if (state.location === 'chat') showCourseListStatus(message);
       else if (state.location === 'council') surfaceStatus('council', message, { error: true });
@@ -736,5 +736,13 @@ const closeConfirmationReady = registerCloseConfirmation();
 // Dev Mode opens on Chat (D-44). Deferred scripts have all run by now, so the pane bundle and study.js are ready.
 document.addEventListener('DOMContentLoaded', () => {
   showChat();
-  void loadCourses();
+  void loadCourses().then(() => {
+    if (location.hash) void openCourse(decodeURIComponent(location.hash.slice(1)));
+  });
 }, { once: true });
+
+// Use the same unsaved draft and in-flight study checks as course changes.
+document.querySelector('a[href="rede.html"]').addEventListener('click', event => {
+  event.preventDefault();
+  void transition(() => location.assign('rede.html'));
+});

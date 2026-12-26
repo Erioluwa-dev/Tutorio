@@ -1,10 +1,24 @@
-# Tutorio Dev Mode
+# rede
 
-**Tutorio Dev Mode** is the CLI-agent edition of Tutorio for developers and power learners (alongside the standard **Tutorio** edition powered by a provider API key for everyday users).
+Pronounced “read”, rede takes its name from an Old English word for counsel. It is the desktop successor to Tutorio Dev Mode. Its Tauri identifier is unchanged so existing course databases remain at the same path.
 
-From **Tutorio Dev Mode**, open an existing course or create one. In **Study**, set your topic, target, exam date, and attach course images (lecture slides, syllabus photos, or past-question screenshots). Load a local pilot for statistics, history, or programming, or ask your selected lead tutor to generate a plan. In **Assessments**, you can also attach photos of handwritten work or equations to written assignments for multimodal rubric grading. Built-in pilots and PDF study-note typesetting work offline, and all drafts, images, submissions, PDFs, and progress stay in your local SQLite workspace.
+![rede workspace](../../docs/rede/workspace.png)
 
-In **Council**, pick **Claude Code** (with automatic `claude-legacy` fallback on macOS 12 Monterey), **Codex**, **OpenCode**, or **Antigravity (`agy`)** as your **Lead** orchestrator, and choose a **different** tutor as **Checker**. Every unattended tutor runs in auto mode strictly confined to Tutorio's structured MCP authoring tools (with shell, file, and web tools disabled), and a fresh session from the independent checker solves scored questions blindly before activities are published. The roadmap groups the syllabus into up to three study topics. A study guide saves independently, and a quiz or timed mock starts only after you confirm its question count. Generated guides include typeset LaTeX formulas (`$...$` / `$$...$$`), inline SVG formula cards, and one-click A4 PDF export.
+## Start a session
+
+Use **New chat** for a standalone conversation or the plus beside a course to create a thread. Click its title to rename it or assign a course. Ctrl/Cmd K searches the workspace. Ctrl/Cmd J opens a chat. Choose an installed CLI, a model and a supported effort setting below the message. Model access depends on your plan.
+
+Open **Notebook** to create a standalone note. The study pane accepts `/notes`, `/flashcards`, `/quiz` and `/exam` in the composer. Highlight a passage to discuss it or make a card. You can save agent replies to notes and generate practice decks. These local drills are self-study exercises. Only the structured course flow records mastery.
+
+**Activity** tracks chat, side questions and deck requests for this session. Time remaining appears after three comparable completions. A second agent can work in a different thread while the first is running.
+
+New threads, notes and decks use local WebView storage. Export important notes as Markdown before clearing site data. **Course workspace** opens the existing SQLite-backed study tools, previous conversations, material uploads, verified assessments and PDF export.
+
+## Structured courses
+
+From **Course workspace**, open an existing course or create one. In **Study**, set your topic, target, exam date, and attach course images (lecture slides, syllabus photos, or past-question screenshots). Load a local pilot for statistics, history, or programming, or ask your selected lead tutor to generate a plan. In **Assessments**, you can also attach photos of handwritten work or equations to written assignments for multimodal rubric grading. Built-in pilots and PDF study-note typesetting work offline, and all drafts, images, submissions, PDFs, and progress stay in your local SQLite workspace.
+
+In **Council**, pick **Claude Code** (with automatic `claude-legacy` fallback on macOS 12 Monterey), **Codex**, **OpenCode**, or **Antigravity (`agy`)** as your **Lead** orchestrator, and select **Use lead tutor · Fresh session** as **Checker** to cover both roles with one subscription. New workspaces with one eligible CLI use that setup automatically. With several eligible CLIs, the default prefers a second checker. Existing workspaces keep their saved choices. Each role consumes usage on its assigned plan. A fresh session hides the answer key, though the same model can repeat its own mistakes. Every unattended tutor runs in auto mode strictly confined to Tutorio's structured MCP authoring tools (with shell, file, and web tools disabled), and a fresh session from the independent checker solves scored questions blindly before activities are published. The roadmap groups the syllabus into up to three study topics. A study guide saves independently, and a quiz or timed mock starts only after you confirm its question count. Generated guides include typeset LaTeX formulas (`$...$` / `$$...$$`), inline SVG formula cards, and one-click A4 PDF export.
 
 ## Connect an external reviewer
 
@@ -25,3 +39,10 @@ External clients can request one-time consent for `read_protected_file` or `dele
 ## Run pane (React island)
 
 Council's **Run** pane is a React island in `apps/desktop/run-pane`, built with Vite into `apps/desktop/ui/run-pane/` (`run-pane.js`, `run-pane.css`). It mounts `packages/agent-ui` with the full trace from `tutorio:run-event` and replays a reopened run through `run_log`. The rest of the UI is vanilla JS. `ui/` ships as committed files with no build step in `tauri.conf.json`, so the built output is committed too. After changing the island, rebuild and commit it: `bun run --cwd apps/desktop/run-pane build`.
+
+
+## Preview and tests
+
+Run `sh scripts/preview.sh /absolute/path/to/new-directory` from this folder to create a static browser demo. Serve the resulting directory over HTTPS or localhost. Sample replies run locally. The preview has no API server or CLI credentials.
+
+Run `node --test tests/rede-agent.test.mjs` for the bridge tests and `node tests/rede-workspace.cjs` with Playwright and its Chromium browser available for browser and mocked IPC checks. Run `cargo test --locked` from `src-tauri` for the desktop suite.

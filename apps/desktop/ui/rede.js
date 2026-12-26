@@ -1,0 +1,644 @@
+(() => {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const invoke = window.__TAURI__?.core?.invoke;
+  const demo = !invoke;
+  const agents = window.redeAgents;
+  const kinds = ['Notes', 'Cards', 'Quiz', 'Exam'];
+  const icons = ['book-open', 'layers', 'circle-check', 'timer'];
+  const escape = (s) =>
+    String(s).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+  const icon = (name) => `<svg class="ico" aria-hidden="true"><use href="rede-icons.svg#${name}"/></svg>`;
+  const leaf = '<span class="leaf"></span>';
+  const options = (values, current) =>
+    values.map((v) => `<option ${v === current ? 'selected' : ''}>${escape(v)}</option>`).join('');
+  for (const el of document.querySelectorAll('[data-icon]'))
+    el.insertAdjacentHTML('afterbegin', icon(el.dataset.icon));
+  const shell = $('shell'),
+    modal = $('modal'),
+    content = modal.querySelector('section'),
+    question = $('question');
+  const key = demo ? 'rede.preview.v1' : 'rede.desktop.v1';
+  const initial = { courses: [], threads: [], current: null, roles: ['Claude Code', 'Same as lead'], timings: {} };
+  function thread(id, title, course = '', messages = []) {
+    return {
+      id,
+      title,
+      course,
+      messages,
+      draft: '',
+      agent: state?.roles[0] || 'Claude Code',
+      model: 'Auto',
+      effort: 'Auto',
+    };
+  }
+  let state = JSON.parse(localStorage.getItem(key)) || initial;
+  if (state === initial && demo) {
+    state.courses = [
+      { id: 'cs', title: 'Data Structures' },
+      { id: 'ma', title: 'Calculus II' },
+      { id: 'os', title: 'Operating Systems' },
+    ];
+    state.threads = [
+      thread('trees', 'Binary search trees', 'cs', [
+        { role: 'user', text: 'How does a binary search tree work? Walk me through a search with an example.' },
+        {
+          role: 'assistant',
+          agent: 'Claude Code',
+          example: true,
+          text: 'Compare the target with the current node. Go left for smaller values and right for larger values. To find 6, visit 8, 3, then 6.',
+        },
+      ]),
+      thread('linked', 'Linked lists', 'cs', [
+        { role: 'user', text: 'How does a linked list store data?' },
+        {
+          role: 'assistant',
+          agent: 'Codex',
+          text: 'Each node stores a value and a reference to the next node. To insert after a node you already have, update two references. How would you insert at the head?',
+        },
+      ]),
+      thread('stack', 'Stacks and queues', 'cs'),
+      thread('series', 'Infinite series', 'ma'),
+      thread('parts', 'Integration by parts', 'ma'),
+      thread('process', 'Process scheduling', 'os'),
+    ];
+    state.current = 'trees';
+    Object.assign(state.threads[0], { model: 'Sonnet', effort: 'High' });
+  }
+  const current = () => state.threads.find((t) => t.id === state.current);
+  const course = (t) => state.courses.find((c) => c.id === t.course);
+  const jobs = [],
+    collapsed = new Set();
+  let tab = 'Notes',
+    panel = false;
+  const narrow = () => innerWidth <= 760;
+  window
+    .matchMedia('(max-width: 1020px)')
+    .addEventListener('change', (e) => shell.classList.toggle('collapsed', e.matches));
+  if (!navigator.platform.includes('Mac')) {
+    for (const key of document.querySelectorAll('kbd')) key.textContent = key.textContent.replace('⌘ ', 'Ctrl ');
+  }
+  function save() {
+    try {
+      localStorage.setItem(key, JSON.stringify(state));
+    } catch {
+      $('foot').textContent = 'Local storage full. New changes could not be saved.';
+    }
+  }
+  function popup(title, body) {
+    modal.querySelector('strong').textContent = title;
+    content.innerHTML = body;
+    if (!modal.open) modal.showModal();
+  }
+  modal.querySelector('button').onclick = () => modal.close();
+  function showError(e) {
+    popup('Could not complete action', escape(e.message || e));
+  }
+  function link(t) {
+    return `<button data-thread="${escape(t.id)}" class="thread ${t === current() ? 'active' : ''}"><span>${escape(t.title)}</span>${jobs.some((j) => j.thread === t && !j.end) ? ' •' : ''}</button>`;
+  }
+  function tree() {
+    const pinned = state.threads.filter((t) => t.pinned);
+    const loose = state.threads.filter((t) => !t.course && (!t.document || t.messages.length));
+    $('tree').innerHTML =
+      (pinned.length ? '<div class="label">Pinned</div>' + pinned.map(link).join('') : '') +
+      `<div class="label">Courses<button class="end" title="New course" id="create">${icon('plus')}</button></div>` +
+      state.courses
+        .map(
+          (c) =>
+            `<div class="group"><button data-folder="${escape(c.id)}">${icon(collapsed.has(c.id) ? 'folder' : 'folder-open')}<span>${escape(c.title)}</span></button><button data-new="${escape(c.id)}" title="New course chat">${icon('plus')}</button></div>${
+              collapsed.has(c.id)
+                ? ''
+                : state.threads
+                    .filter((t) => t.course === c.id)
+                    .map(link)
+                    .join('')
+            }`,
+        )
+        .join('') +
+      (loose.length ? '<div class="label">Chats</div>' + loose.map(link).join('') : '');
+    $('create').onclick = createCourse;
+    $('running').textContent = jobs.filter((j) => !j.end).length || '';
+  }
+  $('tree').onclick = (e) => {
+    const data = e.target.closest('button')?.dataset;
+    if (!data) return;
+    if (data.thread) open(data.thread);
+    if (data.new) create(data.new);
+    if (data.folder) {
+      if (!collapsed.delete(data.folder)) collapsed.add(data.folder);
+      tree();
+    }
+  };
+  function create(id = '') {
+    const t = thread(crypto.randomUUID(), 'New chat', id);
+    state.threads.unshift(t);
+    collapsed.delete(id);
+    open(t.id, false);
+    question.focus();
+  }
+  function createCourse() {
+    popup(
+      'New course',
+      '<form><input placeholder="Course title" maxlength="100" required><button class="primary">Create course</button></form>',
+    );
+    content.querySelector('input').focus();
+    content.querySelector('form').onsubmit = async (e) => {
+      e.preventDefault();
+      const title = e.target.elements[0].value.trim();
+      if (!title) return;
+      e.target.querySelector('button').disabled = true;
+      try {
+        const c = demo ? { id: crypto.randomUUID(), title } : await invoke('create_course', { title });
+        state.courses.unshift({ id: c.id, title: c.title });
+        create(c.id);
+      } catch (err) {
+        showError(err);
+      }
+    };
+  }
+  $('crumb').onclick = () => {
+    const t = current();
+    popup(
+      'Conversation',
+      `<form><label>Title<input required maxlength="120" value="${escape(t.title)}"></label><label>Course<select><option value="">Standalone</option>${state.courses.map((c) => `<option value="${escape(c.id)}" ${c.id === t.course ? 'selected' : ''}>${escape(c.title)}</option>`).join('')}</select></label><button class="primary">Save changes</button></form>`,
+    );
+    content.querySelector('form').onsubmit = (e) => {
+      e.preventDefault();
+      t.title = e.target.elements[0].value.trim() || t.title;
+      t.course = e.target.elements[1].value;
+      collapsed.delete(t.course);
+      modal.close();
+      heading();
+      tree();
+      save();
+    };
+  };
+  window.addEventListener('rede-note-title', (e) => {
+    const t = state.threads.find((t) => t.id === e.detail.id);
+    if (!t?.document) return;
+    t.title = e.detail.title;
+    save();
+    tree();
+    heading();
+  });
+  function heading() {
+    const t = current();
+    $('crumb').innerHTML =
+      (course(t) ? `<span>${escape(course(t).title)}</span>${icon('chevron-right')}` : '') +
+      `<span>${escape(t.title)}</span>`;
+    $('star').classList.toggle('active', !!t.pinned);
+    $('classic').hidden = demo;
+    $('classic').href = 'index.html#' + encodeURIComponent(t.course);
+  }
+  $('star').onclick = () => {
+    current().pinned = !current().pinned;
+    heading();
+    tree();
+    save();
+  };
+  function controls() {
+    const t = current();
+    if (available.length && !available.includes(t.agent))
+      Object.assign(t, { agent: available[0], model: 'Auto', effort: 'Auto' });
+    const a = agents[t.agent];
+    if (!a.models.includes(t.model)) t.model = 'Auto';
+    if (!a.efforts.includes(t.effort)) t.effort = 'Auto';
+    $('choices').innerHTML = Object.entries({ agent: Object.keys(agents), model: a.models, effort: a.efforts })
+      .map(
+        ([name, list]) =>
+          `<select title="${name}" aria-label="${name}" name="${name}">${options(list, t[name])}</select>`,
+      )
+      .join('');
+    for (const s of $('choices').children) {
+      if (s.name === 'agent' && !demo) {
+        for (const opt of s.options)
+          if (!available.includes(opt.value)) {
+            opt.disabled = true;
+            opt.textContent += ' (unavailable)';
+          }
+      }
+      if (s.name !== 'agent') s.options[0].textContent = s.name === 'effort' ? 'Auto effort' : 'Auto model';
+      s.onchange = () => {
+        t[s.name] = s.value;
+        if (s.name === 'agent') {
+          t.model = 'Auto';
+          t.effort = 'Auto';
+        }
+        controls();
+        save();
+      };
+    }
+  }
+  function assets() {
+    return `<div class="assets">${kinds.map((k, i) => `<button data-tool="${k}">${icon(icons[i])}${['Notes', 'Flashcards', 'Quiz', 'Exam'][i]}</button>`).join('')}</div>`;
+  }
+  function example() {
+    return `<h2>One comparison at a time</h2><p>Think of a binary search tree as a series of signposts. At each node, <b>smaller values go left</b> and <b>larger values go right</b>.</p>
+  <div class="example"><span class="trace-label">${icon("activity")} Search trace</span><strong>Find 6 in the tree</strong>
+  <div class="path"><b>8</b><span>left</span><b>3</b><span>right</span><b>6</b></div>
+  Go left at 8, then right at 3. We found 6 in three comparisons.</div>
+  <p>Each choice skips an entire branch. In a balanced tree, that makes search <b>O(log n)</b>. Can you trace the path to 10?</p>${assets()}`;
+  }
+  function answer(m, i) {
+    if (m.example) return example();
+    if (m.error) return '<div class="msg">' + escape(m.text) + '</div>';
+    return (
+      window.redeProse(m.text) +
+      '<div class="assets"><button data-note="' +
+      i +
+      '">' +
+      icon('book-open') +
+      'Save as note</button>' +
+      (demo ? '' : '<button data-deck="' + i + '">' + icon('layers') + 'Generate flashcards</button>') +
+      '</div>'
+    );
+  }
+  $('messages').onclick = async (e) => {
+    const button = e.target.closest('button');
+    if (!button) return;
+    const { note, deck } = button.dataset;
+    if (note === undefined && deck === undefined) return;
+    const t = current(),
+      text = t.messages[note ?? deck].text;
+    const kind = deck === undefined ? 'Notes' : 'Cards';
+    try {
+      button.disabled = true;
+      const value =
+        kind === 'Notes'
+          ? text
+          : await run(
+              'Create 5 revision flashcards as a JSON array of [question, answer] string pairs. Return JSON only. Study material: ' +
+                text.slice(0, 14500),
+              t,
+              false,
+              'Flashcards',
+            );
+      window.redeAddMaterial(t, kind, value);
+      if (current() === t) study(kind);
+    } catch (err) {
+      showError(err);
+    } finally {
+      button.disabled = false;
+    }
+  };
+  function messages(bottom = false) {
+    const t = current(),
+      pending = jobs.find((j) => j.thread === t && !j.end && j.main);
+    $('chat').classList.toggle('welcome', !t.messages.length);
+    $('messages').innerHTML =
+      t.messages
+        .map((m, i) =>
+          m.role === 'user'
+            ? `<div class="msg user">${escape(m.text)}</div>`
+            : `<div class="answer"><div class="row speaker"><i class="agent-mark"></i>${escape(m.agent)} <small>${m.error ? 'Failed' : demo ? 'Sample reply' : 'Tutor'}</small></div>${answer(m, i)}</div>`,
+        )
+        .join('') ||
+      `<div class="welcome-title">${leaf}<h2>What are we learning today?</h2></div>${assets()}`;
+    if (pending)
+      $('messages').insertAdjacentHTML(
+        'beforeend',
+        `<button id="job">${icon('activity')} ${escape(pending.agent)} is responding…</button>`,
+      );
+    if ($('job')) $('job').onclick = activity;
+    $('send').disabled = !!pending || !available.length;
+    if (bottom) $('feed').scrollTop = $('feed').scrollHeight;
+  }
+  function open(id, keep = panel && !narrow()) {
+    modal.close();
+    state.current = id;
+    if (innerWidth <= 1020) shell.classList.add('collapsed');
+    question.value = current().draft;
+    $('commands').hidden = question.value !== '/';
+    tree();
+    heading();
+    controls();
+    messages(!current().messages.some((m) => m.example) || current().messages.length > 2);
+    if (keep) study(tab);
+    else closeStudy();
+    save();
+  }
+  function study(kind) {
+    modal.close();
+    panel = true;
+    tab = kind;
+    $('study').hidden = false;
+    $('tools').classList.add('active');
+    $('tabs').innerHTML = kinds
+      .map((k) => `<button class="${k === tab ? 'active' : ''}" data-tool="${k}">${k}</button>`)
+      .join('');
+    window.renderStudy($('document'), tab, current());
+  }
+  function closeStudy() {
+    panel = false;
+    shell.classList.remove('full');
+    $('study').hidden = true;
+    $('tools').classList.remove('active');
+  }
+  document.addEventListener('click', (e) => {
+    const k = e.target.closest('[data-tool]')?.dataset.tool;
+    if (k) study(k);
+  });
+  $('tools').onclick = () => (panel ? closeStudy() : study(tab));
+  $('close').onclick = closeStudy;
+  $('wide').onclick = () => shell.classList.toggle('full');
+  $('grip').onpointerdown = (e) => {
+    e.target.setPointerCapture(e.pointerId);
+    e.target.onpointermove = (event) =>
+      shell.style.setProperty('--width', Math.max(350, innerWidth - event.clientX) + 'px');
+    e.target.onlostpointercapture = () => (e.target.onpointermove = null);
+  };
+  $('collapse').onclick = $('expand').onclick = $('shade').onclick = () => shell.classList.toggle('collapsed');
+  $('new').onclick = () => create();
+  $('add').onclick = () => {
+    popup(
+      'Study tools',
+      assets() + '<button id="attach">' + icon('paperclip') + 'Insert text file (.txt, .md, .csv)</button>',
+    );
+    $('attach').onclick = () => {
+      modal.close();
+      $('file').click();
+    };
+  };
+  $('file').onchange = async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    const t = current();
+    e.target.value = '';
+    if (f.size > 15000) return showError('Choose a text file under 15 KB.');
+    t.draft += '\n' + (await f.text());
+    if (current() === t) question.value = t.draft;
+    save();
+  };
+
+  function search(notes = false) {
+    popup(
+      notes ? 'Notebook' : 'Search workspace',
+      `<input id="query" type="search" placeholder="Search conversations and notes"><select aria-label="Filter" id="filter">${options(['All', 'Pinned', ...kinds, ...Object.keys(agents)], notes ? 'Notes' : 'All')}</select><div id="results"></div>`,
+    );
+    if (notes) {
+      content.insertAdjacentHTML(
+        'afterbegin',
+        '<button id="blank">' + icon('plus') + 'New standalone note</button>',
+      );
+      $('blank').onclick = () => {
+        const note = thread(crypto.randomUUID(), 'Untitled note');
+        note.document = true;
+        state.threads.unshift(note);
+        open(note.id, false);
+        study('Notes');
+        $('document').querySelector('[data-study=edit]').click();
+        $('document').querySelector('input').select();
+      };
+    }
+    function update() {
+      const q = $('query').value.toLowerCase(),
+        f = $('filter').value;
+      $('results').innerHTML =
+        state.threads
+          .filter((t) => {
+            if (kinds.includes(f) && !window.redeHas(t, f) && !(f === 'Notes' && t.document)) return false;
+            if ((f === 'Pinned' && !t.pinned) || (agents[f] && t.agent !== f)) return false;
+            const note = window.redeNote(t);
+            const text = [t.title, course(t)?.title, note, ...(f === 'Notes' ? [] : t.messages.map((m) => m.text))];
+            return text.join(' ').toLowerCase().includes(q);
+          })
+          .map(
+            (t) =>
+              `<button data-result="${escape(t.id)}">${icon(kinds.includes(f) ? icons[kinds.indexOf(f)] : 'message-square')}${escape(t.title)}<small class="end">${escape(course(t)?.title || 'Chat')}</small></button>`,
+          )
+          .join('') || '<p>No results</p>';
+      $('results').onclick = (e) => {
+        const id = e.target.closest('button')?.dataset.result;
+        if (id) {
+          open(id, false);
+          if (kinds.includes(f)) study(f);
+        }
+      };
+    }
+    $('query').oninput = $('filter').onchange = update;
+    update();
+    $('query').focus();
+  }
+  $('search').onclick = () => search();
+  $('library').onclick = () => search(true);
+  const label = (id) => Object.keys(agents).find((a) => agents[a].id === id);
+  let available = Object.keys(agents);
+  $('settings').onclick = () => {
+    const [lead, checker] = state.roles;
+    popup(
+      'Council settings',
+      `<p>One subscription can write and check questions. The checker solves them in a fresh session without seeing the answer key. A second provider may catch shared mistakes.</p>
+    <form><label>Lead tutor<select>${options(available, lead)}</select></label>
+    <label>Checker<select>${options(['Same as lead', ...available], checker)}</select></label>
+    <small>${demo ? 'Demo preferences stay in this browser.' : 'Applies to course authoring and assessment checks. New chats start with the lead tutor.'}</small>
+    <button class="primary" ${available.length ? '' : 'disabled'}>${available.length ? 'Save roles' : 'No compatible CLI found'}</button></form>`,
+    );
+    content.querySelector('form').onsubmit = async (e) => {
+      e.preventDefault();
+      const [lead, checker] = Array.from(content.querySelectorAll('select'), (s) => s.value);
+      try {
+        if (!demo)
+          await invoke('council_action', {
+            action: { type: 'configure', lead: agents[lead].id, checker: (agents[checker] || agents[lead]).id },
+          });
+        state.roles = [lead, checker];
+        save();
+        modal.close();
+      } catch (err) {
+        showError(err);
+      }
+    };
+  };
+  function activity() {
+    popup('Agent activity', '<div id="jobs"></div>');
+    renderJobs();
+  }
+  function renderJobs() {
+    if (!modal.open || !$('jobs')) return;
+    $('jobs').innerHTML =
+      jobs
+        .map((j, i) => {
+          const elapsed = Math.round(((j.end || Date.now()) - j.start) / 1000);
+          const times = state.timings[j.key] || [];
+          const estimate = Math.round(times.reduce((a, b) => a + b, 0) / times.length) - elapsed;
+          const eta = times.length >= 3 && estimate > 0 ? '~' + estimate + 's remaining' : 'Estimating…';
+          return `<article class="${j.end ? 'finished' : 'working'}"><strong>${escape(j.agent)} · ${escape(j.type)}</strong>
+      <p>${escape(j.task)}</p><small>${j.error ? 'Failed' : j.end ? 'Completed' : eta} · ${elapsed}s elapsed · ${escape(j.model)} / ${escape(j.effort)}</small>
+      <button data-index="${i}">${icon('arrow-up-right')}${escape(j.thread.title)}</button></article>`;
+        })
+        .join('') || '<p class="hint">No activity this session. Send a message to track the response here.</p>';
+    $('jobs').onclick = (e) => {
+      const j = jobs[e.target.closest('button')?.dataset.index];
+      if (j) open(j.thread.id);
+    };
+  }
+  $('activity').onclick = activity;
+  setInterval(() => {
+    if (jobs.some((j) => !j.end)) renderJobs();
+  }, 1000);
+  async function sample(prompt) {
+    await new Promise((resolve) => setTimeout(resolve, 2400));
+    const q = prompt.split('Question: ').at(-1).toLowerCase();
+    if (/10|ten/.test(q))
+      return 'Yes, 10 is greater than 8. Go right from the root and you find 10 in two comparisons.';
+    if (/balance|complex|log/.test(q))
+      return 'A balanced tree roughly halves the remaining search space at each level. If all nodes lean to one side, you might visit every node instead. That changes O(log n) to O(n).';
+    if (/find 6|six/.test(q))
+      return 'From 8 go left to 3, then right to 6. That takes three comparisons. Try clicking 6 in the diagram to see the path.';
+    if (/tree|node|find|search|left|right|example/.test(q))
+      return 'Try finding 14. Start at 8 and go right to 10. Since 14 is greater than 10, go right once more. You visited 8 → 10 → 14.';
+    return 'This browser preview has sample replies about binary search trees. Try “How do I find 14?” or “Why does balance matter?” The desktop app uses your selected CLI for open-ended questions.';
+  }
+  async function run(prompt, t, main = false, type = main ? 'Chat' : 'Study question') {
+    const { agent, model, effort } = t;
+    const job = {
+      thread: t,
+      type,
+      agent,
+      model,
+      effort,
+      main,
+      start: Date.now(),
+      task: prompt.split('Question: ').at(-1).slice(0, 120),
+      key: [agent, model, effort, type].join('/'),
+    };
+    jobs.unshift(job);
+    tree();
+    renderJobs();
+    if (main) messages(true);
+    try {
+      const reply = demo
+        ? await sample(prompt)
+        : await window.redeSend({
+            agent,
+            model,
+            effort,
+            prompt,
+            history: main ? t.messages.slice(0, -1).filter((m) => !m.error) : [],
+          });
+      const times = (state.timings[job.key] ??= []);
+      times.push((Date.now() - job.start) / 1000);
+      if (times.length > 10) times.shift();
+      return reply;
+    } catch (e) {
+      job.error = true;
+      throw e;
+    } finally {
+      job.end = Date.now();
+      tree();
+      renderJobs();
+      save();
+    }
+  }
+  window.redeAsk = (prompt, t) => run(prompt, t);
+  async function send() {
+    const t = current(),
+      prompt = question.value.trim();
+    if (!prompt) return;
+    const command = ['/notes', '/flashcards', '/quiz', '/exam'].indexOf(prompt.toLowerCase());
+    if (command < 0 && $('send').disabled) return;
+    t.draft = question.value = '';
+    $('commands').hidden = true;
+    if (command >= 0) {
+      study(kinds[command]);
+      save();
+      return;
+    }
+    if (t.title === 'New chat') t.title = prompt.slice(0, 42);
+    t.messages.push({ role: 'user', text: prompt });
+    heading();
+    save();
+    const reply = { agent: t.agent, role: 'assistant' };
+    try {
+      reply.text = await run(prompt, t, true);
+    } catch (e) {
+      reply.error = true;
+      reply.text = String(e.message || e);
+      if (!t.draft) t.draft = prompt;
+    }
+    t.messages.push(reply);
+    save();
+    if (current() === t) {
+      messages(true);
+      question.value = t.draft;
+    }
+  }
+  $('send').onclick = send;
+  question.oninput = () => {
+    current().draft = question.value;
+    save();
+    $('commands').hidden = question.value !== '/';
+  };
+  $('commands').innerHTML = assets();
+  $('commands').onclick = () => {
+    question.value = current().draft = '';
+    $('commands').hidden = true;
+    save();
+  };
+  question.onkeydown = (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      send();
+    }
+  };
+  document.onkeydown = (e) => {
+    if (modal.open || shell.inert) return;
+    if ((e.metaKey || e.ctrlKey) && ['k', 'j'].includes(e.key.toLowerCase())) {
+      e.preventDefault();
+      if (e.key.toLowerCase() === 'k') search();
+      else create();
+    }
+  };
+  async function init() {
+    if (!demo) {
+      $('classic').addEventListener('click', (e) => {
+        if (jobs.some((j) => !j.end)) {
+          e.preventDefault();
+          popup(
+            'Agents are still working',
+            'Wait for the current replies to finish before opening the course workspace.',
+          );
+        }
+      });
+      $('foot').textContent = 'Loading your courses and local agents…';
+      await invoke('disable_close_confirmation');
+      const [courses, council] = await Promise.all([
+        invoke('list_courses'),
+        invoke('council_view'),
+        window.redeLoadModels(),
+      ]);
+      state.courses = courses.map(({ id, title }) => ({ id, title }));
+      available = council.agents
+        .filter((a) => a.mode === 'automatic')
+        .map((a) => label(a.id))
+        .filter(Boolean);
+      state.roles = [
+        label(council.lead) || 'Claude Code',
+        council.checker === council.lead ? 'Same as lead' : label(council.checker) || 'Same as lead',
+      ];
+      for (const c of state.courses) {
+        if (!state.threads.some((t) => t.course === c.id))
+          state.threads.push(thread(crypto.randomUUID(), 'New chat', c.id));
+      }
+    }
+    $('foot').textContent = demo
+      ? 'Browser demo · Sample replies · Saved on this device'
+      : available.length
+        ? 'Local workspace · Your CLI subscription'
+        : 'Install and sign in to a supported agent CLI, then restart rede to chat.';
+    if (innerWidth <= 1020) shell.classList.add('collapsed');
+    if (current()) open(state.current, demo && !narrow());
+    else create();
+  }
+  shell.inert = true;
+  init()
+    .then(() => {
+      shell.inert = false;
+    })
+    .catch((err) => {
+      showError(err);
+      content.insertAdjacentHTML('beforeend', '<p><a href="index.html">Open the course workspace</a></p>');
+      modal.onclose = () => location.assign('index.html');
+    });
+})();

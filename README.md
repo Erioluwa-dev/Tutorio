@@ -1,13 +1,15 @@
+> **Desktop development has moved to rede.** See [the workspace plan](docs/REDE.md). The web edition is archived under [legacy/web](legacy/web) outside the active workspace. Web setup instructions below are historical.
+
 # Tutorio
 
 Tutorio is an adaptive AI tutor. It takes a student from "I need to learn this" to mastery they have shown, through a diagnostic, teaching, practice, error diagnosis, reteaching, a novel transfer question and spaced review. Code rules decide what the student does next and when a concept is mastered. The model does not. AI writes explanations, notes and questions, and every scored question is checked independently before a student sees it.
 
-Tutorio comes in three modes, each for a different user and runtime:
+The desktop and terminal editions are active. The web edition is archived.
 
 | Mode | For | Where it runs | Who supplies the AI |
 |---|---|---|---|
 | **Tutorio (web)** | Students, especially university students preparing for exams | Browser (Next.js app, Postgres) | Tutorio's model gateway (OpenRouter, Google Gemini, CleanAPIs) |
-| **Tutorio Dev Mode** (desktop) | Developers and power learners | Windows and macOS desktop app (Tauri), local SQLite | Your own coding agent CLI: Claude Code, Codex, OpenCode or Antigravity |
+| **rede** (desktop) | Developers and power learners | Windows and macOS desktop app (Tauri), local SQLite | Your own coding agent CLI: Claude Code, Codex, OpenCode or Antigravity |
 | **Tutorio Shell** (terminal) | Developers learning software engineering | Terminal (Rust, ratatui), local SQLite | Your own coding agent CLI: Claude Code, Codex, OpenCode or Gemini |
 
 A dated record of what was built and why is in [`docs/LOGBOOK.md`](docs/LOGBOOK.md).
@@ -21,11 +23,11 @@ A dated record of what was built and why is in [`docs/LOGBOOK.md`](docs/LOGBOOK.
 5. **Diagnose errors and reteach.** A wrong answer is matched against a misconception catalogue (with a model fallback), and the student gets targeted reteaching and a hint ladder that is checked so it never leaks the answer.
 6. **Track mastery.** DEVELOPING → PROFICIENT (needs a correct transfer answer) → MASTERED (needs an independent correct answer at least 7 days later). Spaced reviews follow at 7, 21 and 60 days. Every mastery change has an audit trail.
 
-**Verified content.** Generated questions pass layered checks before use: structural rules, a recomputed answer (SymPy for maths, a sandbox for Python, C and SQL), and an independent blind solve by a different model family. Students can report a question, and suspect questions are flagged for review.
+**Verified content.** Generated questions pass layered checks before use: structural rules, a recomputed answer (SymPy for maths, a sandbox for Python, C and SQL), and a blind solve (a fresh checker session on desktop, with an optional separate provider). Students can report a question, and suspect questions are flagged for review.
 
-## Mode 1: Tutorio (web)
+## Archived web edition
 
-The main product, in `apps/web`. A student signs up (email and password), then works semester-first:
+The former web product lives in `legacy/web`. A student signs up (email and password), then works semester-first:
 
 - **Semester and courses.** Add your university modules, upload your own materials (lecture notes, course outlines, past questions, assignments), and Tutorio teaches from them. The first target is UNILAG Computer Science, 100 level.
 - **Open topics.** Start a course on any programming, maths, physics or chemistry topic. Tutorio plans a concept map and generates a verified question bank. The hand-written **recursion** course is the reference curriculum.
@@ -38,11 +40,13 @@ The main product, in `apps/web`. A student signs up (email and password), then w
 
 **Runtime AI.** The web app calls models only through the provider-agnostic **model gateway** (`packages/ai`). Callers ask for a capability tier (`fast`, `standard`, `reasoning`, `verifier`), never a vendor model name. Each tier has an ordered list of providers with failover and a circuit breaker. The `verifier` tier uses CleanAPIs for independent solves. Outputs are schema-validated, and each course has a token and call budget. Anthropic models are not used at runtime at launch.
 
-## Mode 2: Tutorio Dev Mode (desktop)
+## rede (desktop)
 
-A desktop app in `apps/desktop` (Tauri; UI in `apps/desktop/ui`, Rust backend in `apps/desktop/src-tauri`), currently **0.5.6**. Instead of a Tutorio API key, it drives coding agent CLIs you already have and are signed in to.
+![rede workspace](docs/rede/workspace.png)
 
-- **Council.** Choose a **Lead** tutor (Claude Code, Codex, OpenCode or Antigravity `agy`) and a **different** one as **Checker**. On macOS 12 Monterey, Claude Code falls back to `claude-legacy` automatically. Each agent runs unattended but is confined to Tutorio's MCP authoring tools; its shell, file and web tools are turned off.
+A desktop app in `apps/desktop` (Tauri; UI in `apps/desktop/ui`, Rust backend in `apps/desktop/src-tauri`), currently **0.5.8** in development. Instead of a Tutorio API key, it drives coding agent CLIs you already have and are signed in to.
+
+- **Council.** Choose a **Lead** tutor (Claude Code, Codex, OpenCode or Antigravity `agy`) and use the same subscription or a separate tutor as **Checker**. On macOS 12 Monterey, Claude Code falls back to `claude-legacy` automatically. Each agent runs unattended but is confined to Tutorio's MCP authoring tools; its shell, file and web tools are turned off.
 - **Study.** Set a topic, target and exam date, and attach course images (slides, syllabus photos, past-question screenshots). The lead builds a roadmap of up to three study topics with subtopics, then textbook-depth study guides: concept notes up to 2,500 words with a "Go deeper" section, handwritten-style worked examples on squared paper, hand-drawn diagrams, LaTeX formulas and one-click A4 PDF export. Offline pilots for statistics, history and programming need no agent.
 - **Assessments** are opt-in. A study guide is saved on its own. A quiz or timed mock starts only after you confirm the question count. Before a scored question is published, a fresh checker session solves it blind. Written assignments accept photos of handwritten working for rubric grading.
 - **External reviewers.** Other agents can act as Checker over ACP or the bundled peer client (`node apps/desktop/interop/peer.mjs`).
@@ -50,7 +54,7 @@ A desktop app in `apps/desktop` (Tauri; UI in `apps/desktop/ui`, Rust backend in
 
 Releases are built by `.github/workflows/desktop-release.yml` as a Windows installer and an Intel macOS `.dmg`. Full usage, including the ACP reviewer protocol, is in [`apps/desktop/README.md`](apps/desktop/README.md).
 
-## Mode 3: Tutorio Shell (terminal)
+## Tutorio Shell (terminal)
 
 A terminal tutor for software engineering in `apps/shell`, a Cargo workspace. Its crates are also used by Dev Mode.
 
@@ -65,7 +69,7 @@ Run it with `cargo run -p tutorio-shell` from `apps/shell`. It needs an interact
 
 | Path | What it is |
 |---|---|
-| `apps/web` | Tutorio web app (Next.js) |
+| `legacy/web` | Tutorio web app (Next.js) |
 | `apps/desktop` | Tutorio Dev Mode desktop app (Tauri UI and backend, ACP peer client) |
 | `apps/shell` | Tutorio Shell and shared Rust crates: `contracts`, `engine`, `store`, `verify`, `tools`, `acp`, `claude`, `shell` |
 | `packages/core` | Pure rules: mastery, question selection, grading, review schedule |
@@ -77,7 +81,7 @@ Run it with `cargo run -p tutorio-shell` from `apps/shell`. It needs an interact
 
 ## Getting started
 
-### Web app and TypeScript packages
+### TypeScript packages
 
 The workspace scripts use [Bun](https://bun.sh). Copy `.env.example` to `.env.local` at the repo root, then set the database URL and at least one model key (`GEMINI_API_KEY`, `OPENROUTER_API_KEY` or `CLEANAPIS_API_KEY`). `.env.local` is untracked; never commit it.
 

@@ -2,6 +2,9 @@ pub mod agents;
 pub mod pack;
 pub mod peers;
 mod protected;
+mod roles;
+
+use roles::validate_role_pair;
 
 use contracts::EventId;
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
@@ -108,38 +111,6 @@ impl Default for Council {
     }
 }
 
-impl Council {
-    fn normalize(&mut self) {
-        if self.checker.as_deref() == Some(self.lead.as_str()) {
-            self.checker = None;
-        }
-    }
-}
-
-fn validate_role_pair(
-    lead: &str,
-    checker: Option<&str>,
-    lead_enabled: bool,
-    checker_allowed: bool,
-) -> CouncilResult<()> {
-    if !agents::is_lead_capable(lead) || !lead_enabled {
-        return Err(
-            "Choose an available lead tutor (Claude Code, Codex, OpenCode, or Antigravity) whose unattended mode Tutorio can enforce.".into(),
-        );
-    }
-    if let Some(chosen_checker) = checker {
-        if chosen_checker == lead {
-            return Err("Choose a checker tutor that is different from your lead tutor.".into());
-        }
-        if !checker_allowed {
-            return Err(
-                "Choose an available checker tutor whose unattended mode Tutorio can enforce.".into(),
-            );
-        }
-    }
-    Ok(())
-}
-
 pub fn init(db: &Connection) -> CouncilResult<()> {
     db.execute_batch("CREATE TABLE IF NOT EXISTS desktop_council (id INTEGER PRIMARY KEY CHECK (id = 1), document TEXT NOT NULL);").map_err(storage)?;
     peers::init(db)
@@ -170,11 +141,9 @@ fn read(connection: &Connection) -> CouncilResult<Council> {
         )
         .optional()
         .map_err(storage)?;
-    let mut council: Council = document
+    document
         .map(|document| serde_json::from_str(&document).map_err(storage))
-        .unwrap_or_else(|| Ok(Council::default()))?;
-    council.normalize();
-    Ok(council)
+        .unwrap_or_else(|| Ok(Council::default()))
 }
 
 fn record(council: &mut Council, title: &str, detail: &str, status: &str, agent: &str) {
@@ -468,10 +437,7 @@ pub async fn generate_assessment(
     let lesson = study::assessment_reference(workspace, course, concept_id, assessment)?;
     let title = lesson["title"].as_str().ok_or("The saved guide has no title.")?;
     let roles = read(&workspace.connection()?)?;
-    let checker = match roles.checker.as_deref() {
-        Some(checker) if checker != "local" && checker != roles.lead => checker,
-        _ => return Err("Choose an independent checker in Council before generating an assessment.".into()),
-    };
+    let checker = roles::reviewer(roles.checker.as_deref())?;
     let tool = assessment.tool();
     let count = assessment.count();
     let timing = if matches!(assessment, study::Assessment::Mock) {
@@ -668,14 +634,7 @@ pub async fn review_written(
 ) -> CouncilResult<Value> {
     let submission = study::written_submission(workspace, course, attempt)?;
     let roles = read(&workspace.connection()?)?;
-    let reviewer = match roles.checker.as_deref() {
-        Some(agent) if agent != "local" && agent != roles.lead => agent,
-        _ => {
-            return Err(
-                "Choose a checker tutor different from your lead tutor in Council before reviewing written work.".into(),
-            );
-        }
-    };
+    let reviewer = roles::reviewer(roles.checker.as_deref())?;
     let payload = fence(&serde_json::to_string(&submission).map_err(storage)?);
     let submission_images = submission.images.clone();
     let vision_clause = if submission_images.is_empty() {
@@ -1053,27 +1012,17 @@ mod tests {
     }
 
     #[test]
-    fn enforces_distinct_lead_and_checker_across_supported_orchestrators() {
-        for lead in ["claude", "codex", "opencode", "antigravity"] {
-            assert!(validate_role_pair(lead, Some("local"), true, true).is_ok());
-            assert!(validate_role_pair(lead, Some(lead), true, true).is_err());
-        }
-        assert!(validate_role_pair("claude", Some("codex"), true, true).is_ok());
-        assert!(validate_role_pair("codex", Some("antigravity"), true, true).is_ok());
-        assert!(validate_role_pair("antigravity", Some("opencode"), true, true).is_ok());
-        assert!(validate_role_pair("local", Some("claude"), true, true).is_err());
-        assert!(validate_role_pair("gemini", Some("claude"), true, true).is_err());
-
-        let mut stored = Council {
-            lead: "codex".into(),
-            checker: Some("codex".into()),
-            thinking: Level::default(),
-            activity: Vec::new(),
-            handoffs: Vec::new(),
-            approvals: Vec::new(),
-        };
-        stored.normalize();
-        assert_eq!(stored.checker, None);
+    fn single_subscription_roles_survive_a_workspace_read() {
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = workspace(&dir.path().join("roles.db"));
+        mutate(&workspace, |council| {
+            council.lead = "codex".into();
+            council.checker = Some("codex".into());
+            Ok(())
+        })
+        .unwrap();
+        let stored = read(&workspace.connection().unwrap()).unwrap();
+        assert_eq!(stored.checker.as_deref(), Some(stored.lead.as_str()));
     }
 
     #[test]

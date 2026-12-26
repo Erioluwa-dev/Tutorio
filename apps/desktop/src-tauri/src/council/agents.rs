@@ -19,7 +19,7 @@ pub const AGENTS: [(&str, &str); 6] = [
     ("local", "Built-in verifier"),
 ];
 
-pub const LEAD_CAPABLE: [&str; 4] = ["claude", "codex", "antigravity", "opencode"];
+use super::roles::LEAD_CAPABLE;
 
 #[derive(Clone, Debug)]
 struct Probe {
@@ -157,19 +157,7 @@ pub fn enabled(agent: &str) -> bool {
 
 pub fn default_roles() -> (String, Option<String>) {
     let map = probes();
-    let lead = LEAD_CAPABLE
-        .iter()
-        .copied()
-        .find(|id| map.get(id).is_some_and(|p| p.primary.is_some()))
-        .unwrap_or("claude")
-        .to_owned();
-    let checker = LEAD_CAPABLE
-        .iter()
-        .copied()
-        .find(|id| *id != lead && map.get(id).is_some_and(|p| p.primary.is_some()))
-        .map(str::to_owned)
-        .or_else(|| Some("local".into()));
-    (lead, checker)
+    super::roles::defaults(|id| map.get(id).is_some_and(|p| p.primary.is_some()))
 }
 
 pub fn view_entries() -> Vec<Value> {
@@ -231,6 +219,17 @@ pub async fn run(
     images: &[ResolvedImage],
     level: Level,
 ) -> Result<(String, Vec<Value>), String> {
+    run_with_model(agent, prompt, tool, images, level, None).await
+}
+
+pub async fn run_with_model(
+    agent: &str,
+    prompt: &str,
+    tool: Option<&str>,
+    images: &[ResolvedImage],
+    level: Level,
+    model: Option<&str>,
+) -> Result<(String, Vec<Value>), String> {
     let map = probes();
     let probe = map
         .get(agent)
@@ -243,11 +242,11 @@ pub async fn run(
 
     match agent {
         "claude" => {
-            match run_claude(&primary.0, primary.1, prompt, tool, images, level).await {
+            match run_claude(&primary.0, primary.1, prompt, tool, images, level, model).await {
                 Ok(output) => Ok(output),
                 Err(primary_err) => {
                     if let Some(fallback) = probe.fallback.as_ref() {
-                        run_claude(&fallback.0, fallback.1, prompt, tool, images, level)
+                        run_claude(&fallback.0, fallback.1, prompt, tool, images, level, model)
                             .await
                             .map_err(|fallback_err| {
                                 format!(
@@ -256,7 +255,7 @@ pub async fn run(
                             })
                     } else if primary.1.is_none_or(|v| v >= (2, 1, 259)) {
                         // Retry once without `--permission-prompts` in case the installed binary is an older shim.
-                        run_claude(&primary.0, Some((2, 1, 112)), prompt, tool, images, level)
+                        run_claude(&primary.0, Some((2, 1, 112)), prompt, tool, images, level, model)
                             .await
                             .map_err(|_| primary_err)
                     } else {
@@ -265,9 +264,9 @@ pub async fn run(
                 }
             }
         }
-        "codex" => run_codex(&primary.0, prompt, tool, images, level).await,
-        "antigravity" => run_agy(&primary.0, prompt, tool, images, level).await,
-        "opencode" => run_opencode(&primary.0, prompt, tool, images, level).await,
+        "codex" => run_codex(&primary.0, prompt, tool, images, level, model).await,
+        "antigravity" => run_agy(&primary.0, prompt, tool, images, level, model).await,
+        "opencode" => run_opencode(&primary.0, prompt, tool, images, level, model).await,
         _ => Err("This tutor is not available for unattended study requests.".into()),
     }
 }
@@ -297,6 +296,7 @@ async fn run_claude(
     tool: Option<&str>,
     images: &[ResolvedImage],
     level: Level,
+    model: Option<&str>,
 ) -> Result<(String, Vec<Value>), String> {
     let authoring = tool.is_some();
     let directory = tempfile::tempdir().map_err(io_err)?;
@@ -306,7 +306,7 @@ async fn run_claude(
     } else {
         Some(attachments::stage_for_agent(directory.path(), images)?)
     };
-    let mut arguments = claude::build_solver_args(None);
+    let mut arguments = claude::build_solver_args(model);
     if version.is_some_and(|v| v < (2, 1, 259))
         && let Some(idx) = arguments.iter().position(|arg| arg == "--permission-prompts")
     {
@@ -407,6 +407,7 @@ async fn run_codex(
     tool: Option<&str>,
     images: &[ResolvedImage],
     level: Level,
+    model: Option<&str>,
 ) -> Result<(String, Vec<Value>), String> {
     let authoring = tool.is_some();
     let directory = tempfile::tempdir().map_err(io_err)?;
@@ -485,6 +486,9 @@ async fn run_codex(
             "mcp_servers.tutorio.default_tools_approval_mode=\"approve\"".into(),
         ]);
     }
+    if let Some(model) = model {
+        arguments.extend(["--model".into(), model.into()]);
+    }
     arguments.extend(levels::args("codex", level));
     arguments.push("-".into());
 
@@ -523,6 +527,7 @@ async fn run_agy(
     tool: Option<&str>,
     images: &[ResolvedImage],
     level: Level,
+    model: Option<&str>,
 ) -> Result<(String, Vec<Value>), String> {
     let authoring = tool.is_some();
     let directory = tempfile::tempdir().map_err(io_err)?;
@@ -613,6 +618,9 @@ async fn run_agy(
         "--print-timeout".into(),
         timeout_flag.into(),
     ];
+    if let Some(model) = model {
+        arguments.extend(["--model".into(), model.into()]);
+    }
     arguments.extend(levels::args("antigravity", level));
     arguments.extend(["-p".into(), effective_prompt]);
 
@@ -644,6 +652,7 @@ async fn run_opencode(
     tool: Option<&str>,
     images: &[ResolvedImage],
     level: Level,
+    model: Option<&str>,
 ) -> Result<(String, Vec<Value>), String> {
     let authoring = tool.is_some();
     let directory = tempfile::tempdir().map_err(io_err)?;
@@ -731,6 +740,9 @@ async fn run_opencode(
             arguments.push("-f".into());
             arguments.push(image_path.to_string_lossy().into_owned());
         }
+    }
+    if let Some(model) = model {
+        arguments.extend(["--model".into(), model.into()]);
     }
     arguments.extend(levels::args("opencode", level));
     arguments.push(prompt.into());

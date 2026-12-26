@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>rede · Study workspace</title>
+    <link rel="icon" href="rede-mark.svg" />
+    <link rel="stylesheet" href="rede.css" />
+    <link rel="stylesheet" href="rede-study.css" />
+    <script defer src="rede-agent.js"></script>
+    <script defer src="rede-study.js"></script>
+    <script defer src="rede.js"></script>
+  </head>
+  <body>
+    <div id="shell">
+      <aside id="rail">
+        <header>
+          <span class="leaf"></span>rede<button
+            data-icon="panel-left"
+            title="Collapse sidebar"
+            id="collapse"
+          ></button>
+        </header>
+        <nav>
+          <button id="new" data-icon="square-pen">New chat <kbd>⌘ J</kbd></button>
+          <button id="search" data-icon="search">Search <kbd>⌘ K</kbd></button>
+          <button id="activity" data-icon="activity">Activity <span id="running"></span></button>
+          <button id="library" data-icon="book-marked">Notebook</button>
+        </nav>
+        <div id="tree"></div>
+        <footer>
+          <button id="settings" data-icon="settings">Council settings</button
+          ><a id="classic" href="index.html">Course workspace ↗</a>
+        </footer>
+      </aside>
+      <button id="shade" aria-label="Close navigation"></button>
+      <main id="chat">
+        <header>
+          <button id="expand" data-icon="panel-left" title="Open sidebar"></button
+          ><button id="crumb" title="Edit conversation"></button
+          ><button id="star" data-icon="bookmark" title="Pin conversation"></button
+          ><button id="tools" data-icon="panel-right" title="Study tools"></button>
+        </header>
+        <div id="feed"><div id="messages"></div></div>
+        <div id="base">
+          <div id="commands" hidden></div>
+          <div id="composer">
+            <textarea id="question" placeholder="Ask anything, or type / for tools" aria-label="Message"></textarea>
+            <div class="row">
+              <button id="add" data-icon="plus" title="Study tools and attachments"></button>
+              <div id="choices"></div>
+              <button id="send" data-icon="arrow-up" title="Send message"></button>
+            </div>
+          </div>
+          <small id="foot"></small>
+        </div>
+      </main>
+      <aside id="study" hidden>
+        <div id="grip"></div>
+        <header>
+          <div id="tabs"></div>
+          <button id="wide" data-icon="maximize-2" title="Expand or restore"></button
+          ><button id="close" data-icon="x" title="Close study tools"></button>
+        </header>
+        <div id="document"></div>
+      </aside>
+    </div>
+    <dialog id="modal">
+      <header><strong></strong><button title="Close" data-icon="x"></button></header>
+      <section></section>
+    </dialog>
+    <input type="file" id="file" accept=".txt,.md,.csv" hidden />
+  </body>
+</html>

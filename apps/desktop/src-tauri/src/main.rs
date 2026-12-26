@@ -6,6 +6,7 @@ mod authoring;
 mod chat;
 mod council;
 mod diagram;
+mod rede;
 mod levels;
 mod notes_pdf;
 mod plan;
@@ -324,6 +325,11 @@ fn enable_close_confirmation(confirmation: State<'_, CloseConfirmation>) {
 }
 
 #[tauri::command]
+fn disable_close_confirmation(confirmation: State<'_, CloseConfirmation>) {
+    confirmation.0.store(false, Ordering::Relaxed);
+}
+
+#[tauri::command]
 fn close_window(window: WebviewWindow) -> Result<(), String> {
     window.destroy().map_err(|error| error.to_string())
 }
@@ -423,6 +429,8 @@ fn main() {
             open_concept_video_search,
             chat_view,
             chat_send,
+            rede::rede_chat,
+            rede::rede_codex_models,
             chat_card_confirm,
             chat_card_dismiss,
             diagnostic_current,
@@ -435,6 +443,7 @@ fn main() {
             council_action,
             run_log,
             enable_close_confirmation,
+            disable_close_confirmation,
             close_window
         ])
         .run(tauri::generate_context!())
@@ -484,6 +493,7 @@ mod future_sizes {
                 concept_id: None,
                 subtopic: None,
             }),
+            "rede_chat" => |_ws, _course| rede::rede_chat(String::new(), None, levels::Level::Auto, String::new(), vec![]),
             "chat_send" => |ws, course| chat_send(ws, Some(course), String::new()),
             "chat_card_confirm" => |ws, _course| chat_card_confirm(ws, 1, None),
             "diagnostic_answer" => |ws, _course| diagnostic_answer(ws, 1, 0, String::new()),

@@ -66,11 +66,12 @@ const TABLE: [Row; 4] = [
     },
     Row {
         agent: "codex",
-        // Not set: developers.openai.com was blocked (HTTP 403 from the egress proxy) on 2026-12-08, so no flag was
-        // read from the page. `-c model_reasoning_effort=<level>` was suggested but not confirmed; re-check, then
-        // map it. run_codex puts the level before the trailing `-` (the prompt), where `-c` is accepted.
-        flags: None,
-        source: "unverified: developers.openai.com/codex/cli/reference unreachable (403) on 2026-12-08",
+        flags: Some([
+            &["-c", "model_reasoning_effort=\"low\""],
+            &[],
+            &["-c", "model_reasoning_effort=\"high\""],
+        ]),
+        source: "codex exec --help (0.179.0): -c model_reasoning_effort",
     },
     Row {
         agent: "antigravity",
@@ -268,19 +269,15 @@ mod tests {
     }
 
     #[test]
-    fn codex_and_opencode_have_no_mapped_flag_and_say_why() {
-        for agent in ["codex", "opencode"] {
-            for level in Level::ALL {
-                assert!(args(agent, level).is_empty(), "{agent} {level:?}");
-            }
-            assert!(!supported(agent));
-            assert!(row(agent).unwrap().source.contains("2026-12-08"), "{agent}");
-        }
+    fn codex_maps_effort_without_overriding_the_default() {
+        assert_eq!(joined("codex", Level::Low), r#"-c model_reasoning_effort="low""#);
+        assert_eq!(joined("codex", Level::Auto), "");
+        assert_eq!(joined("codex", Level::High), r#"-c model_reasoning_effort="high""#);
     }
 
     #[test]
     fn a_cli_with_no_checked_setting_gets_nothing_on_every_level() {
-        for agent in ["codex", "opencode", "gemini", "local"] {
+        for agent in ["opencode", "gemini", "local"] {
             for level in Level::ALL {
                 assert!(args(agent, level).is_empty(), "{agent} {level:?}");
             }
@@ -314,7 +311,7 @@ mod tests {
         let agents = view["agents"].as_array().unwrap();
         assert_eq!(agents.len(), 2);
         assert_eq!(agents[0]["supported"], true);
-        assert_eq!(agents[1]["supported"], false);
+        assert_eq!(agents[1]["supported"], true);
     }
 
     fn assistant() -> &'static str {
