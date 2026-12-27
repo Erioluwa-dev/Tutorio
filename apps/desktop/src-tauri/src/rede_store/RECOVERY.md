@@ -1,6 +1,6 @@
 # Restoring the desktop workspace
 
-Before the first upgrade to schema v1, the desktop app creates a checked SQLite snapshot alongside the existing `tutorio.db`. Its name is `tutorio.before-rede-v1-<timestamp>.db`. The timestamp is Unix time in nanoseconds. New installations without an existing database skip this step.
+Before an existing database is upgraded to schema v2, the desktop app creates a checked SQLite snapshot alongside `tutorio.db`. Its name is `tutorio.before-rede-v2-<timestamp>.db`. The timestamp is Unix time in nanoseconds. New installations without an existing database skip this step. A v1 database is snapshotted before the v2 source index migration; the migration and version update run in one transaction.
 
 The snapshot includes committed SQLite changes from the write-ahead log. It predates the webview import. The original webview data remains in its profile. Keep that profile, the attachments directory and any exported notes with the workspace. A database snapshot alone cannot recover external files.
 
