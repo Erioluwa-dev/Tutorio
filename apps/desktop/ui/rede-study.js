@@ -38,6 +38,7 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
   ];
   const key = (thread) => 'rede.study.v1.' + thread.id;
   const pending = new Map();
+  const sideDrafts = new Map();
   let mounted;
   const read = (thread) => {
     const saved = window.redeStorage.getStudy(thread.id);
@@ -437,9 +438,16 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
       <form data-form="ask"><input required aria-label="Ask about this" placeholder="Ask about this ${kind === 'Notes' ? 'note' : kind === 'Cards' ? 'deck' : kind.toLowerCase()}…" autocomplete="off">
       <button aria-label="Send side message">${icon('M12 20V4m-7 7 7-7 7 7')}</button></form>`;
       if (log.length) chat.querySelector('section').scrollTop = chat.querySelector('section').scrollHeight;
-      if (pending.has(requestKey())) {
-        chat.querySelector('input').placeholder = 'Thinking…';
-        chat.querySelector('input').disabled = true;
+      const request = requestKey();
+      const input = chat.querySelector('input');
+      input.value = sideDrafts.get(request) || '';
+      input.oninput = () => {
+        if (input.value) sideDrafts.set(request, input.value);
+        else sideDrafts.delete(request);
+      };
+      if (pending.has(request)) {
+        input.placeholder = 'Waiting for a reply. Draft your next question…';
+        chat.querySelector('form button').disabled = true;
       }
       quote = '';
     }
@@ -666,6 +674,7 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
           break;
         case 'clear':
           pending.delete(requestKey());
+          sideDrafts.delete(requestKey());
           delete state.chats[chatKey()];
           save();
           showChat();
@@ -730,6 +739,7 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
       if (pending.has(request)) return;
       const token = Symbol();
       pending.set(request, token);
+      if (!depth) sideDrafts.delete(request);
       const log = (state.chats[id] ||= []);
       const context = excerpt || quote || (kind === 'Notes' ? note().title + '\n' + note().body : body.innerText);
       const history = depth
@@ -833,7 +843,17 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
     mounted = (storageKey, id) => {
       if (storageKey !== key(thread) || !root.isConnected) return;
       state = read(thread);
-      if (id === chatKey()) showChat();
+      if (id !== chatKey() || chat.hidden) return;
+      const input = chat.querySelector('input');
+      const selection = input === document.activeElement && [input.selectionStart, input.selectionEnd];
+      const selectedText = quote;
+      showChat();
+      if (selectedText) useQuote(selectedText);
+      if (selection) {
+        const next = chat.querySelector('input');
+        next.focus({ preventScroll: true });
+        next.setSelectionRange(...selection);
+      }
     };
     draw();
     if (timed) timer = setInterval(tick, 1000);

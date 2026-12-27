@@ -100,7 +100,7 @@
     popup('Could not complete action', escape(e.message || e));
   }
   function link(t) {
-    return `<button data-thread="${escape(t.id)}" class="thread ${t === current() ? 'active' : ''}"><span>${escape(t.title)}</span>${jobs.some((j) => j.threadId === t.id && !j.end) ? ' •' : ''}</button>`;
+    return `<button data-thread="${escape(t.id)}" class="thread ${t === current() ? 'active' : ''}"><span>${escape(t.title)}</span><i aria-label="Responding" hidden>•</i></button>`;
   }
   function tree() {
     const pinned = state.threads.filter((t) => !t.archived && t.pinned);
@@ -126,7 +126,14 @@
         .join('') +
       (loose.length ? '<div class="label">Chats</div>' + loose.map(link).join('') : '');
     $('create').onclick = createCourse;
-    $('running').textContent = jobs.filter((j) => !j.end).length || '';
+    updateActivity();
+  }
+  function updateActivity() {
+    const running = jobs.filter((job) => !job.end);
+    const threads = new Set(running.map((job) => job.threadId));
+    for (const link of $('tree').querySelectorAll('[data-thread]'))
+      link.querySelector('i').hidden = !threads.has(link.dataset.thread);
+    $('running').textContent = running.length || '';
   }
   $('tree').onclick = (e) => {
     const data = e.target.closest('button')?.dataset;
@@ -479,18 +486,29 @@
       button.disabled = false;
     }
   };
+  function messageHtml(m, i) {
+    return m.role === 'user'
+      ? `<div class="msg user">${escape(m.text)}</div>`
+      : `<div class="answer"><div class="row speaker">${logo(m.agent)}${escape(m.agent)} <small>${m.error ? 'Failed' : demo ? 'Sample reply' : escape(m.mode || 'Chat')}</small></div>${answer(m, i)}</div>`;
+  }
+  function appendReply(t, reply) {
+    const feed = $('feed');
+    const follow = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 48;
+    $('job')?.remove();
+    $('messages').insertAdjacentHTML('beforeend', messageHtml(reply, t.messages.length - 1));
+    $('send').disabled = !available.length;
+    if (follow) feed.scrollTop = feed.scrollHeight;
+    if (question.value !== t.draft) {
+      question.value = t.draft;
+      sizeQuestion();
+    }
+  }
   function messages(bottom = false) {
     const t = current(),
       pending = jobs.find((j) => j.threadId === t.id && !j.end && j.main);
     $('chat').classList.toggle('welcome', !t.messages.length);
-    $('messages').innerHTML =
-      t.messages
-        .map((m, i) =>
-          m.role === 'user'
-            ? `<div class="msg user">${escape(m.text)}</div>`
-            : `<div class="answer"><div class="row speaker">${logo(m.agent)}${escape(m.agent)} <small>${m.error ? 'Failed' : demo ? 'Sample reply' : escape(m.mode || 'Chat')}</small></div>${answer(m, i)}</div>`,
-        )
-        .join('') || `<div class="welcome-title">${leaf}<h2>What are we learning today?</h2></div>${assets()}`;
+    $('messages').innerHTML = t.messages.map(messageHtml).join('') ||
+      `<div class="welcome-title">${leaf}<h2>What are we learning today?</h2></div>${assets()}`;
     if (pending)
       $('messages').insertAdjacentHTML(
         'beforeend',
@@ -729,6 +747,13 @@
     }
     renderJobs();
   }
+  function jobStatus(j) {
+    const elapsed = Math.round(((j.end || Date.now()) - j.start) / 1000);
+    const times = state.timings[j.key] || [];
+    const estimate = Math.round(times.reduce((a, b) => a + b, 0) / times.length) - elapsed;
+    const eta = times.length < 3 ? 'Estimating…' : estimate > 0 ? '~' + estimate + 's remaining' : 'Finishing…';
+    return `${j.interrupted ? 'Interrupted' : j.cancelled ? 'Cancelled' : j.error ? 'Failed' : j.end ? 'Completed' : eta} · ${j.interrupted ? 'Started ' + new Date(j.start).toLocaleString() : elapsed + 's elapsed'} · ${j.model} / ${j.effort}`;
+  }
   function renderJobs() {
     if (!modal.open || !$('jobs')) return;
     $('jobs').innerHTML =
@@ -736,12 +761,8 @@
         .map((j, i) => {
           const t = state.threads.find((t) => t.id === j.threadId);
           if (!t) return '';
-          const elapsed = Math.round(((j.end || Date.now()) - j.start) / 1000);
-          const times = state.timings[j.key] || [];
-          const estimate = Math.round(times.reduce((a, b) => a + b, 0) / times.length) - elapsed;
-          const eta = times.length < 3 ? 'Estimating…' : estimate > 0 ? '~' + estimate + 's remaining' : 'Finishing…';
           return `<article class="${j.end ? 'finished' : 'working'}"><strong>${escape(j.agent)} · ${escape(j.type)}</strong>
-      <p>${escape(j.task)}</p><small>${j.interrupted ? 'Interrupted' : j.cancelled ? 'Cancelled' : j.error ? 'Failed' : j.end ? 'Completed' : eta} · ${j.interrupted ? 'Started ' + new Date(j.start).toLocaleString() : elapsed + 's elapsed'} · ${escape(j.model)} / ${escape(j.effort)}</small>
+      <p>${escape(j.task)}</p><small data-status="${i}">${escape(jobStatus(j))}</small>
       <button data-index="${i}">${icon('arrow-up-right')}${escape(t.title)}</button>
       ${!j.end && !demo ? `<button data-index="${i}" data-cancel>Cancel</button>` : ''}
       ${j.main && (j.error || j.interrupted) && j.prompt ? `<button data-index="${i}" data-retry>Review &amp; retry</button>` : ''}</article>`;
@@ -773,7 +794,9 @@
   }
   $('activity').onclick = activity;
   setInterval(() => {
-    if (jobs.some((j) => !j.end)) renderJobs();
+    if (!modal.open) return;
+    for (const status of modal.querySelectorAll('#jobs .working [data-status]'))
+      status.textContent = jobStatus(jobs[status.dataset.status]);
   }, 1000);
   async function sample(prompt, mode, plan) {
     await new Promise((resolve) => setTimeout(resolve, 2400));
@@ -886,7 +909,7 @@
     } finally {
       dispatched.delete(job.id);
       job.end = Date.now();
-      tree();
+      updateActivity();
       renderJobs();
       save();
     }
@@ -925,11 +948,7 @@
     reply.date = Date.now();
     t.messages.push(reply);
     save();
-    if (current() === t) {
-      messages(true);
-      question.value = t.draft;
-      sizeQuestion();
-    }
+    if (current() === t) appendReply(t, reply);
   }
   async function send(action = 'send') {
     const t = current(),

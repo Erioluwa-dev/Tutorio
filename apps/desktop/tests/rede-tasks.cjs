@@ -117,8 +117,10 @@ function bridge(name, args = {}) {
     await send('a', 'Elapsed clock check', null, null, null);
     const pending = [...db.held.entries()].at(-1);
     await page.click('#activity');
+    await page.focus('#jobs [data-cancel]');
     await page.evaluate(() => { window.__clock += 12_000; });
     await page.waitForFunction(() => document.querySelector('#jobs')?.textContent.includes('12s elapsed'));
+    assert.ok(await page.evaluate(() => document.activeElement.matches('#jobs [data-cancel]')));
     pending[1].resolve('Done');
     await waitForMessage('a', 'Done');
     await closeActivity();
@@ -241,6 +243,45 @@ function bridge(name, args = {}) {
       const box = await page.locator('#jobs').evaluate((node) => ({ left: node.getBoundingClientRect().left, right: node.getBoundingClientRect().right, scroll: document.documentElement.scrollWidth }));
       assert.ok(box.left >= -1 && box.right <= width + 1 && box.scroll <= width, `${width}px task list overflow: ${JSON.stringify(box)}`);
     }
+    // Browse and draft while the original chat is still waiting for its answer.
+    await page.keyboard.press('Escape');
+    await send('a', 'Long question\n'.repeat(90), null, null, null);
+    const main = [...db.held.values()].at(-1);
+    await page.click('#search');
+    await page.fill('#query', 'Chat b');
+    await page.click('#modal header button');
+    await page.click('#tools');
+    await page.click('#tabs [data-tool=Cards]');
+    await page.click('#tabs [data-tool=Notes]');
+    await page.fill('#question', 'Next question');
+    await page.locator('#feed').evaluate((feed) => { feed.scrollTop = 0; });
+    assert.ok(await page.locator('#feed').evaluate((feed) => feed.scrollHeight > feed.clientHeight));
+    await page.focus('[data-thread=b]');
+    main.resolve('Answer while browsing');
+    await waitForMessage('a', 'Answer while browsing');
+    assert.equal(await page.evaluate(() => document.activeElement.dataset.thread), 'b');
+    assert.equal(await page.locator('#feed').evaluate((feed) => feed.scrollTop), 0);
+    assert.equal(await page.inputValue('#question'), 'Next question');
+    assert.ok(await page.isVisible('#study'));
+    assert.ok(await page.isEnabled('#send'));
+
+    const side = page.locator('.fs-chat input');
+    const beforeSide = db.held.size;
+    await side.fill('Explain this note');
+    await side.press('Enter');
+    for (let i = 0; i < 100 && db.held.size === beforeSide; i++) await page.waitForTimeout(20);
+    assert.equal(db.held.size, beforeSide + 1);
+    const sideRequest = [...db.held.values()].at(-1);
+    await side.fill('Follow up');
+    await page.click('#tabs [data-tool=Cards]');
+    await page.click('#tabs [data-tool=Notes]');
+    assert.equal(await side.inputValue(), 'Follow up');
+    await side.focus();
+    await side.press('Home');
+    sideRequest.resolve('Side answer');
+    await page.waitForSelector('.fs-chat section:has-text("Side answer")');
+    assert.equal(await side.inputValue(), 'Follow up');
+    assert.ok(await side.evaluate((input) => input === document.activeElement && input.selectionStart === 0));
     assert.deepEqual(errors, []);
     await page.close();
   } finally {
