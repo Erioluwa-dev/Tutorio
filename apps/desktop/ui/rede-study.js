@@ -242,6 +242,13 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
       const all = [...(note().references || []), reference].filter(Boolean).map((r) => JSON.stringify(r));
       return [...new Set(all)].map((r) => JSON.parse(r));
     };
+    // Replies saved before dates were recorded stay undated.
+    const sourceOf = (reply, role) => ({
+      role,
+      agent: reply.agent || thread.agent || '',
+      threadId: thread.id,
+      ...(reply.date && { date: reply.date }),
+    });
     let view = draftView(),
       quote = '',
       flipped = false;
@@ -323,7 +330,7 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
       const refs = [
         ...new Set(
           (n.references || []).map((r) =>
-            [r.role, r.agent, new Date(r.date).toLocaleDateString()].filter(Boolean).join(', '),
+            [r.role, r.agent, r.date && new Date(r.date).toLocaleDateString()].filter(Boolean).join(', '),
           ),
         ),
       ].join(' · ');
@@ -542,7 +549,7 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
             optional: true,
             title: 'Optional · ' + explanation.depth.section,
             body: explanation.text.replace(/^#{1,4}\s+/gm, ''),
-            references: addReferences(explanation.reference),
+            references: addReferences(explanation.reference || sourceOf(explanation, 'Tutor')),
           };
           view = 'topic';
           break;
@@ -599,7 +606,7 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
         case 'append': {
           if (blockDraft()) return;
           const source = state.chats[chatKey()].at(-1);
-          const reference = source.reference || { role: 'Tutor', agent: thread.agent || '', threadId: thread.id, date: Date.now() };
+          const reference = source.reference || sourceOf(source, 'Tutor');
           state.draft = { type: 'proposal', mode: 'append', title: note().title, baseBody: note().body, added: source.text,
             body: [note().body, source.text].filter(Boolean).join('\n\n'), references: addReferences(reference) };
           view = 'proposal';
@@ -609,7 +616,7 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
           if (blockDraft()) return;
           const source = thread.messages.filter((m) => m.role === 'assistant' && !m.error).at(-1);
           state.draft = { type: 'proposal', mode: 'replace', title: note().title, baseBody: note().body, body: source.text,
-            references: addReferences({ role: source.mode || thread.mode || 'Chat', agent: source.agent || thread.agent || '', threadId: thread.id, date: source.date || Date.now() }) };
+            references: addReferences(sourceOf(source, source.mode || thread.mode || 'Chat')) };
           view = 'proposal';
           break;
         }
@@ -637,7 +644,9 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
           break;
         }
         case 'back':
-          if (view === 'edit' || view === 'topic') delete state.draft;
+          // Cancelling edits to a suggestion returns to the suggestion. Only Discard drops it.
+          if (state.draft?.proposal && view === 'edit') state.draft = state.draft.proposal;
+          else if (view === 'edit' || view === 'topic') delete state.draft;
           view = draftView();
           break;
         case 'accept': {
@@ -648,7 +657,7 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
           break;
         }
         case 'revise':
-          state.draft = { type: 'edit', title: state.draft.title, body: state.draft.body, references: state.draft.references };
+          state.draft = { type: 'edit', title: state.draft.title, body: state.draft.body, references: state.draft.references, proposal: state.draft };
           view = 'edit';
           break;
         case 'discard':
@@ -753,7 +762,7 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
           thread,
           depth,
         );
-        response = { role: 'Tutor', text, depth, reference: { role: 'Tutor', agent: thread.agent || '', threadId: thread.id, date: Date.now() } };
+        response = { role: 'Tutor', text, depth, reference: sourceOf({ date: Date.now() }, 'Tutor') };
       } catch (error) {
         response = { role: 'Error', text: error.message || String(error) };
       }

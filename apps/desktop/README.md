@@ -53,4 +53,4 @@ Council's **Run** pane is a React island in `apps/desktop/run-pane`, built with 
 
 Run `sh scripts/preview.sh /absolute/path/to/new-directory` from this folder to create a static browser demo. Serve the resulting directory over HTTPS or localhost. Sample replies run locally. The preview has no API server or CLI credentials. The [exam sources walkthrough](../../docs/REDE_RETRIEVAL.md) illustrates the proposed evidence rules with local sample passages.
 
-Run `node --test tests/rede-agent.test.mjs tests/rede-depth.test.mjs` for the bridge tests and `node tests/rede-workspace.cjs`, `node tests/rede-courses.cjs` and `node tests/rede-session.cjs` with Playwright and its Chromium browser available for browser and mocked IPC checks. Run `cargo test --locked` from `src-tauri` for the desktop suite.
+Run `node --test tests/rede-agent.test.mjs tests/rede-depth.test.mjs` for the bridge tests and `node tests/rede-workspace.cjs`, `node tests/rede-courses.cjs`, `node tests/rede-session.cjs` and `node tests/rede-notes.cjs` with Playwright and its Chromium browser available for browser and mocked IPC checks. Run `cargo test --locked` from `src-tauri` for the desktop suite.

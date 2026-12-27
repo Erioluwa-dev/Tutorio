@@ -1,6 +1,6 @@
 # rede desktop handoff and task checklist
 
-**Phases 1 and 2 are complete. Phase 3 is in progress.** The owner approved Phases 2 and 3 on 27 December 2026. Phase 4 needs separate approval. This handoff covers [draft PR #16](https://github.com/Erioluwa-dev/Tutorio/pull/16) on `feat/rede-desktop` through 27 December 2026. The PR targets `main`.
+**Phases 1 to 3 are complete. Phase 4 is awaiting approval.** The owner approved Phases 2 and 3 on 27 December 2026. This handoff covers [draft PR #16](https://github.com/Erioluwa-dev/Tutorio/pull/16) on `feat/rede-desktop` through 27 December 2026. The PR targets `main`.
 
 A student can now open a course chat, choose a tutor, turn a reply into a note, practise from a deck and resume after restarting the desktop app. The next review should follow that journey through the embedded course tools and back to chat.
 
@@ -9,15 +9,15 @@ A student can now open a course chat, choose a tutor, turn a reply into a note, 
 | Phase | Scope | Status |
 | --- | --- | --- |
 | 1 | SQLite migration and data persistence | Complete at `ccc93ec` |
-| 2 | Unified interface and navigation | Complete in browser checks. Native desktop pass outstanding |
-| 3 | Notes, subtopics and study tools overhaul | In progress |
-| 4 | RAG, knowledge retrieval and grounded examinations | Pending |
+| 2 | Unified interface and navigation | Complete in browser checks. Full journey not yet run in the native app |
+| 3 | Notes, subtopics and study tools overhaul | Complete, with a Linux desktop check |
+| 4 | RAG, knowledge retrieval and grounded examinations | Awaiting approval |
 | 5 | Adaptive learning, agent orchestration and activity tracking | Pending |
 | 6 | Performance, testing, packaging and release | Pending |
 
 ### Instructions for the next agent
 
-Continue Phase 3. Work on one phase at a time on `feat/rede-desktop`. Inspect the existing implementation and tests first. Several later features already have working foundations. Follow the repository’s AGENTS.md instructions for resource limits and commit attribution.
+Start with Phase 4 once the owner approves it. Work on one phase at a time on `feat/rede-desktop`. Inspect the existing implementation and tests first. Several later features already have working foundations. Follow the repository’s AGENTS.md instructions for resource limits and commit attribution.
 
 At the end of each phase, run the relevant tests, capture screenshots and show a working demo. Keep public previews limited to sample content. Identify which features require the native app. Update this checklist with evidence, open issues and the phase status. Commit and push to draft PR #16, verify the remote head, report back and **wait for explicit approval before starting the next phase**.
 
@@ -88,10 +88,30 @@ Not yet checked: this journey in the native desktop app or with a signed-in CLI.
 
 ## Phase 3 checklist · notes, subtopics and study tools
 
-- [ ] Walk through creating, editing, duplicating, searching, exporting and restoring standalone and course notes. Fix any loss of drafts or version history.
-- [ ] Test duplicate headings and simultaneous renaming and reordering. Keep section links and contextual questions attached to the intended passage.
-- [ ] Let students review generated section changes before saving. Preserve source references through edits and version restoration.
-- [ ] Demonstrate turning a passage into cards, taking a quiz and resuming a timed practice exam after restart. Confirm that course mastery stays unchanged.
+Checked with [the notes test](../apps/desktop/tests/rede-notes.cjs), which applies the database's required fields, and Rust tests that close and reopen a database file.
+
+- [x] Protect drafts and version history while creating, editing, duplicating, searching and restoring notes. Restoring keeps the replaced text, including at the 20 version limit. A duplicate starts its own history.
+- [x] Keep edits and questions on the intended passage through duplicate headings, renames and reordering. If a drafted section has gone, the draft stays open with an explanation.
+- [x] Review tutor text before it enters an existing note, with Save, Edit and Discard. Notes and versions record who wrote the text and when. Restoring a version restores its record.
+- [x] Turn a passage into a card, take a quiz and resume a timed exam after a restart. Course mastery stays unchanged.
+
+Linux desktop check, with an isolated profile and sample data: a half-finished review survived a restart, saving it created one version, and a timed exam resumed with the same question and deadline.
+
+![A review resumed after restarting the desktop app](rede/native-review.png)
+
+Known limits:
+
+- Source records say which agent wrote the text. They are not citations to course files, which belong to Phase 4.
+- Stored section IDs can pass to a new section written in place of a deleted one. Phase 4 citations must also check the passage text.
+- Subtopic drafts saved by earlier builds have no copy of the original section, so they still save by position.
+- Replies saved before this phase have no date, so their source shows without one.
+- Markdown export was not changed or retested.
+
+| Check at the end of Phase 3 | Result |
+| --- | --- |
+| Linux Rust suite | 227 passed, 0 failed |
+| JavaScript unit tests | 18 passed, 0 failed |
+| Browser checks | Workspace, course, session and notes checks passed. The course check timed out once under load, then passed 10 of 10 reruns. |
 
 ## Phase 4 checklist · RAG, knowledge retrieval and grounded examinations
 

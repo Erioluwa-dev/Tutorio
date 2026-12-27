@@ -123,6 +123,11 @@ function validate(study) {
     // Edit before saving is still one version, and the same source is listed once.
     await act('append');
     await act('revise');
+    await page.fill('[aria-label="Note body"]', 'Changed my mind.');
+    await restart();
+    await act('back');
+    assert.match(await shown(), /Review note change[\s\S]*A generated passage\./);
+    await act('revise');
     await page.fill('[aria-label="Note body"]', body + '\n\nMy wording.');
     await page.click('[data-form=edit] .fs-primary');
     study = await saved();
@@ -152,6 +157,7 @@ function validate(study) {
     await page.fill('[aria-label="Question"]', 'Drafting card?');
     await page.fill('[aria-label="Answer"]', 'Yes');
     await page.click('[data-form=card] .fs-primary');
+    assert.deepEqual((await saved()).cards.at(-1), ['Drafting card?', 'Yes']);
     await tab('Notes');
     assert.equal(await page.inputValue('[aria-label="Subtopic body"]'), 'Unfinished thought.');
     await act('back');
@@ -195,6 +201,9 @@ function validate(study) {
     // 4. A copy starts its own history. Restoring at the 20 version limit keeps the replaced text.
     await act('duplicate');
     study = await saved();
+    assert.equal(study.notes.at(-1).title, study.notes[0].title + ' (copy)');
+    assert.equal(study.notes.at(-1).body, study.notes[0].body);
+    assert.equal(study.active, study.notes.length - 1);
     assert.deepEqual(study.notes.at(-1).versions, []);
     assert(study.notes[0].versions.length > 0);
     db.studies.notes.active = 0;
@@ -215,7 +224,10 @@ function validate(study) {
     await act('accept');
     study = await saved('blank');
     assert.equal(study.notes[0].body, 'A reply to reuse.');
-    assert.equal(study.notes[0].references[0].agent, 'Codex');
+    // The sample reply has no date, so none is invented.
+    assert.deepEqual(study.notes[0].references, [{ role: 'Tutor', agent: 'Codex', threadId: 'blank' }]);
+    assert.match(await shown(), /Includes text from Tutor, Codex/);
+    assert.doesNotMatch(await shown(), /Invalid Date/);
 
     // 6. Passage to card, quiz, then a timed exam that resumes after a restart.
     await saved('blank');
@@ -232,7 +244,8 @@ function validate(study) {
     await tab('Quiz');
     await act('start');
     await act('option-0');
-    assert((await saved()).Quiz);
+    study = await saved();
+    assert.equal(study.Quiz.responses[0], study.Quiz.questions[0].options[0]);
     await tab('Exam');
     await act('start');
     await act('option-0');

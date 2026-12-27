@@ -455,7 +455,7 @@
         role: t.messages[note].mode || t.mode || 'Chat',
         agent: t.messages[note].agent || t.agent || '',
         threadId: t.id,
-        date: t.messages[note].date || Date.now(),
+        ...(t.messages[note].date && { date: t.messages[note].date }),
       } : undefined);
       if (current() === t) study(kind);
     } catch (err) {
@@ -888,6 +888,7 @@
       reply.text = String(e.message || e);
       if (action === 'send' && !t.draft) t.draft = prompt;
     }
+    reply.date = Date.now();
     t.messages.push(reply);
     save();
     if (current() === t) {
