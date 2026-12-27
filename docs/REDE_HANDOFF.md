@@ -1,8 +1,8 @@
 # rede desktop handoff and task checklist
 
-**Phases 1 to 3 are complete. Phase 4 is awaiting approval.** The owner approved Phases 2 and 3 on 27 December 2026. This handoff covers [draft PR #16](https://github.com/Erioluwa-dev/Tutorio/pull/16) on `feat/rede-desktop` through 27 December 2026. The PR targets `main`.
+**Phases 1 to 5 are complete. Phase 6 is waiting on GitHub billing for the Windows and macOS installers, and on the owner's approval to publish.** The owner approved Phases 2 to 6 on 27 December 2026. This handoff covers [draft PR #16](https://github.com/Erioluwa-dev/Tutorio/pull/16) on `feat/rede-desktop` through 27 December 2026. The PR targets `main`.
 
-A student can now open a course chat, choose a tutor, turn a reply into a note, practise from a deck and resume after restarting the desktop app. The next review should follow that journey through the embedded course tools and back to chat.
+A student can now open a course chat, choose a tutor, turn a reply into a note, practise from a deck and resume after restarting the desktop app. They can also add course sources, get answers with citations, and see which passage each exam question came from.
 
 ## Six-phase roadmap
 
@@ -11,13 +11,13 @@ A student can now open a course chat, choose a tutor, turn a reply into a note, 
 | 1 | SQLite migration and data persistence | Complete at `ccc93ec` |
 | 2 | Unified interface and navigation | Complete in browser checks. Full journey not yet run in the native app |
 | 3 | Notes, subtopics and study tools overhaul | Complete, with a Linux desktop check |
-| 4 | RAG, knowledge retrieval and grounded examinations | Awaiting approval |
-| 5 | Adaptive learning, agent orchestration and activity tracking | Pending |
-| 6 | Performance, testing, packaging and release | Pending |
+| 4 | RAG, knowledge retrieval and grounded examinations | Complete, with a live Codex run in the Linux app |
+| 5 | Adaptive learning, agent orchestration and activity tracking | Complete. OpenCode was not checked live because its free limit was used up |
+| 6 | Performance, testing, packaging and release | Linux checks complete. Installers blocked by GitHub billing |
 
 ### Instructions for the next agent
 
-Start with Phase 4 once the owner approves it. Work on one phase at a time on `feat/rede-desktop`. Inspect the existing implementation and tests first. Several later features already have working foundations. Follow the repository’s AGENTS.md instructions for resource limits and commit attribution.
+Finish the open Phase 6 items below. Work on `feat/rede-desktop`. Inspect the existing implementation and tests first. Several later features already have working foundations. Follow the repository’s AGENTS.md instructions for resource limits and commit attribution.
 
 At the end of each phase, run the relevant tests, capture screenshots and show a working demo. Keep public previews limited to sample content. Identify which features require the native app. Update this checklist with evidence, open issues and the phase status. Commit and push to draft PR #16, verify the remote head, report back and **wait for explicit approval before starting the next phase**.
 
@@ -115,24 +115,65 @@ Known limits:
 
 ## Phase 4 checklist · RAG, knowledge retrieval and grounded examinations
 
-- [ ] Review the [retrieval design](REDE_RETRIEVAL.md). The current walkthrough uses fictional passages and prewritten questions.
-- [ ] Index approved course materials locally. Keep course boundaries intact and show which excerpts will reach the selected provider.
-- [ ] Retrieve passages for tutoring and link citations to the correct source location and version. Test changed, removed and unrelated sources.
-- [ ] Preview exam coverage by subtopic. Flag missing evidence before generating questions and retain blind verification for graded work.
-- [ ] Demonstrate a cited explanation and an exam review with traceable evidence. Test that unsupported questions and cross-course material are excluded.
+- [x] Review the [retrieval design](REDE_RETRIEVAL.md) and build it with SQLite full-text search. Sources are pasted text, `.txt` or `.md`.
+- [x] Index saved guides and approved course text locally. Each course sees only its own sources. The composer shows the excerpts before they go to the selected agent.
+- [x] Link citations to the exact passage and version. Changed and removed sources are explained when a citation is opened. Labels the agent invents are removed.
+- [x] Preview exam coverage by subtopic. Missing topics can be filled with new material or left out of a shorter paper. The checker still receives only questions, choices and diagrams.
+- [x] Demonstrate a cited explanation and an exam review in the Linux app. Codex answered from a lecture, then wrote ten questions from a saved guide. A fresh Codex session solved them without the key.
+
+![A live answer with its cited lecture passage open](rede/native-cited.png)
+
+![A marked question with the guide passage it came from](rede/native-evidence.png)
+
+Known limits:
+
+- Search matches words, not meaning. In a 30 question pilot it found the expected passage for all 16 answerable questions used while building it, but for only 5 of 8 held back questions. It returned nothing for all 6 questions that had no answer in the course.
+- A valid citation shows where a claim came from. It does not prove the claim follows from the passage.
+- The live quiz put 9 of 10 questions on one subtopic. The prompt now asks for an even split, but no live run has checked that change.
+- PDF import and scanned pages are not supported.
 
 ## Phase 5 checklist · adaptive learning, agent orchestration and activity tracking
 
-- [ ] Evaluate synonyms, topic changes and learner cues against the current title and phrase matching. Check how the tutor behaves with missing prerequisite or misconception evidence.
-- [ ] Test manual depth overrides, optional extensions and returning to the lesson. Confirm that teaching preferences never grant mastery.
-- [ ] Exercise single-provider and multi-provider Council setups with signed-in CLIs. Verify role routing, model and effort settings, and independent checking sessions.
-- [ ] Demonstrate concurrent tasks, elapsed time, estimates, cancellation, interruption and deliberate retry. Leave older runs unassigned when course IDs are unavailable.
+- [x] Evaluate topic and cue matching on labelled cases. On the 21 held back cases, topic matching rose from 18 to 20 correct and cue matching from 19 to 21. Prerequisites and misconceptions stay empty because courses do not store them.
+- [x] Test manual depth, optional extensions and returning to the lesson. Teaching preferences do not change mastery.
+- [x] Exercise Council with signed-in CLIs. Codex, Claude Code and Antigravity each gave a short answer and a cited one. Codex ran both roles for a full quiz. Codex and Claude Code each solved a one-line check as the second agent.
+- [x] Demonstrate concurrent tasks, elapsed time, estimates, cancellation, interruption and deliberate retry in [the task test](../apps/desktop/tests/rede-tasks.cjs). Runs without a course ID stay unassigned.
+
+Known limits:
+
+- OpenCode reached its free usage limit, so its live check failed. The app now names a used-up limit and shows the wait time instead of suggesting a sign-in problem.
+- No full exam has been generated with two different agents.
 
 ## Phase 6 checklist · performance, testing, packaging and release
 
-- [ ] Measure startup, search, saves and navigation with a large workspace. Record timings and address regressions.
-- [ ] Run the Rust, JavaScript and browser suites. Repeat native checks for migration, backup restoration, failed saves, timed assessments and the graded mock lock.
-- [ ] Check whether the GitHub Actions billing block has cleared. Rerun both installer jobs and verify fresh installs and upgrades with existing profiles on Windows and macOS.
-- [ ] Record build artifacts, known limitations and rollback instructions. Present release evidence for owner approval before publishing.
+- [x] Measure a large workspace: 600 chats, 30,000 messages, 1,500 notes and 6,000 cards.
+- [x] Run the Rust, JavaScript and browser suites. Repeat Linux app checks for migration, backup restoration, failed saves, timed assessments and the mock lock.
+- [ ] Rerun both installer jobs, then verify fresh installs and upgrades on Windows and macOS. GitHub still refused to start both jobs on 27 December 2026 because of a billing problem on the account.
+- [ ] Get owner approval before publishing. No release has been published.
+
+| Large workspace timing, median | Result |
+| --- | --- |
+| Storage in an optimised Linux build: load, small save, import | 46 ms, 35 ms, 160 ms |
+| Backup before upgrade, 13.3 MB database | 33 ms |
+| Search of 30,000 older course messages with no match | 5 ms |
+| Browser with simulated storage: startup, 1,000 message chat, workspace search | 160 ms, 178 ms, 278 ms |
+
+| Final check | Result |
+| --- | --- |
+| Linux Rust suite | 264 passed, 0 failed, 3 manual tests skipped |
+| JavaScript unit tests | 23 passed, 0 failed |
+| Browser checks | Workspace, course, session, notes, sources, exam sources and tasks passed |
+
+Checked in an optimised Linux build with isolated sample profiles:
+
+- A Phase 3 database upgraded with its chats, notes and versions intact. The app saved a backup first, and that backup opened and upgraded again.
+- With the database locked, the app warned that it could not save, kept the typed text and saved it with Retry.
+- During a timed mock, course sources were refused in a different course. The question stayed in the composer.
+
+![Course sources are refused while a timed mock runs](rede/native-mock-lock.png)
+
+### Rolling back
+
+Follow [backup and recovery](../apps/desktop/src-tauri/src/rede_store/RECOVERY.md). Restoring the `tutorio.before-rede-v2` file loses anything saved after the upgrade, so export recent notes first. The Phase 3 build is commit `d15a1a0`.
 
 For interaction details, see the [desktop design](REDE.md) and [desktop usage guide](../apps/desktop/README.md).
