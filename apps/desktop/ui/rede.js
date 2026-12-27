@@ -735,7 +735,7 @@
           const elapsed = Math.round(((j.end || Date.now()) - j.start) / 1000);
           const times = state.timings[j.key] || [];
           const estimate = Math.round(times.reduce((a, b) => a + b, 0) / times.length) - elapsed;
-          const eta = times.length >= 3 && estimate > 0 ? '~' + estimate + 's remaining' : 'Estimating…';
+          const eta = times.length < 3 ? 'Estimating…' : estimate > 0 ? '~' + estimate + 's remaining' : 'Finishing…';
           return `<article class="${j.end ? 'finished' : 'working'}"><strong>${escape(j.agent)} · ${escape(j.type)}</strong>
       <p>${escape(j.task)}</p><small>${j.interrupted ? 'Interrupted' : j.cancelled ? 'Cancelled' : j.error ? 'Failed' : j.end ? 'Completed' : eta} · ${j.interrupted ? 'Started ' + new Date(j.start).toLocaleString() : elapsed + 's elapsed'} · ${escape(j.model)} / ${escape(j.effort)}</small>
       <button data-index="${i}">${icon('arrow-up-right')}${escape(t.title)}</button>
