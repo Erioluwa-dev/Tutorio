@@ -149,6 +149,7 @@
                 <h2 id="study-title" tabindex="-1">Study</h2>
                 <button type="button" id="toggle-study-setup" class="button button-secondary" aria-controls="study-setup" aria-expanded="false">Course setup</button>
               </div>
+              <div id="guide-status" class="status-panel" role="status" hidden></div>
               <p id="study-progress-note" class="learning-copy progress-note">Only attempts completed without help count toward course progress. Practice quizzes allow help, and an attempt where you use it doesn’t count.</p>
               <section id="study-setup" class="learning-card" aria-labelledby="setup-title" hidden>
                 <h3 id="setup-title">Course setup</h3>
@@ -202,9 +203,9 @@
                   </label>
                   <div id="study-course-image-list" class="attachment-grid" hidden></div>
                   <div class="learning-actions">
-                    <button type="submit" id="study-save" class="button button-primary">Save setup</button>
-                    <button type="submit" id="study-plan-roadmap" class="button button-secondary">Plan roadmap</button>
-                    <button type="submit" id="study-generate" class="button button-secondary" aria-describedby="study-generation-detail">Generate next guide</button>
+                    <button type="submit" id="study-save" data-guide-action class="button button-primary">Save setup</button>
+                    <button type="submit" id="study-plan-roadmap" data-guide-action class="button button-secondary">Plan roadmap</button>
+                    <button type="submit" id="study-generate" data-guide-action class="button button-secondary" aria-describedby="study-generation-detail">Generate next guide</button>
                   </div>
                   <p id="study-generation-detail" class="learning-meta">rede groups the syllabus into up to three topics. Each guide includes explanations, real-life applications, worked examples, and independent practice directions.</p>
                 </form>
@@ -216,7 +217,7 @@
                       <option value="programming">Programming</option>
                     </select>
                   </label>
-                  <button type="submit" id="study-load-pilot" class="button button-secondary">Load sample material</button>
+                  <button type="submit" id="study-load-pilot" data-guide-action class="button button-secondary">Load sample material</button>
                 </form>
               </section>
               <section id="study-next" class="learning-card learning-feature" aria-labelledby="study-next-title" hidden>
@@ -232,8 +233,8 @@
                     <span id="study-roadmap-count" class="section-count"></span>
                   </div>
                   <div id="study-roadmap-actions" class="learning-actions">
-                    <button type="button" id="roadmap-generate-next" class="button button-secondary" hidden>Generate next guide</button>
-                    <button type="button" id="roadmap-replan" class="button button-secondary">Refresh roadmap</button>
+                    <button type="button" id="roadmap-generate-next" data-guide-action class="button button-secondary" hidden>Generate next guide</button>
+                    <button type="button" id="roadmap-replan" data-guide-action class="button button-secondary">Refresh roadmap</button>
                   </div>
                 </div>
                 <div id="study-roadmap-items" class="roadmap-list"></div>

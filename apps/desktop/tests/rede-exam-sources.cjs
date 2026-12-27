@@ -168,6 +168,71 @@ const view = () => ({
       assert.equal(overflow, false, `course view overflows at ${width}px`);
       if (screenshots) await frame.locator('#assessment-results').screenshot({ path: path.resolve(__dirname, '../../../docs/rede', `exam-sources-${width}.png`) });
     }
+    // Hold each generation request while the learner uses other parts of the app.
+    await page.evaluate(() => {
+      const original = window.__TAURI__.core.invoke;
+      const other = structuredClone(window.__examView);
+      other.concepts[0].title = 'Linear algebra';
+      window.__TAURI__.core.invoke = async (name, args = {}) => {
+        if (name === 'list_courses') return [{ id: 'course1', title: 'Algorithms' }, { id: 'course2', title: 'Math' }];
+        if (name === 'study_view' && args.courseId === 'course2') return other;
+        if (name === 'study_action' && ['plan_roadmap', 'generate', 'build_study_pack'].includes(args.action.type)) {
+          window.__heldAction = args;
+          return new Promise((resolve, reject) => {
+            window.__finishGuide = (error) => {
+              delete window.__heldAction;
+              if (error) return reject(error);
+              const updated = structuredClone(window.__examView);
+              if (args.action.type === 'plan_roadmap') {
+                updated.roadmap = [{ title: 'Graphs', generated: false, subtopics: ['Paths'] }];
+              } else {
+                updated.roadmap[0].generated = true;
+                updated.roadmap[0].conceptId = 'c2';
+                updated.concepts.push({ ...updated.concepts[0], id: 'c2', title: 'Graphs' });
+              }
+              window.__examView = updated;
+              resolve(updated);
+            };
+          });
+        }
+        return original(name, args);
+      };
+    });
+    await frame.locator('#tab-study').click();
+    await frame.locator('#toggle-study-setup').click();
+    await frame.locator('#study-plan-roadmap').click();
+    await page.waitForFunction(() => window.__heldAction?.action.type === 'plan_roadmap');
+    await frame.locator('#tab-assessments').click();
+    await frame.locator('#assessment-results').waitFor();
+    await page.evaluate(() => window.__finishGuide());
+    await frame.locator('#guide-status', { hasText: 'roadmap is ready' }).waitFor({ state: 'attached' });
+    assert.ok(await frame.locator('#assessment-results').isVisible());
+    await frame.locator('#tab-study').click();
+    await frame.getByRole('button', { name: 'Generate guide', exact: true }).click();
+    await page.waitForFunction(() => window.__heldAction?.action.subtopic === 'Graphs');
+    assert.ok(await frame.locator('#roadmap-generate-next').isDisabled());
+    await frame.locator('#course-exit').click();
+    await page.waitForSelector('#course-workbench', { state: 'hidden' });
+    await page.fill('#question', 'Keep this draft');
+    await page.evaluate(() => window.redeCourseOpen('course2', 'study'));
+    await frame.locator('#study-concepts h3', { hasText: 'Linear algebra' }).waitFor();
+    assert.ok(await frame.locator('#toggle-study-setup').isEnabled());
+    await page.evaluate(() => window.__finishGuide());
+    await frame.locator('#tab-readiness').click();
+    await frame.locator('#tab-study').click();
+    assert.equal(await frame.locator('#study-concepts h3').first().innerText(), 'Linear algebra');
+    await frame.locator('#course-exit').click();
+    await page.waitForSelector('#course-workbench', { state: 'hidden' });
+    assert.equal(await page.inputValue('#question'), 'Keep this draft');
+    await page.evaluate(() => window.redeCourseOpen('course1', 'study'));
+    await frame.locator('#study-concepts h3', { hasText: 'Graphs' }).waitFor();
+    await frame.locator('#study-concepts button', { hasText: 'Make study pack' }).first().click();
+    await page.waitForFunction(() => window.__heldAction?.action.type === 'build_study_pack');
+    await frame.locator('#tab-readiness').click();
+    await page.evaluate(() => window.__finishGuide('Generation failed'));
+    await frame.locator('#tab-study').click();
+    await frame.locator('#guide-status', { hasText: 'Generation failed' }).waitFor();
+    assert.ok(await frame.locator('#roadmap-replan').isEnabled());
     assert.deepEqual(errors, []);
   } finally {
     await browser.close();

@@ -202,6 +202,7 @@ function resetStudy(courseId) {
     courseImages: [], answers: new Map(), answerImages: new Map(), assisted: false, timer: null, stale: false,
   });
   showSetup(false);
+  renderGuideStatus();
   elements['study-configure'].reset();
   elements['study-pilot'].reset();
   elements['study-course-image-list'].replaceChildren();
@@ -267,8 +268,76 @@ function setStudyBusy(busy) {
   }
 }
 
+// The course window stays mounted when the learner returns to chat.
+const guideJobs = new Map();
+
+function renderGuideStatus() {
+  const job = guideJobs.get(study.courseId);
+  const status = elements['guide-status'];
+  status.hidden = !job;
+  status.textContent = job?.message || '';
+  status.dataset.tone = job?.error ? 'error' : '';
+  for (const button of elements['pane-study'].querySelectorAll('[data-guide-action]'))
+    button.disabled = !!job?.running;
+}
+
+function packButton(topic, title) {
+  const button = surfaceButton('Make study pack', () => makeStudyPack(topic, title));
+  button.dataset.guideAction = '';
+  return button;
+}
+
+async function generateGuide(actions, pending, success) {
+  const courseId = study.courseId;
+  if (guideJobs.get(courseId)?.running) return false;
+  const job = { running: true, message: pending };
+  guideJobs.set(courseId, job);
+  renderGuideStatus();
+  try {
+    let view;
+    const original = study.view;
+    for (const action of actions) {
+      view = await invoke('study_action', { courseId, action });
+    }
+    job.message = success;
+    // A course reload or an assessment save can finish during generation.
+    // Read the latest course in that case, without replacing the open answer form.
+    while (study.courseId === courseId) {
+      const work = study.loading || study.action || study.autosave;
+      if (work) {
+        await work;
+        continue;
+      }
+      if (!study.view) break;
+      if (study.view !== original) {
+        const previous = study.view;
+        view = await invoke('study_view', { courseId });
+        if (study.courseId !== courseId) break;
+        if (study.view !== previous || study.action || study.autosave || study.loading) continue;
+      }
+      const previousConcepts = study.view.concepts;
+      study.view = view;
+      renderStudyContent(previousConcepts);
+      if (actions.at(-1).type === 'build_study_pack') renderAssessmentList();
+      break;
+    }
+    return true;
+  } catch (error) {
+    job.error = true;
+    job.message = operationError(error, 'Could not finish generating study material. Try again.');
+    return false;
+  } finally {
+    job.running = false;
+    if (study.courseId === courseId) renderGuideStatus();
+  }
+}
+
 function changeStudy(actions, { pending, success = '', setup = false, applied, restoreFocus = true } = {}) {
   if (study.action || !study.view) return Promise.resolve(false);
+  if (['plan_roadmap', 'generate', 'build_study_pack'].includes(actions.at(-1)?.type))
+    return generateGuide(actions, pending, success);
+  if (guideJobs.get(study.courseId)?.running && ['configure', 'load_pilot'].includes(actions[0]?.type))
+    return Promise.resolve(false);
   const courseId = study.courseId;
   const activeElement = document.activeElement;
   let completed = false;
@@ -308,10 +377,11 @@ function changeStudy(actions, { pending, success = '', setup = false, applied, r
   return action;
 }
 
-function renderStudyContent() {
+function renderStudyContent(previousConcepts) {
   renderRoadmap();
-  renderNotes();
+  renderNotes(previousConcepts);
   renderReadiness();
+  renderGuideStatus();
 }
 
 function renderStudy() {
@@ -875,10 +945,6 @@ function makeStudyPack(topic, title) {
   void changeStudy([{ type: 'build_study_pack', ...topic }], {
     pending: `Making a study pack for “${title}”: notes, quiz, then flashcards…`,
     success: `Study pack for “${title}” is ready. Review flashcards next.`,
-    applied() {
-      const concept = study.view?.concepts?.find((item) => item.id === topic.conceptId || item.title === title);
-      if (concept) void openFlashcards(concept.id);
-    },
   });
 }
 
@@ -920,9 +986,10 @@ function renderRoadmap() {
           success: `Study guide “${item.title}” is ready.`,
         });
       });
+    if (!item.generated) action.dataset.guideAction = '';
     header.append(copy, action);
     if (!item.generated) {
-      header.append(surfaceButton('Make study pack', () => makeStudyPack({ subtopic: item.title }, item.title), 'secondary'));
+      header.append(packButton({ subtopic: item.title }, item.title));
     }
     card.append(header);
     if (item.summary) {
@@ -939,7 +1006,7 @@ function renderRoadmap() {
   }
 }
 
-function renderNotes() {
+function renderNotes(previousConcepts) {
   const view = study.view;
   const next = view.next;
   const concepts = elements['study-concepts'];
@@ -949,6 +1016,8 @@ function renderNotes() {
     elements['study-next-title'].textContent = next.title;
     elements['study-next-description'].textContent = next.description;
     nextAction.hidden = false;
+    nextAction.toggleAttribute('data-guide-action', !!next.roadmapSubtopic);
+    nextAction.disabled = false;
     nextAction.textContent = next.roadmapSubtopic ? 'Generate guide' : studyActionLabel(view);
     nextAction.onclick = () => {
       if (next.roadmapSubtopic) {
@@ -964,7 +1033,11 @@ function renderNotes() {
   elements['study-notes'].hidden = false;
   elements['study-concept-count'].textContent = `${view.concepts.length} ${view.concepts.length === 1 ? 'guide' : 'guides'}`;
   elements['study-notes-pdf-actions'].hidden = view.concepts.length === 0;
-  concepts.replaceChildren();
+  // Keep the open sections and keyboard focus in guides the learner is reading.
+  const appendOnly = previousConcepts?.length && previousConcepts.every((item, index) =>
+    concepts.children[index]?.dataset.conceptId === item.id &&
+    JSON.stringify(view.concepts[index]) === JSON.stringify(item));
+  if (!appendOnly) concepts.replaceChildren();
   if (!view.concepts.length) {
     const emptyMsg = view.roadmap?.length
       ? 'Choose a roadmap topic to create its study guide. You can request an assessment after the guide is ready.'
@@ -972,7 +1045,7 @@ function renderNotes() {
     concepts.append(emptyCard('No guides ready yet', emptyMsg));
     return;
   }
-  for (const concept of view.concepts) {
+  for (const concept of view.concepts.slice(appendOnly ? previousConcepts.length : 0)) {
     const card = node('article', undefined, 'learning-card study-note-card');
     card.dataset.conceptId = concept.id;
     const title = node('h3', concept.title);
@@ -1046,7 +1119,7 @@ function renderNotes() {
       surfaceButton('Save concept guide PDF', () => void handleNotesPdf('save', concept.id)),
       surfaceButton('Make flashcards', () => makeFlashcards(concept)),
       surfaceButton('Review flashcards', () => void openFlashcards(concept.id)),
-      surfaceButton('Make study pack', () => makeStudyPack({ conceptId: concept.id }, concept.title)),
+      packButton({ conceptId: concept.id }, concept.title),
       surfaceButton('Mark studied', () => {
         void changeStudy([{ type: 'record_study', conceptId: concept.id }], {
           pending: 'Recording study…',
@@ -1757,7 +1830,6 @@ elements['study-configure'].addEventListener('submit', (event) => {
     pending,
     success,
     setup: true,
-    applied() { if (generate || planRoadmap) showSetup(false); },
   });
 });
 elements['study-pilot'].addEventListener('submit', (event) => {
