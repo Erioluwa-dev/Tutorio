@@ -466,7 +466,7 @@ pub fn rede_retrieve_impl(
     let topic_words = topic.as_deref().map(phrase_tokens).unwrap_or_default();
     let conn = db(ws)?;
     let mut sql = String::from(
-        "SELECT p.source_id,p.revision,p.position,p.title,p.kind,p.section,p.text,bm25(rede_source_fts,0.0,0.0,0.0,5.0,3.0,1.0) score FROM rede_source_fts JOIN rede_source_passages p ON p.source_id=f.source_id AND p.revision=f.revision AND p.position=f.position JOIN rede_sources s ON s.id=p.source_id WHERE rede_source_fts MATCH ?1 AND s.course_id=?2 AND s.enabled=1 AND s.removed=0 AND s.revision=p.revision",
+        "SELECT p.source_id,p.revision,p.position,p.title,p.kind,p.section,p.text,bm25(rede_source_fts,0.0,0.0,0.0,5.0,3.0,1.0) score FROM rede_source_fts JOIN rede_source_passages p ON p.source_id=rede_source_fts.source_id AND p.revision=rede_source_fts.revision AND p.position=rede_source_fts.position JOIN rede_sources s ON s.id=p.source_id WHERE rede_source_fts MATCH ?1 AND s.course_id=?2 AND s.enabled=1 AND s.removed=0 AND s.revision=p.revision",
     );
     let mut args: Vec<rusqlite::types::Value> =
         vec![fts_query(&words).into(), course_id.to_string().into()];
@@ -705,7 +705,7 @@ pub fn evidence(
         return Ok(vec![]);
     }
     let conn = db(ws)?;
-    let mut stmt=conn.prepare("SELECT p.source_id,p.revision,p.position,p.title,p.kind,p.section,p.text FROM rede_source_fts JOIN rede_source_passages p ON p.source_id=f.source_id AND p.revision=f.revision AND p.position=f.position JOIN rede_sources s ON s.id=p.source_id WHERE rede_source_fts MATCH ?1 AND s.course_id=?2 AND s.enabled=1 AND s.removed=0 AND s.kind IN ('guide','material') AND s.revision=p.revision ORDER BY bm25(rede_source_fts,0,0,0,5,3,1) LIMIT ?3").map_err(storage)?;
+    let mut stmt=conn.prepare("SELECT p.source_id,p.revision,p.position,p.title,p.kind,p.section,p.text FROM rede_source_fts JOIN rede_source_passages p ON p.source_id=rede_source_fts.source_id AND p.revision=rede_source_fts.revision AND p.position=rede_source_fts.position JOIN rede_sources s ON s.id=p.source_id WHERE rede_source_fts MATCH ?1 AND s.course_id=?2 AND s.enabled=1 AND s.removed=0 AND s.kind IN ('guide','material') AND s.revision=p.revision ORDER BY bm25(rede_source_fts,0,0,0,5,3,1) LIMIT ?3").map_err(storage)?;
     stmt.query_map(
         params![fts_query(&words), course_id.to_string(), limit as i64],
         passage_from,

@@ -95,7 +95,7 @@ fn migrates_v1_with_backup_and_preserves_existing_data() {
     assert_eq!(db.query_row("SELECT settings FROM rede_workspace WHERE id=1", [], |r| r.get::<_,String>(0)).unwrap(), r#"{"kept":true}"#);
     assert_eq!(db.query_row("SELECT id FROM rede_threads", [], |r| r.get::<_,String>(0)).unwrap(), "keep");
     assert_eq!(db.query_row("SELECT COUNT(*) FROM rede_source_fts", [], |r| r.get::<_,i64>(0)).unwrap(), 0);
-    let backup = dir.path().read_dir().unwrap().map(|e|e.unwrap().path()).find(|p|p.file_name().unwrap().to_string_lossy().starts_with("v1.before-rede-v2-")).unwrap();
+    let backup = dir.path().read_dir().unwrap().map(|e|e.unwrap().path()).find(|p|p.file_name().unwrap().to_string_lossy().starts_with("tutorio.before-rede-v2-")).unwrap();
     let copy=Connection::open(backup).unwrap();assert_eq!(version(&copy).unwrap(),1);
 }
 
