@@ -1,0 +1,50 @@
+{
+  "courses": [
+    {"name":"Algorithms", "sources":[
+      {"title":"Binary search", "text":"Binary search finds an item in a sorted array by repeatedly halving the search interval. Its time is O(log n)."},
+      {"title":"Graph traversal", "text":"Breadth first traversal visits graph vertices in layers using a queue. Its time is O(V + E)."},
+      {"title":"Tree balance", "text":"An AVL tree maintains a height difference of at most one between child subtrees."},
+      {"title":"Hash collisions", "text":"A hash table collision occurs when distinct keys map to the same bucket. Chaining stores colliding keys in a list."},
+      {"title":"Dynamic programming", "text":"Dynamic programming stores solutions to overlapping subproblems and reuses them."}
+    ]},
+    {"name":"Ecology", "sources":[
+      {"title":"Population growth", "text":"Exponential population growth follows N(t) = N0 e^(rt), where r is the growth rate."},
+      {"title":"Food webs", "text":"A food web is a graph of feeding relationships. Each vertex represents a species and each edge a feeding link."},
+      {"title":"Forest succession", "text":"Forest succession describes how a community changes after disturbance. Pioneer species establish first."},
+      {"title":"Nutrient cycles", "text":"The nitrogen cycle includes fixation, nitrification and denitrification by microorganisms."},
+      {"title":"Population sampling", "text":"Ecologists estimate population size with capture mark recapture: N = M C / R."}
+    ]}
+  ],
+  "questions": [
+    {"course":0,"query":"binary search sorted array", "expected":"Binary search"},
+    {"course":0,"query":"halving search interval", "expected":"Binary search"},
+    {"course":0,"query":"O(log n) search", "expected":"Binary search"},
+    {"course":0,"query":"breadth first graph traversal", "expected":"Graph traversal"},
+    {"course":0,"query":"graph vertices queue", "expected":"Graph traversal"},
+    {"course":0,"query":"AVL tree height difference", "expected":"Tree balance"},
+    {"course":0,"query":"balanced child subtrees", "expected":"Tree balance"},
+    {"course":0,"query":"hash collision buckets", "expected":"Hash collisions"},
+    {"course":0,"query":"collision chaining keys", "expected":"Hash collisions"},
+    {"course":0,"query":"overlapping subproblems programming", "expected":"Dynamic programming"},
+    {"course":0,"query":"quantum entanglement photon", "expected":null},
+    {"course":0,"query":"marine coral bleaching", "expected":null},
+    {"course":1,"query":"exponential population growth", "expected":"Population growth"},
+    {"course":1,"query":"N0 e rt population", "expected":"Population growth"},
+    {"course":1,"query":"food web species feeding", "expected":"Food webs"},
+    {"course":1,"query":"graph vertices species", "expected":"Food webs"},
+    {"course":1,"query":"forest succession disturbance", "expected":"Forest succession"},
+    {"course":1,"query":"nitrogen cycle nitrification", "expected":"Nutrient cycles"},
+    {"course":1,"query":"photosynthesis chloroplast sunlight", "expected":null},
+    {"course":1,"query":"molecular quantum orbitals", "expected":null},
+    {"course":0,"query":"searching logarithmic array", "expected":"Binary search", "held":true},
+    {"course":0,"query":"layered graph exploration", "expected":"Graph traversal", "held":true},
+    {"course":0,"query":"hash keys same bucket", "expected":"Hash collisions", "held":true},
+    {"course":0,"query":"reuse subproblem solutions", "expected":"Dynamic programming", "held":true},
+    {"course":0,"query":"volcanic lava eruption", "expected":null, "held":true},
+    {"course":1,"query":"populations exponential growth", "expected":"Population growth", "held":true},
+    {"course":1,"query":"feeding relationships edges", "expected":"Food webs", "held":true},
+    {"course":1,"query":"capture mark recapture M C R", "expected":"Population sampling", "held":true},
+    {"course":1,"query":"denitrification microorganisms", "expected":"Nutrient cycles", "held":true},
+    {"course":1,"query":"orbital angular momentum", "expected":null, "held":true}
+  ]
+}

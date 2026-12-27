@@ -22,6 +22,12 @@ In **Tutor**, leave the depth selector on **Adaptive** or choose a specific leve
 
 A subtopic’s **Go deeper** action opens a side explanation. To keep it, choose **Save as subtopic**, review the draft, then save. Its inclusion in the note does not add it to verified exams.
 
+## Course sources and citations
+
+In a course chat, choose **Sources** to add pasted text or a `.txt` or `.md` file. Turn on **Course sources**, ask your question, review the excerpts and send. Select a label such as **[S1]** in the reply to read the passage. The text stays in your local database, but chosen excerpts go to your selected agent's provider.
+
+Before a quiz or timed mock, rede shows how much material covers each subtopic. After you submit, **Based on** opens the passage behind each question. Sources are unavailable while a timed mock runs. See [how retrieval works](../../docs/REDE_RETRIEVAL.md).
+
 ## Structured courses
 
 From **Course tools**, open an existing course or create one. In **Study**, set your topic, target, exam date, and attach course images (lecture slides, syllabus photos, or past-question screenshots). Load a local pilot for statistics, history, or programming, or ask your selected lead tutor to generate a plan. In **Assessments**, you can also attach photos of handwritten work or equations to written assignments for multimodal rubric grading. Built-in pilots and PDF study-note typesetting work offline, and all drafts, images, submissions, PDFs, and progress stay in your local SQLite workspace.
@@ -51,6 +57,6 @@ Council's **Run** pane is a React island in `apps/desktop/run-pane`, built with 
 
 ## Preview and tests
 
-Run `sh scripts/preview.sh /absolute/path/to/new-directory` from this folder to create a static browser demo. Serve the resulting directory over HTTPS or localhost. Sample replies run locally. The preview has no API server or CLI credentials. The [exam sources walkthrough](../../docs/REDE_RETRIEVAL.md) illustrates the proposed evidence rules with local sample passages.
+Run `sh scripts/preview.sh /absolute/path/to/new-directory` from this folder to create a static browser demo. Serve the resulting directory over HTTPS or localhost. Sample replies run locally. The preview has no API server or CLI credentials. The [exam sources walkthrough](../../docs/REDE_RETRIEVAL.md) illustrates the evidence rules with local sample passages.
 
-Run `node --test tests/rede-agent.test.mjs tests/rede-depth.test.mjs` for the bridge tests and `node tests/rede-workspace.cjs`, `node tests/rede-courses.cjs`, `node tests/rede-session.cjs` and `node tests/rede-notes.cjs` with Playwright and its Chromium browser available for browser and mocked IPC checks. Run `cargo test --locked` from `src-tauri` for the desktop suite.
+Run `node --test tests/rede-agent.test.mjs tests/rede-depth.test.mjs` for the bridge tests and `node tests/rede-workspace.cjs`, `node tests/rede-courses.cjs`, `node tests/rede-session.cjs`, `node tests/rede-notes.cjs`, `node tests/rede-sources.cjs`, `node tests/rede-exam-sources.cjs` and `node tests/rede-tasks.cjs` with Playwright and its Chromium browser available for browser and mocked IPC checks. Run `cargo test --locked` from `src-tauri` for the desktop suite. To check signed-in CLIs, set `REDE_LIVE_AGENTS=codex,claude` and run `cargo test --locked live_ -- --ignored --nocapture`. This uses your plan's allowance. `node tests/rede-perf.cjs` and the ignored `large_workspace_store_probe` test measure a large workspace.

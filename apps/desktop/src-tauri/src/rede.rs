@@ -1,6 +1,8 @@
 //! Text-only conversations use the same confined CLI solver as the Council.
 //! No study server, tools, images or prior CLI session cross the thread boundary.
 use crate::council::agents;
+use crate::rede_sources::{self, PassageRef};
+pub use crate::rede_sources::Passage;
 use crate::levels::{self, Level};
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
@@ -110,7 +112,7 @@ pub async fn rede_codex_models() -> Vec<String> {
         .unwrap_or_default()
 }
 
-fn compose(prompt: &str, history: &[Turn]) -> Result<String, String> {
+pub(crate) fn compose(prompt: &str, history: &[Turn]) -> Result<String, String> {
     let prompt = prompt.trim();
     if prompt.is_empty() || prompt.contains('\0') || prompt.chars().count() > 16_000 {
         return Err("Enter a message between 1 and 16,000 characters.".into());
@@ -138,6 +140,16 @@ fn compose(prompt: &str, history: &[Turn]) -> Result<String, String> {
     ))
 }
 
+fn checked_inputs(agent: &str, model: Option<&str>, effort: Level) -> Result<(), String> {
+    if !agents::is_lead_capable(agent) || model.is_some_and(|id| !validate_model(id)) {
+        return Err("Invalid agent or model.".into());
+    }
+    if effort != Level::Auto && !levels::supported(agent) {
+        return Err("This agent requires Auto effort.".into());
+    }
+    Ok(())
+}
+
 #[tauri::command]
 pub async fn rede_chat(
     workspace: tauri::State<'_, crate::workspace::Workspace>,
@@ -149,12 +161,7 @@ pub async fn rede_chat(
     request_id: Option<String>,
 ) -> Result<String, String> {
     crate::chat::ensure_chat_allowed(&workspace, None)?;
-    if !agents::is_lead_capable(&agent) || model.as_deref().is_some_and(|id| !validate_model(id)) {
-        return Err("Invalid agent or model.".into());
-    }
-    if effort != Level::Auto && !levels::supported(&agent) {
-        return Err("This agent requires Auto effort.".into());
-    }
+    checked_inputs(&agent, model.as_deref(), effort)?;
     let input = compose(&prompt, &history)?;
     let (answer, _) = cancellable(
         request_id,
@@ -169,6 +176,40 @@ pub async fn rede_chat(
     )
     .await?;
     Ok(answer)
+}
+
+#[tauri::command]
+pub async fn rede_cited_chat(
+    workspace: tauri::State<'_, crate::workspace::Workspace>,
+    request_id: Option<String>,
+    agent: String,
+    model: Option<String>,
+    effort: Level,
+    prompt: String,
+    history: Vec<Turn>,
+    course_id: contracts::CourseId,
+    passages: Vec<PassageRef>,
+    course_only: bool,
+) -> Result<serde_json::Value, String> {
+    checked_inputs(&agent, model.as_deref(), effort)?;
+    if passages.len() > 6 {
+        return Err("Choose at most six passages.".into());
+    }
+    let loaded = rede_sources::load(&workspace, course_id, &passages)?;
+    if course_only && loaded.is_empty() {
+        return Err("Course-only chat needs at least one current passage.".into());
+    }
+    let input = crate::rede_citations::compose(&prompt, &history, &loaded, course_only)?;
+    let (answer, _) = cancellable(
+        request_id,
+        Box::pin(agents::run_with_model(
+            &agent, &input, None, &[], effort, model.as_deref(),
+        )),
+    ).await?;
+    // A mock or source change may have happened while the agent was answering.
+    rede_sources::load(&workspace, course_id, &passages)?;
+    let checked = crate::rede_citations::check(&answer, &loaded);
+    Ok(serde_json::json!({"text":checked.text,"citations":checked.citations,"removed":checked.removed}))
 }
 
 #[cfg(test)]

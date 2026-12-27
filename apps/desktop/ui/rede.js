@@ -243,6 +243,7 @@
     current().mode = role.value;
     $('role-icon').innerHTML = icon(modes[role.value].icon);
     depthControls(current());
+    window.redeSources?.sync(current());
     messages();
     save();
   };
@@ -386,11 +387,13 @@
     if (!agent || agent === current().agent) return;
     Object.assign(current(), { agent, model: 'Auto', effort: 'Auto' });
     refreshAgent();
+    window.redeSources?.sync(current());
     save();
   };
   $('agent-settings').onchange = (e) => {
     current()[e.target.name] = e.target.value;
     refreshAgent();
+    window.redeSources?.sync(current());
     save();
   };
   function assets() {
@@ -408,9 +411,10 @@
     if (m.error) return '<div class="msg">' + escape(m.text) + '</div>';
     const t = current();
     const latestTutor = m.depth && i === t.messages.length - 1 && t.mode === 'Tutor';
+    const body = window.redeSources?.renderReply(m, i) ?? window.redeProse(m.text);
     return (
       depthSummary(m.depth) +
-      window.redeProse(m.text) +
+      body +
       (latestTutor ? depthActions(m.depth) : '') +
       '<div class="assets"><button data-note="' +
       i +
@@ -451,7 +455,16 @@
               false,
               'Flashcards',
             );
-      window.redeAddMaterial(t, kind, value, kind === 'Notes' ? {
+      const sourceMessage = t.messages[note ?? deck];
+      const noteText = kind === 'Notes' && Array.isArray(sourceMessage.citations)
+        ? sourceMessage.text.replace(/\[((?:S\d+)(?:\s*,\s*S\d+)*)\]/g, (_label, group) =>
+            group.split(/\s*,\s*/).map((key) => {
+              const citation = sourceMessage.citations.find((item) => item.label === key);
+              return citation ? `(Source: ${citation.title || 'Course source'}${citation.section ? `, ${citation.section}` : ''})` : `[${key}]`;
+            }).join(' '),
+          )
+        : value;
+      window.redeAddMaterial(t, kind, noteText, kind === 'Notes' ? {
         role: t.messages[note].mode || t.mode || 'Chat',
         agent: t.messages[note].agent || t.agent || '',
         threadId: t.id,
@@ -496,6 +509,7 @@
     heading();
     controls();
     messages(!current().messages.some((m) => m.example) || current().messages.length > 2);
+    window.redeSources?.openThread(current());
     if (keep) study(tab);
     else closeStudy();
     save();
@@ -723,7 +737,7 @@
           const elapsed = Math.round(((j.end || Date.now()) - j.start) / 1000);
           const times = state.timings[j.key] || [];
           const estimate = Math.round(times.reduce((a, b) => a + b, 0) / times.length) - elapsed;
-          const eta = times.length >= 3 && estimate > 0 ? '~' + estimate + 's remaining' : 'Estimating…';
+          const eta = times.length < 3 ? 'Estimating…' : estimate > 0 ? '~' + estimate + 's remaining' : 'Finishing…';
           return `<article class="${j.end ? 'finished' : 'working'}"><strong>${escape(j.agent)} · ${escape(j.type)}</strong>
       <p>${escape(j.task)}</p><small>${j.interrupted ? 'Interrupted' : j.cancelled ? 'Cancelled' : j.error ? 'Failed' : j.end ? 'Completed' : eta} · ${j.interrupted ? 'Started ' + new Date(j.start).toLocaleString() : elapsed + 's elapsed'} · ${escape(j.model)} / ${escape(j.effort)}</small>
       <button data-index="${i}">${icon('arrow-up-right')}${escape(t.title)}</button>
@@ -783,7 +797,7 @@
     t,
     main = false,
     type = main ? 'Chat' : 'Study question',
-    { action = 'send', sideDepth } = {},
+    { action = 'send', sideDepth, cited, reply: replyTarget } = {},
   ) {
     const { agent, model, effort } = t;
     const mode = main && Object.hasOwn(modes, t.mode) ? t.mode : 'Chat';
@@ -824,16 +838,28 @@
       }
       if (job.cancelled) throw Error('Request cancelled.');
       dispatched.add(job.id);
-      const reply = demo
-        ? await sample(prompt, mode, plan || sideDepth)
-        : await window.redeSend({
+      const result = cited
+        ? await window.redeSources.citedChat({
             requestId: job.id,
             agent,
             model,
             effort,
             prompt: instruction ? instruction + '\n\nLearner message:\n' + prompt : prompt,
             history: main ? t.messages.slice(0, -1).filter((m) => !m.error) : [],
-          });
+            courseId: t.course,
+            passages: cited.passages,
+            courseOnly: cited.courseOnly,
+          })
+        : demo
+          ? await sample(prompt, mode, plan || sideDepth)
+          : await window.redeSend({
+              requestId: job.id,
+              agent,
+              model,
+              effort,
+              prompt: instruction ? instruction + '\n\nLearner message:\n' + prompt : prompt,
+              history: main ? t.messages.slice(0, -1).filter((m) => !m.error) : [],
+            });
       if (plan) {
         const { instruction: _prompt, ...savedDepth } = plan;
         t.depth = savedDepth;
@@ -842,7 +868,15 @@
       const times = (state.timings[job.key] ??= []);
       times.push((Date.now() - job.start) / 1000);
       if (times.length > 10) times.shift();
-      return reply;
+      if (cited) {
+        if (replyTarget) {
+          replyTarget.citations = Array.isArray(result?.citations) ? result.citations : [];
+          replyTarget.removed = Number(result?.removed) || 0;
+          replyTarget.courseId = t.course;
+        }
+        return typeof result?.text === 'string' ? result.text : '';
+      }
+      return result;
     } catch (e) {
       job.error = true;
       job.cancelled = /cancelled/i.test(String(e.message || e));
@@ -856,29 +890,27 @@
     }
   }
   window.redeAsk = (prompt, t, sideDepth) => run(prompt, t, false, 'Study question', { sideDepth });
-  async function send(action = 'send') {
-    const t = current(),
-      prompt = action === 'send' ? question.value.trim() : depthPrompts[action];
-    if (!prompt) return;
-    const command = ['/notes', '/flashcards', '/quiz', '/exam'].indexOf(prompt.toLowerCase());
-    if (command < 0 && $('send').disabled) return;
+  async function deliver(t, prompt, action = 'send', options = {}) {
     if (action === 'send') {
-      t.draft = question.value = '';
-      sizeQuestion();
-      $('commands').hidden = true;
-    }
-    if (command >= 0) {
-      study(kinds[command]);
-      save();
-      return;
+      t.draft = '';
+      if (current() === t) {
+        question.value = '';
+        sizeQuestion();
+        $('commands').hidden = true;
+      }
     }
     if (t.title === 'New chat') t.title = prompt.slice(0, 42);
-    t.messages.push({ role: 'user', text: prompt });
+    t.messages.push({ role: 'user', text: prompt, ...(action !== 'send' && { depthAction: action }) });
     heading();
     save();
     const reply = { agent: t.agent, role: 'assistant', mode: t.mode };
     try {
-      reply.text = await run(prompt, t, true, t.mode, { action });
+      reply.text = await run(prompt, t, true, t.mode, {
+        action,
+        cited: options.cited,
+        reply,
+      });
+      if (options.general) reply.general = true;
       if (reply.mode === 'Tutor') {
         const { level, label, why, offer, detour } = t.depth;
         reply.depth = { level, label, why, offer, detour };
@@ -897,12 +929,32 @@
       sizeQuestion();
     }
   }
+  async function send(action = 'send') {
+    const t = current(),
+      prompt = action === 'send' ? question.value.trim() : depthPrompts[action];
+    if (!prompt) return;
+    const command = ['/notes', '/flashcards', '/quiz', '/exam'].indexOf(prompt.toLowerCase());
+    if (command < 0 && $('send').disabled) return;
+    if (command >= 0) {
+      if (action === 'send') {
+        t.draft = question.value = '';
+        sizeQuestion();
+        $('commands').hidden = true;
+      }
+      study(kinds[command]);
+      save();
+      return;
+    }
+    if (window.redeSources && (await window.redeSources.begin(t, prompt, action))) return;
+    await deliver(t, prompt, action);
+  }
   $('send').onclick = () => send();
   question.oninput = () => {
     sizeQuestion();
     current().draft = question.value;
     save();
     $('commands').hidden = question.value !== '/';
+    window.redeSources?.promptChanged(current());
   };
   $('commands').innerHTML = assets();
   $('commands').onclick = () => {
@@ -1004,6 +1056,21 @@
     if (current()) open(state.current, (layout?.panel ?? demo) && !narrow());
     else create();
   }
+  window.redeSources?.attach({
+    invoke,
+    current,
+    save,
+    deliver,
+    refresh() {
+      heading();
+      tree();
+      if (current()) {
+        messages(true);
+        question.value = current().draft;
+        sizeQuestion();
+      }
+    },
+  });
   shell.inert = true;
   init()
     .then(() => {

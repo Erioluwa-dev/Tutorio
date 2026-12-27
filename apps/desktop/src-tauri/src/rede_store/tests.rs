@@ -73,9 +73,30 @@ fn failures_roll_back_schema_import_and_late_study_errors() {
     assert!(fresh["root"].is_null());
     assert!(save(&w, 1, Some(root()), json!({"a":{},"z":null})).is_err());
     assert_eq!(open(&w, None).unwrap(), fresh);
-    db.execute_batch("UPDATE rede_workspace SET version=999;")
+    db.execute_batch("UPDATE rede_workspace SET version=3;")
         .unwrap();
     assert!(init(&w).is_err());
+}
+
+#[test]
+fn migrates_v1_with_backup_and_preserves_existing_data() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("v1.db");
+    let db = Connection::open(&path).unwrap();
+    db.execute_batch(include_str!("v1.sql")).unwrap();
+    db.execute("UPDATE rede_workspace SET settings=?1,revision=7 WHERE id=1", [r#"{"kept":true}"#]).unwrap();
+    db.execute("INSERT INTO rede_threads(id,position,metadata) VALUES('keep',0,'{}')", []).unwrap();
+    drop(db);
+    backup_before_upgrade(&path).unwrap();
+    let ws = Workspace::open(&path).unwrap();
+    init(&ws).unwrap();
+    let db = ws.connection().unwrap();
+    assert_eq!(version(&db).unwrap(), 2);
+    assert_eq!(db.query_row("SELECT settings FROM rede_workspace WHERE id=1", [], |r| r.get::<_,String>(0)).unwrap(), r#"{"kept":true}"#);
+    assert_eq!(db.query_row("SELECT id FROM rede_threads", [], |r| r.get::<_,String>(0)).unwrap(), "keep");
+    assert_eq!(db.query_row("SELECT COUNT(*) FROM rede_source_fts", [], |r| r.get::<_,i64>(0)).unwrap(), 0);
+    let backup = dir.path().read_dir().unwrap().map(|e|e.unwrap().path()).find(|p|p.file_name().unwrap().to_string_lossy().starts_with("tutorio.before-rede-v2-")).unwrap();
+    let copy=Connection::open(backup).unwrap();assert_eq!(version(&copy).unwrap(),1);
 }
 
 #[test]

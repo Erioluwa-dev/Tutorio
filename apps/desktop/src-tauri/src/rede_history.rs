@@ -14,7 +14,7 @@ pub struct Match {
     snippet: String,
 }
 
-fn search(db: &Connection, query: &str) -> rusqlite::Result<Vec<Match>> {
+pub(crate) fn search(db: &Connection, query: &str) -> rusqlite::Result<Vec<Match>> {
     let needle = query.trim().to_lowercase();
     let mut hits = vec![];
     if needle.is_empty() {

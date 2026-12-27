@@ -67,6 +67,7 @@ async function exercise(browser, native) {
               if (args.courseId !== 'test') throw Error('wrong course');
               return [{ id: 'rec', title: 'Recursion', mastery: 'PROFICIENT', transferCorrect: true }];
             }
+            if (name === 'rede_sources') return [];
             if (name === 'list_courses') return [{ id: 'test', title: 'Systems' }];
             if (name === 'council_view')
               return { lead: 'codex', checker: 'codex', agents: [{ id: 'codex', mode: 'automatic' }] };

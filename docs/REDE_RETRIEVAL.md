@@ -1,12 +1,22 @@
 # Teaching and exam retrieval in rede
 
-**Discussion proposal.** Start with a course-scoped source picker, local text search and citations that open the exact passage. The desktop app has no course index yet. The [browser walkthrough](../apps/desktop/preview/retrieval.html) searches six fictional passages with simple phrase matching and uses prewritten explanations and questions. It illustrates the proposed policy without calling a model.
+**Built in Phase 4.** The desktop app has a source picker for each course, local text search, and citations that open the exact passage. See the [handoff](REDE_HANDOFF.md) for test results and known limits. The [browser walkthrough](../apps/desktop/preview/retrieval.html) is still a scripted sample.
+
+## What the app does
+
+- Open a course chat and choose **Sources** to paste text or add a `.txt` or `.md` file. Saved guides appear there too. Tutor uses enabled sources by default. Other roles use them after you turn on **Course sources**.
+- Review the excerpts above the composer, then send. **Course sources only** stops the question when nothing matches.
+- Exams use only guides and items marked Material. Notes and past papers are never used as facts. Coverage is shown by subtopic, and a shorter paper is always the student's choice.
+- Questions store the source version they cite. If a source changes or is turned off before the exam is saved, the exam is refused.
+- Sources, citations and past feedback are hidden while a timed mock runs.
+
+The sections below record the original design. PDF extraction and page numbers are not built.
 
 ## Try the walkthrough
 
 Build the preview using the [desktop instructions](../apps/desktop/README.md#preview-and-tests). Open the sample Binary search trees conversation, then Exam and **Explore how exam sources could work**. Deselect Lecture 4 to see the missing-evidence state. Select it again and switch between a question in the style of the past paper and a short knowledge check by toggling the 2024 exam. Choose an answer and open the lecture citation to return to the supporting passage.
 
-## What exists today
+## What existed before Phase 4
 
 - [Workspace chat](../apps/desktop/src-tauri/src/rede.rs) sends the question and recent conversation to the selected CLI. [Study pane](../apps/desktop/ui/rede-study.js) practice exams use saved cards. Neither path searches a course library.
 - [Structured courses](../apps/desktop/src-tauri/src/council.rs) can use a syllabus and images to write guides. Generated multiple-choice assessments use a saved guide and a fresh blind solve. Disagreements get one repair round and another check. Unresolved papers are rejected.
@@ -27,7 +37,7 @@ A student opens Data Structures → Trees → Search cost and asks, “Why was m
 5. **Protect assessments.** Keep private keys, submissions and unreleased items out of the index. Use past papers for format and difficulty, official course material for facts. Require evidence for each generated item and reject duplicates of released questions. Preserve the existing blind solver boundary even with one subscription. It receives only the question, choices and any necessary diagram. Hide solutions, citation hints and tutoring during a closed-book attempt, enforcing access in Rust. Recheck source permissions when opening feedback. Keep card practice separate from verified scores.
 6. **Handle changes.** Reindex modified sections, invalidate cached passages on revision or deletion, and flag affected exam drafts for review. Never silently point an old citation at a different passage.
 
-## Pilot and decisions
+## Original pilot plan and decisions
 
 Label 30 questions across two courses with similar terminology, including paraphrases, equations and unanswerable prompts. Measure how often the top six passages contain the expected evidence, whether explanations actually follow from citations, abstention on missing evidence and retrieval time. Require zero cross-course results, deleted passages or answer leaks in isolation tests. Compare a local embedding model only if keyword search misses important paraphrases.
 

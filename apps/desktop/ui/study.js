@@ -787,16 +787,66 @@ async function openConceptVideoSearch(topic) {
 const assessmentGenerationDialog = elements['assessment-generation-dialog'];
 let assessmentRequest = null;
 
-function confirmAssessmentGeneration(concept, option) {
+async function confirmAssessmentGeneration(concept, option) {
   if (study.action || assessmentGenerationDialog.open) return;
-  assessmentRequest = { courseId: study.courseId, concept, option };
+  const courseId = study.courseId;
+  const request = { courseId, concept, option, shorter: false };
+  // A slow answer for a dialog that was closed must not fill in the next one.
+  const current = () => assessmentRequest === request && study.courseId === courseId;
+  assessmentRequest = request;
   const label = option.kind === 'mock' ? 'timed mock' : 'practice quiz';
   elements['assessment-generation-title'].textContent = `Generate a ${option.count}-question ${label}?`;
-  elements['assessment-generation-detail'].textContent =
-    `Your lead tutor will write questions for “${concept.title}” and an independent checker will verify the answers. This uses both tutors’ usage allowances.`;
-  elements['assessment-generation-confirm'].textContent = `Generate ${option.count} questions`;
+  elements['assessment-generation-detail'].textContent = 'Checking course source coverage…';
+  elements['assessment-coverage'].replaceChildren();
+  elements['assessment-generation-confirm'].hidden = true;
+  elements['assessment-generation-confirm'].disabled = true;
   assessmentGenerationDialog.showModal();
   elements['assessment-generation-cancel'].focus();
+  try {
+    const coverage = await invoke('rede_exam_coverage', { courseId, conceptId: concept.id });
+    if (!current()) return;
+    const missing = (coverage.topics || []).filter((item) => item.missing);
+    const detail = elements['assessment-generation-detail'];
+    detail.textContent = coverage.title || `Coverage for “${concept.title}”`;
+    const list = elements['assessment-coverage'];
+    for (const item of coverage.topics || []) {
+      const card = node('article', undefined, `learning-card${item.missing ? ' coverage-missing' : ''}`);
+      const passageCount = Array.isArray(item.passages) ? item.passages.length : Number(item.passages) || 0;
+      const sourceCount = Array.isArray(item.sources) ? item.sources.length : Number(item.sources) || 0;
+      card.append(node('h3', item.topic));
+      card.append(node('p', `${passageCount} ${passageCount === 1 ? 'excerpt' : 'excerpts'} · ${sourceCount} ${sourceCount === 1 ? 'source' : 'sources'}${item.missing ? ' · Missing material' : ''}`, 'learning-meta'));
+      list.append(card);
+    }
+    const generate = elements['assessment-generation-confirm'];
+    if (!missing.length && coverage.ready) {
+      detail.textContent = `${coverage.title || concept.title}. Your lead tutor will write questions and an independent checker will verify the answers. This uses both tutors’ usage allowances.`;
+      generate.textContent = `Generate ${option.count} questions`;
+      generate.hidden = false;
+      generate.disabled = false;
+      return;
+    }
+    if (missing.length === (coverage.topics || []).length) {
+      list.append(node('p', 'Add course material before generating this assessment.', 'learning-copy'));
+      return;
+    }
+    request.coverageTopics = (coverage.topics || []).filter((item) => !item.missing).map((item) => item.topic);
+    const help = node('p', 'Add material in the Sources control in this course’s chat, or continue with a shorter paper that leaves the missing topics out.', 'learning-copy');
+    list.append(help);
+    const shorter = surfaceButton('Continue with shorter paper', () => {
+      if (!current()) return;
+      request.shorter = true;
+      elements['assessment-generation-title'].textContent = `Generate a shorter ${label}?`;
+      generate.textContent = 'Generate shorter paper';
+      generate.hidden = false;
+      generate.disabled = false;
+      help.textContent = 'The missing topics will be left out of this paper.';
+      shorter.hidden = true;
+    }, 'primary');
+    list.append(shorter);
+  } catch (error) {
+    if (!current()) return;
+    elements['assessment-generation-detail'].textContent = String(error?.message || error);
+  }
 }
 
 elements['assessment-generation-cancel'].addEventListener('click', () => assessmentGenerationDialog.close());
@@ -810,8 +860,11 @@ elements['assessment-generation-confirm'].addEventListener('click', () => {
     type: 'generate_assessment',
     conceptId: request.concept.id,
     assessment: request.option.kind,
+    ...(request.shorter && {
+      topics: request.coverageTopics,
+    }),
   }], {
-    pending: `Drafting and checking ${request.option.count} questions…`,
+    pending: request.shorter ? 'Drafting and checking a shorter paper…' : `Drafting and checking ${request.option.count} questions…`,
     success: 'The assessment is ready.',
     applied() { showCoursePane('assessments'); },
   });
@@ -1511,6 +1564,39 @@ function renderResults(panel, activity, attempt) {
       if (figure) item.append(figure);
       const statusRow = answerStatusRow(question, activity.questions.indexOf(question) + 1);
       if (statusRow) item.append(statusRow);
+      if (attempt.status !== 'in_progress' && Array.isArray(question.evidence)) {
+        for (const evidence of question.evidence) {
+          const evidenceButton = surfaceButton(`Based on: ${evidence.title || 'Course source'}${evidence.section ? `, ${evidence.section}` : ''}`, async () => {
+            evidenceButton.disabled = true;
+            try {
+              const opened = await invoke('rede_citation_open', {
+                courseId: study.courseId,
+                sourceId: evidence.sourceId,
+                revision: evidence.revision,
+                position: evidence.position,
+              });
+              let passage = item.querySelector(`[data-evidence-index="${question.evidence.indexOf(evidence)}"]`);
+              if (!passage) {
+                passage = node('div', undefined, 'learning-copy');
+                passage.dataset.evidenceIndex = String(question.evidence.indexOf(evidence));
+                evidenceButton.after(passage);
+              }
+              const status = opened?.status === 'removed' ? 'This source was removed.' : opened?.status === 'changed' ? 'This source changed. This is the original passage.' : '';
+              passage.replaceChildren();
+              if (status) passage.append(node('p', status));
+              const title = [opened?.title || evidence.title, opened?.section || evidence.section].filter(Boolean).join(', ');
+              if (title) passage.append(node('p', title));
+              if (opened?.status !== 'removed') passage.append(node('p', opened?.text || ''));
+            } catch (error) {
+              evidenceButton.after(node('p', String(error?.message || error), 'learning-copy'));
+            } finally {
+              evidenceButton.disabled = false;
+            }
+          });
+          evidenceButton.classList.add('evidence-link');
+          item.append(evidenceButton);
+        }
+      }
     }
     item.append(node('p', score, 'learning-kicker'), renderNoteBody(feedback.message));
     const answer = attempt.answers.find(({ questionId }) => questionId === feedback.questionId);
