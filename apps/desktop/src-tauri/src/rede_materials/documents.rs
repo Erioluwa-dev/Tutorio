@@ -53,17 +53,113 @@ fn identities(old: &[(i64, String)], new: &[&str]) -> Vec<Option<i64>> {
     ids
 }
 
+// Match sections by the passage they contain before falling back to headings
+// or positions. Repeated exact sections retain occurrence order; a body is a
+// rename key only when it is non-empty and unique on both unmatched sides.
+fn section_body<'a>(heading: &str, markdown: &'a str) -> &'a str {
+    // Moving the last section adds a line break, so ignore surrounding space.
+    if heading.is_empty() {
+        markdown.trim()
+    } else {
+        markdown
+            .split_inclusive('\n')
+            .next()
+            .map_or("", |line| markdown[line.len()..].trim())
+    }
+}
+
+fn section_identities(
+    old: &[(i64, String, String)],
+    new: &[(&str, &str)],
+) -> Vec<Option<i64>> {
+    let mut ids = vec![None; new.len()];
+    let mut used_old = vec![false; old.len()];
+
+    let mut exact: HashMap<(&str, &str), VecDeque<usize>> = HashMap::new();
+    for (index, (_, heading, markdown)) in old.iter().enumerate() {
+        exact
+            .entry((heading.as_str(), markdown.trim_end()))
+            .or_default()
+            .push_back(index);
+    }
+    for (index, (heading, markdown)) in new.iter().enumerate() {
+        if let Some(old_index) = exact
+            .get_mut(&(*heading, markdown.trim_end()))
+            .and_then(VecDeque::pop_front)
+        {
+            ids[index] = Some(old[old_index].0);
+            used_old[old_index] = true;
+        }
+    }
+
+    for (new_index, (heading, markdown)) in new.iter().enumerate() {
+        let body = section_body(heading, markdown);
+        if ids[new_index].is_some() || body.is_empty() {
+            continue;
+        }
+        let old_matches: Vec<_> = old
+            .iter()
+            .enumerate()
+            .filter(|(index, (_, old_heading, old_markdown))| {
+                !used_old[*index] && section_body(old_heading, old_markdown) == body
+            })
+            .map(|(index, _)| index)
+            .collect();
+        let new_matches = new
+            .iter()
+            .enumerate()
+            .filter(|(index, (heading, markdown))| {
+                ids[*index].is_none() && section_body(heading, markdown) == body
+            })
+            .count();
+        if old_matches.len() == 1 && new_matches == 1 {
+            let old_index = old_matches[0];
+            ids[new_index] = Some(old[old_index].0);
+            used_old[old_index] = true;
+        }
+    }
+
+    let mut by_heading: HashMap<&str, VecDeque<usize>> = HashMap::new();
+    for (index, (_, heading, _)) in old.iter().enumerate() {
+        if !used_old[index] {
+            by_heading.entry(heading).or_default().push_back(index);
+        }
+    }
+    for (index, (heading, _)) in new.iter().enumerate() {
+        if ids[index].is_none() {
+            if let Some(old_index) = by_heading.get_mut(heading).and_then(VecDeque::pop_front) {
+                ids[index] = Some(old[old_index].0);
+                used_old[old_index] = true;
+            }
+        }
+    }
+
+    let remaining_old = old
+        .iter()
+        .enumerate()
+        .filter(|(index, _)| !used_old[*index])
+        .map(|(_, (id, _, _))| *id);
+    let remaining_new = ids.iter_mut().filter(|slot| slot.is_none());
+    for (slot, id) in remaining_new.zip(remaining_old) {
+        *slot = Some(id);
+    }
+    ids
+}
+
 fn reconcile(conn: &Connection, document: i64, body: &str) -> DbResult<()> {
     let parts = sections(body);
     let mut stmt = conn.prepare_cached(
-        "SELECT section_id,heading FROM rede_study_sections WHERE document_id=? ORDER BY ordinal",
+        "SELECT section_id,heading,markdown FROM rede_study_sections WHERE document_id=? ORDER BY ordinal",
     )?;
     let old = stmt
-        .query_map([document], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .query_map([document], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
         .collect::<Result<Vec<_>, _>>()?;
-    let ids = identities(&old, &parts.iter().map(|p| p.0).collect::<Vec<_>>());
+    let ids = section_identities(
+        &old,
+        &parts.iter().map(|(heading, markdown)| (*heading, *markdown)).collect::<Vec<_>>(),
+    );
     // Park only moved/removed rows below zero to avoid unique position conflicts.
-    for (i, (id, _)) in old.iter().enumerate() {
+    for (i, (id, _, _)) in old.iter().enumerate() {
         if ids.get(i) != Some(&Some(*id)) {
             conn.execute(
                 "UPDATE rede_study_sections SET ordinal=-1-ordinal WHERE section_id=?",
