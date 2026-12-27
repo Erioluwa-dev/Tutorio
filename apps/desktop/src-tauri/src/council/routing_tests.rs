@@ -102,9 +102,11 @@ async fn production_assessment_checker_prompt_and_save_gate() {
     let council = Council { lead: "codex".into(), checker: Some("opencode".into()), thinking: Level::Auto, activity: vec![], handoffs: vec![], approvals: vec![] };
     ws.connection().unwrap().execute("INSERT INTO desktop_council(id, document) VALUES (1, ?1)", [serde_json::to_string(&council).unwrap()]).unwrap();
 
-    let questions: Vec<Value> = (0..5).map(|i| json!({"prompt":format!("QUESTIONMARKER{i}?"), "choices":["CHOICEALPHA", "CHOICEBETA"], "correct_index":0, "feedback":"FEEDBACKSECRETMOOSE", "evidence":["E1"]})).collect();
+    let count = study::Assessment::Quiz.count();
+    let answers = |choice: usize| format!("printf '%s\\n' '{{\"response\":\"{}\"}}'", json!(vec![choice; count]));
+    let questions: Vec<Value> = (0..count).map(|i| json!({"prompt":format!("QUESTIONMARKER{i}?"), "choices":["CHOICEALPHA", "CHOICEBETA"], "correct_index":0, "feedback":"FEEDBACKSECRETMOOSE", "evidence":["E1"]})).collect();
     let initial = json!({"kind":"create_quiz", "draft":{"title":title, "questions":questions}});
-    let replacements: Vec<Value> = (0..5).map(|i| json!({"number":i+1, "prompt":format!("REPAIREDQUESTION{i}?"), "choices":["CHOICEALPHA", "CHOICEBETA"], "correct_index":0, "feedback":"FEEDBACKSECRETMOOSE", "evidence":["E1"]})).collect();
+    let replacements: Vec<Value> = (0..count).map(|i| json!({"number":i+1, "prompt":format!("REPAIREDQUESTION{i}?"), "choices":["CHOICEALPHA", "CHOICEBETA"], "correct_index":0, "feedback":"FEEDBACKSECRETMOOSE", "evidence":["E1"]})).collect();
     let repair = json!({"kind":"replace_questions", "draft":{"questions":replacements}});
     let initial_path = dir.path().join("initial");
     let repair_path = dir.path().join("repair");
@@ -117,7 +119,7 @@ async fn production_assessment_checker_prompt_and_save_gate() {
     executable(&lead, &format!("input=$(cat)\nprintf '%s\\n' \"$input\" >> '{}'\ncase \"$input\" in *replace_questions*) cat '{}' > \"$TUTORIO_AUTHORING_RECEIPTS\" ;; *) cat '{}' > \"$TUTORIO_AUTHORING_RECEIPTS\" ;; esac\nprintf '%s\\n' 'LEADREPLYSECRETWHALE'", lead_log.display(), repair_path.display(), initial_path.display()));
     let doc = || -> String { ws.connection().unwrap().query_row("SELECT document FROM desktop_study WHERE course_id = ?1", [course.to_string()], |r| r.get(0)).unwrap() };
     let before = doc();
-    for (mode, response) in [("exit", "exit 1"), ("short", "printf '%s\\n' '{\"response\":\"[0]\"}'"), ("disagree", "printf '%s\\n' '{\"response\":\"[1,1,1,1,1]\"}'"), ("success", "printf '%s\\n' '{\"response\":\"[0,0,0,0,0]\"}'")] {
+    for (mode, response) in [("exit", "exit 1".to_owned()), ("short", "printf '%s\\n' '{\"response\":\"[0]\"}'".to_owned()), ("disagree", answers(1)), ("success", answers(0))] {
         std::fs::write(&check_log, "").unwrap();
         std::fs::write(&lead_log, "").unwrap();
         executable(&checker, &format!("printf '%s\\n' \"$@\" >> '{}'\ncat >> '{}'\n{response}", check_log.display(), check_log.display()));
@@ -127,7 +129,7 @@ async fn production_assessment_checker_prompt_and_save_gate() {
         let lead_input = std::fs::read_to_string(&lead_log).unwrap();
         let checker_input = std::fs::read_to_string(&check_log).unwrap();
         assert!(lead_input.contains("GUIDESECRETOTTER"), "lead was not reached: {mode}");
-        assert!(checker_input.contains("QUESTIONMARKER0") && checker_input.contains("CHOICEALPHA") && checker_input.contains("CHOICEBETA"), "checker was not reached: {mode}");
+        assert!(checker_input.contains("QUESTIONMARKER0") && checker_input.contains("CHOICEALPHA") && checker_input.contains("CHOICEBETA"), "checker was not reached: {mode}: {result:?}\nchecker input: {checker_input}");
         for secret in ["key", "correct_index", "feedback", "evidence", "FEEDBACKSECRETMOOSE", "GUIDESECRETOTTER", "TOPICSECRETZEBRA", "LEADREPLYSECRETWHALE", "E1"] {
             assert!(!checker_input.contains(secret), "checker received {secret} in {mode}");
         }
