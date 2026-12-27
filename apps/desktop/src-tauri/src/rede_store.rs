@@ -372,3 +372,5 @@ pub async fn rede_workspace_save(
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod perf;
