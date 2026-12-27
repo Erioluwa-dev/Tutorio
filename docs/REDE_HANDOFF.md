@@ -1,6 +1,6 @@
 # rede desktop handoff and task checklist
 
-**Phase 1 is complete. Phase 2 is awaiting approval.** This handoff covers the five implementation commits in [draft PR #16](https://github.com/Erioluwa-dev/Tutorio/pull/16) on `feat/rede-desktop` through 27 December 2026. The PR targets `main`.
+**Phases 1 and 2 are complete. Phase 3 is in progress.** The owner approved Phases 2 and 3 on 27 December 2026. Phase 4 needs separate approval. This handoff covers [draft PR #16](https://github.com/Erioluwa-dev/Tutorio/pull/16) on `feat/rede-desktop` through 27 December 2026. The PR targets `main`.
 
 A student can now open a course chat, choose a tutor, turn a reply into a note, practise from a deck and resume after restarting the desktop app. The next review should follow that journey through the embedded course tools and back to chat.
 
@@ -9,15 +9,15 @@ A student can now open a course chat, choose a tutor, turn a reply into a note, 
 | Phase | Scope | Status |
 | --- | --- | --- |
 | 1 | SQLite migration and data persistence | Complete at `ccc93ec` |
-| 2 | Unified interface and navigation | Awaiting approval |
-| 3 | Notes, subtopics and study tools overhaul | Pending |
+| 2 | Unified interface and navigation | Complete in browser checks. Native desktop pass outstanding |
+| 3 | Notes, subtopics and study tools overhaul | In progress |
 | 4 | RAG, knowledge retrieval and grounded examinations | Pending |
 | 5 | Adaptive learning, agent orchestration and activity tracking | Pending |
 | 6 | Performance, testing, packaging and release | Pending |
 
 ### Instructions for the next agent
 
-Start with Phase 2 once the owner approves it. Work on one phase at a time on `feat/rede-desktop`. Inspect the existing implementation and tests first. Several later features already have working foundations. Follow the repository’s AGENTS.md instructions for resource limits and commit attribution.
+Continue Phase 3. Work on one phase at a time on `feat/rede-desktop`. Inspect the existing implementation and tests first. Several later features already have working foundations. Follow the repository’s AGENTS.md instructions for resource limits and commit attribution.
 
 At the end of each phase, run the relevant tests, capture screenshots and show a working demo. Keep public previews limited to sample content. Identify which features require the native app. Update this checklist with evidence, open issues and the phase status. Commit and push to draft PR #16, verify the remote head, report back and **wait for explicit approval before starting the next phase**.
 
@@ -68,13 +68,23 @@ See the [backup and recovery instructions](../apps/desktop/src-tauri/src/rede_st
 
 ## Phase 2 checklist · unified interface and navigation
 
-The embedded course view already works. Review the experience with a real course before deciding which parts need further redesign.
+Checked in Chromium with a simulated desktop bridge and sample content, using [the session test](../apps/desktop/tests/rede-session.cjs).
 
-- [ ] Start in a course chat, open an earlier conversation, enter Study and return. Check the selected course, thread, scroll position and unsent text.
-- [ ] Move from a tutor reply to a note, subtopic, side question and deck. Check that the selected note and its draft survive switching tools.
-- [ ] Compare the practice and graded assessment entry points. Confirm students can tell which scores count toward progress before starting.
-- [ ] Review the sidebar, composer, course navigation and study pane at narrow and wide desktop sizes. Check keyboard focus, labels, contrast and clipping.
-- [ ] Fix navigation and layout issues found during review. Demonstrate a complete study session that returns to the original draft without losing context.
+- [x] Start in a course chat, open an earlier conversation, enter Study and return. The course, thread, scroll position and unsent text are kept.
+- [x] Move from a tutor reply to a note, subtopic, side question and deck. The selected note and its draft survive switching tools.
+- [x] Explain which scores count before a student starts. Deck practice never counts. In a course, only attempts completed without help count.
+- [x] Check layout, keyboard focus, labels, contrast and clipping at 390, 800, 1280 and 1600 px.
+- [x] Demonstrate a complete study session that returns to the original draft.
+
+Fixed during review:
+
+- A Notebook search result blocked by an open draft switched to another chat. The current chat now stays open.
+- Side questions were unavailable while drafting a note or subtopic. They now work, and the actions that write to the note stay hidden until the draft is saved or cancelled.
+- Course navigation pushed the course switcher off screen at 390 px.
+
+Not yet checked: this journey in the native desktop app or with a signed-in CLI.
+
+![Side question beside an unfinished subtopic](rede/rede-session-1280.png)
 
 ## Phase 3 checklist · notes, subtopics and study tools
 
