@@ -3,6 +3,8 @@ pub mod pack;
 pub mod peers;
 mod protected;
 mod roles;
+#[cfg(test)] mod routing_tests;
+#[cfg(test)] mod live_tests;
 
 use roles::validate_role_pair;
 

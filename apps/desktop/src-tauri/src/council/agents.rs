@@ -1158,3 +1158,16 @@ mod tests {
         assert_eq!(extract_json_payload("[5, 7]"), "[5, 7]");
     }
 }
+
+#[cfg(test)]
+pub(super) async fn run_test_executable(
+    agent: &str, executable: &Path, prompt: &str, level: Level, model: Option<&str>,
+) -> Result<(String, Vec<Value>), String> {
+    match agent {
+        "claude" => run_claude(executable, Some((2, 1, 112)), prompt, None, &[], level, model).await,
+        "codex" => run_codex(executable, prompt, None, &[], level, model).await,
+        "antigravity" => run_agy(executable, prompt, None, &[], level, model).await,
+        "opencode" => run_opencode(executable, prompt, None, &[], level, model).await,
+        _ => Err("Unsupported test agent".into()),
+    }
+}
