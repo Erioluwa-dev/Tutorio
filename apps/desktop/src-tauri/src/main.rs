@@ -7,6 +7,7 @@ mod chat;
 mod council;
 mod diagram;
 mod rede;
+mod rede_citations;
 mod rede_history;
 mod rede_materials;
 mod rede_store;
@@ -123,9 +124,9 @@ fn agent_action(
         study::Action::Generate { subtopic } => {
             Box::pin(run_events::within("generate_notes", council::generate(workspace, course_id, subtopic)))
         }
-        study::Action::GenerateAssessment { concept_id, assessment } => Box::pin(run_events::within(
+        study::Action::GenerateAssessment { concept_id, assessment, topics } => Box::pin(run_events::within(
             "generate_assessment",
-            council::generate_assessment(workspace, course_id, concept_id, assessment),
+            council::generate_assessment_topics(workspace, course_id, concept_id, assessment, topics),
         )),
         study::Action::ReviewWritten { attempt_id } => {
             Box::pin(run_events::within("review_written", council::review_written(workspace, course_id, attempt_id)))
@@ -447,6 +448,7 @@ fn main() {
             rede_history::rede_conversation_search,
             rede_history::rede_recent_runs,
             rede::rede_chat,
+            rede::rede_cited_chat,
             rede::rede_cancel,
             study::depth::rede_depth_evidence,
             rede::rede_codex_models,
@@ -501,6 +503,7 @@ mod future_sizes {
             "study_action(generate_assessment)" => |ws, course| study_action(ws, course, study::Action::GenerateAssessment {
                 concept_id: ConceptId::new(),
                 assessment: study::Assessment::Quiz,
+                topics: None,
             }),
             "study_action(review_written)" => |ws, course| study_action(ws, course, study::Action::ReviewWritten {
                 attempt_id: contracts::AttemptId::new(),

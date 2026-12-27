@@ -66,7 +66,7 @@ const TOOLS: [(&str, &str, &[&str], &[&str]); 8] = [
     ),
 ];
 
-const QUESTION_KEYS: [&str; 6] = ["prompt", "choices", "correct_index", "feedback", "diagram", "number"];
+const QUESTION_KEYS: [&str; 7] = ["prompt", "choices", "correct_index", "feedback", "diagram", "number", "evidence"];
 
 pub fn run() -> io::Result<()> {
     let tool = std::env::args().nth(2);
@@ -261,11 +261,11 @@ pub(crate) fn protocol(requested: &Value) -> &str {
         .unwrap_or("2025-11-25")
 }
 
-/// Exact number of questions a tool needs, or `None` when any number up to the limit is fine.
-fn question_count(tool: &str) -> Option<usize> {
+/// Minimum and maximum number of questions accepted by an assessment tool.
+fn question_count(tool: &str) -> Option<(usize, usize)> {
     match tool {
-        "create_quiz" => Some(ASSESSMENT_SIZE),
-        "set_exam" => Some(CONCEPT_MOCK_SIZE),
+        "create_quiz" => Some((5, ASSESSMENT_SIZE)),
+        "set_exam" => Some((10, CONCEPT_MOCK_SIZE)),
         _ => None,
     }
 }
@@ -295,8 +295,11 @@ fn schema(tool: &str, fields: &[&str], optional: &[&str]) -> Value {
                 }
             }),
             "questions" => {
-                let (min, max) = question_count(tool).map_or((1, 80), |count| (count, count));
+                let (min, max) = question_count(tool).unwrap_or((1, 80));
                 let mut required = vec!["prompt", "choices", "correct_index", "feedback"];
+                if matches!(tool, "create_quiz" | "set_exam" | "replace_questions") {
+                    required.push("evidence");
+                }
                 if tool == "replace_questions" {
                     required.push("number");
                 }
@@ -308,6 +311,7 @@ fn schema(tool: &str, fields: &[&str], optional: &[&str]) -> Value {
                             "choices":{"type":"array","items":{"type":"string","maxLength":1000},"minItems":2,"maxItems":5},
                             "correct_index":{"type":"integer","minimum":0},
                             "feedback":{"type":"string","maxLength":QUESTION_FEEDBACK_MAX,"description":"Thorough step-by-step explanation of why the correct choice holds and why distractors fail."},
+                            "evidence":{"type":"array","minItems":1,"maxItems":3,"items":{"type":"string","pattern":"^E([1-9]|1[0-2])$"}},
                             "diagram":crate::diagram::schema()},
                         "additionalProperties":false}
                 })
@@ -372,10 +376,10 @@ fn invoke(params: &Value) -> Value {
     if *name == "set_assignment" && arguments["format"] != "written" {
         return rejected(r#"Retry set_assignment with "format": "written" and open-ended written instructions."#);
     }
-    if let Some(expected) = question_count(name)
-        && arguments["questions"].as_array().map(Vec::len) != Some(expected)
+    if let Some((min, max)) = question_count(name)
+        && !arguments["questions"].as_array().is_some_and(|questions| (min..=max).contains(&questions.len()))
     {
-        return rejected(&format!("{name} needs exactly {expected} questions."));
+        return rejected(&format!("{name} needs between {min} and {max} questions."));
     }
     if *name == "set_exam"
         && arguments["minutes"].as_u64().is_some_and(|minutes| minutes < u64::from(MOCK_MIN_MINUTES))
@@ -518,6 +522,10 @@ fn valid(field: &str, value: &Value) -> bool {
                         .is_some_and(|index| index < choices.len() as u64)
                     && valid_text(&item["prompt"], QUESTION_PROMPT_MAX)
                     && valid_text(&item["feedback"], QUESTION_FEEDBACK_MAX)
+                    && item["evidence"].as_array().is_some_and(|labels| (1..=3).contains(&labels.len())
+                        && labels.iter().all(|label| label.as_str().is_some_and(|s| {
+                            s.strip_prefix('E').and_then(|n| n.parse::<u8>().ok()).is_some_and(|n| (1..=12).contains(&n))
+                        })))
             })
         }),
         _ => valid_text(value, 4000),
@@ -677,7 +685,7 @@ mod tests {
         assert!(broken["content"][0]["text"].as_str().unwrap().contains("Diagram 1"));
         let repaired = invoke(&json!({"name": "replace_questions", "arguments": {"questions": [{
             "number": 3, "prompt": "Which line is the radius?", "choices": ["OA", "AB"], "correct_index": 0,
-            "feedback": "A radius joins the centre to the circle.", "diagram": circle
+            "feedback": "A radius joins the centre to the circle.", "evidence": ["E1"], "diagram": circle
         }]}}));
         assert_eq!(repaired["structuredContent"]["kind"], "replace_questions");
         let unknown_key = invoke(&json!({"name": "replace_questions", "arguments": {"questions": [{

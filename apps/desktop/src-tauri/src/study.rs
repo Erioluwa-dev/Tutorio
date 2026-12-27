@@ -131,6 +131,8 @@ pub enum Action {
     GenerateAssessment {
         concept_id: ConceptId,
         assessment: Assessment,
+        #[serde(default)]
+        topics: Option<Vec<String>>,
     },
     ReviewWritten {
         attempt_id: AttemptId,
@@ -219,9 +221,21 @@ pub struct Question {
     feedback: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     diagram: Option<Value>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    evidence: Vec<AssessmentEvidence>,
     /// D-002: the checker's blind solve, kept for the answer status. Never sent to the UI.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     check: Option<checks::CheckRecord>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssessmentEvidence {
+    pub source_id: String,
+    pub revision: i64,
+    pub position: i64,
+    pub title: String,
+    pub section: String,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -416,6 +430,7 @@ const COURSE_MOCK_MIN_CONCEPTS: usize = 3;
 
 pub struct GeneratedPlan {
     concepts: Vec<GeneratedConcept>,
+    evidence_map: BTreeMap<String, AssessmentEvidence>,
 }
 
 #[derive(Deserialize)]
@@ -454,6 +469,8 @@ struct GeneratedQuestion {
     choices: Vec<String>,
     correct_index: usize,
     feedback: String,
+    #[serde(default)]
+    evidence: Vec<String>,
     /// The checker's latest blind solve of this question, saved with it on install.
     #[serde(skip)]
     check: Option<checks::CheckRecord>,
@@ -531,7 +548,7 @@ impl GeneratedPlan {
                 "assignments":assignments, "exam_minutes":exam["minutes"],
             })).map_err(|_| "A generated artifact is incomplete.")?);
         }
-        let plan = Self { concepts };
+        let plan = Self { concepts, evidence_map: BTreeMap::new() };
         if !(1..=6).contains(&plan.concepts.len())
             || !plan.concepts.iter().all(|concept| {
                 bounded(&concept.title, 140)
@@ -666,6 +683,7 @@ impl GeneratedPlan {
                 .map(|(position, question)| json!({
                     "number": position + 1, "prompt": question.prompt, "choices": question.choices,
                     "correct_index": question.correct_index, "feedback": question.feedback, "diagram": question.diagram,
+                    "evidence": question.evidence,
                 }))
                 .collect::<Vec<_>>()
         )
@@ -689,7 +707,7 @@ impl GeneratedPlan {
                 }
                 let question: GeneratedQuestion = serde_json::from_value(fields)
                     .map_err(|_| "A replacement question is incomplete.")?;
-                if !question_ok(&question) {
+                if !question_ok(&question) || !evidence_labels_ok(&question.evidence, &self.evidence_map.keys().cloned().collect()) {
                     return Err("A replacement question is incomplete or has duplicate choices.".into());
                 }
                 let mut question = question;
@@ -750,6 +768,11 @@ fn question_ok(question: &GeneratedQuestion) -> bool {
                 .any(|other| other.trim().eq_ignore_ascii_case(choice.trim()))
         })
         && question.diagram.as_ref().is_none_or(|diagram| crate::diagram::validate(diagram).is_ok())
+}
+
+fn evidence_labels_ok(labels: &[String], allowed: &HashSet<String>) -> bool {
+    (1..=3).contains(&labels.len()) && labels.iter().all(|label| allowed.contains(label))
+        && labels.iter().collect::<HashSet<_>>().len() == labels.len()
 }
 
 fn bounded(text: &str, max: usize) -> bool {
@@ -1194,16 +1217,20 @@ impl Study {
                 "rubric": activity.questions.iter().filter_map(|question| match &question.key { Key::Rubric(criteria) => Some(criteria), _ => None }).flatten().collect::<Vec<_>>(),
                 "questionCount": activity.questions.len(),
                 "questions": activity.questions.iter().filter(|_| activity.kind != Kind::Exam || self.attempts.iter().any(|attempt| attempt.activity_id == activity.id))
-                    .map(|question| json!({
-                    "id": question.id, "prompt": question.prompt, "choices": question.choices, "points": question.points,
-                    "hasDiagram": question.diagram.is_some(),
-                    // D-002: status and checks only; never the key or the checker's answer.
-                    "answerStatus": checks::answer_status(question),
-                    // Drawings are sent only once an activity is started, to keep each refresh small.
-                    "diagramSvg": question.diagram.as_ref()
-                        .filter(|_| self.attempts.iter().any(|attempt| attempt.activity_id == activity.id))
-                        .and_then(notes_pdf::render_diagram_svg),
-                })).collect::<Vec<_>>(),
+                    .map(|question| {
+                        let submitted = self.attempts.iter().any(|attempt| attempt.activity_id == activity.id && attempt.status != Status::InProgress);
+                        let mut view = json!({
+                            "id": question.id, "prompt": question.prompt, "choices": question.choices, "points": question.points,
+                            "hasDiagram": question.diagram.is_some(),
+                            // D-002: status and checks only; never the key or the checker's answer.
+                            "answerStatus": checks::answer_status(question),
+                            "diagramSvg": question.diagram.as_ref()
+                                .filter(|_| self.attempts.iter().any(|attempt| attempt.activity_id == activity.id))
+                                .and_then(notes_pdf::render_diagram_svg),
+                        });
+                        if submitted { view["evidence"] = json!(question.evidence); }
+                        view
+                    }).collect::<Vec<_>>(),
             })).collect::<Vec<_>>(),
             "attempts": self.attempts.iter().map(|attempt| json!({
                 "id": attempt.id, "activityId": attempt.activity_id, "status": attempt.status,
@@ -2131,6 +2158,7 @@ pub fn lengthen_activity(workspace: &Workspace, course_id: CourseId, activity_id
                 key: Key::Exact(format!("Extra key {n}")),
                 feedback: format!("Extra explanation {n}"),
                 diagram: None,
+                evidence: Vec::new(),
                 check: None,
             });
         }
@@ -2652,16 +2680,24 @@ pub fn rate_flashcard(
 }
 
 impl GeneratedPlan {
-    pub fn from_assessment(artifacts: &[Value], assessment: Assessment, title: &str) -> StudyResult<Self> {
+    pub fn from_assessment(
+        artifacts: &[Value], assessment: Assessment, title: &str, question_count: usize,
+        evidence: &[(String, crate::rede::Passage)],
+    ) -> StudyResult<Self> {
         let draft = artifacts.iter().rev()
             .find(|item| item["kind"] == assessment.tool() && item["draft"]["title"] == title)
             .map(|item| &item["draft"])
             .ok_or("The tutor did not return the approved assessment.")?;
         let questions: Vec<GeneratedQuestion> = serde_json::from_value(draft["questions"].clone())
             .map_err(|_| "The tutor returned incomplete questions.")?;
+        let evidence_map: BTreeMap<String, AssessmentEvidence> = evidence.iter().map(|(label, passage)| (label.clone(), AssessmentEvidence {
+            source_id: passage.source_id.clone(), revision: passage.revision, position: passage.position,
+            title: passage.title.clone(), section: passage.section.clone(),
+        })).collect();
+        let allowed: HashSet<String> = evidence_map.keys().cloned().collect();
         let mut seen = HashSet::new();
-        if questions.len() != assessment.count() || !questions.iter().all(|q| {
-            question_ok(q) && seen.insert(normalized(&q.prompt))
+        if questions.len() != question_count || !questions.iter().all(|q| {
+            question_ok(q) && evidence_labels_ok(&q.evidence, &allowed) && seen.insert(normalized(&q.prompt))
         }) {
             return Err("The tutor returned invalid or duplicate questions.".into());
         }
@@ -2688,7 +2724,7 @@ impl GeneratedPlan {
             #[cfg(test)]
             assignments: Vec::new(),
             exam_minutes,
-        }] })
+        }], evidence_map })
     }
 }
 
@@ -2723,6 +2759,7 @@ pub fn install_assessment(
                 id: format!("q{}", index + 1), prompt: question.prompt, choices: question.choices,
                 points: 1, key: Key::Exact(correct), feedback: question.feedback, diagram: question.diagram,
                 check: question.check,
+                evidence: question.evidence.iter().filter_map(|label| plan.evidence_map.get(label).cloned()).collect(),
             }
         }).collect();
         study.activities.push(Activity {
@@ -2805,6 +2842,7 @@ pub fn install_plan(
                             key: Key::Exact(correct),
                             feedback: question.feedback,
                             diagram: question.diagram,
+                            evidence: Vec::new(),
                             check: question.check,
                         }
                     })
@@ -2842,6 +2880,7 @@ pub fn install_plan(
                     key: Key::Rubric(assignment.rubric),
                     feedback: "Add your answer before handing in the assignment.".into(),
                     diagram: None,
+                    evidence: Vec::new(),
                     check: None,
                 })
                 .collect();
@@ -3029,6 +3068,28 @@ fn storage(_: impl std::fmt::Display) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn assessment_evidence_labels_are_required_known_and_distinct() {
+        use super::evidence_labels_ok;
+        let allowed = ["E1".to_owned(), "E2".to_owned()].into_iter().collect();
+        assert!(evidence_labels_ok(&["E1".into()], &allowed));
+        assert!(!evidence_labels_ok(&[], &allowed));
+        assert!(!evidence_labels_ok(&["E3".into()], &allowed));
+        assert!(!evidence_labels_ok(&["E1".into(), "E1".into()], &allowed));
+        assert!(!evidence_labels_ok(&["E1".into(), "E2".into(), "E1".into(), "E2".into()], &allowed));
+    }
+
+    #[test]
+    fn older_saved_questions_load_without_evidence() {
+        use super::{Key, Question};
+        let question = Question { id: "q1".into(), prompt: "Q?".into(), choices: vec!["A".into(), "B".into()],
+            points: 1, key: Key::Exact("A".into()), feedback: "F".into(), diagram: None, evidence: Vec::new(), check: None };
+        let mut saved = serde_json::to_value(question).unwrap();
+        saved.as_object_mut().unwrap().remove("evidence");
+        let loaded: Question = serde_json::from_value(saved).unwrap();
+        assert!(loaded.evidence.is_empty());
+    }
+
     #[test]
     fn contradictory_verdicts_for_one_criterion_are_distrusted() {
         use super::{contradictory_reviews, CriterionReview};
@@ -3352,10 +3413,10 @@ mod tests {
                 "prompt": format!("{subject} question {number}?"),
                 "choices": ["True", "False"],
                 "correct_index": if number == 80 { 1 } else { 0 },
-                "feedback": "Revisit the lesson."
+                "feedback": "Revisit the lesson.", "evidence": ["E1"]
             })
         };
-        GeneratedPlan::from_artifacts(&[
+        let mut plan = GeneratedPlan::from_artifacts(&[
             json!({"kind": "create_note", "draft": {
                 "title": title, "summary": "Core idea.", "body": "## Foundations\n\nStart from a familiar example.", "example": "Worked example."
             }}),
@@ -3373,8 +3434,11 @@ mod tests {
             json!({"kind": "set_exam", "draft": {
                 "title": title, "minutes": 45, "questions": (41..=80).map(question).collect::<Vec<_>>()
             }}),
-        ])
-        .unwrap()
+        ]).unwrap();
+        plan.evidence_map.insert("E1".into(), AssessmentEvidence {
+            source_id: "source".into(), revision: 1, position: 0, title: "Guide".into(), section: "Section".into(),
+        });
+        plan
     }
 
     #[test]
@@ -3542,12 +3606,17 @@ mod tests {
         let fix = |number: u64, prompt: &str| {
             json!({"kind": "replace_questions", "draft": {"questions": [{
                 "number": number, "prompt": prompt, "choices": ["Yes", "No"], "correct_index": 0,
-                "feedback": "Fixed.",
+                "feedback": "Fixed.", "evidence": ["E1"],
                 "diagram": {"kind": "geometry", "circle": {"centre": "O", "radius": 2}, "points": [{"name": "A", "angle": 0}]}
             }]}})
         };
         assert!(plan.replace_questions(&[fix(3, "Something else?")], &disputed).is_err());
         assert!(plan.replace_questions(&[fix(80, "Circle question 1?")], &disputed).is_err());
+        let invalid_evidence = |labels: Value| json!({"kind":"replace_questions","draft":{"questions":[{
+            "number":80,"prompt":"Is OA a radius?","choices":["Yes","No"],"correct_index":0,"feedback":"Fixed.","evidence":labels
+        }]}});
+        assert!(plan.replace_questions(&[invalid_evidence(json!([]))], &disputed).is_err());
+        assert!(plan.replace_questions(&[invalid_evidence(json!(["E2"]))], &disputed).is_err());
         assert_eq!(plan.replace_questions(&[fix(80, "Is OA a radius?")], &disputed).unwrap(), [79]);
         assert!(plan.disagreements(&disputed, &[0]).is_empty());
         assert!(plan.blind_subset(&disputed)[0]["diagram"].is_object());
@@ -3565,7 +3634,7 @@ mod tests {
         let first = plan.questions().next().unwrap().check.clone().unwrap();
         assert_eq!(first, checks::CheckRecord { checker: "Checker A".into(), blind_answer: Some(0), replaced: false });
         let fix = json!({"kind": "replace_questions", "draft": {"questions": [{
-            "number": 80, "prompt": "Is OA a radius?", "choices": ["Yes", "No"], "correct_index": 0, "feedback": "Fixed."
+            "number": 80, "prompt": "Is OA a radius?", "choices": ["Yes", "No"], "correct_index": 0, "feedback": "Fixed.", "evidence": ["E1"]
         }]}});
         assert_eq!(plan.replace_questions(&[fix], &disputed).unwrap(), [79]);
         let last = plan.questions().last().unwrap().check.clone().unwrap();
@@ -3913,10 +3982,12 @@ mod tests {
         let assessment = Assessment::Quiz;
         let questions: Vec<Value> = (1..=assessment.count()).map(|n| json!({
             "prompt": format!("Forces problem {n}?"), "choices": ["A", "B"],
-            "correct_index": 0, "feedback": "Use the net force."
+            "correct_index": 0, "feedback": "Use the net force.", "evidence": ["E1"]
         })).collect();
         let quiz = json!({"kind": "create_quiz", "draft": {"title": topic, "questions": questions}});
-        let mut plan = GeneratedPlan::from_assessment(&[quiz], assessment, topic).unwrap();
+        let passage = crate::rede::Passage { source_id: "s".into(), revision: 1, position: 0, title: "Forces".into(), kind: "guide".into(), section: "Newton".into(), text: "F=ma".into() };
+        let mut plan = GeneratedPlan::from_assessment(&[quiz], assessment, topic, assessment.count(), &[("E1".into(), passage)]).unwrap();
+        assert!(!plan.blind_subset(&[0]).to_string().contains("E1"));
         let all: Vec<usize> = (0..assessment.count()).collect();
         let mut answers = vec![Some(0); assessment.count()];
         answers[1] = Some(1);
@@ -3933,6 +4004,16 @@ mod tests {
         assert_eq!(view["activities"][0]["kind"], "quiz");
         assert_eq!(view["activities"][0]["questionCount"], assessment.count());
         assert_eq!(view["concepts"][0]["title"], topic);
+        assert!(shown[0].get("evidence").is_none());
+        let activity_id = view["activities"][0]["id"].as_str().unwrap().to_owned();
+        with_study(&workspace, course, |study, now| {
+            study.start(activity_id, now)?;
+            let id = study.attempts.last().unwrap().id;
+            study.update(id, Vec::new(), false, true, now)?;
+            Ok(true)
+        }).unwrap();
+        let after = change(&workspace, course, None).unwrap();
+        assert_eq!(after["activities"][0]["questions"][0]["evidence"][0]["sourceId"], "s");
         assert!(assessment_reference(&workspace, course, concept, assessment).is_err());
     }
 
