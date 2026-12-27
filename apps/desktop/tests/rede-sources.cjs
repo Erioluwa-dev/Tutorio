@@ -1178,6 +1178,42 @@ function requireCourse(courseId) {
     await lateRetrieval(async () => page.click('[data-thread=t-ma]'));
     await page.click('[data-thread=t-cs]');
 
+    // Moving the current thread to standalone removes course source controls immediately.
+    await waitControl('true');
+    await page.check('#source-only-toggle');
+    await page.click('#crumb');
+    await page.selectOption('dialog[open] form select', '');
+    await page.click('dialog[open] form button');
+    await page.waitForSelector('#source-strip', { state: 'hidden' });
+    assert.equal(await page.isVisible('#source-only'), false);
+
+    // A response keeps the course used for retrieval when its thread moves during the request.
+    await page.click('#crumb');
+    await page.selectOption('dialog[open] form select', 'cs');
+    await page.click('dialog[open] form button');
+    await page.waitForSelector('#source-strip:not([hidden])');
+    await waitControl('true');
+    db.holdCited = true;
+    await page.fill('#question', 'Why is balanced tree search fast?');
+    await page.click('#send');
+    await page.waitForSelector('#rd-review-send');
+    await page.click('#rd-review-send');
+    await page.exposeFunction('hasPendingRequest', () => db.pending.size > 0);
+    await page.waitForFunction(() => window.hasPendingRequest());
+    await page.click('#crumb');
+    await page.selectOption('dialog[open] form select', 'ma');
+    await page.click('dialog[open] form button');
+    const citationCount = await page.locator('#messages .rd-cite[data-cite="S1"]').count();
+    await page.evaluate(() => window.releaseCited());
+    await page.waitForFunction((count) => document.querySelectorAll('#messages .rd-cite[data-cite="S1"]').length > count, citationCount);
+    db.calls.length = 0;
+    await page.locator('#messages .rd-cite[data-cite="S1"]').last().click();
+    await page.waitForSelector('#messages .rd-cite-panel:not([hidden]) .rd-cite-text:has-text("This text changed after the reply")');
+    const movedCitation = db.calls.find((call) => call.name === 'rede_citation_open');
+    assert.equal(movedCitation.args.courseId, 'cs');
+    assert.equal(movedCitation.args.sourceId, 'g-cs');
+    assert.equal(movedCitation.args.revision, guide.revision);
+
     assert.deepEqual(errors, []);
     console.log('rede sources, review, citations, missing states, mock lock and layout passed.');
   } finally {

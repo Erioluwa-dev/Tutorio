@@ -54,7 +54,7 @@ async fn fake_agents_receive_model_effort_and_separate_workspaces() {
     let dir = tempfile::tempdir().unwrap();
     let script = dir.path().join("agent");
     let log = dir.path().join("calls");
-    let body = format!("#!/bin/sh\nprintf 'WORKDIR=%s\\n' \"$PWD\" >> '{}'\nprintf '%s\\n' \"$@\" >> '{}'\nprintf '%s\\n' '{{\"type\":\"result\",\"result\":\"ok\",\"response\":\"ok\",\"status\":\"SUCCESS\"}}'\n", log.display(), log.display());
+    let body = format!("#!/bin/sh\ncat >/dev/null\nprintf 'WORKDIR=%s\\n' \"$PWD\" >> '{}'\nprintf '%s\\n' \"$@\" >> '{}'\nprintf '%s\\n' '{{\"type\":\"result\",\"result\":\"ok\",\"response\":\"ok\",\"status\":\"SUCCESS\"}}'\n", log.display(), log.display());
     std::fs::write(&script, body).unwrap();
     std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o700)).unwrap();
     for agent in ["claude", "codex", "antigravity", "opencode"] {

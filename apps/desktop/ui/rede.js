@@ -182,7 +182,9 @@
     content.querySelector('form').onsubmit = (e) => {
       e.preventDefault();
       t.title = e.target.elements[0].value.trim() || t.title;
+      const previousCourse = t.course;
       t.course = e.target.elements[1].value;
+      if (t.course !== previousCourse && current() === t) window.redeSources?.openThread(t);
       collapsed.delete(t.course);
       modal.close();
       heading();
@@ -846,7 +848,7 @@
             effort,
             prompt: instruction ? instruction + '\n\nLearner message:\n' + prompt : prompt,
             history: main ? t.messages.slice(0, -1).filter((m) => !m.error) : [],
-            courseId: t.course,
+            courseId: cited.courseId,
             passages: cited.passages,
             courseOnly: cited.courseOnly,
           })
@@ -872,7 +874,7 @@
         if (replyTarget) {
           replyTarget.citations = Array.isArray(result?.citations) ? result.citations : [];
           replyTarget.removed = Number(result?.removed) || 0;
-          replyTarget.courseId = t.course;
+          replyTarget.courseId = cited.courseId;
         }
         return typeof result?.text === 'string' ? result.text : '';
       }

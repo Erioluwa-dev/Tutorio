@@ -41,7 +41,7 @@
 
   // A thread keeps an explicit choice. Until then Tutor defaults on when the course has enabled sources.
   function sourceOn(thread) {
-    if (!thread) return false;
+    if (!thread?.course) return false;
     if (typeof thread.sourceChoice === 'boolean') return thread.sourceChoice;
     return thread.mode === 'Tutor' && enabledCount(thread.course) > 0;
   }
@@ -630,6 +630,7 @@
     if (!currentReview.selected.size) return;
     const chosen = [...currentReview.selected].sort((a, b) => a - b).map((index) => currentReview.passages[index]);
     const cited = {
+      courseId: thread.course,
       passages: chosen.map(({ sourceId, revision, position }) => ({ sourceId, revision, position })),
       courseOnly: !!thread.courseOnly,
     };
