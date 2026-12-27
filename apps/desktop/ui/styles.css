@@ -759,3 +759,10 @@ input { width: 100%; min-height: 44px; padding: 8px 14px; border: 1px solid var(
   }
   .embedded-course #course-nav :is(#nav-today, #nav-chat, #nav-council) [data-icon] { display: inline-flex; }
 }
+
+/* Opens the course passage behind a marked question. */
+.evidence-link {
+  width: fit-content;
+  max-width: 100%;
+  text-align: left;
+}
