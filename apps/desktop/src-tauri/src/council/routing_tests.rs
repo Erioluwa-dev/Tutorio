@@ -223,3 +223,23 @@ async fn council_opencode_low_effort_has_no_effort_flag() {
     let args = std::fs::read_to_string(args).unwrap();
     assert!(!args.contains("--effort") && !args.contains("--variant") && !args.contains("low"));
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_used_up_allowance_is_not_reported_as_a_sign_in_problem() {
+    let dir = tempfile::tempdir().unwrap();
+    let binary = dir.path().join("opencode");
+    for (event, expected) in [
+        (r#"{"type":"error","error":{"type":"provider.free-limit","message":"Free usage limit reached.","status":429,"retryAfterMs":4209000}}"#,
+            "OpenCode has reached its usage limit. Try again in about 71 min, or choose another agent."),
+        (r#"{"type":"error","error":{"message":"Rate limit exceeded"}}"#,
+            "OpenCode has reached its usage limit. Try again later, or choose another agent."),
+        (r#"{"type":"error","error":{"message":"SECRET provider detail","status":401}}"#,
+            "OpenCode returned an error. Check that it is signed in and available."),
+        ("not json", "OpenCode returned an error. Check that it is signed in and available."),
+    ] {
+        executable(&binary, &format!("printf '%s\\n' '{event}'\nexit 1"));
+        let error = agents::run_test_executable("opencode", &binary, "hello", Level::Auto, None).await.unwrap_err();
+        assert_eq!(error, expected);
+    }
+}

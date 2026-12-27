@@ -13,7 +13,7 @@ async fn call(agent: &str, prompt: &str, valid: impl FnOnce(&str) -> bool) -> St
     let result = agents::run_with_model(agent, prompt, None, &[], level, None).await;
     let passed = result.as_ref().is_ok_and(|(reply, _)| valid(reply));
     println!("agent={agent} model=default effort={} seconds={:.2} {}", level.id(), start.elapsed().as_secs_f64(), if passed { "pass" } else { "fail" });
-    assert!(passed, "live request failed validation for {agent}");
+    assert!(passed, "live request failed validation for {agent}: {:?}", result.map(|(reply, _)| reply));
     result.unwrap().0
 }
 

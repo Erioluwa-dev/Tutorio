@@ -911,6 +911,8 @@ async fn spawn_and_collect(
         "ANTHROPIC_API_KEY",
         "OPENAI_API_KEY",
         "GEMINI_API_KEY",
+        // Without a desktop keyring, Antigravity finds its saved login only when this is set.
+        "AGY_CLI_FORCE_FILE_TOKEN_STORAGE",
     ] {
         if let Some(value) = std::env::var_os(key) {
             command.env(key, value);
@@ -959,11 +961,28 @@ async fn spawn_and_collect(
         .map_err(|_| format!("{display_name} could not complete the request."))?;
 
     if !result.0.success() {
-        return Err(format!(
-            "{display_name} returned an error. Check that it is signed in and available."
-        ));
+        return Err(failure_message(display_name, &String::from_utf8_lossy(&result.1)));
     }
     String::from_utf8(result.1).map_err(|_| format!("{display_name} returned an invalid response."))
+}
+
+/// Explains a failed run. A used-up allowance is named as such, because checking the sign-in would not help.
+fn failure_message(display_name: &str, raw: &str) -> String {
+    let limit = raw.lines().filter_map(|line| serde_json::from_str::<Value>(line.trim()).ok()).find_map(|event| {
+        let error = event.get("error")?;
+        let message = error.get("message").and_then(Value::as_str).unwrap_or_default().to_ascii_lowercase();
+        let limited = error.get("status").and_then(Value::as_u64) == Some(429)
+            || message.contains("usage limit") || message.contains("rate limit");
+        limited.then(|| error.get("retryAfterMs").and_then(Value::as_u64))
+    });
+    match limit {
+        Some(Some(wait)) => format!(
+            "{display_name} has reached its usage limit. Try again in about {} min, or choose another agent.",
+            wait.div_ceil(60_000).max(1)
+        ),
+        Some(None) => format!("{display_name} has reached its usage limit. Try again later, or choose another agent."),
+        None => format!("{display_name} returned an error. Check that it is signed in and available."),
+    }
 }
 
 pub fn parse_agy_output(raw: &str) -> Result<String, String> {
