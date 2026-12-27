@@ -54,7 +54,7 @@ fn summaries(workspace: &Workspace, course_id: CourseId) -> StudyResult<Vec<Conc
 mod tests {
     use super::*;
     use crate::study::{self, Answer};
-    use serde_json::json;
+    use serde_json::{Value, json};
 
     #[test]
     fn absent_record_stays_absent() {
@@ -115,5 +115,60 @@ mod tests {
             );
             assert!(!summaries[1].transfer_correct);
         }
+    }
+
+    #[test]
+    fn rede_materials_saves_leave_course_mastery_and_depth_evidence_unchanged() {
+        use crate::rede_materials;
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("mastery.db");
+        let workspace = Workspace::open(&path).unwrap();
+        study::init(&workspace.connection().unwrap()).unwrap();
+        let course = workspace.create_course("Statistics").unwrap().id;
+        study::load_pilot_with_longer_diagnostic(&workspace, course, 0).unwrap();
+        study::with_study(&workspace, course, |saved, now| {
+            saved.start("interval-quiz".into(), now)?;
+            Ok(true)
+        })
+        .unwrap();
+        let attempt = study::read(&workspace.connection().unwrap(), course, String::new())
+            .unwrap().attempts.last().unwrap().id;
+        study::with_study(&workspace, course, |saved, now| {
+            saved.update(attempt, vec![Answer {
+                question_id: "q1".into(),
+                text: "The interval estimates the average, not individual wait times".into(),
+                images: vec![],
+            }], false, true, now)?;
+            Ok(true)
+        }).unwrap();
+
+        let evidence_before = serde_json::to_vec(&summaries(&workspace, course).unwrap()).unwrap();
+        let connection = workspace.connection().unwrap();
+        let study_before: String = connection.query_row(
+            "SELECT document FROM desktop_study WHERE course_id=?", [course.to_string()], |r| r.get(0)
+        ).unwrap();
+        rede_materials::init(&connection).unwrap();
+        let assessments = |kind: &str, until: Value, done: bool| json!({
+            "questions":[{"q":format!("{kind} prompt"),"a":"A","options":["A","B"]}],
+            "responses":{"0":"A"},"index":0,"until":until,"done":done
+        });
+        let materials = json!({
+            "notes":[{"title":"Intervals","body":"Study notes","versions":[]}],
+            "cards":[["What is estimated?","A population mean"]],
+            "Quiz":assessments("quiz", json!(null), true),
+            "Exam":assessments("exam", json!(1876543210123_i64), true)
+        });
+        rede_materials::save(&connection, &course.to_string(), &materials).unwrap();
+        drop(connection);
+
+        let reopened = Workspace::open(&path).unwrap();
+        let connection = reopened.connection().unwrap();
+        let study_after: String = connection.query_row(
+            "SELECT document FROM desktop_study WHERE course_id=?", [course.to_string()], |r| r.get(0)
+        ).unwrap();
+        let evidence_after = serde_json::to_vec(&summaries(&reopened, course).unwrap()).unwrap();
+        assert_eq!(study_after.as_bytes(), study_before.as_bytes());
+        assert_eq!(evidence_after, evidence_before);
     }
 }

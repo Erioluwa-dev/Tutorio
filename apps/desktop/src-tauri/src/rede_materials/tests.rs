@@ -38,6 +38,112 @@ fn save_section_body(c: &Connection, body: &str) {
     save(c, "sections", &json!({"notes":[{"title":"Note","body":body,"versions":[]}]})).unwrap();
 }
 
+fn reopened(path: &std::path::Path) -> Connection {
+    let c = Connection::open(path).unwrap();
+    init(&c).unwrap();
+    c
+}
+
+#[test]
+fn note_version_and_draft_extensions_survive_a_file_reopen() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("materials.db");
+    let source = json!([{"role":"Tutor","agent":"Codex","thread":"t1","date":1}]);
+    let mut study = fixture();
+    study["notes"][0]["sources"] = source.clone();
+    study["notes"][0]["versions"][0]["sources"] = source.clone();
+    study["notes"][0]["versions"].as_array_mut().unwrap().push(json!({
+        "title":"Second", "body":"Another saved body", "date":124,
+        "sources":[{"role":"Tutor","agent":"Codex","thread":"t2","date":2}]
+    }));
+    study["draft"]["sources"] = source.clone();
+    {
+        let c = Connection::open(&path).unwrap();
+        init(&c).unwrap();
+        save(&c, "file", &study).unwrap();
+    }
+    let loaded = load(&reopened(&path)).unwrap();
+    assert_eq!(loaded["file"]["notes"][0]["sources"], source);
+    assert_eq!(loaded["file"]["notes"][0]["versions"][0]["sources"], source);
+    assert_eq!(loaded["file"]["notes"][0]["versions"][1]["sources"][0]["thread"], "t2");
+    assert_eq!(loaded["file"]["draft"]["sources"], source);
+}
+
+#[test]
+fn restore_shaped_saves_keep_version_order_sources_and_twenty_entries() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("restore.db");
+    let versions: Vec<Value> = (0..20).map(|i| json!({
+        "title":format!("v{i}"), "body":format!("body-{i}"), "date":i,
+        "sources":[{"role":"Tutor","agent":"Codex","thread":format!("t{i}"),"date":i}]
+    })).collect();
+    let old_body = versions[7]["body"].clone();
+    let mut study = json!({"notes":[{"title":"Restore","body":"current-body","versions":versions}]});
+    {
+        let c = Connection::open(&path).unwrap();
+        init(&c).unwrap();
+        save(&c, "restore", &study).unwrap();
+    }
+    let mut loaded = load(&reopened(&path)).unwrap()["restore"].clone();
+    // Restoring v7 makes the displaced current body the first version while
+    // retaining the remaining 19 entries and each version's extension fields.
+    let mut restored_versions = vec![json!({
+        "title":"Restore", "body":"current-body", "date":999,
+        "sources":[{"role":"Tutor","agent":"Codex","thread":"displaced","date":999}]
+    })];
+    restored_versions.extend(loaded["notes"][0]["versions"].as_array().unwrap().iter()
+        .enumerate().filter(|(i, _)| *i != 7).map(|(_, v)| v.clone()));
+    study["notes"][0]["body"] = old_body;
+    study["notes"][0]["versions"] = json!(restored_versions);
+    {
+        let c = Connection::open(&path).unwrap();
+        save(&c, "restore", &study).unwrap();
+    }
+    loaded = load(&reopened(&path)).unwrap()["restore"].clone();
+    assert_eq!(loaded["notes"][0]["body"], "body-7");
+    let saved = loaded["notes"][0]["versions"].as_array().unwrap();
+    assert_eq!(saved.len(), 20);
+    assert_eq!(saved[0]["body"], "current-body");
+    assert_eq!(saved[0]["sources"][0]["thread"], "displaced");
+    let expected: Vec<_> = (0..20).filter(|i| *i != 7).collect();
+    for (actual, original) in saved[1..].iter().zip(expected) {
+        assert_eq!(actual["body"], format!("body-{original}"));
+        assert_eq!(actual["sources"][0]["thread"], format!("t{original}"));
+    }
+}
+
+#[test]
+fn running_exam_reopens_with_deadline_responses_and_saved_question_snapshot() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("exam.db");
+    let mut study = json!({
+        "cards":[["old deck prompt", "old deck answer"]],
+        "Exam":{"questions":[{"q":"earlier snapshot","a":"earlier answer","options":["A","B"]},
+            {"q":"snapshot question","a":"snapshot answer","options":["A","B"],
+            "source":{"section":"Unit 1","version":4}}],
+            "responses":{"0":"B"},"index":1,"until":1876543210123_i64,"done":false,
+            "mode":"timed"}
+    });
+    {
+        let c = Connection::open(&path).unwrap();
+        init(&c).unwrap();
+        save(&c, "exam", &study).unwrap();
+    }
+    study["cards"][0][0] = json!("edited deck prompt");
+    study["cards"][0][1] = json!("edited deck answer");
+    {
+        let c = Connection::open(&path).unwrap();
+        save(&c, "exam", &study).unwrap();
+    }
+    let exam = &load(&reopened(&path)).unwrap()["exam"]["Exam"];
+    assert_eq!(exam["until"], 1876543210123_i64);
+    assert_eq!(exam["index"], 1);
+    assert_eq!(exam["responses"]["0"], "B");
+    assert_eq!(exam["questions"][1]["q"], "snapshot question");
+    assert_eq!(exam["questions"][1]["a"], "snapshot answer");
+    assert_eq!(exam["questions"][1]["source"]["version"], 4);
+}
+
 #[test]
 fn duplicate_headings_follow_their_passages_when_reordered() {
     let c = Connection::open_in_memory().unwrap();
