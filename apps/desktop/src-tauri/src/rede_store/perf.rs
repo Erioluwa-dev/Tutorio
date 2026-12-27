@@ -62,23 +62,16 @@ fn large_workspace_store_probe() {
             insert.execute(params![conversation, if n % 2 == 0 { "learner" } else { "agent" }, format!("Message {n} with a searchable token in deterministic course text.")]).unwrap();
         }
     }
+    drop(db);
+    // Worst case: no match, so every stored message is read.
     let start = Instant::now();
-    let mut stmt = db.prepare("SELECT text FROM desktop_chat_message WHERE role IN ('learner','agent') ORDER BY id DESC").unwrap();
-    let mut rows = stmt.query([]).unwrap();
-    let mut found = 0;
-    while let Some(row) = rows.next().unwrap() {
-        let text: String = row.get(0).unwrap();
-        if text.to_lowercase().contains("searchable token") { found += 1; }
-        if found == 20 { break; }
-    }
-    elapsed("conversation search scan (query loop matching rede_history)", start);
+    let found = crate::rede_history::search(&workspace.connection().unwrap(), "no such phrase").unwrap();
+    assert!(found.is_empty());
+    elapsed("conversation search, 30,000 messages, no match", start);
 
-    let old = dir.path().join("before-upgrade.db");
-    {
-        let old_db = Connection::open(&old).unwrap();
-        old_db.execute_batch("CREATE TABLE old_course_data(value TEXT); INSERT INTO old_course_data VALUES('preserve');").unwrap();
-    }
+    workspace.connection().unwrap().execute("UPDATE rede_workspace SET version=1 WHERE id=1", []).unwrap();
+    println!("rede-perf rust database size: {:.1} MB", path.metadata().unwrap().len() as f64 / 1e6);
     let start = Instant::now();
-    backup_before_upgrade(&old).unwrap();
-    elapsed("pre-upgrade backup", start);
+    backup_before_upgrade(&path).unwrap();
+    elapsed("pre-upgrade backup of this workspace", start);
 }
