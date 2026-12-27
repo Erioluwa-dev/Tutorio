@@ -7,6 +7,9 @@ mod chat;
 mod council;
 mod diagram;
 mod rede;
+mod rede_history;
+mod rede_materials;
+mod rede_store;
 mod levels;
 mod notes_pdf;
 mod plan;
@@ -375,7 +378,9 @@ fn main() {
         .manage(CloseConfirmation::default())
         .setup(|app| {
             let database = app.path().app_local_data_dir()?.join("tutorio.db");
+            rede_store::backup_before_upgrade(&database).map_err(std::io::Error::other)?;
             let workspace = Workspace::open(&database).map_err(std::io::Error::other)?;
+            rede_store::init(&workspace).map_err(std::io::Error::other)?;
             let connection = workspace.connection().map_err(std::io::Error::other)?;
             study::init(&connection).map_err(std::io::Error::other)?;
             council::init(&connection).map_err(std::io::Error::other)?;
@@ -429,7 +434,12 @@ fn main() {
             open_concept_video_search,
             chat_view,
             chat_send,
+            rede_store::rede_workspace_open,
+            rede_store::rede_workspace_save,
+            rede_history::rede_conversation_search,
+            rede_history::rede_recent_runs,
             rede::rede_chat,
+            rede::rede_cancel,
             study::depth::rede_depth_evidence,
             rede::rede_codex_models,
             chat_card_confirm,
@@ -494,7 +504,7 @@ mod future_sizes {
                 concept_id: None,
                 subtopic: None,
             }),
-            "rede_chat" => |_ws, _course| rede::rede_chat(String::new(), None, levels::Level::Auto, String::new(), vec![]),
+            "rede_chat" => |ws, _course| rede::rede_chat(ws, String::new(), None, levels::Level::Auto, String::new(), vec![], None),
             "chat_send" => |ws, course| chat_send(ws, Some(course), String::new()),
             "chat_card_confirm" => |ws, _course| chat_card_confirm(ws, 1, None),
             "diagnostic_answer" => |ws, _course| diagnostic_answer(ws, 1, 0, String::new()),

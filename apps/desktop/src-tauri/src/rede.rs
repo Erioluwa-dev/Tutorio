@@ -3,6 +3,61 @@
 use crate::council::agents;
 use crate::levels::{self, Level};
 use serde::{Deserialize, Serialize};
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex};
+use tokio::sync::watch;
+
+static REQUESTS: LazyLock<Mutex<HashMap<String, watch::Sender<()>>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+// Keep ownership until the solver drops, including on errors and task aborts.
+// A second request with the same ID cannot take over a pending cancellation.
+struct Registration(String);
+
+impl Drop for Registration {
+    fn drop(&mut self) {
+        REQUESTS
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&self.0);
+    }
+}
+
+#[tauri::command]
+pub fn rede_cancel(request_id: String) -> bool {
+    REQUESTS
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get(&request_id)
+        .is_some_and(|sender| sender.send(()).is_ok())
+}
+
+async fn cancellable<T>(
+    request_id: Option<String>,
+    work: impl Future<Output = Result<T, String>>,
+) -> Result<T, String> {
+    let Some(id) = request_id else {
+        return work.await;
+    };
+    if id.trim().is_empty() || id.len() > 128 {
+        return Err("Invalid request ID.".into());
+    }
+    let (sender, mut signal) = watch::channel(());
+    {
+        let mut requests = REQUESTS.lock().unwrap_or_else(|e| e.into_inner());
+        if requests.contains_key(&id) {
+            return Err("This request is already running.".into());
+        }
+        requests.insert(id.clone(), sender);
+    }
+    let _registration = Registration(id);
+    // Drop the solver directly on cancellation. Its CLI child has kill_on_drop enabled.
+    tokio::select! {
+        biased;
+        _ = signal.changed() => Err("Request cancelled.".into()),
+        result = work => result,
+    }
+}
 
 #[derive(Deserialize, Serialize)]
 pub struct Turn {
@@ -85,12 +140,15 @@ fn compose(prompt: &str, history: &[Turn]) -> Result<String, String> {
 
 #[tauri::command]
 pub async fn rede_chat(
+    workspace: tauri::State<'_, crate::workspace::Workspace>,
     agent: String,
     model: Option<String>,
     effort: Level,
     prompt: String,
     history: Vec<Turn>,
+    request_id: Option<String>,
 ) -> Result<String, String> {
+    crate::chat::ensure_chat_allowed(&workspace, None)?;
     if !agents::is_lead_capable(&agent) || model.as_deref().is_some_and(|id| !validate_model(id)) {
         return Err("Invalid agent or model.".into());
     }
@@ -98,14 +156,17 @@ pub async fn rede_chat(
         return Err("This agent requires Auto effort.".into());
     }
     let input = compose(&prompt, &history)?;
-    let (answer, _) = Box::pin(agents::run_with_model(
-        &agent,
-        &input,
-        None,
-        &[],
-        effort,
-        model.as_deref(),
-    ))
+    let (answer, _) = cancellable(
+        request_id,
+        Box::pin(agents::run_with_model(
+            &agent,
+            &input,
+            None,
+            &[],
+            effort,
+            model.as_deref(),
+        )),
+    )
     .await?;
     Ok(answer)
 }
@@ -113,6 +174,58 @@ pub async fn rede_chat(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn cancellation_is_scoped_and_releases_the_solver() {
+        let id = String::from("stop");
+        let (sender, receiver) = tokio::sync::oneshot::channel::<()>();
+        let stopped = cancellable(Some(id.clone()), async move {
+            let _output = sender;
+            std::future::pending::<Result<(), String>>().await
+        });
+        let (finish, complete) = tokio::sync::oneshot::channel::<()>();
+        let other = cancellable(Some("continue".into()), async {
+            complete.await.unwrap();
+            Ok(2)
+        });
+        // Poll both solvers before sending the cancellation, with no scheduler timing assumptions.
+        let stop = async {
+            assert!(
+                cancellable(Some(id.clone()), async { Ok(()) })
+                    .await
+                    .is_err()
+            );
+            assert!(!rede_cancel("unknown".into()));
+            assert!(rede_cancel(id.clone()));
+            finish.send(()).unwrap();
+        };
+        let (result, continued, ()) = tokio::join!(biased; stopped, other, stop);
+        assert_eq!(result, Err("Request cancelled.".into()));
+        assert_eq!(continued, Ok(2));
+        assert!(receiver.await.is_err());
+        assert!(!rede_cancel(id.clone()));
+        assert_eq!(cancellable(Some(id.clone()), async { Ok(1) }).await, Ok(1));
+        assert!(!rede_cancel(id));
+    }
+
+    #[tokio::test]
+    async fn failed_and_dropped_requests_release_their_ids() {
+        let id = Some("aborted".to_owned());
+        let (started, ready) = tokio::sync::oneshot::channel();
+        let task = tokio::spawn(cancellable(id.clone(), async move {
+            started.send(()).unwrap();
+            std::future::pending::<Result<(), String>>().await
+        }));
+        ready.await.unwrap();
+        task.abort();
+        assert!(task.await.unwrap_err().is_cancelled());
+        assert_eq!(
+            cancellable(id.clone(), async { Err::<(), _>("failed".into()) }).await,
+            Err("failed".into())
+        );
+        assert_eq!(cancellable(id, async { Ok(2) }).await, Ok(2));
+        assert_eq!(cancellable(None, async { Ok(3) }).await, Ok(3));
+    }
 
     #[test]
     fn only_listed_model_ids_leave_the_native_cache() {

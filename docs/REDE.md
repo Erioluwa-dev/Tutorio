@@ -8,7 +8,7 @@ The desktop name is **rede**, pronounced “read”, from the Old English word f
 2. Keep the agent, model and supported effort controls at the point of sending. Record the speaker on each answer. Show ongoing tasks across threads with elapsed time and estimates based on completed work when possible.
 3. Assign a single available subscription to both roles. Prefer a separate checker when two compatible CLIs are available. Use separate blind verification sessions even with the same provider. A shared model can repeat its own errors. Keep the existing scored assessment validation rules.
 4. Put a resizable study pane beside chat. Let learners edit and revisit documents, ask about a selection, practise cards, check understanding and take a timed exam. On narrow screens show one surface at a time.
-5. Preserve the existing course workspace for structured authoring, assessed work, attachments, PDF export and historical records. Integrate these workflows incrementally after verifying backwards compatibility. New practice exercises must stay separate from verified mastery evidence.
+5. Preserve the existing course workspace for structured authoring, assessed work, attachments, PDF export and historical records. Open these workflows in the embedded course view and check for unsaved work before leaving. New practice exercises must stay separate from verified mastery evidence.
 
 ## Identity
 
@@ -26,13 +26,24 @@ A learner can create a standalone document in Notebook or use New note in the st
 
 Exercise chat, switching threads, search, study tabs, note persistence, settings, activity and compact layouts. Check the Rust command boundary and single-provider verification. Capture desktop and narrow screenshots. Publish only browser assets and example content under a dedicated Funnel path. Keep native invocation, workspaces, credentials and real learner data off the public endpoint.
 
-## Follow-on work
+## Phase 1 · SQLite workspace
 
-Unify document storage with native SQLite, add source citations and section-level change review, integrate existing structured assessments and live run events into the pane, and validate packaged builds on macOS and Windows before retiring the classic view.
+The native shell opens the existing SQLite file and imports desktop WebView records once. A checked backup precedes the schema change. The import, original JSON and completion marker commit together. Later saves compare revisions and pause on conflict. [Recovery instructions](../apps/desktop/src-tauri/src/rede_store/RECOVERY.md) cover the database, sidecars and original records.
+
+- Restart with an unsent message, note draft or running practice exam. Check the original thread, note text, responses and absolute deadline.
+- Search Notebook by a phrase from a second note. Duplicate a note, edit its copy and verify the original. Legacy sections use heading and position for matching. Simultaneous renames and reordering can be ambiguous.
+- Check **Activity** after a restart. Interrupted requests require a deliberate retry. Older course runs may have no course ID.
+- Verify that practice never writes graded evidence. A running graded mock blocks new solver requests in both chat interfaces.
+
+![Native notes after restart](rede/native-notes.png)
+
+## Further review
+
+Review the embedded course navigation and practice experience. Validate signed-in CLI behavior and packaged builds on macOS and Windows. Source citations, section-level change review and production retrieval remain open.
 
 ## Hybrid adaptive teaching
 
-Select **Tutor** in the composer. Adaptive is the default. The five teaching depths are Intuition, Understanding, Application, Derivation and Advanced. A learner can pin a depth or request a one-off change. Model effort remains a separate provider control.
+Select **Tutor** in the composer. Adaptive is the default. The five teaching depths are Intuition, Understanding, Application, Derivation and Advanced. A learner can pin a depth or request a one-off change. Model effort remains a separate provider control. A fresh chat can reuse a previous simplify, stay or return choice for the same course concept when the mastery status matches. A pinned depth or temporary extension stays in its own thread.
 
 1. The desktop reads a summary of the selected course. The Rust command returns concept IDs, titles, mastery states and an indicator of independent transfer success. This read does not grade work, write progress or export answers. Desktop prerequisite and misconception lists are currently empty.
 2. The [decision function](../apps/desktop/ui/rede-depth.js) matches a normalized concept title in the message or uses the active concept or thread title. A comparison of unrelated known concepts does not select a single grade. This is phrase matching. It can miss synonyms or changes in topic. Without a match, teaching starts at Understanding.

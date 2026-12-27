@@ -70,3 +70,15 @@ test('unavailable evidence is neutral and request scope is course only', async (
   assert.deepEqual(await evidence(thread), []);
   assert.equal(calls, 1);
 });
+test('a fresh lesson recalls a deliberate choice only for the same course and unchanged evidence', () => {
+  const preferences = {};
+  const teach = (data = thread, item = trees, action = 'send') =>
+    plan({ thread: data, preferences, evidence: [item], action });
+  window.redeDepth.remember(preferences, teach(thread, trees, 'simplify'));
+  assert.equal(teach().level, 2);
+  assert.equal(teach({ ...thread, course: 'math' }).level, 3);
+  assert.equal(teach({ ...thread, depthMode: '5' }).level, 5);
+  assert.equal(teach(thread, { ...trees, mastery: 'REGRESSED' }).level, 1);
+  window.redeDepth.remember(preferences, teach(thread, trees, 'deeper'));
+  assert.equal(teach().level, 2);
+});

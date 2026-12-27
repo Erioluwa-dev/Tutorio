@@ -40,3 +40,17 @@ test('uses visible cached model IDs once without rewriting them', async () => {
   assert.deepEqual(window.redeAgents.Codex.models, ['Auto', 'Model-A']);
   assert.equal(await window.redeSend({ agent: 'Codex', model: 'Model-A', prompt: 'Hi' }), 'Model-A');
 });
+
+test('only cancels the requested native chat', async () => {
+  const calls = [];
+  window.__TAURI__ = { core: { invoke(command, args) {
+    calls.push([command, args.requestId]);
+    return command === 'rede_cancel';
+  } } };
+  await window.redeSend({ agent: 'Codex', prompt: 'Hello', requestId: 'run-1' });
+  assert.equal(await window.redeCancel('run-1'), true);
+  assert.equal(await window.redeCancel(''), false);
+  assert.deepEqual(calls, [['rede_chat', 'run-1'], ['rede_cancel', 'run-1']]);
+  delete window.__TAURI__;
+  assert.equal(await window.redeCancel('run-1'), false);
+});

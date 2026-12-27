@@ -962,3 +962,31 @@ kbd {
 #rail footer {
   color: var(--ink);
 }
+#storage-status:not([hidden]) {
+  position: fixed;
+  inset: auto 16px 16px;
+  z-index: 80;
+  padding: 14px;
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
+  background: white;
+  border: 1px solid var(--edge);
+  box-shadow: 0 6px 24px #15376524;
+  border-radius: 12px;
+}
+#storage-status span {
+  flex: 1 1 250px;
+  overflow-wrap: anywhere;
+}
+#storage-status button,
+#tree .course-hub {
+  color: var(--accent);
+}
+#tree .course-hub {
+  font-size: 12px;
+}
+#classic[hidden] {
+  display: none;
+}

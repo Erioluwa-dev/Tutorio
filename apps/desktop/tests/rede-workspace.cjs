@@ -16,13 +16,53 @@ async function exercise(browser, native) {
       path: path.join(__dirname, file.pathname.startsWith('/retrieval.') ? '../preview' : '../ui', file.pathname),
     });
   });
+  const db = { revision: 0, imported: false, root: null, studies: {} };
+  await page.exposeFunction('workspace', (name, args) => {
+    if (name === 'rede_workspace_open') {
+      if (args.legacy && !db.imported) {
+        db.root = JSON.parse(args.legacy.root);
+        db.imported = true;
+        db.revision++;
+      }
+      return db;
+    }
+    assert.equal(args.revision, db.revision);
+    if (args.root) db.root = args.root;
+    Object.assign(db.studies, args.studies);
+    return { revision: ++db.revision };
+  });
   if (native)
     await page.addInitScript(() => {
       window.calls = [];
+      if (!sessionStorage.seeded) {
+        sessionStorage.seeded = '1';
+        localStorage.setItem(
+          'rede.desktop.v1',
+          JSON.stringify({
+            threads: [
+              {
+                id: 'old',
+                title: 'Imported chat',
+                course: '',
+                draft: '',
+                messages: [],
+                agent: 'Codex',
+                model: 'Auto',
+                effort: 'Auto',
+              },
+            ],
+            current: 'old',
+          }),
+        );
+      }
       window.__TAURI__ = {
         core: {
           invoke: async (name, args) => {
             window.calls.push({ name, args });
+            if (name.startsWith('rede_workspace_')) return window.workspace(name, args);
+            if (name === 'rede_recent_runs') return [];
+            if (name === 'rede_conversation_search')
+              return [{ courseId: 'test', snippet: 'Earlier course discussion' }];
             if (name === 'rede_depth_evidence') {
               if (args.courseId !== 'test') throw Error('wrong course');
               return [{ id: 'rec', title: 'Recursion', mastery: 'PROFICIENT', transferCorrect: true }];
@@ -45,6 +85,8 @@ async function exercise(browser, native) {
   await page.goto(url);
   await page.waitForSelector('#choices select');
   if (native) {
+    assert.equal(await page.innerText('#crumb'), 'Imported chat');
+    await page.evaluate(() => localStorage.clear());
     await page.click('#settings');
     await page.click('#modal .primary');
     await page.click('#agent-trigger');
@@ -63,7 +105,9 @@ async function exercise(browser, native) {
       lead: 'codex',
       checker: 'codex',
     });
-    assert.deepEqual(calls.find((c) => c.name === 'rede_chat').args, {
+    const { requestId, ...params } = calls.find((c) => c.name === 'rede_chat').args;
+    assert.ok(requestId);
+    assert.deepEqual(params, {
       prompt: 'Help me study',
       history: [],
       agent: 'codex',
@@ -99,9 +143,54 @@ async function exercise(browser, native) {
     await page.click('#send');
     await page.waitForFunction(() => document.querySelectorAll('.depth-info').length === 5);
     assert.match(await page.locator('.depth-info').last().innerText(), /Level 5/);
+    await page.evaluate(() => window.redeStorage.flush());
+    db.root.jobs.unshift({
+      id: 'stopped',
+      threadId: db.root.current,
+      main: true,
+      prompt: 'Try again',
+      start: Date.now(),
+      agent: 'Codex',
+      type: 'Chat',
+      task: 'Try again',
+    });
     await page.reload();
     assert.equal(await page.inputValue('#depth-mode'), '5');
     assert.equal(await page.inputValue('#chat-role'), 'Tutor');
+    await page.click('#activity');
+    assert.match(await page.innerText('#jobs'), /Interrupted/);
+    await page.click('[data-retry]');
+    assert.equal(await page.inputValue('#question'), 'Try again');
+    await page.click('#crumb');
+    await page.click('#archive');
+    await page.click('#search');
+    await page.selectOption('#filter', 'Archived');
+    await page.click('#results button');
+    await page.click('#archive');
+    assert.equal(await page.inputValue('#question'), 'Try again');
+    await page.click('[data-thread=old]');
+    await page.click('#tools');
+    await page.click('#tabs [data-tool=Notes]');
+    await page.click('[data-study=duplicate]');
+    assert.match(await page.innerText('#document'), /copy/);
+    await page.click('#library');
+    await page.click('#results [data-note-index="0"]');
+    assert.doesNotMatch(await page.innerText('#document h2'), /copy/);
+    await page.click('#tabs [data-tool=Exam]');
+    await page.click('[data-study=start]');
+    await page.click('[data-study=option-0]');
+    await page.evaluate(() => window.redeStorage.flush());
+    const deadline = db.studies.old.Exam.until;
+    await page.reload();
+    await page.waitForSelector('[data-study=option-0][aria-pressed=true]');
+    assert.equal(db.studies.old.Exam.until, deadline);
+    await page.click('#tabs [data-tool=Cards]');
+    assert.match(await page.innerText('#document'), /Which animal barks/);
+    assert.equal(await page.evaluate(() => localStorage.length), 0);
+    await page.click('#search');
+    await page.fill('#query', 'Earlier');
+    await page.waitForSelector('#history-results button');
+    await page.keyboard.press('Escape');
   } else {
     assert.ok((await page.locator('#composer').boundingBox()).height <= 80);
     await page.click('#agent-trigger');

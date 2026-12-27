@@ -8,12 +8,17 @@
     <link rel="stylesheet" href="rede.css" />
     <link rel="stylesheet" href="rede-study.css" />
     <link rel="stylesheet" href="rede-composer.css" />
+    <link rel="stylesheet" href="rede-course.css" />
     <script defer src="rede-agent.js"></script>
+    <script defer src="rede-storage.js"></script>
+    <script defer src="rede-course.js"></script>
     <script defer src="rede-study.js"></script>
     <script defer src="rede-depth.js"></script>
     <script defer src="rede.js"></script>
   </head>
   <body>
+    <div id="storage-status" role="alert" hidden></div>
+    <dialog id="course-workbench"></dialog>
     <div id="shell">
       <aside id="rail">
         <header>
@@ -32,7 +37,7 @@
         <div id="tree"></div>
         <footer>
           <button id="settings" data-icon="settings">Council settings</button
-          ><a id="classic" href="index.html">Course workspace ↗</a>
+          ><button id="classic" hidden>Course tools</button>
         </footer>
       </aside>
       <button id="shade" aria-label="Close navigation"></button>

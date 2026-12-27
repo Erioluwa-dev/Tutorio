@@ -82,7 +82,15 @@
     if (/\b(example|illustrate|demonstrate)\b/.test(input)) return 'example';
     return 'send';
   }
-  function plan({ thread, prompt = '', action = 'send', evidence: records = [] }) {
+  const preferenceKey = (course, id) => JSON.stringify([course, id]);
+  function remember(preferences, plan) {
+    // A one-off proof or a pinned thread should never change the next lesson.
+    if (!plan.id || !plan.course || plan.mode !== 'auto' || plan.detour) return;
+    if (!['simplify', 'stay', 'return'].includes(plan.request)) return;
+    const { level, declined, status } = plan;
+    preferences[preferenceKey(plan.course, plan.id)] = { level, declined, status };
+  }
+  function plan({ thread, preferences = {}, prompt = '', action = 'send', evidence: records = [] }) {
     const previous = thread.depth?.course === (thread.course || '') ? thread.depth : null;
     const named = action === 'send' ? matchConcept(prompt, records) : null;
     const fallback = previous?.id ? records.find((r) => r.id === previous.id) : matchConcept(thread.title, records);
@@ -100,7 +108,10 @@
     const input = normalize(prompt);
     const request = action === 'send' ? interpret(input) : action;
     const mode = fixed ? String(pin) : 'auto';
-    const same = prior?.mode === mode ? prior : null;
+    const preference = id && thread.course && preferences[preferenceKey(thread.course, id)];
+    const resume =
+      !prior && !fixed && !concern && preference && preference.status === status && levels[preference.level];
+    const same = prior?.mode === mode ? prior : resume ? { ...preference, base: preference.level } : null;
     const starting = fixed ? pin : baseline;
     const last = same?.level || starting;
     let base = same?.base || starting;
@@ -145,7 +156,11 @@
     } else if (!fixed && !detour && same && same.status !== status) {
       level = base = baseline;
     } else if (same) {
-      why = same.detour ? 'Following your chosen extension' : 'Continuing at your current depth';
+      why = resume
+        ? 'Your previous choice for this topic'
+        : same.detour
+          ? 'Following your chosen extension'
+          : 'Continuing at your current depth';
     }
     const offer =
       !fixed &&
@@ -239,5 +254,5 @@
         ];
     return examples[clamp(p.level) - 1];
   }
-  window.redeDepth = { plan, evidence, sample };
+  window.redeDepth = { plan, evidence, sample, remember };
 })();

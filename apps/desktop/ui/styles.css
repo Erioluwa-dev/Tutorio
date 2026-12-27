@@ -688,3 +688,61 @@ input { width: 100%; min-height: 44px; padding: 8px 14px; border: 1px solid var(
   background: url(rede-mark.svg) center/contain no-repeat;
 }
 .nav-item[href="rede.html"] {text-decoration:none;color:var(--forest)}
+
+/* Embedded course workspace. The parent owns global navigation and window close. */
+.embedded-course .app-shell { display: block; }
+.embedded-course .sidebar { display: none; }
+.embedded-course #course-nav {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 51px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--sidebar);
+  overflow-x: auto;
+}
+.embedded-course #course-nav :is(button, select) {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  width: auto;
+  min-height: 32px;
+  padding: 5px 10px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font: 550 13px 'DM Sans', system-ui, sans-serif;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.embedded-course #course-nav #course-exit { color: var(--forest); padding-left: 0; margin-right: 10px; }
+.embedded-course #course-nav :is(button:hover, [aria-current='page']) {
+  color: var(--forest);
+  background: var(--white);
+  border-color: var(--line);
+}
+.embedded-course #course-nav #course-switch {
+  max-width: min(28vw, 320px);
+  margin-left: auto;
+  text-overflow: ellipsis;
+  border-color: var(--line);
+  background: var(--white);
+  color: var(--ink);
+}
+.embedded-course .topbar { top: 51px; border-bottom: 1px solid var(--line); }
+.embedded-course .course-tab[aria-current='page'] { color: var(--forest); font-weight: 600; }
+.embedded-course .course-tab, .embedded-course .button { border-radius: 9px; }
+.embedded-course .topbar:has(#course-tabs[hidden]):has(#open-approval[hidden]):has(#chat-goal-slot:empty) {
+  display: none;
+}
+.embedded-course #course-nav .nav-create { margin: 0; }
+@media (max-width: 860px) {
+  .embedded-course #course-nav { padding-inline: 8px; gap: 1px; }
+  .embedded-course #course-nav .nav-item { padding-inline: 6px; }
+  .embedded-course #course-nav .nav-item:not(.nav-create) [data-icon] { display: none; }
+  .embedded-course #course-nav .nav-create .nav-label { display: none; }
+}

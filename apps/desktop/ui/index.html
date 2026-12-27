@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="styles.css">
     <link rel="stylesheet" href="run-pane/run-pane.css">
     <link rel="stylesheet" href="chat-pane/chat-pane.css">
+    <script src="course-bridge.js"></script>
     <script src="run-pane/run-pane.js" defer></script>
     <script src="chat-pane/chat-pane.js" defer></script>
     <script src="app.js" defer></script>
@@ -51,6 +52,12 @@
       </aside>
 
       <div class="workspace">
+        <nav id="course-nav" aria-label="Course workspace" hidden>
+          <button type="button" id="course-exit" aria-label="Back to rede">
+            <img src="rede-mark.svg" width="21" height="21" alt="">Back to rede
+          </button>
+          <select id="course-switch" aria-label="Open course"></select>
+        </nav>
         <header class="topbar">
           <p id="location-title" class="location-title">Chat</p>
           <nav id="course-tabs" class="course-tabs" aria-label="Course" hidden>

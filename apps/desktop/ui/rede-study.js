@@ -40,8 +40,8 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
   const pending = new Map();
   let mounted;
   const read = (thread) => {
-    const saved = localStorage.getItem(key(thread));
-    if (saved) return JSON.parse(saved);
+    const saved = window.redeStorage.getStudy(thread.id);
+    if (saved) return saved;
     const example = thread.id === 'trees';
     return {
       notes: [
@@ -54,11 +54,28 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
       chats: {},
     };
   };
-  window.redeNote = (thread) =>
-    read(thread)
-      .notes.filter((n) => n.body || n.authored)
-      .map((n) => n.title + '\n' + n.body)
-      .join('\n');
+  window.redeNotebook = (thread) => {
+    const { notes, draft, active } = read(thread);
+    const entries = notes
+      .map((n, index) => ({ ...n, index }))
+      .filter((n) => n.body || n.authored || (thread.document && n.index === 0));
+    if (draft) {
+      if (!draft.create && draft.type !== 'topic') {
+        const original = entries.findIndex((n) => n.index === active);
+        if (original >= 0) entries.splice(original, 1);
+      }
+      entries.unshift({ ...draft, index: active, title: draft.title + ' · Draft' });
+    }
+    return entries;
+  };
+  window.redeSelectNote = (thread, index) => {
+    const data = read(thread);
+    if (data.active === index) return true;
+    if (data.draft || !data.notes[index]) return false;
+    data.active = index;
+    window.redeStorage.setStudy(thread.id, data);
+    return true;
+  };
   window.redeHas = (thread, kind) => {
     const data = read(thread);
     if (kind === 'Notes') return data.notes.some((n) => n.body.trim() || n.authored);
@@ -104,7 +121,7 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
       data.pos = data.cards.length;
       data.cards.push(...cards);
     }
-    localStorage.setItem(key(thread), JSON.stringify(data));
+    window.redeStorage.setStudy(thread.id, data);
     mounted?.(key(thread), null);
   };
   const diagram = (target = 6) => {
@@ -225,7 +242,7 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
       flipped = false;
     const save = () => {
       try {
-        localStorage.setItem(key(thread), JSON.stringify(state));
+        window.redeStorage.setStudy(thread.id, state);
       } catch {
         alert('Storage is full. Copy your work before leaving this panel.');
       }
@@ -292,6 +309,7 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
         <select aria-label="Choose note">${state.notes.map((item, i) => `<option value="${i}" ${i === state.active ? 'selected' : ''}>${state.notes.length === 1 ? 'Study notes' : esc(item.title)}</option>`).join('')}</select>
         ${button('new', icon('M12 5v14M5 12h14') + ' New note', 'New note')}
         <i></i>
+        ${button('duplicate', icon('M9 9h11v11H9zM5 15H3V3h12v2'), 'Duplicate note')}
         ${button('versions', icon('M3 4v6h6M3 10a9 9 0 1 1 2 8M12 7v5l3 2'), 'Version history')}
         ${button('download', icon('M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4'), 'Export Markdown')}
         ${button('edit', icon('m15 5 4 4M4 20l5-1L21 7l-4-4L5 15z') + ' Edit')}
@@ -330,18 +348,25 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
           }`;
       }
       const test = state[kind];
+      const previous = state.practiceHistory?.[kind] || [];
+      const history = previous.length
+        ? `<details><summary>Past practice · ${previous.length}</summary>${previous.map((row) => `<p>${esc(new Date(row.date).toLocaleDateString())} · ${esc(row.score)} of ${esc(row.total)} correct</p>`).join('')}</details>`
+        : '';
+      const verified =
+        window.__TAURI__ && thread.course ? button('verified', 'Open graded course assessments') : '';
       if (!test) {
         const ready = new Set(cards.map((c) => c[1])).size > 1;
         const preview = timed && !window.__TAURI__ && thread.id === 'trees';
         return `<h2>${timed ? 'Mock exam' : 'Practice quiz'}</h2><p>${ready ? `${cards.length} questions from your deck. ${timed ? '30 seconds per question, shared across the exam. Side chat closes until submission.' : 'Check your answer after each question.'}` : 'Add at least two cards with different answers to practise.'}</p>
           ${ready ? primary('start', timed ? 'Start exam' : 'Start quiz') : button('add', '+ New card')}
+          <p>Practice scores stay separate from course progress.</p>${verified}${history}
           ${preview ? '<a class="fs-source-preview" href="retrieval.html" target="_blank" rel="noopener">Explore how exam sources could work ↗</a>' : ''}`;
       }
       const { questions, responses, index } = test;
       if (test.done) {
         const score = questions.filter((item, i) => item.a === responses[i]).length;
         return `<div class="fs-row"><b>${kind} results</b><i></i>${button('reset', 'Try again')}</div>
-          <h2>${score} of ${questions.length} correct</h2>
+          <h2>${score} of ${questions.length} correct</h2>${verified}${history}
           ${questions
             .map(
               (item, i) => `<div class="fs-result"><b>${i + 1}. ${esc(item.q)}</b>
@@ -397,6 +422,7 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
       const left = Math.ceil((exam.until - Date.now()) / 1000);
       if (left <= 0) {
         exam.done = true;
+        exam.finishedAt = exam.until;
         save();
         draw();
       } else find('.fs-clock').textContent = Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
@@ -518,6 +544,10 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
           if (keyboard) find(`[data-study="${action}"]`).focus();
           return;
         }
+        case 'duplicate':
+          state.notes.push({ title: note().title + ' (copy)', body: note().body, authored: true, versions: [] });
+          state.active = state.notes.length - 1;
+          break;
         case 'new':
           // Reuse a new thread’s untouched placeholder, including its note title event.
           state.draft = {
@@ -588,8 +618,19 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
         case 'start':
           state[kind] = testFrom(state.cards, timed);
           break;
+        case 'verified':
+          void window.redeCourseOpen(thread.course, 'assessments');
+          return;
         case 'reset':
-          delete state[kind];
+          {
+            const history = ((state.practiceHistory ??= {})[kind] ??= []);
+            history.unshift({
+              date: test.finishedAt || Date.now(),
+              total: test.questions.length,
+              score: test.questions.filter((q, i) => test.responses[i] === q.a).length,
+            });
+            delete state[kind];
+          }
           break;
         case 'option':
           test.responses[test.index] = test.questions[test.index].options[Number(num)];
@@ -602,6 +643,7 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
           break;
         case 'submit':
           test.done = true;
+          test.finishedAt = Date.now();
           break;
         default:
           return;

@@ -1,0 +1,35 @@
+#course-workbench {
+  width: min(1440px, calc(100vw - 32px));
+  height: calc(100vh - 32px);
+  height: calc(100dvh - 32px);
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  overflow: hidden;
+  color: var(--ink);
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  box-shadow: 0 16px 70px #16386832;
+}
+#course-workbench::backdrop {
+  background: #0e2e5761;
+}
+#course-frame {
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
+}
+#course-workbench > :is(p, button) {
+  margin: 20px;
+}
+@media (max-width: 860px) {
+  #course-workbench {
+    width: 100vw;
+    height: 100vh;
+    height: 100dvh;
+    border: 0;
+    border-radius: 0;
+  }
+}

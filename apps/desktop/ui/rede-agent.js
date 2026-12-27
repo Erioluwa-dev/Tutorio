@@ -17,7 +17,12 @@
       // A fresh CLI installation may have no local catalogue yet.
     }
   };
-  window.redeSend = async ({ agent, model = 'Auto', effort = 'Auto', prompt, history = [] }) => {
+  window.redeCancel = async (requestId) => {
+    const invoke = window.__TAURI__?.core?.invoke;
+    if (!invoke || typeof requestId !== 'string' || !requestId.trim()) return false;
+    return invoke('rede_cancel', { requestId });
+  };
+  window.redeSend = async ({ requestId = null, agent, model = 'Auto', effort = 'Auto', prompt, history = [] }) => {
     const invoke = window.__TAURI__?.core?.invoke;
     if (!invoke) throw new Error('Open the desktop app to use your local agents.');
     const provider = providers[agent];
@@ -25,6 +30,7 @@
       throw new Error('Check the selected agent, model and effort.');
     }
     return invoke('rede_chat', {
+      requestId,
       agent: provider.id,
       model: model === 'Auto' ? null : provider.id === 'claude' ? model.toLowerCase() : model,
       effort: effort.toLowerCase(),

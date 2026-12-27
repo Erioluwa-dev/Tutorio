@@ -372,13 +372,20 @@
 .fs-root .fs-topic:focus h3 {
   color: var(--accent);
 }
+@container (max-width:420px) {
+  .fs-root .fs-tools {
+    flex-wrap: wrap;
+  }
+  .fs-root .fs-tools select {
+    flex-basis: 100%;
+    max-width: 100%;
+    margin-bottom: 5px;
+  }
+}
 @container (max-width:350px) {
   .fs-root .fs-tools button {
     font-size: 12px;
     padding: 3px;
-  }
-  .fs-root .fs-tools select {
-    max-width: 30%;
   }
 }
 .fs-root .fs-source-preview {
