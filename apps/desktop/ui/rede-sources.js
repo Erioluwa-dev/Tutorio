@@ -17,6 +17,7 @@
   const cache = new Map();
   const loaded = new Set();
   const loading = new Map();
+  const addDrafts = new Map();
   let hooks = null;
   let bound = false;
   let panelOpen = false;
@@ -28,7 +29,7 @@
   let review = null;
   let missing = null;
   let retrievalVersion = 0;
-  let reviewSending = false;
+  const reviewSending = new Set();
 
   const strip = () => $('source-strip');
   const panel = () => $('sources-panel');
@@ -111,15 +112,16 @@
       renderReview();
     }
     if (!loaded.has(thread.course) && !loading.has(thread.course)) {
-      loadSources(thread.course).then(() => {
+      const courseId = thread.course;
+      loadSources(courseId).then(() => {
         if (!hooks) return;
         const currentThread = hooks.current();
-        if (currentThread?.id === thread.id) {
+        if (currentThread?.id === thread.id && currentThread.course === courseId) {
           paintControl(currentThread);
-          if (panelOpen && panelCourse === thread.course) renderList();
+          if (panelOpen && panelCourse === courseId) renderList();
         }
       }).catch((error) => {
-        if (panelOpen && panelCourse === thread.course) setPanelError(String(error?.message || error));
+        if (panelOpen && panelCourse === courseId) setPanelError(String(error?.message || error));
       });
     }
   }
@@ -195,6 +197,13 @@
         </div>
         <p class="rd-form-error" role="alert" hidden></p>
       </form>`;
+    const draft = addDrafts.get(panelCourse);
+    if (draft) {
+      const form = panelEl.querySelector('.rd-add-form');
+      form.elements.title.value = draft.title;
+      form.elements.kind.value = draft.kind;
+      form.elements.text.value = draft.text;
+    }
     setPanelError(panelError);
     renderList();
   }
@@ -341,24 +350,26 @@
     const invalid = validateSource(title, text);
     if (invalid) return setFormError(form, invalid);
     const submit = form.querySelector('button[type=submit]');
+    const courseId = panelCourse;
     invalidatePreparation();
     form.dataset.busy = '1';
     submit.disabled = true;
     setFormError(form, '');
     try {
-      const source = await invoke('rede_source_add', { courseId: panelCourse, title, kind, text });
-      if (source?.id) replaceSource(panelCourse, source);
-      else await loadSources(panelCourse, { force: true, report: true });
-      form.reset();
-      editingId = '';
-      confirmId = '';
-      if (panelOpen) {
+      const source = await invoke('rede_source_add', { courseId, title, kind, text });
+      if (source?.id) replaceSource(courseId, source);
+      else await loadSources(courseId, { force: true, report: true });
+      addDrafts.delete(courseId);
+      if (panelOpen && panelCourse === courseId) {
+        panel()?.querySelector('.rd-add-form')?.reset();
+        editingId = '';
+        confirmId = '';
         renderList();
         paintCurrent();
         form.elements.title.focus();
       }
     } catch (error) {
-      setFormError(form, String(error?.message || error));
+      if (panelOpen && panelCourse === courseId) setFormError(form, String(error?.message || error));
     } finally {
       delete form.dataset.busy;
       submit.disabled = false;
@@ -368,7 +379,8 @@
   async function handleEdit(form) {
     if (form.dataset.busy) return;
     const id = form.dataset.editForm;
-    const source = (cache.get(panelCourse) || []).find((item) => item.id === id);
+    const courseId = panelCourse;
+    const source = (cache.get(courseId) || []).find((item) => item.id === id);
     if (!source) return;
     if (source.kind === 'guide') return setFormError(form, 'Guides can only be switched on or off.');
     const title = form.elements.title.value.trim();
@@ -376,7 +388,7 @@
     if (!title) return setFormError(form, 'Enter a title.');
     if (title.length > LIMIT_TITLE) return setFormError(form, 'Keep the title under 160 characters.');
     if (text.length > LIMIT_TEXT) return setFormError(form, 'Keep the text under 400,000 characters.');
-    const args = { courseId: panelCourse, sourceId: id, title };
+    const args = { courseId, sourceId: id, title };
     if (text.trim()) args.text = text;
     const submit = form.querySelector('button[type=submit]');
     invalidatePreparation();
@@ -385,15 +397,15 @@
     setFormError(form, '');
     try {
       const updated = await invoke('rede_source_update', args);
-      if (updated?.id) replaceSource(panelCourse, updated);
+      if (updated?.id) replaceSource(courseId, updated);
       else if (text.trim()) source.revision = (Number(source.revision) || 0) + 1;
-      editingId = '';
-      if (panelOpen) {
+      if (panelOpen && panelCourse === courseId) {
+        editingId = '';
         renderList();
         paintCurrent();
       }
     } catch (error) {
-      setFormError(form, String(error?.message || error));
+      if (panelOpen && panelCourse === courseId) setFormError(form, String(error?.message || error));
     } finally {
       delete form.dataset.busy;
       submit.disabled = false;
@@ -406,7 +418,8 @@
       return;
     }
     const id = input.dataset.sourceToggle;
-    const list = cache.get(panelCourse) || [];
+    const courseId = panelCourse;
+    const list = cache.get(courseId) || [];
     const source = list.find((item) => item.id === id);
     if (!source) return;
     const wanted = input.checked;
@@ -417,22 +430,24 @@
     input.dataset.saving = '1';
     try {
       const updated = await invoke('rede_source_update', {
-        courseId: panelCourse,
+        courseId,
         sourceId: id,
         enabled: wanted,
       });
-      if (updated?.id) replaceSource(panelCourse, updated);
+      if (updated?.id) replaceSource(courseId, updated);
       else source.enabled = wanted;
-      const current = (cache.get(panelCourse) || []).find((item) => item.id === id) || source;
-      if (article) {
+      const current = (cache.get(courseId) || []).find((item) => item.id === id) || source;
+      if (panelOpen && panelCourse === courseId && article?.isConnected) {
         input.checked = !!current.enabled;
         if (stateText) stateText.textContent = current.enabled ? 'On' : 'Off';
       }
-      paintCurrent();
+      if (panelOpen && panelCourse === courseId) paintCurrent();
     } catch (error) {
-      input.checked = !!source.enabled;
-      if (stateText) stateText.textContent = source.enabled ? 'On' : 'Off';
-      setPanelError(String(error?.message || error));
+      if (panelOpen && panelCourse === courseId && input.isConnected) {
+        input.checked = !!source.enabled;
+        if (stateText) stateText.textContent = source.enabled ? 'On' : 'Off';
+        setPanelError(String(error?.message || error));
+      }
     } finally {
       delete input.dataset.saving;
     }
@@ -459,30 +474,34 @@
         if (!form.elements.title.value.trim()) {
           form.elements.title.value = file.name.replace(/\.(txt|md)$/i, '').slice(0, LIMIT_TITLE);
         }
+        rememberAddDraft(form);
         setFormError(form, '');
       })
       .catch((error) => setFormError(form, String(error?.message || error)));
   }
 
   async function removeSource(id) {
+    const courseId = panelCourse;
     setPanelError('');
     invalidatePreparation();
     try {
-      await invoke('rede_source_remove', { courseId: panelCourse, sourceId: id });
+      await invoke('rede_source_remove', { courseId, sourceId: id });
       invalidatePreparation();
       cache.set(
-        panelCourse,
-        (cache.get(panelCourse) || []).filter((item) => item.id !== id),
+        courseId,
+        (cache.get(courseId) || []).filter((item) => item.id !== id),
       );
-      confirmId = '';
-      if (panelOpen) {
+      if (panelOpen && panelCourse === courseId) {
+        confirmId = '';
         renderList();
         paintCurrent();
       }
     } catch (error) {
-      confirmId = '';
-      if (panelOpen) renderList();
-      setPanelError(String(error?.message || error));
+      if (panelOpen && panelCourse === courseId) {
+        confirmId = '';
+        renderList();
+        setPanelError(String(error?.message || error));
+      }
     }
   }
 
@@ -601,7 +620,7 @@
   }
 
   async function confirmReview() {
-    if (!review || reviewSending) return;
+    if (!review) return;
     const currentReview = review;
     const thread = hooks.current();
     if (!thread || thread.id !== currentReview.threadId || currentReview.settings !== settingsKey(thread)) {
@@ -615,10 +634,11 @@
       courseOnly: !!thread.courseOnly,
     };
     const prompt = currentReview.prompt;
-    reviewSending = true;
+    if (reviewSending.has(thread.id)) return;
+    reviewSending.add(thread.id);
     cancelReview();
     try { await hooks.deliver(thread, prompt, currentReview.action, { cited }); }
-    finally { reviewSending = false; }
+    finally { reviewSending.delete(thread.id); }
   }
 
   async function deliverError(thread, prompt, error, action = 'send') {
@@ -639,7 +659,7 @@
 
   async function begin(thread, prompt, action = 'send') {
     if (!invoke || !thread?.course) return false;
-    if (reviewSending) return true;
+    if (reviewSending.has(thread.id)) return true;
     if (thread.sourceChoice === false) return false;
     if (thread.sourceChoice !== true && thread.mode !== 'Tutor') return false;
     if (review && review.threadId === thread.id && review.prompt === prompt) {
@@ -663,6 +683,7 @@
       if (ticket === retrievalVersion && hooks.current() === thread) await deliverError(thread, prompt, error, action);
       return true;
     }
+    if (ticket !== retrievalVersion || hooks.current() !== thread || snapshot !== settingsKey(thread)) return true;
     if (!sourceOn(thread)) return false;
     cancelReview();
     clearMissing();
@@ -794,7 +815,7 @@
         revision: citation.revision,
         position: citation.position,
       });
-      if (!panelEl.isConnected) return;
+      if (!panelEl.isConnected || panelEl.dataset.label !== label) return;
       const title = result?.title ?? citation.title ?? '';
       const section = result?.section ?? citation.section ?? '';
       const meta = [title, section].filter(Boolean).map(esc).join(' · ');
@@ -811,7 +832,7 @@
       }
       panelEl.innerHTML = inner;
     } catch (error) {
-      if (!panelEl.isConnected) return;
+      if (!panelEl.isConnected || panelEl.dataset.label !== label) return;
       panelEl.innerHTML = `<p class="rd-cite-status">${esc(String(error?.message || error))}</p>`;
     }
   }
@@ -881,6 +902,11 @@
       const target = event.target;
       if (target.matches?.('[data-source-toggle]')) handleToggle(target);
       else if (target.matches?.('.rd-file-input')) handleFile(target);
+      else if (target.closest?.('.rd-add-form')) rememberAddDraft(target.closest('.rd-add-form'));
+    });
+    panelEl?.addEventListener('input', (event) => {
+      const form = event.target.closest?.('.rd-add-form');
+      if (form) rememberAddDraft(form);
     });
     panelEl?.addEventListener('submit', (event) => {
       event.preventDefault();
@@ -940,6 +966,15 @@
     document.getElementById('messages')?.addEventListener('click', (event) => {
       const button = event.target.closest?.('.rd-cite');
       if (button) openCitation(button);
+    });
+  }
+
+  function rememberAddDraft(form) {
+    if (!form || !panelCourse) return;
+    addDrafts.set(panelCourse, {
+      title: form.elements.title.value,
+      kind: form.elements.kind.value,
+      text: form.elements.text.value,
     });
   }
 

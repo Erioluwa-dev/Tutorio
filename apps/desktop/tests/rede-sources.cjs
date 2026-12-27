@@ -96,6 +96,12 @@ const db = {
   refuseCitation: false,
   holdRetrieve: false,
   pendingRetrieve: [],
+  holdSources: false,
+  pendingSources: [],
+  holdAdd: false,
+  pendingAdd: [],
+  holdCitation: false,
+  pendingCitation: [],
   failChat: '',
   chatReply: 'A general answer from the test bridge.',
   seq: 10,
@@ -253,7 +259,12 @@ function requireCourse(courseId) {
           db.failSources -= 1;
           throw Error('Course source list is temporarily unavailable.');
         }
-        return courseSources(args.courseId).map(summary);
+        const result = courseSources(args.courseId).map(summary);
+        if (db.holdSources) {
+          db.holdSources = false;
+          return new Promise((resolve) => db.pendingSources.push(() => resolve(result)));
+        }
+        return result;
       }
       if (name === 'rede_source_add') {
         onlyKeys(args, ['courseId', 'title', 'kind', 'text'], name);
@@ -263,7 +274,12 @@ function requireCourse(courseId) {
         assert.ok(['material', 'past_paper', 'note'].includes(args.kind), `invalid kind ${args.kind}`);
         const item = source(`s-${++db.seq}`, args.title, args.kind, args.text, true, 1);
         courseSources(args.courseId).push(item);
-        return summary(item);
+        const result = summary(item);
+        if (db.holdAdd) {
+          db.holdAdd = false;
+          return new Promise((resolve) => db.pendingAdd.push(() => resolve(result)));
+        }
+        return result;
       }
       if (name === 'rede_source_update') {
         onlyKeys(args, ['courseId', 'sourceId', 'title', 'text', 'enabled'], name, ['courseId', 'sourceId']);
@@ -420,10 +436,11 @@ function requireCourse(courseId) {
       if (name === 'rede_citation_open') {
         onlyKeys(args, ['courseId', 'sourceId', 'revision', 'position'], name);
         requireCourse(args.courseId);
-        if (db.refuseCitation) {
-          db.refuseCitation = false;
-          throw Error('A selected passage is disabled, outdated, removed or belongs to another course.');
-        }
+        const citationResult = () => {
+          if (db.refuseCitation) {
+            db.refuseCitation = false;
+            throw Error('A selected passage is disabled, outdated, removed or belongs to another course.');
+          }
         const snap = db.snapshots.get(snapshotKey(args.courseId, args.sourceId, args.revision, args.position));
         const item = findSource(args.courseId, args.sourceId);
         if (!item) {
@@ -452,10 +469,27 @@ function requireCourse(courseId) {
           };
         }
         return { status: 'current', title: item.title, section: current.section, text: current.text };
+        };
+        if (db.holdCitation) {
+          db.holdCitation = false;
+          return new Promise((resolve, reject) => db.pendingCitation.push(() => {
+            try { resolve(citationResult()); } catch (error) { reject(error); }
+          }));
+        }
+        return citationResult();
       }
       throw Error(`Unexpected bridge command: ${name}`);
     });
     await page.exposeFunction('releaseRetrieve', () => db.pendingRetrieve.shift()?.());
+    await page.exposeFunction('releaseSources', () => db.pendingSources.shift()?.());
+    await page.exposeFunction('releaseAdd', () => db.pendingAdd.shift()?.());
+    await page.exposeFunction('releaseCitation', () => db.pendingCitation.shift()?.());
+    await page.exposeFunction('releaseCited', () => {
+      const entry = [...db.pending.entries()][0];
+      if (!entry) return;
+      db.pending.delete(entry[0]);
+      entry[1].resolve();
+    });
     await page.addInitScript(() => {
       window.__TAURI__ = { core: { invoke: (name, args) => window.bridge(name, args) } };
     });
@@ -474,7 +508,18 @@ function requireCourse(courseId) {
     const waitControl = (pressed) =>
       page.waitForFunction((value) => document.querySelector('#source-toggle')?.getAttribute('aria-pressed') === value, pressed);
 
+    db.holdSources = true;
     await start();
+    await waitControl('false');
+    await page.click('#source-toggle');
+    await page.fill('#question', 'Question while sources load');
+    await page.keyboard.press('Enter');
+    while (!db.calls.some((call) => call.name === 'rede_sources')) await new Promise((resolve) => setTimeout(resolve, 10));
+    await page.fill('#question', 'Edited while sources load');
+    await page.evaluate(() => window.releaseSources());
+    await page.waitForTimeout(30);
+    assert.equal(db.calls.some((call) => call.name === 'rede_retrieve'), false);
+    assert.equal(await page.inputValue('#question'), 'Edited while sources load');
     await page.waitForFunction(() => document.querySelector('#source-manage').textContent === 'Sources (2)');
 
     // 1. Sources panel: list kinds and switches, add pasted text and a file, edit, confirm remove.
@@ -517,12 +562,21 @@ function requireCourse(courseId) {
     await page.waitForFunction(() => document.querySelector('.rd-source[data-source="g-cs"] .rd-switch span').textContent === 'On');
     assert.equal(findSource('cs', 'g-cs').enabled, true);
 
-    // Escape closes the panel and returns focus to its control.
+    // The add form draft survives Escape and reopening the same course panel.
+    await page.fill('.rd-add-form input[name=title]', 'Unsubmitted source');
+    await page.selectOption('.rd-add-form select[name=kind]', 'note');
+    await page.fill('.rd-add-form textarea[name=text]', 'Draft text stays in this course.');
     await page.keyboard.press('Escape');
     await page.waitForSelector('#sources-panel', { state: 'hidden' });
     assert.equal(await page.evaluate(() => document.activeElement.id), 'source-manage');
     await page.keyboard.press('Enter');
     await page.waitForSelector('#sources-panel:not([hidden])');
+    assert.equal(await page.inputValue('.rd-add-form input[name=title]'), 'Unsubmitted source');
+    assert.equal(await page.inputValue('.rd-add-form select[name=kind]'), 'note');
+    assert.equal(await page.inputValue('.rd-add-form textarea[name=text]'), 'Draft text stays in this course.');
+    await page.fill('.rd-add-form input[name=title]', '');
+    await page.selectOption('.rd-add-form select[name=kind]', 'material');
+    await page.fill('.rd-add-form textarea[name=text]', '');
 
     const htmlTitle = '<b>Lecture 4</b> <img src=x onerror="window.__xss=1">';
     const htmlText = '## Heap order\nA heap keeps the smallest key at the root. <script>window.__xss=2</script>';
@@ -562,6 +616,29 @@ function requireCourse(courseId) {
     });
     const week5 = db.sources.cs.find((item) => item.title === 'week5');
     assert.ok(week5, 'the file source was not added');
+
+    // A delayed add from Data Structures updates that course after the panel moves to Calculus II.
+    db.holdAdd = true;
+    await page.fill('.rd-add-form input[name=title]', 'Delayed Data Structures source');
+    await page.selectOption('.rd-add-form select[name=kind]', 'material');
+    await page.fill('.rd-add-form textarea[name=text]', 'Text for Data Structures.');
+    await page.click('.rd-add-form button[type=submit]');
+    while (!db.calls.some((call) => call.name === 'rede_source_add' && call.args.title === 'Delayed Data Structures source')) await new Promise((resolve) => setTimeout(resolve, 10));
+    await page.click('[data-thread=t-ma]');
+    await page.waitForFunction(() => document.querySelector('#crumb').textContent.includes('Series help'));
+    await page.click('#source-manage');
+    await page.waitForSelector('#sources-panel:not([hidden])');
+    await page.waitForFunction(() => document.querySelectorAll('#sources-panel .rd-source').length === 1);
+    await page.evaluate(() => window.releaseAdd());
+    await page.waitForTimeout(30);
+    assert.equal((await page.locator('#sources-panel').innerText()).includes('Delayed Data Structures source'), false);
+    await page.click('#source-manage');
+    await page.click('[data-thread=t-cs]');
+    await page.waitForFunction(() => document.querySelector('#crumb').textContent.includes('Trees help'));
+    await page.click('#source-manage');
+    await page.waitForSelector('#sources-panel:not([hidden])');
+    await page.waitForFunction(() => [...document.querySelectorAll('#sources-panel .rd-source-title')].some((el) => el.textContent === 'Delayed Data Structures source'));
+    await page.click('#source-manage');
 
     // Edit changes the title only, then another edit replaces the text.
     await page.locator(`#sources-panel .rd-source[data-source="${lecture.id}"] [data-edit]`).click();
@@ -812,6 +889,14 @@ function requireCourse(courseId) {
     await waitControl('true');
     await page.waitForSelector('#messages .rd-cite[data-cite="S1"]');
     assert.match(await page.innerText('#messages .rd-unverified'), /Some citations could not be verified/);
+    db.holdCitation = true;
+    await page.click('#messages .rd-cite[data-cite="S1"]');
+    while (!db.calls.some((call) => call.name === 'rede_citation_open')) await new Promise((resolve) => setTimeout(resolve, 10));
+    await page.click('#messages .rd-cite[data-cite="S2"]');
+    await page.waitForFunction(() => document.querySelector('#messages .rd-cite-panel')?.textContent.includes('2024 past paper'));
+    await page.evaluate(() => window.releaseCitation());
+    await page.waitForTimeout(30);
+    assert.match(await page.innerText('#messages .rd-cite-panel:not([hidden])'), /2024 past paper/);
     db.calls.length = 0;
     await page.focus('#messages .rd-cite[data-cite="S1"]');
     await page.keyboard.press('Enter');
@@ -835,6 +920,22 @@ function requireCourse(courseId) {
     // 6. Cancelling, cited errors and the graded mock lock behave like normal chat.
     await page.focus('#messages .rd-cite[data-cite="S1"]');
     await page.keyboard.press('Enter');
+    // A cited send in one chat does not block an ordinary send in another chat.
+    db.holdCited = true;
+    await page.fill('#question', 'A reviewed answer that is delayed');
+    await page.click('#send');
+    await page.waitForSelector('#rd-review-send');
+    await page.click('#rd-review-send');
+    while (![...db.pending.values()].length) await new Promise((resolve) => setTimeout(resolve, 10));
+    await page.click('[data-thread=t-ma]');
+    await page.waitForFunction(() => document.querySelector('#crumb').textContent.includes('Series help'));
+    await page.fill('#question', 'Another chat can still send');
+    await page.click('#send');
+    await page.waitForFunction(() => [...document.querySelectorAll('#messages .answer')].some((el) => el.textContent.includes('A general answer from the test bridge.')));
+    assert.ok(db.calls.some((call) => call.name === 'rede_chat' && call.args.prompt === 'Another chat can still send'));
+    await page.evaluate(() => window.releaseCited());
+    await page.click('[data-thread=t-cs]');
+    await page.waitForFunction(() => document.querySelector('#crumb').textContent.includes('Trees help'));
     // Cancel a cited request from Activity.
     db.holdCited = true;
     await page.fill('#question', 'Explain balanced tree search');
