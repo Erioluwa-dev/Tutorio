@@ -191,7 +191,6 @@ pub async fn rede_cited_chat(
     passages: Vec<PassageRef>,
     course_only: bool,
 ) -> Result<serde_json::Value, String> {
-    crate::chat::ensure_chat_allowed(&workspace, Some(course_id))?;
     checked_inputs(&agent, model.as_deref(), effort)?;
     if passages.len() > 6 {
         return Err("Choose at most six passages.".into());
@@ -207,6 +206,8 @@ pub async fn rede_cited_chat(
             &agent, &input, None, &[], effort, model.as_deref(),
         )),
     ).await?;
+    // A mock or source change may have happened while the agent was answering.
+    rede_sources::load(&workspace, course_id, &passages)?;
     let checked = crate::rede_citations::check(&answer, &loaded);
     Ok(serde_json::json!({"text":checked.text,"citations":checked.citations,"removed":checked.removed}))
 }

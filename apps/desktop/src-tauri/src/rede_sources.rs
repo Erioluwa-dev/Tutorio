@@ -1,5 +1,5 @@
 //! Course-scoped, revisioned source text and local passage retrieval.
-use crate::{chat, study, workspace::Workspace};
+use crate::{study, workspace::Workspace};
 use contracts::{ConceptId, CourseId};
 use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
@@ -82,7 +82,10 @@ fn db(ws: &Workspace) -> Result<Connection> {
 }
 fn guard(ws: &Workspace, course: CourseId) -> Result<()> {
     ws.course(course)?;
-    chat::ensure_chat_allowed(ws, None)
+    if study::running_mock_strict(&db(ws)?)? {
+        return Err("A mock exam is running. Sources are available after it ends.".into());
+    }
+    Ok(())
 }
 fn now() -> Result<String> {
     OffsetDateTime::now_utc()
@@ -287,6 +290,7 @@ fn write_revision(
     kind: &str,
     text: &str,
 ) -> Result<()> {
+    conn.execute("DELETE FROM rede_source_fts WHERE source_id=?1", [id]).map_err(storage)?;
     let chunks = split(text);
     if chunks.is_empty() {
         return Err("Source text cannot be blank.".into());
@@ -388,24 +392,18 @@ fn flush_para(sections: &mut Vec<(String, Vec<String>)>, section: &str, para: &m
     sections.push((section.to_owned(), vec![value]));
 }
 fn bounded(text: &str) -> Vec<String> {
-    if text.chars().count() <= 800 {
-        return vec![text.to_owned()];
-    }
     let mut out = Vec::new();
-    let mut buf = String::new();
-    for unit in text.split_inclusive(char::is_whitespace) {
-        if !buf.is_empty() && buf.chars().count() + unit.chars().count() > 800 {
-            out.push(std::mem::take(&mut buf));
-        }
-        if unit.chars().count() > 800 {
-            out.push(unit.to_owned());
-        } else {
-            buf.push_str(unit);
-        }
+    let mut rest = text;
+    while rest.chars().count() > 800 {
+        let end = rest.char_indices().nth(800).map(|(i, _)| i).unwrap_or(rest.len());
+        let prefix = &rest[..end];
+        let cut = prefix.rfind('\n').map(|i| i + 1)
+            .or_else(|| prefix.char_indices().rev().find(|(_, c)| c.is_whitespace()).map(|(i, c)| i + c.len_utf8()))
+            .filter(|&i| i > 0).unwrap_or(end);
+        out.push(rest[..cut].to_owned());
+        rest = &rest[cut..];
     }
-    if !buf.is_empty() {
-        out.push(buf);
-    }
+    if !rest.is_empty() { out.push(rest.to_owned()); }
     out
 }
 
@@ -445,6 +443,20 @@ fn fts_query(words: &[String]) -> String {
         .map(|w| format!("\"{}\"", w.replace('"', "\"\"")))
         .collect::<Vec<_>>()
         .join(" OR ")
+}
+
+/// Whether a passage counts as evidence for a topic. Coverage, generation and saving all use this one rule, so a topic
+/// shown as covered cannot be refused when the exam is saved.
+pub(crate) fn matches_topic(p: &Passage, topic: &str) -> bool {
+    let words = tokens(topic);
+    !words.is_empty() && relevant(p, &words, has_phrase(&format!("{} {} {}", p.title, p.section, p.text), &phrase_tokens(topic)))
+}
+fn relevant_text(text: &str, words: &[String], topic_match: bool) -> bool {
+    let content = tokens(text);
+    words.iter().filter(|w| content.contains(w)).count() * 2 >= words.len() || topic_match
+}
+fn relevant(p: &Passage, words: &[String], topic_match: bool) -> bool {
+    relevant_text(&format!("{} {} {}", p.title, p.section, p.text), words, topic_match)
 }
 
 pub fn rede_retrieve_impl(
@@ -511,9 +523,7 @@ pub fn rede_retrieve_impl(
     let mut out = Vec::new();
     let mut seen = HashSet::new();
     for (p, _, topic_match) in ranked {
-        let content = tokens(&format!("{} {} {}", p.title, p.section, p.text));
-        let count = words.iter().filter(|w| content.contains(w)).count();
-        if count * 2 < words.len() && !topic_match {
+        if !relevant(&p, &words, topic_match) {
             continue;
         }
         let key = p.text.to_lowercase();
@@ -532,12 +542,12 @@ pub fn rede_retrieve_impl(
 }
 
 fn sync_guides(ws: &Workspace, course: CourseId) -> Result<()> {
-    let guides = study::indexed_guides(ws, course)?;
-    let current: HashSet<String> = guides.iter().map(|g| g.id.clone()).collect();
     let mut conn = db(ws)?;
     let tx = conn
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(storage)?;
+    let guides = study::indexed_guides_from_connection(&tx, course, String::new())?;
+    let current: HashSet<String> = guides.iter().map(|g| g.id.clone()).collect();
     let mut q = tx
         .prepare("SELECT id FROM rede_sources WHERE course_id=?1 AND kind='guide' AND removed=0")
         .map_err(storage)?;
@@ -551,19 +561,17 @@ fn sync_guides(ws: &Workspace, course: CourseId) -> Result<()> {
         if !current.contains(&id) {
             tx.execute("DELETE FROM rede_source_fts WHERE source_id=?1", [&id])
                 .map_err(storage)?;
-            tx.execute("DELETE FROM rede_source_passages WHERE source_id=?1", [&id])
-                .map_err(storage)?;
             tx.execute(
-                "UPDATE rede_sources SET removed=1,enabled=0,content='' WHERE id=?1",
+                "UPDATE rede_sources SET removed=1 WHERE id=?1",
                 [&id],
             )
             .map_err(storage)?;
         }
     }
     for guide in guides {
-        let old:Option<(i64,String,String)>=tx.query_row("SELECT revision,content,title FROM rede_sources WHERE id=?1 AND course_id=?2 AND removed=0",params![guide.id,course.to_string()],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?))).optional().map_err(storage)?;
-        if let Some((revision, content, previous_title)) = old {
-            let next_revision = if content == guide.text {
+        let old:Option<(i64,String,String,i64)>=tx.query_row("SELECT revision,content,title,removed FROM rede_sources WHERE id=?1 AND course_id=?2",params![guide.id,course.to_string()],|r|Ok((r.get(0)?,r.get(1)?,r.get(2)?,r.get(3)?))).optional().map_err(storage)?;
+        if let Some((revision, content, previous_title, removed)) = old {
+            let next_revision = if content == guide.text && removed == 0 {
                 revision
             } else {
                 revision + 1
@@ -589,11 +597,12 @@ fn sync_guides(ws: &Workspace, course: CourseId) -> Result<()> {
                 )
                 .map_err(storage)?;
             }
-            tx.execute(
-                "UPDATE rede_sources SET title=?1,revision=?2,content=?3,updated_at=?4 WHERE id=?5",
-                params![guide.title, next_revision, guide.text, now()?, guide.id],
-            )
-            .map_err(storage)?;
+            if next_revision != revision || previous_title != guide.title || removed != 0 {
+                tx.execute(
+                    "UPDATE rede_sources SET title=?1,revision=?2,content=?3,updated_at=?4,removed=0 WHERE id=?5",
+                    params![guide.title, next_revision, guide.text, now()?, guide.id],
+                ).map_err(storage)?;
+            }
         } else {
             let text = if guide.text.trim().is_empty() {
                 guide.title.clone()
@@ -617,15 +626,16 @@ pub fn rede_citation_open_impl(
     guard(ws, course_id)?;
     sync_guides(ws, course_id)?;
     let conn = db(ws)?;
-    let source: Option<(String, String, i64, i64)> = conn
+    let source: Option<(String, String, i64, i64, i64)> = conn
         .query_row(
-            "SELECT title,kind,revision,removed FROM rede_sources WHERE id=?1 AND course_id=?2",
+            "SELECT title,kind,revision,removed,enabled FROM rede_sources WHERE id=?1 AND course_id=?2",
             params![source_id, course_id.to_string()],
-            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)),
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
         )
         .optional()
         .map_err(storage)?;
-    let (title, _, latest, removed) = source.ok_or("Source could not be found.")?;
+    let (title, _, latest, removed, enabled) = source.ok_or("Source could not be found.")?;
+    if removed == 0 && enabled == 0 { return Err("This source is disabled. Enable it to open the citation.".into()); }
     let original:Option<(String,String)>=conn.query_row("SELECT section,text FROM rede_source_passages WHERE source_id=?1 AND revision=?2 AND position=?3",params![source_id,revision,position as i64],|r|Ok((r.get(0)?,r.get(1)?))).optional().map_err(storage)?;
     if removed != 0 {
         return Ok(Citation {
@@ -705,14 +715,14 @@ pub fn evidence(
         return Ok(vec![]);
     }
     let conn = db(ws)?;
-    let mut stmt=conn.prepare("SELECT p.source_id,p.revision,p.position,p.title,p.kind,p.section,p.text FROM rede_source_fts JOIN rede_source_passages p ON p.source_id=rede_source_fts.source_id AND p.revision=rede_source_fts.revision AND p.position=rede_source_fts.position JOIN rede_sources s ON s.id=p.source_id WHERE rede_source_fts MATCH ?1 AND s.course_id=?2 AND s.enabled=1 AND s.removed=0 AND s.kind IN ('guide','material') AND s.revision=p.revision ORDER BY bm25(rede_source_fts,0,0,0,5,3,1) LIMIT ?3").map_err(storage)?;
+    let mut stmt=conn.prepare("SELECT p.source_id,p.revision,p.position,p.title,p.kind,p.section,p.text FROM rede_source_fts JOIN rede_source_passages p ON p.source_id=rede_source_fts.source_id AND p.revision=rede_source_fts.revision AND p.position=rede_source_fts.position JOIN rede_sources s ON s.id=p.source_id WHERE rede_source_fts MATCH ?1 AND s.course_id=?2 AND s.enabled=1 AND s.removed=0 AND s.kind IN ('guide','material') AND s.revision=p.revision ORDER BY bm25(rede_source_fts,0,0,0,5,3,1) LIMIT 500").map_err(storage)?;
     stmt.query_map(
-        params![fts_query(&words), course_id.to_string(), limit as i64],
+        params![fts_query(&words), course_id.to_string()],
         passage_from,
     )
     .map_err(storage)?
     .collect::<std::result::Result<Vec<_>, _>>()
-    .map_err(storage)
+    .map_err(storage).map(|items| items.into_iter().filter(|p| matches_topic(p, topic)).take(limit).collect())
 }
 
 pub fn rede_exam_coverage_impl(

@@ -307,7 +307,11 @@ pub(crate) struct IndexedGuide {
 
 pub(crate) fn indexed_guides(workspace: &Workspace, course_id: CourseId) -> StudyResult<Vec<IndexedGuide>> {
     let course = workspace.course(course_id)?;
-    let study = read(&workspace.connection()?, course_id, course.title)?;
+    indexed_guides_from_connection(&workspace.connection()?, course_id, course.title)
+}
+
+pub(crate) fn indexed_guides_from_connection(connection: &Connection, course_id: CourseId, title: String) -> StudyResult<Vec<IndexedGuide>> {
+    let study = read(connection, course_id, title)?;
     Ok(study.concepts.iter().map(|concept| {
         let subtopics = study.roadmap.iter()
             .find(|item| normalized(&item.title) == normalized(&concept.title))
@@ -1155,6 +1159,8 @@ impl Study {
             covered * 100 / concepts.len()
         };
         let next = self.next(&concepts, now);
+        let exam_in_progress = self.attempts.iter().any(|attempt| attempt.status == Status::InProgress
+            && self.activities.iter().any(|activity| activity.id == attempt.activity_id && activity.kind == Kind::Exam));
         let roadmap_view: Vec<_> = self
             .roadmap
             .iter()
@@ -1218,25 +1224,28 @@ impl Study {
                 "questionCount": activity.questions.len(),
                 "questions": activity.questions.iter().filter(|_| activity.kind != Kind::Exam || self.attempts.iter().any(|attempt| attempt.activity_id == activity.id))
                     .map(|question| {
-                        let submitted = self.attempts.iter().any(|attempt| attempt.activity_id == activity.id && attempt.status != Status::InProgress);
+                        let submitted = self.attempts.iter().any(|attempt| attempt.activity_id == activity.id && attempt.status != Status::InProgress)
+                            && !self.attempts.iter().any(|attempt| attempt.activity_id == activity.id && attempt.status == Status::InProgress);
                         let mut view = json!({
                             "id": question.id, "prompt": question.prompt, "choices": question.choices, "points": question.points,
                             "hasDiagram": question.diagram.is_some(),
                             // D-002: status and checks only; never the key or the checker's answer.
                             "answerStatus": checks::answer_status(question),
+                            // Drawings are sent only once an activity is started, to keep each refresh small.
                             "diagramSvg": question.diagram.as_ref()
                                 .filter(|_| self.attempts.iter().any(|attempt| attempt.activity_id == activity.id))
                                 .and_then(notes_pdf::render_diagram_svg),
                         });
-                        if submitted { view["evidence"] = json!(question.evidence); }
+                        if submitted && !exam_in_progress { view["evidence"] = json!(question.evidence); }
                         view
                     }).collect::<Vec<_>>(),
             })).collect::<Vec<_>>(),
             "attempts": self.attempts.iter().map(|attempt| json!({
                 "id": attempt.id, "activityId": attempt.activity_id, "status": attempt.status,
                 "startedAt": timestamp_at(attempt.started_at), "deadline": attempt.deadline.and_then(timestamp_at),
-                "answers": attempt.answers, "assisted": attempt.assisted, "score": attempt.score,
-                "maxScore": attempt.max_score, "feedback": attempt.feedback,
+                "answers": if exam_in_progress && attempt.status != Status::InProgress { Vec::new() } else { attempt.answers.clone() },
+                "assisted": attempt.assisted, "score": attempt.score,
+                "maxScore": attempt.max_score, "feedback": if exam_in_progress { Vec::new() } else { attempt.feedback.clone() },
             })).collect::<Vec<_>>(),
             "next": next,
             "readiness": {"percent": percent, "covered": covered, "total": concepts.len(),
@@ -2068,6 +2077,24 @@ pub fn any_assisted(workspace: &Workspace, course_id: CourseId, items: &[Diagnos
 /// for `chatting`, the course the learner is in; another course's is logged and passed over, so one damaged record
 /// does not shut every conversation. Reads only.
 pub fn running_mock(workspace: &Workspace, chatting: Option<CourseId>) -> StudyResult<Option<String>> {
+    running_mock_inner(workspace, chatting)
+}
+
+pub(crate) fn running_mock_strict(connection: &Connection) -> StudyResult<bool> {
+    let mut statement = connection.prepare("SELECT course_id FROM desktop_study").map_err(storage)?;
+    let ids = statement.query_map([], |row| row.get::<_, String>(0)).map_err(storage)?;
+    let now = OffsetDateTime::now_utc().unix_timestamp();
+    for id in ids {
+        let id = serde_json::from_value::<CourseId>(Value::String(id.map_err(storage)?))
+            .map_err(|_| "Could not check whether a mock exam is running.")?;
+        let study = read(connection, id, String::new())
+            .map_err(|_| "Could not check whether a mock exam is running.")?;
+        if study.exam_running(now) { return Ok(true); }
+    }
+    Ok(false)
+}
+
+fn running_mock_inner(workspace: &Workspace, chatting: Option<CourseId>) -> StudyResult<Option<String>> {
     let connection = workspace.connection()?;
     let mut statement = connection.prepare("SELECT course_id FROM desktop_study").map_err(storage)?;
     let ids = statement.query_map([], |row| row.get::<_, String>(0)).map_err(storage)?;
@@ -2680,6 +2707,19 @@ pub fn rate_flashcard(
 }
 
 impl GeneratedPlan {
+    /// Every selected topic needs a question that cites a passage about it.
+    pub fn require_topic_evidence(&self, topics: &[String], evidence: &[(String, crate::rede::Passage)]) -> StudyResult<()> {
+        for topic in topics {
+            let covered = self.concepts.iter().flat_map(|concept| &concept.questions).any(|question| {
+                evidence.iter().any(|(label, passage)| question.evidence.contains(label) && crate::rede_sources::matches_topic(passage, topic))
+            });
+            if !covered {
+                return Err(format!("The generated assessment has no cited question for topic: {topic}. Generate it again."));
+            }
+        }
+        Ok(())
+    }
+
     pub fn from_assessment(
         artifacts: &[Value], assessment: Assessment, title: &str, question_count: usize,
         evidence: &[(String, crate::rede::Passage)],
@@ -2736,7 +2776,28 @@ pub fn install_assessment(
     mut plan: GeneratedPlan,
 ) -> StudyResult<Value> {
     let item = plan.concepts.pop().ok_or("No verified assessment to save.")?;
-    with_study(workspace, course_id, |study, _| {
+    // Synchronize guides before checking the source rows in the saving transaction.
+    crate::rede_sources::rede_sources_impl(workspace, course_id)?;
+    let cited: Vec<_> = item.questions.iter().flat_map(|q| &q.evidence)
+        .filter_map(|label| plan.evidence_map.get(label)).cloned().collect();
+    with_study_checked(workspace, course_id, |tx| {
+        if running_mock_strict(tx)? { return Err("A mock exam is running. Try again after it ends.".into()); }
+        let current_guides = indexed_guides_from_connection(tx, course_id, String::new())?;
+        for evidence in &cited {
+            let current: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM rede_sources s JOIN rede_source_passages p ON p.source_id=s.id AND p.revision=s.revision WHERE s.course_id=?1 AND s.id=?2 AND s.enabled=1 AND s.removed=0 AND s.revision=?3 AND p.position=?4)",
+                params![course_id.to_string(), evidence.source_id, evidence.revision, evidence.position as i64], |r| r.get(0),
+            ).map_err(storage)?;
+            if !current { return Err("The assessment evidence changed or was disabled. Generate the assessment again.".into()); }
+            if evidence.source_id.starts_with("guide:") {
+                let content: String = tx.query_row("SELECT content FROM rede_sources WHERE id=?1", [&evidence.source_id], |r| r.get(0)).map_err(storage)?;
+                if !current_guides.iter().any(|guide| guide.id == evidence.source_id && guide.text == content) {
+                    return Err("The assessment evidence changed or was disabled. Generate the assessment again.".into());
+                }
+            }
+        }
+        Ok(())
+    }, |study, _| {
         if !study.concepts.iter().any(|concept| concept.id == concept_id && concept.title == item.title) {
             return Err("The study guide changed while the assessment was being prepared.".into());
         }
@@ -2914,11 +2975,21 @@ fn with_study(
     course_id: CourseId,
     change: impl FnOnce(&mut Study, OffsetDateTime) -> StudyResult<bool>,
 ) -> StudyResult<Value> {
+    with_study_checked(workspace, course_id, |_| Ok(()), change)
+}
+
+fn with_study_checked(
+    workspace: &Workspace,
+    course_id: CourseId,
+    check: impl FnOnce(&Connection) -> StudyResult<()>,
+    change: impl FnOnce(&mut Study, OffsetDateTime) -> StudyResult<bool>,
+) -> StudyResult<Value> {
     let course = workspace.course(course_id)?;
     let mut connection = workspace.connection()?;
     let tx = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(storage)?;
+    check(&tx)?;
     let mut study = read(&tx, course_id, course.title.clone())?;
     let now = OffsetDateTime::now_utc();
     let upgraded = study.refresh_course_mock();
@@ -3340,6 +3411,36 @@ mod tests {
             study.view(course, "Statistics".into(), now + Duration::days(8))["next"]["activityId"],
             "interval-review"
         );
+    }
+
+    #[test]
+    fn course_mock_preserves_evidence_and_hides_submitted_feedback_until_it_ends() {
+        let mut study = pilot();
+        let now = OffsetDateTime::UNIX_EPOCH;
+        let course = CourseId::new();
+        let evidence = AssessmentEvidence { source_id: "source".into(), revision: 1, position: 0, title: "Lecture".into(), section: "Section".into() };
+        study.concepts[0].course_exam_question.as_mut().unwrap().evidence.push(evidence.clone());
+        study.activities.retain(|activity| activity.mock_concepts.is_empty());
+        assert!(study.refresh_course_mock());
+        let mock_id = study.course_mock_id().unwrap();
+        let mock = study.activities.iter().find(|activity| activity.id == mock_id).unwrap();
+        assert_eq!(mock.questions[0].evidence[0].source_id, "source");
+        let practice = study.activities.iter_mut().find(|activity| activity.id == "interval-practice").unwrap();
+        practice.questions[0].evidence.push(evidence);
+        answer(&mut study, "interval-practice", "Collecting a larger comparable sample", false, now);
+        let view = study.view(course, "Statistics".into(), now);
+        let shown = |view: &Value, id: &str| view["activities"].as_array().unwrap().iter().find(|activity| activity["id"] == id).unwrap()["questions"][0].clone();
+        assert_eq!(shown(&view, "interval-practice")["evidence"][0]["sourceId"], "source");
+        study.start(mock_id.clone(), now).unwrap();
+        let view = study.view(course, "Statistics".into(), now);
+        assert!(shown(&view, "interval-practice").get("evidence").is_none());
+        assert!(shown(&view, &mock_id).get("evidence").is_none());
+        assert_eq!(view["attempts"][0]["feedback"], json!([]));
+        assert_eq!(view["attempts"][0]["answers"], json!([]));
+        let attempt = study.attempts.last().unwrap().id;
+        study.update(attempt, Vec::new(), false, true, now).unwrap();
+        let view = study.view(course, "Statistics".into(), now);
+        assert_eq!(shown(&view, &mock_id)["evidence"][0]["sourceId"], "source");
     }
 
     #[test]
@@ -3962,6 +4063,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let workspace = Workspace::open(&dir.path().join("tutorio.db")).unwrap();
         init(&workspace.connection().unwrap()).unwrap();
+        crate::rede_store::init(&workspace).unwrap();
+        crate::chat::init(&workspace.connection().unwrap()).unwrap();
         let course = workspace.create_course("Mechanics").unwrap().id;
         let topic = "Forces and motion";
         let items = vec![RoadmapItem {
@@ -3985,8 +4088,28 @@ mod tests {
             "correct_index": 0, "feedback": "Use the net force.", "evidence": ["E1"]
         })).collect();
         let quiz = json!({"kind": "create_quiz", "draft": {"title": topic, "questions": questions}});
-        let passage = crate::rede::Passage { source_id: "s".into(), revision: 1, position: 0, title: "Forces".into(), kind: "guide".into(), section: "Newton".into(), text: "F=ma".into() };
-        let mut plan = GeneratedPlan::from_assessment(&[quiz], assessment, topic, assessment.count(), &[("E1".into(), passage)]).unwrap();
+        let source = crate::rede_sources::rede_source_add_impl(&workspace, course, "Forces".into(), "material".into(), "F=ma".into()).unwrap();
+        let passage = crate::rede::Passage { source_id: source.id.clone(), revision: 1, position: 0, title: "Forces".into(), kind: "material".into(), section: "Newton".into(), text: "F=ma".into() };
+        let guide = crate::rede_sources::rede_sources_impl(&workspace, course).unwrap().into_iter().find(|source| source.kind == "guide").unwrap();
+        let guide_ref = crate::rede_sources::PassageRef { source_id: guide.id.clone(), revision: guide.revision, position: 0 };
+        let old_guide = crate::rede_sources::load(&workspace, course, &[guide_ref]).unwrap().remove(0);
+        let guide_plan = GeneratedPlan::from_assessment(&[quiz.clone()], assessment, topic, assessment.count(), &[("E1".into(), old_guide)]).unwrap();
+        let connection = workspace.connection().unwrap();
+        let raw: String = connection.query_row("SELECT document FROM desktop_study WHERE course_id=?1", [course.to_string()], |row| row.get(0)).unwrap();
+        let mut document: Value = serde_json::from_str(&raw).unwrap();
+        document["concepts"][0]["body"] = json!("A changed guide after assessment generation.");
+        connection.execute("UPDATE desktop_study SET document=?1 WHERE course_id=?2", params![document.to_string(), course.to_string()]).unwrap();
+        assert!(install_assessment(&workspace, course, concept, assessment, guide_plan).unwrap_err().contains("evidence"));
+        let stale_plan = GeneratedPlan::from_assessment(&[quiz.clone()], assessment, topic, assessment.count(), &[("E1".into(), passage.clone())]).unwrap();
+        crate::rede_sources::rede_source_update_impl(&workspace, course, source.id.clone(), None, None, Some(false)).unwrap();
+        assert!(install_assessment(&workspace, course, concept, assessment, stale_plan).unwrap_err().contains("evidence"));
+        crate::rede_sources::rede_source_update_impl(&workspace, course, source.id.clone(), None, None, Some(true)).unwrap();
+        let mut plan = GeneratedPlan::from_assessment(&[quiz], assessment, topic, assessment.count(), &[("E1".into(), passage.clone())]).unwrap();
+        assert!(plan.require_topic_evidence(&["unrelated zirconium".into()], &[("E1".into(), passage.clone())]).is_err());
+        // A passage on the topic counts only when a question cites it; the question need not repeat the topic's name.
+        assert!(plan.require_topic_evidence(&["Forces".into()], &[("E2".into(), passage.clone())]).is_err());
+        assert!(plan.require_topic_evidence(&["Newton".into()], &[("E1".into(), passage.clone())]).is_ok());
+        assert!(plan.require_topic_evidence(&["Forces".into()], &[("E1".into(), passage)]).is_ok());
         assert!(!plan.blind_subset(&[0]).to_string().contains("E1"));
         let all: Vec<usize> = (0..assessment.count()).collect();
         let mut answers = vec![Some(0); assessment.count()];
@@ -4013,7 +4136,10 @@ mod tests {
             Ok(true)
         }).unwrap();
         let after = change(&workspace, course, None).unwrap();
-        assert_eq!(after["activities"][0]["questions"][0]["evidence"][0]["sourceId"], "s");
+        assert_eq!(after["activities"][0]["questions"][0]["evidence"][0]["sourceId"], source.id);
+        let activity_id = after["activities"][0]["id"].as_str().unwrap().to_owned();
+        let retake = with_study(&workspace, course, |study, now| { study.start(activity_id, now)?; Ok(true) }).unwrap();
+        assert!(retake["activities"][0]["questions"][0].get("evidence").is_none());
         assert!(assessment_reference(&workspace, course, concept, assessment).is_err());
     }
 

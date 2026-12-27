@@ -80,7 +80,7 @@ fn fts5_course_scope_revisions_filters_and_limits_work() {
             a,
             &format!("More {n}"),
             "material",
-            "balanced lookup appears in this passage.",
+            &format!("balanced lookup appears in passage {n}."),
         );
     }
     assert_eq!(retrieve(&ws, a, "balanced lookup").passages.len(), 6);
@@ -209,7 +209,9 @@ fn fts_query_operators_quotes_stop_words_and_missing_are_safe() {
         "material",
         "A title token and searchable phrase appear here.",
     );
-    assert!(retrieve(&ws, c, "title:x OR \"").missing);
+    let literal = retrieve(&ws, c, "title:x OR \"");
+    assert_eq!(literal.passages.len(), 1);
+    assert_eq!(literal.passages[0].title, "Index");
     assert!(retrieve(&ws, c, "NEAR(").missing);
     assert!(retrieve(&ws, c, "the and of to").missing);
     assert!(retrieve(&ws, c, "extraterrestrial unrelated vocabulary").missing);
@@ -347,6 +349,15 @@ fn every_public_operation_observes_the_running_mock_lock() {
 }
 
 #[test]
+fn source_lock_fails_closed_if_another_course_cannot_be_checked() {
+    let (_d, ws, course) = setup();
+    let other = ws.create_course("Private course title").unwrap().id;
+    ws.connection().unwrap().execute("INSERT INTO desktop_study(course_id, document) VALUES(?1, ?2)", params![other.to_string(), "not valid json"]).unwrap();
+    let error = rede_sources_impl(&ws, course).unwrap_err();
+    assert!(!error.contains("Private course title"));
+}
+
+#[test]
 fn coverage_reports_missing_subtopics_and_excludes_notes_and_papers() {
     let (_d, ws, c) = setup();
     let (concept, title) = pilot(&ws, c);
@@ -433,4 +444,110 @@ fn coverage_cannot_borrow_a_near_identical_other_course_source() {
     assert_eq!(coverage.topics.len(), 1);
     assert!(coverage.topics[0].missing);
     assert!(rede_exam_coverage_impl(&ws, a, concept).is_ok());
+}
+
+#[test]
+fn guide_restoration_keeps_revision_and_choice_and_unchanged_sync_does_not_write() {
+    let (_d, ws, c) = setup();
+    pilot(&ws, c);
+    let guide = rede_sources_impl(&ws, c).unwrap().into_iter().find(|s| s.kind == "guide").unwrap();
+    rede_source_update_impl(&ws, c, guide.id.clone(), None, None, Some(false)).unwrap();
+    let db = ws.connection().unwrap();
+    db.execute("UPDATE rede_sources SET updated_at='sentinel' WHERE id=?1", [&guide.id]).unwrap();
+    rede_sources_impl(&ws, c).unwrap();
+    let timestamp: String = db.query_row("SELECT updated_at FROM rede_sources WHERE id=?1", [&guide.id], |r| r.get(0)).unwrap();
+    assert_eq!(timestamp, "sentinel");
+    let mut saved = Value::Null;
+    edit_concept(&ws, c, |v| saved = v["concepts"].as_array_mut().unwrap().remove(0));
+    rede_sources_impl(&ws, c).unwrap();
+    saved["body"] = json!("A different restored guide.");
+    edit_concept(&ws, c, |v| v["concepts"].as_array_mut().unwrap().push(saved));
+    let restored = rede_sources_impl(&ws, c).unwrap().into_iter().find(|s| s.id == guide.id).unwrap();
+    assert!(restored.revision > guide.revision);
+    assert!(!restored.enabled);
+    assert!(rede_citation_open_impl(&ws, c, guide.id.clone(), guide.revision, 0).is_err());
+    rede_source_update_impl(&ws, c, guide.id.clone(), None, None, Some(true)).unwrap();
+    assert_ne!(rede_citation_open_impl(&ws, c, guide.id, guide.revision, 0).unwrap().status, "current");
+}
+
+#[test]
+fn old_revisions_are_absent_from_fts_but_retained_for_citations() {
+    let (_d, ws, c) = setup();
+    let src = add(&ws, c, "Lecture", "material", "Original searchable material.");
+    rede_source_update_impl(&ws, c, src.id.clone(), None, Some("Replacement searchable material.".into()), None).unwrap();
+    let db = ws.connection().unwrap();
+    let old: i64 = db.query_row("SELECT count(*) FROM rede_source_fts WHERE source_id=?1 AND revision=1", [&src.id], |r| r.get(0)).unwrap();
+    assert_eq!(old, 0);
+    assert_eq!(rede_citation_open_impl(&ws, c, src.id, 1, 0).unwrap().status, "changed");
+}
+
+#[test]
+fn evidence_rejects_a_single_incidental_word() {
+    let (_d, ws, c) = setup();
+    add(&ws, c, "Lecture", "material", "Graph trees are useful.");
+    assert!(evidence(&ws, c, "graph zirconium tungsten", 6).unwrap().is_empty());
+}
+
+#[test]
+fn oversized_unicode_and_code_respect_character_and_line_boundaries() {
+    let text = "界".repeat(1601);
+    let parts = split(&text);
+    assert!(parts.iter().all(|(_, p)| p.chars().count() <= 800));
+    assert_eq!(parts.into_iter().map(|(_, p)| p).collect::<String>(), text);
+    let block = format!("```rust\n{}```", "let x = 1;\n".repeat(150));
+    let parts = split(&block);
+    assert!(parts.iter().all(|(_, p)| p.chars().count() <= 800));
+    assert!(parts.iter().skip(1).all(|(_, p)| p.starts_with("let ") || p.starts_with("```")));
+    let math = format!("$$\n{}$$", "a + b = c\n".repeat(150));
+    let parts = split(&math);
+    assert!(parts.iter().all(|(_, p)| p.chars().count() <= 800));
+    assert!(parts.iter().skip(1).all(|(_, p)| p.starts_with("a + b") || p.starts_with("$$")));
+}
+
+#[test]
+fn rede_retrieval_pilot() {
+    let data: Value = serde_json::from_str(include_str!("pilot.json")).unwrap();
+    let (_d, ws, first) = setup();
+    let second = ws.create_course("Ecology").unwrap().id;
+    let courses = [first, second];
+    let mut ids = Vec::new();
+    for (index, course) in data["courses"].as_array().unwrap().iter().enumerate() {
+        let mut sources = Vec::new();
+        for source in course["sources"].as_array().unwrap() {
+            sources.push(add(&ws, courses[index], source["title"].as_str().unwrap(), "material", source["text"].as_str().unwrap()).id);
+        }
+        ids.push(sources);
+    }
+    let deleted = add(&ws, first, "Deleted", "material", "quantum entanglement photon");
+    rede_source_remove_impl(&ws, first, deleted.id.clone()).unwrap();
+    for held in [false, true] {
+        let mut hits = 0;
+        let mut answerable = 0;
+        let mut abstained = 0;
+        let mut unanswerable = 0;
+        let mut elapsed = Vec::new();
+        for case in data["questions"].as_array().unwrap().iter().filter(|case| case["held"].as_bool().unwrap_or(false) == held) {
+            let index = case["course"].as_u64().unwrap() as usize;
+            let start = std::time::Instant::now();
+            let result = retrieve(&ws, courses[index], case["query"].as_str().unwrap());
+            elapsed.push(start.elapsed().as_micros());
+            assert!(result.passages.iter().all(|p| ids[index].contains(&p.source_id) && p.source_id != deleted.id && !p.text.contains("SECRET ANSWER KEY")));
+            if let Some(expected) = case["expected"].as_str() {
+                answerable += 1;
+                hits += usize::from(result.passages.iter().any(|p| p.title == expected));
+            } else {
+                unanswerable += 1;
+                abstained += usize::from(result.missing);
+            }
+        }
+        elapsed.sort_unstable();
+        println!("pilot held={held}: top-six {hits}/{answerable}; nothing found {abstained}/{unanswerable}; median {} us; worst {} us; cross-course/deleted/answer-key 0", elapsed[elapsed.len()/2], elapsed.last().unwrap());
+        assert!(hits * 2 >= answerable, "pilot retrieved fewer than half of the expected passages");
+        assert_eq!(abstained, unanswerable, "pilot returned unsupported evidence");
+    }
+    pilot(&ws, first);
+    edit_concept(&ws, first, |v| {
+        v["concepts"][0]["course_exam_question"] = json!({"id":"private","prompt":"SECRET PRIVATE PROMPT","choices":[],"points":1,"key":{"type":"exact","value":"SECRET ANSWER KEY"},"feedback":"SECRET PRIVATE FEEDBACK","diagram":null,"check":null});
+    });
+    assert!(retrieve(&ws, first, "SECRET ANSWER KEY").missing);
 }
