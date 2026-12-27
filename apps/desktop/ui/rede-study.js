@@ -60,7 +60,7 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
       .map((n, index) => ({ ...n, index }))
       .filter((n) => n.body || n.authored || (thread.document && n.index === 0));
     if (draft) {
-      if (!draft.create && draft.type !== 'topic') {
+      if (!draft.create && !['topic', 'proposal'].includes(draft.type)) {
         const original = entries.findIndex((n) => n.index === active);
         if (original >= 0) entries.splice(original, 1);
       }
@@ -83,10 +83,10 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
     return (kind === 'Quiz' || kind === 'Exam') && !!data[kind];
   };
   // Merge against the latest edit even if the learner changed tabs during generation.
-  window.redeAddMaterial = (thread, kind, value) => {
+  window.redeAddMaterial = (thread, kind, value, reference) => {
     const data = read(thread);
     if (kind === 'Notes') {
-      const item = { title: thread.title, body: value, versions: [] };
+      const item = { title: thread.title, body: value, versions: [], references: reference ? [reference] : [] };
       if (
         !data.draft &&
         data.notes.length === 1 &&
@@ -237,9 +237,19 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
     let state = read(thread);
     const note = () => state.notes[state.active];
     const timed = kind === 'Exam';
-    let view = kind === 'Notes' && state.draft ? state.draft.type || 'edit' : '',
+    const draftView = () => (kind === 'Notes' && state.draft ? state.draft.type || 'edit' : '');
+    const addReferences = (reference) => {
+      const all = [...(note().references || []), reference].filter(Boolean).map((r) => JSON.stringify(r));
+      return [...new Set(all)].map((r) => JSON.parse(r));
+    };
+    let view = draftView(),
       quote = '',
       flipped = false;
+    const blockDraft = () => {
+      if (!state.draft) return false;
+      window.dispatchEvent(new CustomEvent('rede-finish-draft'));
+      return true;
+    };
     const save = () => {
       try {
         window.redeStorage.setStudy(thread.id, state);
@@ -247,16 +257,17 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
         alert('Storage is full. Copy your work before leaving this panel.');
       }
     };
-    function updateNote(title, text) {
+    function updateNote(title, text, references = note().references || []) {
       const n = note();
-      if (n.body === text && n.title === title && (n.authored || n.body)) return;
+      if (n.body === text && n.title === title && (n.authored || n.body) && JSON.stringify(n.references || []) === JSON.stringify(references)) return;
       if (n.body || n.authored) {
-        n.versions.unshift({ title: n.title, body: n.body, date: Date.now() });
+        n.versions.unshift({ title: n.title, body: n.body, date: Date.now(), references: n.references || [] });
         n.versions.length = Math.min(n.versions.length, 20);
       }
       n.title = title;
       n.body = text;
       n.authored = true;
+      n.references = references;
       if (thread.document && state.active === 0)
         window.dispatchEvent(new CustomEvent('rede-note-title', { detail: { id: thread.id, title } }));
       save();
@@ -269,13 +280,17 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
         <small>In ${esc(note().title)}${n.optional ? ' · Saving adds an optional section. Exam topics stay the same.' : ''}</small>
         <input aria-label="Subtopic title" required pattern=".*\\S.*" value="${esc(n.title)}" placeholder="Subtopic title">
         <textarea aria-label="Subtopic body" placeholder="Add an explanation, example or question…" rows="12">${esc(n.body)}</textarea>
-        <small>Draft saved locally · **Bold** · &gt; Callout</small></form>`;
+        <small>Draft saved locally · **Bold** · &gt; Callout</small><p class="fs-draft-error" role="alert"></p></form>`;
       if (view === 'edit')
         return `<form class="fs-form" data-form="edit">
         <div class="fs-row"><b>${n.create || !note().body ? 'New note' : 'Edit note'}</b><i></i>${button('back', 'Cancel')}<button class="fs-primary">Save</button></div>
         <input aria-label="Note title" required maxlength="160" value="${esc(n.title)}" placeholder="Note title">
         <textarea aria-label="Note body" placeholder="Write your note…" rows="16">${esc(n.body)}</textarea>
         <small>Use ## for a subtopic or save and choose + Subtopic.</small></form>`;
+      if (view === 'proposal')
+        return `<div class="fs-form"><div class="fs-row"><b>Review note change</b><i></i>${button('discard', 'Discard')} ${button('revise', 'Edit')} ${primary('accept', 'Save')}</div>
+        <small>${n.mode === 'append' ? 'Text to add' : 'Current text and replacement'}</small>
+        ${n.mode === 'append' ? `<pre class="fs-text">${esc(n.added)}</pre>` : `<div class="fs-row"><pre class="fs-text">${esc(n.baseBody)}</pre><pre class="fs-text">${esc(n.body)}</pre></div>`}<small>Draft saved locally</small></div>`;
       if (view === 'versions')
         return `<div class="fs-row"><b>Version history</b><i></i>${button('back', 'Done')}</div>
         ${
@@ -305,6 +320,13 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
         </section>`,
         )
         .join('');
+      const refs = [
+        ...new Set(
+          (n.references || []).map((r) =>
+            [r.role, r.agent, new Date(r.date).toLocaleDateString()].filter(Boolean).join(', '),
+          ),
+        ),
+      ].join(' · ');
       return `<div class="fs-row fs-tools">
         <select aria-label="Choose note">${state.notes.map((item, i) => `<option value="${i}" ${i === state.active ? 'selected' : ''}>${state.notes.length === 1 ? 'Study notes' : esc(item.title)}</option>`).join('')}</select>
         ${button('new', icon('M12 5v14M5 12h14') + ' New note', 'New note')}
@@ -313,7 +335,7 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
         ${button('versions', icon('M3 4v6h6M3 10a9 9 0 1 1 2 8M12 7v5l3 2'), 'Version history')}
         ${button('download', icon('M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4'), 'Export Markdown')}
         ${button('edit', icon('m15 5 4 4M4 20l5-1L21 7l-4-4L5 15z') + ' Edit')}
-      </div>
+      </div>${refs ? `<small class="fs-references">Includes text from ${esc(refs)}</small>` : ''}
       <article><h2>${esc(n.title)}</h2>
       <div class="fs-row fs-topic-tools">
         ${topics.length ? `<button data-study="contents" aria-expanded="false">${icon('M8 5h14M8 12h14M8 19h14M2 5h1M2 12h1M2 19h1')} Contents · ${topics.length}</button>` : ''}
@@ -471,6 +493,7 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
     };
     body.onchange = (event) => {
       if (event.target.matches('select')) {
+        if (blockDraft()) { event.target.value = String(state.active); return; }
         state.active = Number(event.target.value);
         save();
         draw();
@@ -511,6 +534,7 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
           return;
         }
         case 'keep': {
+          if (blockDraft()) return;
           const explanation = state.chats[chatKey()].at(-1);
           state.draft = {
             type: 'topic',
@@ -518,23 +542,30 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
             optional: true,
             title: 'Optional · ' + explanation.depth.section,
             body: explanation.text.replace(/^#{1,4}\s+/gm, ''),
+            references: addReferences(explanation.reference),
           };
           view = 'topic';
           break;
         }
         case 'ask': {
           const section = splitTopics(note().body)[Number(num)];
+          const sections = splitTopics(note().body);
+          const occurrence = sections.slice(0, Number(num)).filter((part) => part.title === section.title).length + 1;
+          const total = sections.filter((part) => part.title === section.title).length;
+          chat.querySelector('input').placeholder = `Ask about “${section.title}”${total > 1 ? ` · ${occurrence} of ${total}` : ''}`;
           useQuote(note().body.slice(section.start, section.end));
           chat.querySelector('input').focus();
           return;
         }
         case 'topic': {
+          if (blockDraft()) return;
           const section = splitTopics(note().body)[Number(num)];
           state.draft = {
             type: 'topic',
             index: section ? Number(num) : null,
             title: section?.title || '',
             body: section ? note().body.slice(section.content, section.end).trim() : '',
+            originalSection: section ? note().body.slice(section.start, section.end) : null,
           };
           view = 'topic';
           break;
@@ -547,10 +578,12 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
           return;
         }
         case 'duplicate':
-          state.notes.push({ title: note().title + ' (copy)', body: note().body, authored: true, versions: [] });
+          if (blockDraft()) return;
+          state.notes.push({ title: note().title + ' (copy)', body: note().body, authored: true, references: note().references || [], versions: [] });
           state.active = state.notes.length - 1;
           break;
         case 'new':
+          if (blockDraft()) return;
           // Reuse a new thread’s untouched placeholder, including its note title event.
           state.draft = {
             title: 'Untitled note',
@@ -563,12 +596,23 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
           quote = '';
           find('.fs-selection').hidden = true;
           return;
-        case 'append':
-          updateNote(note().title, [note().body, state.chats[chatKey()].at(-1).text].filter(Boolean).join('\n\n'));
+        case 'append': {
+          if (blockDraft()) return;
+          const source = state.chats[chatKey()].at(-1);
+          const reference = source.reference || { role: 'Tutor', agent: thread.agent || '', threadId: thread.id, date: Date.now() };
+          state.draft = { type: 'proposal', mode: 'append', title: note().title, baseBody: note().body, added: source.text,
+            body: [note().body, source.text].filter(Boolean).join('\n\n'), references: addReferences(reference) };
+          view = 'proposal';
           break;
-        case 'copy':
-          updateNote(note().title, thread.messages.filter((m) => m.role === 'assistant' && !m.error).at(-1).text);
+        }
+        case 'copy': {
+          if (blockDraft()) return;
+          const source = thread.messages.filter((m) => m.role === 'assistant' && !m.error).at(-1);
+          state.draft = { type: 'proposal', mode: 'replace', title: note().title, baseBody: note().body, body: source.text,
+            references: addReferences({ role: source.mode || thread.mode || 'Chat', agent: source.agent || thread.agent || '', threadId: thread.id, date: source.date || Date.now() }) };
+          view = 'proposal';
           break;
+        }
         case 'download': {
           const link = document.createElement('a');
           const text =
@@ -582,16 +626,33 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
         case 'edit':
         case 'add':
         case 'versions':
-          view = op;
+          if (op === 'versions' && blockDraft()) return;
+          view = (op === 'edit' && draftView()) || op;
           break;
         case 'restore': {
+          if (blockDraft()) return;
           const v = note().versions[Number(num)];
-          updateNote(v.title, v.body);
+          updateNote(v.title, v.body, v.references || []);
           view = '';
           break;
         }
         case 'back':
           if (view === 'edit' || view === 'topic') delete state.draft;
+          view = draftView();
+          break;
+        case 'accept': {
+          const proposal = state.draft;
+          delete state.draft;
+          updateNote(proposal.title, proposal.body, proposal.references);
+          view = '';
+          break;
+        }
+        case 'revise':
+          state.draft = { type: 'edit', title: state.draft.title, body: state.draft.body, references: state.draft.references };
+          view = 'edit';
+          break;
+        case 'discard':
+          delete state.draft;
           view = '';
           break;
         case 'clear':
@@ -692,7 +753,7 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
           thread,
           depth,
         );
-        response = { role: 'Tutor', text, depth };
+        response = { role: 'Tutor', text, depth, reference: { role: 'Tutor', agent: thread.agent || '', threadId: thread.id, date: Date.now() } };
       } catch (error) {
         response = { role: 'Error', text: error.message || String(error) };
       }
@@ -712,25 +773,39 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
       const [a, b] = form.elements;
       if (form.dataset.form === 'topic') {
         const n = note();
+        const draft = state.draft;
         const sections = splitTopics(n.body);
-        const { index, title, body: text } = state.draft;
-        const section = sections[index];
+        const { index, title, body: text, originalSection } = draft;
+        const same = (part) => part && n.body.slice(part.start, part.end).trim() === originalSection.trim();
+        let section = sections[index];
+        if (originalSection && !same(section)) {
+          const matches = sections.filter(same);
+          if (matches.length !== 1) {
+            form.querySelector('.fs-draft-error').textContent = matches.length
+              ? 'This section now appears more than once, so it can’t be updated safely. Copy your text, then cancel and edit the right section.'
+              : 'This section was changed or removed while you were editing. Copy your text, then cancel and check the note.';
+            return;
+          }
+          section = matches[0];
+        }
         const before = section ? n.body.slice(0, section.start) : n.body.trimEnd() + (n.body.trim() ? '\n\n' : '');
         const after = section ? n.body.slice(section.end) : '';
         const replacement = (section?.marker || '## ') + title.trim() + (text.trim() ? '\n\n' + text.trim() : '');
         delete state.draft;
-        updateNote(n.title, before + replacement + (after ? '\n\n' + after : ''));
+        updateNote(n.title, before + replacement + (after ? '\n\n' + after : ''), draft.references || n.references || []);
         save();
         view = '';
         draw();
-        jump(index ?? sections.length);
+        jump(section ? sections.indexOf(section) : sections.length);
         return;
       } else if (form.dataset.form === 'edit') {
-        if (state.draft?.create) state.active = state.notes.push({ title: '', body: '', versions: [] }) - 1;
+        const draft = state.draft;
+        if (draft?.create) state.active = state.notes.push({ title: '', body: '', versions: [], references: draft.references || [] }) - 1;
         delete state.draft;
         updateNote(
           form.querySelector('input').value.trim() || 'Untitled note',
           form.querySelector('textarea').value,
+          draft?.references || note().references || [],
         );
         save();
       } else if (form.dataset.form === 'card') {
@@ -743,7 +818,7 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
         if (!prompt) return;
         return ask(prompt);
       }
-      view = '';
+      view = draftView();
       draw();
     };
     mounted = (storageKey, id) => {
