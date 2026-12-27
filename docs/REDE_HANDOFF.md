@@ -4,6 +4,23 @@
 
 A student can now open a course chat, choose a tutor, turn a reply into a note, practise from a deck and resume after restarting the desktop app. The next review should follow that journey through the embedded course tools and back to chat.
 
+## Six-phase roadmap
+
+| Phase | Scope | Status |
+| --- | --- | --- |
+| 1 | SQLite migration and data persistence | Complete at `ccc93ec` |
+| 2 | Unified interface and navigation | Awaiting approval |
+| 3 | Notes, subtopics and study tools overhaul | Pending |
+| 4 | RAG, knowledge retrieval and grounded examinations | Pending |
+| 5 | Adaptive learning, agent orchestration and activity tracking | Pending |
+| 6 | Performance, testing, packaging and release | Pending |
+
+### Instructions for the next agent
+
+Start with Phase 2 once the owner approves it. Work on one phase at a time on `feat/rede-desktop`. Inspect the existing implementation and tests first. Several later features already have working foundations. Follow the repository’s AGENTS.md instructions for resource limits and commit attribution.
+
+At the end of each phase, run the relevant tests, capture screenshots and show a working demo. Keep public previews limited to sample content. Identify which features require the native app. Update this checklist with evidence, open issues and the phase status. Commit and push to draft PR #16, verify the remote head, report back and **wait for explicit approval before starting the next phase**.
+
 ## Commit history
 
 | Commit | What changed |
@@ -49,7 +66,7 @@ See the [backup and recovery instructions](../apps/desktop/src-tauri/src/rede_st
 | Linux desktop | An isolated Tauri profile retained an unsent chat draft and unfinished note across restarts. The selected course opened in Study. Saving the note stored its heading as a separate SQLite section. |
 | Windows and macOS installers | [GitHub Actions](https://github.com/Erioluwa-dev/Tutorio/actions/runs/52116759805) blocked both jobs before compilation due to account billing or spending limits. Packaging remains unverified. |
 
-## Phase 2 checklist · proposed interface review
+## Phase 2 checklist · unified interface and navigation
 
 The embedded course view already works. Review the experience with a real course before deciding which parts need further redesign.
 
@@ -57,15 +74,35 @@ The embedded course view already works. Review the experience with a real course
 - [ ] Move from a tutor reply to a note, subtopic, side question and deck. Check that the selected note and its draft survive switching tools.
 - [ ] Compare the practice and graded assessment entry points. Confirm students can tell which scores count toward progress before starting.
 - [ ] Review the sidebar, composer, course navigation and study pane at narrow and wide desktop sizes. Check keyboard focus, labels, contrast and clipping.
-- [ ] Capture screenshots, record remaining issues and pause for approval before starting another phase.
+- [ ] Fix navigation and layout issues found during review. Demonstrate a complete study session that returns to the original draft without losing context.
 
-## Outstanding work and release checks
+## Phase 3 checklist · notes, subtopics and study tools
 
-- [ ] Exercise single-provider and multi-provider setups with signed-in CLIs. Verify actual process cancellation and recovery after interruption.
-- [ ] Review legacy sections with duplicate headings or simultaneous renames and reordering. Matching by heading and position can be ambiguous. Older run logs may also lack course IDs.
-- [ ] Evaluate concept synonyms, topic changes and learner cues. Current matching uses titles and English phrases. Prerequisite and diagnosed misconception data remain limited.
-- [ ] Review the [retrieval design](REDE_RETRIEVAL.md) before implementing course indexing, source permissions, citations, missing-evidence checks and exam coverage. The walkthrough uses fictional passages and prewritten questions.
-- [ ] Review section-level changes and citation handling before applying generated edits to saved notes.
-- [ ] Resolve the GitHub Actions billing block, rerun both installer jobs and verify upgrades with existing profiles on Windows and macOS.
+- [ ] Walk through creating, editing, duplicating, searching, exporting and restoring standalone and course notes. Fix any loss of drafts or version history.
+- [ ] Test duplicate headings and simultaneous renaming and reordering. Keep section links and contextual questions attached to the intended passage.
+- [ ] Let students review generated section changes before saving. Preserve source references through edits and version restoration.
+- [ ] Demonstrate turning a passage into cards, taking a quiz and resuming a timed practice exam after restart. Confirm that course mastery stays unchanged.
+
+## Phase 4 checklist · RAG, knowledge retrieval and grounded examinations
+
+- [ ] Review the [retrieval design](REDE_RETRIEVAL.md). The current walkthrough uses fictional passages and prewritten questions.
+- [ ] Index approved course materials locally. Keep course boundaries intact and show which excerpts will reach the selected provider.
+- [ ] Retrieve passages for tutoring and link citations to the correct source location and version. Test changed, removed and unrelated sources.
+- [ ] Preview exam coverage by subtopic. Flag missing evidence before generating questions and retain blind verification for graded work.
+- [ ] Demonstrate a cited explanation and an exam review with traceable evidence. Test that unsupported questions and cross-course material are excluded.
+
+## Phase 5 checklist · adaptive learning, agent orchestration and activity tracking
+
+- [ ] Evaluate synonyms, topic changes and learner cues against the current title and phrase matching. Check how the tutor behaves with missing prerequisite or misconception evidence.
+- [ ] Test manual depth overrides, optional extensions and returning to the lesson. Confirm that teaching preferences never grant mastery.
+- [ ] Exercise single-provider and multi-provider Council setups with signed-in CLIs. Verify role routing, model and effort settings, and independent checking sessions.
+- [ ] Demonstrate concurrent tasks, elapsed time, estimates, cancellation, interruption and deliberate retry. Leave older runs unassigned when course IDs are unavailable.
+
+## Phase 6 checklist · performance, testing, packaging and release
+
+- [ ] Measure startup, search, saves and navigation with a large workspace. Record timings and address regressions.
+- [ ] Run the Rust, JavaScript and browser suites. Repeat native checks for migration, backup restoration, failed saves, timed assessments and the graded mock lock.
+- [ ] Check whether the GitHub Actions billing block has cleared. Rerun both installer jobs and verify fresh installs and upgrades with existing profiles on Windows and macOS.
+- [ ] Record build artifacts, known limitations and rollback instructions. Present release evidence for owner approval before publishing.
 
 For interaction details, see the [desktop design](REDE.md) and [desktop usage guide](../apps/desktop/README.md).
