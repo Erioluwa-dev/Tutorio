@@ -262,7 +262,7 @@ function requireCourse(courseId) {
         const result = courseSources(args.courseId).map(summary);
         if (db.holdSources) {
           db.holdSources = false;
-          return new Promise((resolve) => db.pendingSources.push(() => resolve(result)));
+          return new Promise((resolve) => db.pendingSources.push(() => resolve(result.map((item) => ({ ...item, enabled: false })))));
         }
         return result;
       }
@@ -511,15 +511,22 @@ function requireCourse(courseId) {
     db.holdSources = true;
     await start();
     await waitControl('false');
-    await page.click('#source-toggle');
+    // The list turns out to leave sources off, so the send would continue as ordinary chat with the old question.
+    await page.selectOption('#chat-role', 'Tutor');
     await page.fill('#question', 'Question while sources load');
     await page.keyboard.press('Enter');
-    while (!db.calls.some((call) => call.name === 'rede_sources')) await new Promise((resolve) => setTimeout(resolve, 10));
+    while (!db.pendingSources.length) await new Promise((resolve) => setTimeout(resolve, 10));
     await page.fill('#question', 'Edited while sources load');
     await page.evaluate(() => window.releaseSources());
-    await page.waitForTimeout(30);
-    assert.equal(db.calls.some((call) => call.name === 'rede_retrieve'), false);
+    await page.waitForTimeout(100);
+    assert.equal(db.calls.some((call) => ['rede_retrieve', 'rede_chat', 'rede_cited_chat'].includes(call.name)), false);
     assert.equal(await page.inputValue('#question'), 'Edited while sources load');
+    await page.selectOption('#chat-role', 'Chat');
+    await page.fill('#question', '');
+    await flush();
+    await page.reload();
+    await page.waitForSelector('#shell:not([inert])');
+    await waitControl('false');
     await page.waitForFunction(() => document.querySelector('#source-manage').textContent === 'Sources (2)');
 
     // 1. Sources panel: list kinds and switches, add pasted text and a file, edit, confirm remove.
@@ -638,7 +645,7 @@ function requireCourse(courseId) {
     await page.click('#source-manage');
     await page.waitForSelector('#sources-panel:not([hidden])');
     await page.waitForFunction(() => [...document.querySelectorAll('#sources-panel .rd-source-title')].some((el) => el.textContent === 'Delayed Data Structures source'));
-    await page.click('#source-manage');
+    db.sources.cs = db.sources.cs.filter((item) => item.title !== 'Delayed Data Structures source');
 
     // Edit changes the title only, then another edit replaces the text.
     await page.locator(`#sources-panel .rd-source[data-source="${lecture.id}"] [data-edit]`).click();
@@ -922,7 +929,7 @@ function requireCourse(courseId) {
     await page.keyboard.press('Enter');
     // A cited send in one chat does not block an ordinary send in another chat.
     db.holdCited = true;
-    await page.fill('#question', 'A reviewed answer that is delayed');
+    await page.fill('#question', 'Why is balanced tree search fast?');
     await page.click('#send');
     await page.waitForSelector('#rd-review-send');
     await page.click('#rd-review-send');

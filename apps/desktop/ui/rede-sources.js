@@ -831,6 +831,7 @@
         inner += `<p class="rd-cite-text">${esc(result?.text ?? '')}</p>`;
       }
       panelEl.innerHTML = inner;
+      panelEl.scrollIntoView({ block: 'nearest' });
     } catch (error) {
       if (!panelEl.isConnected || panelEl.dataset.label !== label) return;
       panelEl.innerHTML = `<p class="rd-cite-status">${esc(String(error?.message || error))}</p>`;
