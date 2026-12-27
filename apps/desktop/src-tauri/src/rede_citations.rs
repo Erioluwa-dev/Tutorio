@@ -8,7 +8,7 @@ pub struct Citation {
     pub label: String,
     pub source_id: String,
     pub revision: i64,
-    pub position: i64,
+    pub position: usize,
     pub title: String,
     pub section: String,
 }

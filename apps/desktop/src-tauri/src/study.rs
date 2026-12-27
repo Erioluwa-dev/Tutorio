@@ -233,7 +233,7 @@ pub struct Question {
 pub struct AssessmentEvidence {
     pub source_id: String,
     pub revision: i64,
-    pub position: i64,
+    pub position: usize,
     pub title: String,
     pub section: String,
 }

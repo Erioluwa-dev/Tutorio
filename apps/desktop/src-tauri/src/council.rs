@@ -548,8 +548,8 @@ fn assessment_question_count(full: usize, selected: usize, total: usize, floor: 
 
 fn collect_assessment_evidence(
     topics: &[String],
-    mut lookup: impl FnMut(&str) -> CouncilResult<Vec<rede::Passage>>,
-) -> CouncilResult<Vec<(String, rede::Passage)>> {
+    mut lookup: impl FnMut(&str) -> CouncilResult<Vec<crate::rede::Passage>>,
+) -> CouncilResult<Vec<(String, crate::rede::Passage)>> {
     let mut per_topic = Vec::new();
     let mut missing = Vec::new();
     for topic in topics {
@@ -562,7 +562,7 @@ fn collect_assessment_evidence(
     for pass in 0..2 {
         for found in &per_topic {
             let Some(passage) = found.get(pass) else { continue; };
-            if evidence.iter().any(|(_, old): &(String, rede::Passage)| old.source_id == passage.source_id && old.revision == passage.revision && old.position == passage.position) { continue; }
+            if evidence.iter().any(|(_, old): &(String, crate::rede::Passage)| old.source_id == passage.source_id && old.revision == passage.revision && old.position == passage.position) { continue; }
             if evidence.len() < 12 { let label = format!("E{}", evidence.len() + 1); evidence.push((label, passage.clone())); }
         }
     }
@@ -993,7 +993,7 @@ mod tests {
     #[test]
     fn missing_assessment_evidence_names_topics_before_generation() {
         let result = collect_assessment_evidence(&["Forces".into(), "Energy".into()], |topic| {
-            Ok(if topic == "Forces" { vec![rede::Passage {
+            Ok(if topic == "Forces" { vec![crate::rede::Passage {
                 source_id: "s".into(), revision: 1, position: 0, title: "Guide".into(), kind: "guide".into(), section: "Forces".into(), text: "F=ma".into(),
             }] } else { Vec::new() })
         });

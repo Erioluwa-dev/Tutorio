@@ -464,7 +464,7 @@ pub fn rede_retrieve_impl(
         });
     }
     let topic_words = topic.as_deref().map(phrase_tokens).unwrap_or_default();
-    let mut conn = db(ws)?;
+    let conn = db(ws)?;
     let mut sql = String::from(
         "SELECT p.source_id,p.revision,p.position,p.title,p.kind,p.section,p.text,bm25(rede_source_fts,0.0,0.0,0.0,5.0,3.0,1.0) score FROM rede_source_fts JOIN rede_source_passages p ON p.source_id=f.source_id AND p.revision=f.revision AND p.position=f.position JOIN rede_sources s ON s.id=p.source_id WHERE rede_source_fts MATCH ?1 AND s.course_id=?2 AND s.enabled=1 AND s.removed=0 AND s.revision=p.revision",
     );

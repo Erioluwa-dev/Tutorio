@@ -416,6 +416,7 @@ fn choice(prompt: &str, choices: &[&str], index: usize, feedback: &str) -> Quest
         key: Key::Exact(choices[index].into()),
         feedback: feedback.into(),
         diagram: None,
+        evidence: Vec::new(),
         check: None,
     }
 }
@@ -429,6 +430,7 @@ fn number(prompt: &str, answer: f64, feedback: &str) -> Question {
         key: Key::Number(answer),
         feedback: feedback.into(),
         diagram: None,
+        evidence: Vec::new(),
         check: None,
     }
 }
@@ -442,6 +444,7 @@ fn written(prompt: &str, rubric: &[&str]) -> Question {
         key: Key::Rubric(rubric.iter().map(|criterion| (*criterion).into()).collect()),
         feedback: "Add your answer before handing in the assignment.".into(),
         diagram: None,
+        evidence: Vec::new(),
         check: None,
     }
 }

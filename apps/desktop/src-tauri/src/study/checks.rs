@@ -106,6 +106,7 @@ mod tests {
 
     fn question(key: Key, check: Option<CheckRecord>) -> Question {
         Question {
+            evidence: Vec::new(),
             id: "q1".into(),
             prompt: "Which is prime?".into(),
             choices: vec!["4".into(), "SECRET-SEVEN".into(), "9".into()],
