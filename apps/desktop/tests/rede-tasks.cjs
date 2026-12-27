@@ -213,7 +213,10 @@ function bridge(name, args = {}) {
     await page.keyboard.press('Escape');
     await page.fill('#question', 'Question after a failed task');
     const failedCallCount = db.calls.filter((call) => call.name === 'rede_chat').length;
+    const heldBefore = db.held.size;
     await page.click('#send');
+    for (let attempt = 0; attempt < 100 && db.held.size === heldBefore; attempt += 1) await page.waitForTimeout(20);
+    assert.equal(db.held.size, heldBefore + 1);
     const failed = [...db.held.entries()].at(-1);
     failed[1].reject(new Error('Bridge offline'));
     for (let attempt = 0; attempt < 100 && await page.inputValue('#question') !== 'Question after a failed task'; attempt += 1) await page.waitForTimeout(20);
