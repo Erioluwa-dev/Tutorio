@@ -633,13 +633,20 @@
       $('results').onclick = (e) => {
         const data = e.target.closest('button')?.dataset;
         if (!data) return;
-        open(data.result, false);
-        if (f === 'Archived') $('crumb').click();
-        else if (data.noteIndex !== '') {
-          const selected = window.redeSelectNote(current(), Number(data.noteIndex));
+        if (data.noteIndex !== '') {
+          const target = state.threads.find((t) => t.id === data.result);
+          const selected = target && window.redeSelectNote(target, Number(data.noteIndex));
+          if (!selected) {
+            popup('Finish your draft', 'Save or cancel the open draft before switching notes.');
+            return;
+          }
+          open(data.result, false);
           study('Notes');
-          if (!selected) popup('Finish your draft', 'Save or cancel the open draft before switching notes.');
-        } else if (kinds.includes(f)) study(f);
+        } else {
+          open(data.result, false);
+          if (f === 'Archived') $('crumb').click();
+          else if (kinds.includes(f)) study(f);
+        }
       };
     }
     $('query').oninput = $('scope').onchange = $('filter').onchange = update;

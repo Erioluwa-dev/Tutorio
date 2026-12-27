@@ -358,6 +358,7 @@ kbd { padding: 1px 5px; border: 1px solid var(--kbd-line); border-radius: 5px; b
 .learning-card > .button { justify-self: start; }
 .learning-copy, .learning-meta { color: var(--muted); line-height: 1.55; overflow-wrap: anywhere; white-space: pre-wrap; }
 .learning-meta { font-size: 13.5px; }
+.progress-note { margin-bottom: 18px; max-width: 78ch; }
 .learning-kicker { color: var(--muted); font-size: 13.5px; }
 .learning-form { display: grid; gap: 18px; }
 fieldset.learning-fields { margin: 0; padding: 0; border: 0; }
@@ -745,4 +746,16 @@ input { width: 100%; min-height: 44px; padding: 8px 14px; border: 1px solid var(
   .embedded-course #course-nav .nav-item { padding-inline: 6px; }
   .embedded-course #course-nav .nav-item:not(.nav-create) [data-icon] { display: none; }
   .embedded-course #course-nav .nav-create .nav-label { display: none; }
+}
+@media (max-width: 520px) {
+  .embedded-course #course-nav :is(#nav-today, #nav-chat, #nav-council) .nav-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .embedded-course #course-nav :is(#nav-today, #nav-chat, #nav-council) [data-icon] { display: inline-flex; }
 }

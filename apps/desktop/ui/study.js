@@ -1078,6 +1078,11 @@ function renderAssessmentList() {
     header.append(copy);
     if (activity.kind !== 'exam' || !attempts.length || inProgress) header.append(open);
     card.append(header, node('p', activity.instructions, 'learning-copy'), node('p', activityRules(activity), 'learning-meta'));
+    card.append(node(
+      'p',
+      activity.allowedHelp ? 'Counts toward progress only if you don’t use help.' : 'Counts toward progress.',
+      'learning-meta assessment-impact',
+    ));
     const finished = attempts.filter(({ status }) => status !== 'in_progress');
     if (finished.length) {
       const history = node('ul', undefined, 'attempt-history');
