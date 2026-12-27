@@ -92,6 +92,9 @@
     content.innerHTML = body;
     if (!modal.open) modal.showModal();
   }
+  window.addEventListener('rede-finish-draft', () =>
+    popup('Finish your draft', 'Save or cancel the open draft first.'),
+  );
   modal.querySelector('button').onclick = () => modal.close();
   function showError(e) {
     popup('Could not complete action', escape(e.message || e));
@@ -448,7 +451,12 @@
               false,
               'Flashcards',
             );
-      window.redeAddMaterial(t, kind, value);
+      window.redeAddMaterial(t, kind, value, kind === 'Notes' ? {
+        role: t.messages[note].mode || t.mode || 'Chat',
+        agent: t.messages[note].agent || t.agent || '',
+        threadId: t.id,
+        date: t.messages[note].date || Date.now(),
+      } : undefined);
       if (current() === t) study(kind);
     } catch (err) {
       showError(err);

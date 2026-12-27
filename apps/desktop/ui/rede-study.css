@@ -179,6 +179,28 @@
 .fs-root section div {
   white-space: pre-wrap;
 }
+.fs-root .fs-references {
+  display: block;
+  margin: -4px 0 12px;
+}
+.fs-root .fs-draft-error {
+  color: var(--accent);
+  margin: 0;
+}
+.fs-root .fs-form pre {
+  font: inherit;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  box-sizing: border-box;
+  flex: 1;
+  min-width: 0;
+  max-height: 40vh;
+  overflow: auto;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--soft);
+}
 .fs-root .fs-chat {
   border-top: 1px solid var(--line);
   padding: 14px clamp(14px, 5cqw, 32px) 18px;
