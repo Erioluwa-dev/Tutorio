@@ -7,6 +7,7 @@ use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, Ordering};
 use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 
+#[cfg(test)]
 mod tests;
 
 type Result<T> = std::result::Result<T, String>;
