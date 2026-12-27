@@ -19,6 +19,7 @@
   const normalize = (value) =>
     String(value || '')
       .toLowerCase()
+      .normalize('NFD').replace(/\p{M}/gu, '')
       .replace(/[^\p{L}\p{N}]+/gu, ' ')
       .trim();
   async function evidence(thread) {
@@ -32,22 +33,42 @@
       return [];
     }
   }
+  // Conservative word forms and one-character errors for long words only.
+  function stem(word) {
+    if (word.length > 6 && /(?:ion|ive)$/.test(word)) return word.slice(0, -3);
+    if (word.length > 5 && word.endsWith('ies')) return word.slice(0, -3) + 'y';
+    if (word.length > 3 && word.endsWith('s') && !word.endsWith('ss')) return word.slice(0, -1);
+    return word;
+  }
+  function near(a, b) {
+    if (a === b) return true;
+    if (Math.min(a.length, b.length) < 7 || Math.abs(a.length - b.length) > 1) return false;
+    let i = 0, j = 0, edits = 0;
+    while (i < a.length && j < b.length) {
+      if (a[i] === b[j]) { i++; j++; continue; }
+      if (++edits > 1) return false;
+      if (a.length >= b.length) i++;
+      if (b.length >= a.length) j++;
+    }
+    return edits + (i < a.length || j < b.length ? 1 : 0) <= 1;
+  }
   function matchConcept(text, records) {
-    const value = ' ' + normalize(text) + ' ';
+    const words = normalize(text).split(' ').filter(Boolean);
     const hits = records.filter((r) => {
-      const title = normalize(r.title);
-      return title.length >= 3 && value.includes(' ' + title + ' ');
+      const title = normalize(r.title).split(' ').filter(Boolean);
+      if (!title.length || title.join('').length < 3) return false;
+      const initials = title.map((word) => word[0]).join('');
+      // "SAQ" means a short-answer question, not "Stacks and queues": only plain phrases have initials.
+      const plain = !title.some((word) => /^(a|an|and|for|in|of|or|the|to|with)$/.test(word));
+      if (plain && title.length > 1 && initials.length >= 3 && words.some((word) => word === initials || word === initials + 's')) return true;
+      // A short one-word title needs its exact form: "I set the value" is not about "Sets".
+      const same = (a, b) => (title.length === 1 && a.length < 6 ? a === b : near(stem(a), stem(b)));
+      return words.some((_, i) => title.every((word, j) => words[i + j] && same(word, words[i + j])));
     });
-    // Prefer "binary search trees" over "trees", but never guess between unrelated matches.
-    const distinct = hits.filter(
-      (a) =>
-        !hits.some(
-          (b) =>
-            a !== b &&
-            normalize(a.title) !== normalize(b.title) &&
-            (' ' + normalize(b.title) + ' ').includes(' ' + normalize(a.title) + ' '),
-        ),
-    );
+    // Prefer a longer title containing a shorter title; unrelated hits remain ambiguous.
+    const distinct = hits.filter((a) => !hits.some((b) => a !== b &&
+      normalize(a.title) !== normalize(b.title) &&
+      (' ' + normalize(b.title) + ' ').includes(' ' + normalize(a.title) + ' ')));
     return distinct.length === 1 ? distinct[0] : distinct.length ? false : null;
   }
   // Explicit controls always take priority over these conservative English cues.
@@ -55,16 +76,16 @@
     if (/\b(back to (the |my )?(original |main )?(lesson|topic)|return to (the )?lesson)\b/.test(input))
       return 'return';
     if (
-      /\b(don t|dont|do not|no need to) (go deeper|prove|derive|show (me )?(the |a )?proof)|\b(stay here|stay on this|skip the proof|no proof)\b/.test(
+      /\b(don t|dont|do not|no need to) (go deeper|prove|derive|simplify|make (it|this) (simpler|more complicated)|give (me )?(an? )?example|show (me )?(the |a )?proof)|\b(stay here|stay on this|skip the proof|no proof)\b/.test(
         input,
       )
     )
       return 'stay';
     if (
-      /\b(i (m|am) (lost|stuck|confused)|i (still )?(don t|dont|do not) (get|understand|follow)|explain (that |this |it )?(more )?simply|simpler|more simply|too difficult|lost me|slow down|break (it|this) down|too (hard|fast|complex))\b/.test(
+      /\b(i (m|am|dey) (lost|stuck|confused)|i no understand|break am down|make it plain|i (still )?(don t|dont|do not) (get|understand|follow)|explain (that |this |it )?(more )?simply|in simpler words|more simply|too difficult|lost me|slow down|break (it|this) down|too (hard|fast|complex))\b/.test(
         input,
       ) ||
-      /^(please )?simplify( this| that| it)?$/.test(input)
+      /^(please )?simplify\b/.test(input)
     )
       return 'simplify';
     if (
@@ -79,6 +100,7 @@
       )
     )
       return 'deeper';
+    if (/\b(no need (for|of)|without|don t want|dont want) (an? |any |more )?examples?\b/.test(input)) return 'stay';
     if (/\b(example|illustrate|demonstrate)\b/.test(input)) return 'example';
     return 'send';
   }
@@ -106,7 +128,9 @@
     const ready = ['MASTERED', 'PROFICIENT'].includes(status);
     const baseline = concern ? 1 : ready ? 3 : 2;
     const input = normalize(prompt);
-    const request = action === 'send' ? interpret(input) : action;
+    // Quoted words can be the subject of a question, not an instruction.
+    const cues = normalize(prompt.replace(/[\"“][^\"”]*[\"”]/g, ' '));
+    const request = action === 'send' ? interpret(cues) : action;
     const mode = fixed ? String(pin) : 'auto';
     const preference = id && thread.course && preferences[preferenceKey(thread.course, id)];
     const resume =
@@ -174,7 +198,7 @@
         /\b(i understand|got it|that makes sense|i get it now|i m comfortable)\b/.test(input));
     const [label, approach] = levels[level];
     const support = concern
-      ? 'Briefly revisit a prerequisite and check for a misunderstanding before continuing.'
+      ? 'Use a short check for understanding before continuing. Do not assume a particular prerequisite gap or misconception.'
       : ready
         ? 'Invite independent reasoning before adding further hints.'
         : 'Use a short check for understanding when helpful.';

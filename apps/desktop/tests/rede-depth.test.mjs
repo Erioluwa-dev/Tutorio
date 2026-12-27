@@ -82,3 +82,50 @@ test('a fresh lesson recalls a deliberate choice only for the same course and un
   window.redeDepth.remember(preferences, teach(thread, trees, 'deeper'));
   assert.equal(teach().level, 2);
 });
+test('changing topics during an extension starts the new topic without carrying the detour', () => {
+  const first = step(null, 'Explain binary search trees', 'send', [trees, recursion]);
+  const extension = step(first, '', 'accept', [trees, recursion]);
+  assert.equal(extension.detour, true);
+  const changed = step(extension, 'Now teach recursion', 'send', [trees, recursion]);
+  assert.equal(changed.id, recursion.id);
+  assert.equal(changed.level, 1);
+  assert.equal(changed.detour, false);
+  assert.equal(step(changed, '', 'return', [trees, recursion]).level, 1);
+});
+test('teaching choices only change local preferences and never mutate course evidence', () => {
+  const data = Object.freeze([Object.freeze({ ...trees, prerequisites: Object.freeze([]), misconceptions: Object.freeze([]) })]);
+  const before = JSON.stringify(data);
+  const prefs = {};
+  let depth = plan({ thread, evidence: data, prompt: 'Explain binary search trees' });
+  for (const action of ['simplify', 'example', 'deeper', 'return', 'stay', 'proof']) {
+    depth = plan({ thread: { ...thread, depth }, evidence: data, action, preferences: prefs });
+    window.redeDepth.remember(prefs, depth);
+  }
+  const fixed = plan({ thread: { ...thread, depthMode: '4' }, evidence: data });
+  assert.equal(fixed.level, 4);
+  assert.equal(JSON.stringify(data), before);
+  assert.equal(data[0].mastery, 'PROFICIENT');
+  const regressed = step(null, 'Explain recursion', 'send', [recursion]);
+  assert.match(regressed.instruction, /Do not assume a particular prerequisite gap or misconception/);
+});
+test('saved choices for two courses remain separate', () => {
+  const preferences = {};
+  const math = { ...thread, course: 'math' };
+  const make = (courseThread, action = 'send') => plan({ thread: courseThread, preferences, evidence: [trees], action });
+  window.redeDepth.remember(preferences, make(thread, 'simplify'));
+  window.redeDepth.remember(preferences, make(math, 'stay'));
+  assert.equal(make(thread).level, 2);
+  assert.equal(make(math).level, 3);
+  assert.equal(make(math).declined, true);
+  assert.equal(make(thread).declined, false);
+});
+test('everyday words and exam jargon never pick an unrelated topic', () => {
+  const records = ['Sets', 'Stacks and queues', 'Binary search trees'].map((title, i) => ({ ...trees, id: 'x' + i, title }));
+  const topic = (prompt) => plan({ thread: { course: 'c', title: 'New chat' }, evidence: records, prompt }).id;
+  assert.equal(topic('I set the value wrongly'), '');
+  assert.equal(topic('How many marks is an SAQ worth?'), '');
+  assert.equal(topic('Explain sets'), 'x0');
+  assert.equal(topic('BST insertion'), 'x2');
+  assert.equal(topic('explain a stack and queue'), 'x1');
+  assert.equal(plan({ thread, evidence: records, prompt: 'No need for an example' }).request, 'stay');
+});
