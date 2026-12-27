@@ -389,7 +389,9 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
     const chatKey = () => (kind === 'Notes' ? 'note' + state.active : kind);
     const requestKey = () => key(thread) + '.' + chatKey();
     function showChat() {
-      chat.hidden = !!(timed && state.Exam && !state.Exam.done);
+      // Questions are welcome while drafting, but only the draft form may write.
+      const drafting = view === 'edit' || view === 'topic';
+      chat.hidden = !!((view && !drafting) || (timed && state.Exam && !state.Exam.done));
       if (chat.hidden) return;
       const log = state.chats[chatKey()] || [];
       const last = log.at(-1);
@@ -397,9 +399,9 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
       chat.innerHTML = `${
         log.length
           ? `<div class="fs-row"><b>Side chat</b><i></i>
-      ${kind === 'Notes' && last.role === 'Tutor' && !depth ? button('append', '+ Add to note') : ''}${button('clear', 'Clear')}</div>
+      ${kind === 'Notes' && last.role === 'Tutor' && !depth && !drafting ? button('append', '+ Add to note') : ''}${button('clear', 'Clear')}</div>
       <section aria-live="polite">${log.map((entry) => `<div><b>${esc(entry.role)}</b> ${esc(entry.text)}</div>`).join('')}</section>
-      ${depth ? `<div class="fs-depth-actions">${depth.level > 1 ? button('simplify', 'Simplify') : ''}${depth.level < 5 ? button('deeper', 'Go deeper') : ''}${button('keep', '+ Save as subtopic')}</div>` : ''}`
+      ${depth ? `<div class="fs-depth-actions">${depth.level > 1 ? button('simplify', 'Simplify') : ''}${depth.level < 5 ? button('deeper', 'Go deeper') : ''}${drafting ? '' : button('keep', '+ Save as subtopic')}</div>` : ''}`
           : ''
       }
       <div class="fs-selection fs-row" hidden><span></span>${kind === 'Notes' ? button('add', '+ Card') : ''}${button('dismiss', '×', 'Clear selection')}</div>

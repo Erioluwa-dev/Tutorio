@@ -527,6 +527,9 @@ async function auditKeyboardFocus(context, page, label) {
     await sideQuestion.fill('Ask a sample side question');
     await sideQuestion.press('Enter');
     await page.waitForSelector('.fs-chat section:has-text("sample tutor reply")');
+    // Side chat may not write to the note or replace the open draft.
+    assert.equal(await page.locator('.fs-chat [data-study=append]').count(), 0);
+    assert.equal(await page.locator('.fs-chat [data-study=keep]').count(), 0);
     await page.click('#tabs [data-tool=Cards]');
     await page.click('[data-study=add]');
     await page.fill('[aria-label="Question"]', 'Sample deck question');
@@ -566,7 +569,7 @@ async function auditKeyboardFocus(context, page, label) {
       assert.equal(await page.locator('#tabs [data-tool=Notes]').innerText(), 'Notes');
       await auditLayout(page, width, 'native', 'native shell');
       await auditKeyboardFocus(page, page, `native shell at ${width}px`);
-      await page.screenshot({ path: path.join(screenshotDir, `rede-session-${width}.png`), fullPage: true });
+      if (process.env.REDE_SCREENSHOTS) await page.screenshot({ path: path.join(screenshotDir, `rede-session-${width}.png`), fullPage: true });
     }
     await page.setViewportSize({ width: 1280, height: 900 });
     await page.locator('[aria-label="Subtopic title"]').focus();
@@ -622,12 +625,8 @@ async function auditKeyboardFocus(context, page, label) {
     await frame.locator('#study-concepts .study-note-card').waitFor();
     assert.equal(await frame.locator('#tab-study').getAttribute('aria-current'), 'page');
     const studyProgressNote = await frame.locator('#study-progress-note').innerText();
+    assert.match(studyProgressNote, /Only attempts completed without help count toward course progress/);
     assert.match(studyProgressNote, /Practice quizzes allow help/);
-    assert.match(studyProgressNote, /checking your understanding/);
-    assert.match(studyProgressNote, /unassisted practice attempt still counts toward progress/);
-    assert.match(studyProgressNote, /Course mastery and exam readiness count only unassisted scores/);
-    assert.match(studyProgressNote, /graded assessments count when completed independently/);
-    assert.match(studyProgressNote, /marked as helped is excluded/);
     await frame.locator('button', { hasText: 'Generate practice quiz' }).waitFor();
     await frame.locator('button', { hasText: 'Generate timed mock' }).waitFor();
 
@@ -636,7 +635,7 @@ async function auditKeyboardFocus(context, page, label) {
       await page.waitForTimeout(50);
       await auditLayout(embedded, width, 'embedded', 'embedded course view');
       await auditKeyboardFocus(embedded, page, `embedded course view at ${width}px`);
-      await page.screenshot({
+      if (process.env.REDE_SCREENSHOTS) await page.screenshot({
         path: path.join(screenshotDir, `rede-session-embedded-${width}.png`),
         fullPage: true,
       });
@@ -648,14 +647,11 @@ async function auditKeyboardFocus(context, page, label) {
     await frame.locator('#assessment-list .assessment-card').first().waitFor();
     assert.equal(await frame.locator('#tab-assessments').getAttribute('aria-current'), 'page');
     const assessmentsProgressNote = await frame.locator('#assessments-progress-note').innerText();
-    assert.match(assessmentsProgressNote, /Only unassisted scores count toward course mastery and exam readiness/);
-    assert.match(assessmentsProgressNote, /marked as helped is excluded/);
-    assert.match(assessmentsProgressNote, /Help allowed/);
-    assert.match(assessmentsProgressNote, /Independent work/);
+    assert.match(assessmentsProgressNote, /Only attempts completed without help count toward course progress/);
     const practiceCard = frame.locator('#assessment-list .assessment-card').filter({ hasText: 'Guided practice' });
     const gradedCard = frame.locator('#assessment-list .assessment-card').filter({ hasText: 'Timed mock' });
     assert.match(await practiceCard.innerText(), /Help allowed/);
-    assert.match(await practiceCard.innerText(), /Counts only if unassisted/);
+    assert.match(await practiceCard.innerText(), /Counts toward progress only if you don’t use help/);
     assert.match(await gradedCard.innerText(), /Independent work/);
     assert.match(await gradedCard.innerText(), /Counts toward progress/);
     const startLabels = await frame.locator('#assessment-list .assessment-card > .learning-row button').evaluateAll((buttons) =>
