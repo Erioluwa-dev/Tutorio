@@ -7,7 +7,7 @@ use std::collections::HashSet;
 use std::path::Path;
 
 type StoreResult<T> = Result<T, String>;
-const SCHEMA: i64 = 1;
+const SCHEMA: i64 = 2;
 
 fn error(e: impl std::fmt::Display) -> String {
     format!("Desktop workspace storage error: {e}")
@@ -80,10 +80,18 @@ pub fn init(workspace: &Workspace) -> StoreResult<()> {
     let tx = db
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(error)?;
-    if version(&tx)? == 0 {
+    let mut current = version(&tx)?;
+    if current == 0 {
         tx.execute_batch(include_str!("rede_store/v1.sql"))
             .map_err(error)?;
         rede_materials::init(&tx)?;
+        current = 1;
+    }
+    if current < 2 {
+        tx.execute_batch(include_str!("rede_sources/v2.sql"))
+            .map_err(error)?;
+        tx.execute("UPDATE rede_workspace SET version=2 WHERE id=1", [])
+            .map_err(error)?;
     }
     tx.commit().map_err(error)
 }

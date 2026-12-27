@@ -10,6 +10,7 @@ mod rede;
 mod rede_history;
 mod rede_materials;
 mod rede_store;
+mod rede_sources;
 mod levels;
 mod notes_pdf;
 mod plan;
@@ -436,6 +437,13 @@ fn main() {
             chat_send,
             rede_store::rede_workspace_open,
             rede_store::rede_workspace_save,
+            rede_sources::rede_sources,
+            rede_sources::rede_source_add,
+            rede_sources::rede_source_update,
+            rede_sources::rede_source_remove,
+            rede_sources::rede_retrieve,
+            rede_sources::rede_citation_open,
+            rede_sources::rede_exam_coverage,
             rede_history::rede_conversation_search,
             rede_history::rede_recent_runs,
             rede::rede_chat,

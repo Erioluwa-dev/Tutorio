@@ -283,6 +283,33 @@ pub struct RoadmapItem {
     pub subtopics: Vec<String>,
 }
 
+#[derive(Clone)]
+pub(crate) struct IndexedGuide {
+    pub id: String,
+    pub title: String,
+    pub text: String,
+    pub subtopics: Vec<String>,
+}
+
+pub(crate) fn indexed_guides(workspace: &Workspace, course_id: CourseId) -> StudyResult<Vec<IndexedGuide>> {
+    let course = workspace.course(course_id)?;
+    let study = read(&workspace.connection()?, course_id, course.title)?;
+    Ok(study.concepts.iter().map(|concept| {
+        let subtopics = study.roadmap.iter()
+            .find(|item| normalized(&item.title) == normalized(&concept.title))
+            .map(|item| item.subtopics.clone())
+            .unwrap_or_default();
+        let text = [&concept.summary, &concept.body, &concept.example]
+            .into_iter().filter(|part| !part.trim().is_empty()).cloned().collect::<Vec<_>>().join("\n\n");
+        IndexedGuide {
+            id: format!("guide:{course_id}:{}", concept.id),
+            title: concept.title.clone(),
+            text: if text.trim().is_empty() { concept.title.clone() } else { text },
+            subtopics,
+        }
+    }).collect())
+}
+
 #[derive(Clone, Deserialize, Serialize)]
 pub struct Study {
     topic: String,
