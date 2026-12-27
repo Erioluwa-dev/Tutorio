@@ -389,7 +389,7 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
     const chatKey = () => (kind === 'Notes' ? 'note' + state.active : kind);
     const requestKey = () => key(thread) + '.' + chatKey();
     function showChat() {
-      chat.hidden = !!(view || (timed && state.Exam && !state.Exam.done));
+      chat.hidden = !!(timed && state.Exam && !state.Exam.done);
       if (chat.hidden) return;
       const log = state.chats[chatKey()] || [];
       const last = log.at(-1);
