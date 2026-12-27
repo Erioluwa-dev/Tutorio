@@ -9,11 +9,13 @@
     <link rel="stylesheet" href="rede-study.css" />
     <link rel="stylesheet" href="rede-composer.css" />
     <link rel="stylesheet" href="rede-course.css" />
+    <link rel="stylesheet" href="rede-sources.css" />
     <script defer src="rede-agent.js"></script>
     <script defer src="rede-storage.js"></script>
     <script defer src="rede-course.js"></script>
     <script defer src="rede-study.js"></script>
     <script defer src="rede-depth.js"></script>
+    <script defer src="rede-sources.js"></script>
     <script defer src="rede.js"></script>
   </head>
   <body>
@@ -51,6 +53,7 @@
         <div id="feed"><div id="messages"></div></div>
         <div id="base">
           <div id="commands" hidden></div>
+          <div id="source-review" hidden></div>
           <div id="composer">
             <textarea id="question" placeholder="Ask anything, or type / for tools" aria-label="Message"></textarea>
             <div class="row">
@@ -77,6 +80,15 @@
               </div>
               <button id="send" data-icon="arrow-up" title="Send message"></button>
             </div>
+            <div id="source-strip" hidden>
+              <button type="button" id="source-toggle" aria-pressed="false" aria-label="Course sources">
+                <span>Course sources</span><small id="source-state" aria-hidden="true">Off</small>
+              </button>
+              <label class="rd-only" id="source-only" hidden>
+                <input type="checkbox" id="source-only-toggle" />Course sources only
+              </label>
+              <button type="button" id="source-manage" class="rd-manage">Sources</button>
+            </div>
           </div>
           <small id="foot"></small>
         </div>
@@ -99,6 +111,7 @@
         <label>Effort<select id="agent-effort" name="effort"></select></label>
       </div>
     </section>
+    <section id="sources-panel" role="dialog" aria-label="Course sources" hidden></section>
     <dialog id="modal">
       <header><strong></strong><button title="Close" data-icon="x"></button></header>
       <section></section>
