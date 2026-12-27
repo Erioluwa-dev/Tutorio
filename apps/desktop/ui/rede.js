@@ -457,10 +457,12 @@
             );
       const sourceMessage = t.messages[note ?? deck];
       const noteText = kind === 'Notes' && Array.isArray(sourceMessage.citations)
-        ? sourceMessage.text.replace(/\[(S\d+)\]/g, (label, key) => {
-            const citation = sourceMessage.citations.find((item) => item.label === key);
-            return citation ? `(Source: ${citation.title || 'Course source'}${citation.section ? `, ${citation.section}` : ''})` : label;
-          })
+        ? sourceMessage.text.replace(/\[((?:S\d+)(?:\s*,\s*S\d+)*)\]/g, (_label, group) =>
+            group.split(/\s*,\s*/).map((key) => {
+              const citation = sourceMessage.citations.find((item) => item.label === key);
+              return citation ? `(Source: ${citation.title || 'Course source'}${citation.section ? `, ${citation.section}` : ''})` : `[${key}]`;
+            }).join(' '),
+          )
         : value;
       window.redeAddMaterial(t, kind, noteText, kind === 'Notes' ? {
         role: t.messages[note].mode || t.mode || 'Chat',
@@ -898,7 +900,7 @@
       }
     }
     if (t.title === 'New chat') t.title = prompt.slice(0, 42);
-    t.messages.push({ role: 'user', text: prompt });
+    t.messages.push({ role: 'user', text: prompt, ...(action !== 'send' && { depthAction: action }) });
     heading();
     save();
     const reply = { agent: t.agent, role: 'assistant', mode: t.mode };

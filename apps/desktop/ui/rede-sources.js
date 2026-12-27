@@ -564,12 +564,13 @@
     </section>`;
   }
 
-  function showReview(thread, prompt, passages) {
+  function showReview(thread, prompt, passages, action = 'send') {
     missing = null;
     review = {
       threadId: thread.id,
       settings: settingsKey(thread),
       prompt,
+      action,
       agent: thread.agent,
       passages,
       selected: new Set(passages.map((_, index) => index)),
@@ -593,9 +594,9 @@
     </div>`;
   }
 
-  function showMissing(thread, prompt) {
+  function showMissing(thread, prompt, action = 'send') {
     review = null;
-    missing = { threadId: thread.id, prompt };
+    missing = { threadId: thread.id, prompt, action };
     renderMissing();
   }
 
@@ -616,13 +617,13 @@
     const prompt = currentReview.prompt;
     reviewSending = true;
     cancelReview();
-    try { await hooks.deliver(thread, prompt, 'send', { cited }); }
+    try { await hooks.deliver(thread, prompt, currentReview.action, { cited }); }
     finally { reviewSending = false; }
   }
 
-  async function deliverError(thread, prompt, error) {
+  async function deliverError(thread, prompt, error, action = 'send') {
     if (thread.title === 'New chat') thread.title = prompt.slice(0, 42);
-    thread.messages.push({ role: 'user', text: prompt });
+    thread.messages.push({ role: 'user', text: prompt, ...(action !== 'send' && { depthAction: action }) });
     thread.messages.push({
       agent: thread.agent,
       role: 'assistant',
@@ -647,11 +648,19 @@
     }
     const ticket = ++retrievalVersion;
     const snapshot = settingsKey(thread);
-    const query = action === 'send' ? prompt : ($('question')?.value.trim() || thread.draft?.trim() || prompt);
+    const oldDepthPrompts = new Set([
+      'Go one level deeper.', 'Explain that more simply.', 'Show me a worked example.',
+      'Take the suggested detour.', 'Back to the lesson.',
+    ]);
+    const previousQuestion = [...(thread.messages || [])].reverse().find((message) =>
+      message?.role === 'user' && !message.depthAction && !oldDepthPrompts.has(message.text),
+    );
+    const query = action === 'send' ? prompt : previousQuestion?.text;
+    if (!query) return false;
     try {
       await loadSources(thread.course, { report: true });
     } catch (error) {
-      if (ticket === retrievalVersion && hooks.current() === thread) await deliverError(thread, prompt, error);
+      if (ticket === retrievalVersion && hooks.current() === thread) await deliverError(thread, prompt, error, action);
       return true;
     }
     if (!sourceOn(thread)) return false;
@@ -661,7 +670,7 @@
     try {
       result = await invoke('rede_retrieve', { courseId: thread.course, query });
     } catch (error) {
-      if (ticket === retrievalVersion && hooks.current() === thread) await deliverError(thread, prompt, error);
+      if (ticket === retrievalVersion && hooks.current() === thread) await deliverError(thread, prompt, error, action);
       return true;
     }
     const now = settingsKey(thread);
@@ -669,14 +678,14 @@
     const passages = Array.isArray(result?.passages) ? result.passages.slice(0, 6).filter((item) => item && typeof item === 'object') : [];
     const isMissing = !!result?.missing || !passages.length;
     if (isMissing && thread.courseOnly) {
-      showMissing(thread, prompt);
+      showMissing(thread, prompt, action);
       return true;
     }
     if (isMissing) {
-      await hooks.deliver(thread, prompt, 'send', { general: true });
+      await hooks.deliver(thread, prompt, action, { general: true });
       return true;
     }
-    showReview(thread, prompt, passages);
+    showReview(thread, prompt, passages, action);
     return true;
   }
 
@@ -715,22 +724,26 @@
       while (walker.nextNode()) textNodes.push(walker.currentNode);
       for (const node of textNodes) {
         if (node.parentElement?.closest('code, pre, a, script, style, [data-math], .math, .katex, .MathJax')) continue;
-        const pattern = /\[(S\d+)\]/g;
+        const pattern = /\[((?:S\d+)(?:\s*,\s*S\d+)*)\]/g;
         const original = node.nodeValue || '';
         let match; let last = 0;
         const fragment = document.createDocumentFragment();
         while ((match = pattern.exec(original))) {
-          if (!byLabel.has(match[1])) continue;
+          const labels = match[1].split(/\s*,\s*/).filter((label) => byLabel.has(label));
+          if (!labels.length) continue;
           fragment.append(document.createTextNode(original.slice(last, match.index)));
-          const button = document.createElement('button');
-          button.type = 'button';
-          button.className = 'rd-cite';
-          button.dataset.cite = match[1];
-          button.dataset.message = String(index);
-          button.setAttribute('aria-expanded', 'false');
-          button.setAttribute('aria-label', `Open source ${match[1]}`);
-          button.textContent = match[0];
-          fragment.append(button);
+          for (const [labelIndex, label] of labels.entries()) {
+            if (labelIndex) fragment.append(document.createTextNode(', '));
+            const button = document.createElement('button');
+            button.type = 'button';
+            button.className = 'rd-cite';
+            button.dataset.cite = label;
+            button.dataset.message = String(index);
+            button.setAttribute('aria-expanded', 'false');
+            button.setAttribute('aria-label', `Open source ${label}`);
+            button.textContent = `[${label}]`;
+            fragment.append(button);
+          }
           last = pattern.lastIndex;
         }
         if (last) {
@@ -899,7 +912,7 @@
         const info = missing;
         clearMissing();
         const thread = hooks.current();
-        if (thread?.id === info.threadId) await hooks.deliver(thread, info.prompt, 'send', { general: true });
+        if (thread?.id === info.threadId) await hooks.deliver(thread, info.prompt, info.action, { general: true });
       }
     });
     reviewEl()?.addEventListener('change', (event) => {

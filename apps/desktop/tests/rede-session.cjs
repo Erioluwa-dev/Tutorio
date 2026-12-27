@@ -462,6 +462,7 @@ async function auditKeyboardFocus(context, page, label) {
                   },
                 },
               };
+            if (name === 'rede_sources') return [];
             if (name === 'log_ui_event' || name === 'disable_close_confirmation' || name === 'council_action') return;
             throw Error(`Unexpected bridge command: ${name}`);
           },

@@ -93,6 +93,9 @@ const db = {
   failCited: '',
   failRetrieve: '',
   failSources: 0,
+  refuseCitation: false,
+  holdRetrieve: false,
+  pendingRetrieve: [],
   failChat: '',
   chatReply: 'A general answer from the test bridge.',
   seq: 10,
@@ -213,7 +216,7 @@ function requireCourse(courseId) {
       return route.fulfill({ path: path.join(__dirname, '../ui', file.pathname) });
     });
     await page.exposeFunction('bridge', (name, args = {}) => {
-      db.calls.push({ name, args: copy(args) });
+      if (name !== 'rede_workspace_save') db.calls.push({ name, args: copy(args) }); // Autosaves can land at any moment.
       if (name === 'rede_workspace_open') {
         onlyKeys(args, ['legacy'], name);
         return { revision: db.revision, imported: true, root: copy(db.root), studies: copy(db.studies) };
@@ -315,6 +318,10 @@ function requireCourse(courseId) {
           db.failRetrieve = '';
           throw Error(message);
         }
+        if (db.holdRetrieve) {
+          db.holdRetrieve = false;
+          return new Promise((resolve) => db.pendingRetrieve.push(() => resolve(retrieve(args.courseId, args.query))));
+        }
         return retrieve(args.courseId, args.query);
       }
       if (name === 'rede_cited_chat') {
@@ -413,6 +420,10 @@ function requireCourse(courseId) {
       if (name === 'rede_citation_open') {
         onlyKeys(args, ['courseId', 'sourceId', 'revision', 'position'], name);
         requireCourse(args.courseId);
+        if (db.refuseCitation) {
+          db.refuseCitation = false;
+          throw Error('A selected passage is disabled, outdated, removed or belongs to another course.');
+        }
         const snap = db.snapshots.get(snapshotKey(args.courseId, args.sourceId, args.revision, args.position));
         const item = findSource(args.courseId, args.sourceId);
         if (!item) {
@@ -444,6 +455,7 @@ function requireCourse(courseId) {
       }
       throw Error(`Unexpected bridge command: ${name}`);
     });
+    await page.exposeFunction('releaseRetrieve', () => db.pendingRetrieve.shift()?.());
     await page.addInitScript(() => {
       window.__TAURI__ = { core: { invoke: (name, args) => window.bridge(name, args) } };
     });
@@ -703,20 +715,21 @@ function requireCourse(courseId) {
     assert.equal(citedReply.courseId, 'cs');
     const textOnlyCites = await page.evaluate(() => {
       const html = window.redeSources.renderReply({
-        text: '[S1] `[S1]`\n\n[S2](https://rede.test/)\n\n[S9] <span title="[S1]">plain</span>',
+        text: '[S1, S2] `[S1]` and $x^2$\n\n```\n[S1]\n```\n\n[S9] <span title="[S1]">plain</span>',
         citations: [{ label: 'S1' }, { label: 'S2' }],
       }, 77);
       const root = document.createElement('div');
       root.innerHTML = html;
       return {
         count: root.querySelectorAll('button.rd-cite').length,
-        inCode: root.querySelector('code .rd-cite') !== null,
-        inLink: root.querySelector('a .rd-cite') !== null,
+        inCode: root.querySelector('code .rd-cite, pre .rd-cite') !== null,
         unknown: root.textContent.includes('[S9]'),
-        attribute: root.querySelector('[title="[S1]"]')?.getAttribute('title'),
+        htmlText: root.textContent.includes('<span title="[S1]">plain</span>'),
+        maths: root.textContent.includes('$x^2$'),
       };
     });
-    assert.deepEqual(textOnlyCites, { count: 1, inCode: false, inLink: false, unknown: true, attribute: '[S1]' });
+    // S1, S2, and the [S1] a learner can read inside escaped HTML; never the ones in code.
+    assert.deepEqual(textOnlyCites, { count: 3, inCode: false, unknown: true, htmlText: true, maths: true });
     db.removed = 0;
 
     // When sources are off, sending uses ordinary chat with no retrieval.
@@ -772,6 +785,25 @@ function requireCourse(courseId) {
     assert.equal(await page.inputValue('#question'), '');
     await page.uncheck('#source-only-toggle');
 
+    // A failed source-list load preserves the question and retries without sending it to a model.
+    db.failSources = 2;
+    db.calls.length = 0;
+    await page.reload();
+    await page.waitForSelector('#source-strip:not([hidden])');
+    await waitControl('true');
+    await page.waitForTimeout(50);
+    await page.fill('#question', 'Retry: why does a balanced tree search take O(log n)?');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => [...document.querySelectorAll('#messages .answer')].some((el) => el.textContent.includes('temporarily unavailable')));
+    assert.equal(await page.inputValue('#question'), 'Retry: why does a balanced tree search take O(log n)?');
+    const sourceCalls = () => callNames().filter((name) => /^rede_(sources|retrieve|chat|cited_chat)$/.test(name));
+    assert.deepEqual(sourceCalls(), ['rede_sources', 'rede_sources']);
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#rd-review-send');
+    assert.deepEqual(sourceCalls(), ['rede_sources', 'rede_sources', 'rede_sources', 'rede_retrieve']);
+    assert.equal(await page.inputValue('#question'), 'Retry: why does a balanced tree search take O(log n)?');
+    await page.click('#rd-review-cancel');
+
     // 5. Citations open the passage; saved citations survive a restart; changed and removed sources are explained.
     await flush();
     await page.reload();
@@ -792,6 +824,13 @@ function requireCourse(courseId) {
     assert.match(citeText, /<img src=x onerror=/);
     assert.equal(await page.locator('#messages .rd-cite-panel img, #messages .rd-cite-panel script').count(), 0);
     assert.equal(await page.evaluate(() => window.__xss), undefined);
+
+    await page.focus('#messages .rd-cite[data-cite="S1"]');
+    await page.keyboard.press('Enter');
+    db.refuseCitation = true;
+    await page.focus('#messages .rd-cite[data-cite="S1"]');
+    await page.keyboard.press('Enter');
+    await page.waitForFunction(() => document.querySelector('#messages .rd-cite-panel')?.textContent.includes('outdated'));
 
     // 6. Cancelling, cited errors and the graded mock lock behave like normal chat.
     await page.focus('#messages .rd-cite[data-cite="S1"]');
@@ -987,6 +1026,49 @@ function requireCourse(courseId) {
     assert.ok(savedCitedNote);
     assert.match(savedCitedNote.body, /\(Source: Data Structures guide, Search cost\)/);
     assert.doesNotMatch(savedCitedNote.body, /\[S\d+\]/);
+
+    // Depth buttons reuse the learner’s last typed question with sources on and in course-only mode.
+    await page.selectOption('#chat-role', 'Tutor');
+    await page.selectOption('#depth-mode', '3'); // Simplify is only offered above level 1.
+    const depthQuestion = 'Explain why balanced tree search is fast';
+    await page.fill('#question', depthQuestion);
+    await page.keyboard.press('Enter');
+    await page.waitForSelector('#rd-review-send');
+    await page.click('#rd-review-send');
+    await page.waitForSelector('#messages [data-depth="simplify"]');
+    db.calls.length = 0;
+    await page.click('#messages [data-depth="simplify"]');
+    await page.waitForSelector('#rd-review-send');
+    assert.equal(db.calls.find((call) => call.name === 'rede_retrieve').args.query, depthQuestion);
+    await page.click('#rd-review-send');
+    await page.waitForSelector('#source-review .rd-review', { state: 'hidden' });
+    root = await rootNow();
+    const depthButtonMessage = root.threads.find((thread) => thread.id === 't-cs').messages.findLast((message) => message.role === 'user');
+    assert.equal(depthButtonMessage.depthAction, 'simplify');
+    await page.check('#source-only-toggle');
+    db.calls.length = 0;
+    await page.click('#messages [data-depth="simplify"]');
+    await page.waitForSelector('#rd-review-send');
+    assert.equal(db.calls.find((call) => call.name === 'rede_retrieve').args.query, depthQuestion);
+    await page.click('#rd-review-cancel');
+
+    // Late retrievals are discarded after a composer edit, a setting change or a thread switch.
+    const lateRetrieval = async (change) => {
+      db.calls.length = 0;
+      db.holdRetrieve = true;
+      await page.fill('#question', 'A question whose retrieval is delayed');
+      await page.keyboard.press('Enter');
+      while (!db.calls.some((call) => call.name === 'rede_retrieve')) await new Promise((resolve) => setTimeout(resolve, 10));
+      await change();
+      await page.evaluate(() => window.releaseRetrieve());
+      await page.waitForTimeout(30);
+      assert.equal(await page.locator('#source-review .rd-review').count(), 0);
+      assert.equal(db.calls.some((call) => call.name === 'rede_cited_chat' || call.name === 'rede_chat'), false);
+    };
+    await lateRetrieval(async () => page.fill('#question', 'Edited while retrieval was running'));
+    await lateRetrieval(async () => page.click('#source-only-toggle'));
+    await lateRetrieval(async () => page.click('[data-thread=t-ma]'));
+    await page.click('[data-thread=t-cs]');
 
     assert.deepEqual(errors, []);
     console.log('rede sources, review, citations, missing states, mock lock and layout passed.');
