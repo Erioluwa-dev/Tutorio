@@ -36,7 +36,27 @@ pub fn invalidate_cache() {
     }
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    static TEST_PROBES: HashMap<&'static str, Probe>;
+}
+
+#[cfg(test)]
+pub(super) async fn with_test_probes<T>(
+    binaries: &[(&'static str, PathBuf)], work: impl Future<Output = T>,
+) -> T {
+    let probes = binaries.iter().map(|(id, path)| (*id, Probe {
+        primary: Some((path.clone(), Some((2, 1, 112)), "test".into())),
+        fallback: None,
+    })).collect();
+    TEST_PROBES.scope(probes, work).await
+}
+
 fn probes() -> HashMap<&'static str, Probe> {
+    #[cfg(test)]
+    if let Ok(probes) = TEST_PROBES.try_with(Clone::clone) {
+        return probes;
+    }
     if let Ok(guard) = PROBE_CACHE.lock()
         && let Some(cached) = guard.as_ref()
     {
