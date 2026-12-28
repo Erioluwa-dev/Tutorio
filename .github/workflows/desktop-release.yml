@@ -75,25 +75,32 @@ jobs:
           VER="${TAG#dev-v}"
           VER="${VER#desktop-v}"
           cat > notes.md <<'EOF'
-          ### rede — CLI Agent Edition
-          Formerly Tutorio Dev Mode. Existing course data uses the same application identifier.
+          The first release under the name rede, formerly Tutorio Dev Mode. rede is a desktop study app that runs on your own AI coding agent.
+
+          ### Before you install
+          You need one of these installed and signed in: Claude Code, Codex, OpenCode or Antigravity.
+
+          This is an early release. Both installers were built and the tests passed on Windows and macOS, but nobody has installed them on an everyday Windows PC or Mac yet. If you used Tutorio Dev Mode, rede opens the same courses and saves a backup of your database before upgrading it.
 
           ### Installers
-          - **Windows (x64):** run the `rede_*-setup.exe` installer.
-          - **macOS 12 Monterey or newer (Intel x86_64):** open the `_x64.dmg` and drag **rede** to `Applications`. Because the app is not notarized, remove the download quarantine once before first launch:
+          - **Windows (x64).** Run `rede_*_x64-setup.exe`. The app is not code signed, so Windows may warn you before it opens.
+          - **macOS 12 Monterey or newer (Intel).** Open `rede_*_x64.dmg` and drag **rede** to Applications. The app is not notarized by Apple. If macOS blocks it, run this once:
 
           ```sh
           xattr -dr com.apple.quarantine "/Applications/rede.app"
           ```
 
           ### What's new
-          - Create multiple study chats per course and choose the agent, model and effort in the composer.
-          - Open editable notes, side chats, flashcards and timed practice in a resizable panel.
-          - Assign one CLI subscription to both Council roles with a fresh checker session.
-          - Paste pictures and course outlines into the study setup. Pictures go through the upload checks with their metadata removed; an outline goes through a "Check your outline" step first.
-          - A course built from a confirmed outline follows it, up to 12 modules.
-          - Choose a thinking level for the agent (Claude Code, Codex and Antigravity), with limits on turns, time and tool output for each run.
-          - The run pane shows each step's real state, with readable buttons and rede colours.
-          - Run logs hide secrets in flags, URLs, quotes and auth headers.
+          - Keep several study chats per course, or chat without a course. Choose the agent, model and effort beside the message box.
+          - Save replies as notes, split them into subtopics and restore earlier versions.
+          - Use flashcards, quizzes and timed exams next to the chat. A timed exam resumes after a restart.
+          - Add your own course text and get answers that link to the exact passage.
+          - Pick one of five teaching depths, from Intuition to Advanced.
+          - Use one subscription to both write and check course questions. The check runs in a fresh session without the answer key.
+          - See a new logo and a loading screen while your workspace opens.
+
+          ### Known limits
+          - Course sources accept pasted text, `.txt` and `.md` files. PDF files are not supported.
+          - Source search matches words, not meaning.
           EOF
           gh release create "$TAG" dist/* --repo "$GITHUB_REPOSITORY" --title "rede ${VER}" --notes-file notes.md
