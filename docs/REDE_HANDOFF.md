@@ -1,6 +1,6 @@
 # rede desktop handoff and task checklist
 
-**Phases 1 to 5 are complete. Phase 6 is waiting on GitHub billing for the Windows and macOS installers, and on the owner's approval to publish.** The owner approved Phases 2 to 6 on 27 December 2026. This handoff covers [draft PR #16](https://github.com/Erioluwa-dev/Tutorio/pull/16) on `feat/rede-desktop` through 27 December 2026. The PR targets `main`.
+**Phases 1 to 5 are complete. Phase 6 needs install checks on a real Windows PC and Mac, and the owner's approval to publish a release.** The owner approved Phases 2 to 6 on 27 December 2026. This handoff covers [PR #17](https://github.com/Erioluwa-dev/Tutorio/pull/17), which replaced #16, on `rede` through 27 December 2026. The PR targets `main`.
 
 A student can now open a course chat, choose a tutor, turn a reply into a note, practise from a deck and resume after restarting the desktop app. They can also add course sources, get answers with citations, and see which passage each exam question came from.
 
@@ -13,7 +13,7 @@ A student can now open a course chat, choose a tutor, turn a reply into a note, 
 | 3 | Notes, subtopics and study tools overhaul | Complete, with a Linux desktop check |
 | 4 | RAG, knowledge retrieval and grounded examinations | Complete, with a live Codex run in the Linux app |
 | 5 | Adaptive learning, agent orchestration and activity tracking | Complete. OpenCode was not checked live because its free limit was used up |
-| 6 | Performance, testing, packaging and release | Linux checks complete. Installers blocked by GitHub billing |
+| 6 | Performance, testing, packaging and release | Linux checks complete. Windows and macOS installers build, but have not been installed on a real machine |
 
 ### Instructions for the next agent
 
@@ -148,7 +148,8 @@ Known limits:
 
 - [x] Measure a large workspace: 600 chats, 30,000 messages, 1,500 notes and 6,000 cards.
 - [x] Run the Rust, JavaScript and browser suites. Repeat Linux app checks for migration, backup restoration, failed saves, timed assessments and the mock lock.
-- [ ] Rerun both installer jobs, then verify fresh installs and upgrades on Windows and macOS. GitHub still refused to start both jobs on 27 December 2026 because of a billing problem on the account.
+- [x] Build both installers. The [28 December 2026 run](https://github.com/Erioluwa-dev/Tutorio/actions/runs/52379854481) passed the Rust tests and built them on Windows and Intel macOS, after the repository became public.
+- [ ] Verify fresh installs and upgrades on a real Windows PC and Mac.
 - [ ] Get owner approval before publishing. No release has been published.
 
 | Large workspace timing, median | Result |
