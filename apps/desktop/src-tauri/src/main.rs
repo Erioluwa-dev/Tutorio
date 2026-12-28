@@ -6,6 +6,12 @@ mod authoring;
 mod chat;
 mod council;
 mod diagram;
+mod rede;
+mod rede_citations;
+mod rede_history;
+mod rede_materials;
+mod rede_store;
+mod rede_sources;
 mod levels;
 mod notes_pdf;
 mod plan;
@@ -118,9 +124,9 @@ fn agent_action(
         study::Action::Generate { subtopic } => {
             Box::pin(run_events::within("generate_notes", council::generate(workspace, course_id, subtopic)))
         }
-        study::Action::GenerateAssessment { concept_id, assessment } => Box::pin(run_events::within(
+        study::Action::GenerateAssessment { concept_id, assessment, topics } => Box::pin(run_events::within(
             "generate_assessment",
-            council::generate_assessment(workspace, course_id, concept_id, assessment),
+            council::generate_assessment_topics(workspace, course_id, concept_id, assessment, topics),
         )),
         study::Action::ReviewWritten { attempt_id } => {
             Box::pin(run_events::within("review_written", council::review_written(workspace, course_id, attempt_id)))
@@ -324,6 +330,11 @@ fn enable_close_confirmation(confirmation: State<'_, CloseConfirmation>) {
 }
 
 #[tauri::command]
+fn disable_close_confirmation(confirmation: State<'_, CloseConfirmation>) {
+    confirmation.0.store(false, Ordering::Relaxed);
+}
+
+#[tauri::command]
 fn close_window(window: WebviewWindow) -> Result<(), String> {
     window.destroy().map_err(|error| error.to_string())
 }
@@ -369,7 +380,9 @@ fn main() {
         .manage(CloseConfirmation::default())
         .setup(|app| {
             let database = app.path().app_local_data_dir()?.join("tutorio.db");
+            rede_store::backup_before_upgrade(&database).map_err(std::io::Error::other)?;
             let workspace = Workspace::open(&database).map_err(std::io::Error::other)?;
+            rede_store::init(&workspace).map_err(std::io::Error::other)?;
             let connection = workspace.connection().map_err(std::io::Error::other)?;
             study::init(&connection).map_err(std::io::Error::other)?;
             council::init(&connection).map_err(std::io::Error::other)?;
@@ -423,6 +436,22 @@ fn main() {
             open_concept_video_search,
             chat_view,
             chat_send,
+            rede_store::rede_workspace_open,
+            rede_store::rede_workspace_save,
+            rede_sources::rede_sources,
+            rede_sources::rede_source_add,
+            rede_sources::rede_source_update,
+            rede_sources::rede_source_remove,
+            rede_sources::rede_retrieve,
+            rede_sources::rede_citation_open,
+            rede_sources::rede_exam_coverage,
+            rede_history::rede_conversation_search,
+            rede_history::rede_recent_runs,
+            rede::rede_chat,
+            rede::rede_cited_chat,
+            rede::rede_cancel,
+            study::depth::rede_depth_evidence,
+            rede::rede_codex_models,
             chat_card_confirm,
             chat_card_dismiss,
             diagnostic_current,
@@ -435,6 +464,7 @@ fn main() {
             council_action,
             run_log,
             enable_close_confirmation,
+            disable_close_confirmation,
             close_window
         ])
         .run(tauri::generate_context!())
@@ -473,6 +503,7 @@ mod future_sizes {
             "study_action(generate_assessment)" => |ws, course| study_action(ws, course, study::Action::GenerateAssessment {
                 concept_id: ConceptId::new(),
                 assessment: study::Assessment::Quiz,
+                topics: None,
             }),
             "study_action(review_written)" => |ws, course| study_action(ws, course, study::Action::ReviewWritten {
                 attempt_id: contracts::AttemptId::new(),
@@ -484,6 +515,7 @@ mod future_sizes {
                 concept_id: None,
                 subtopic: None,
             }),
+            "rede_chat" => |ws, _course| rede::rede_chat(ws, String::new(), None, levels::Level::Auto, String::new(), vec![], None),
             "chat_send" => |ws, course| chat_send(ws, Some(course), String::new()),
             "chat_card_confirm" => |ws, _course| chat_card_confirm(ws, 1, None),
             "diagnostic_answer" => |ws, _course| diagnostic_answer(ws, 1, 0, String::new()),

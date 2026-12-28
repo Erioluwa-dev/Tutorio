@@ -4,10 +4,11 @@
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="light dark">
-    <title>Tutorio Dev Mode</title>
+    <title>rede</title>
     <link rel="stylesheet" href="styles.css">
     <link rel="stylesheet" href="run-pane/run-pane.css">
     <link rel="stylesheet" href="chat-pane/chat-pane.css">
+    <script src="course-bridge.js"></script>
     <script src="run-pane/run-pane.js" defer></script>
     <script src="chat-pane/chat-pane.js" defer></script>
     <script src="app.js" defer></script>
@@ -21,13 +22,14 @@
     <div class="app-shell">
       <aside class="sidebar" aria-label="Workspace navigation">
         <div class="brand">
-          <span class="brand-name">Tutorio</span>
+          <span class="brand-name">rede</span>
           <button type="button" id="sidebar-toggle" class="icon-button sidebar-toggle" aria-controls="workspace-nav" aria-expanded="true" aria-label="Collapse sidebar" title="Collapse sidebar">
             <span data-icon="panel"></span>
           </button>
         </div>
 
         <nav id="workspace-nav" class="navigation" aria-label="Workspace">
+          <a class="nav-item" href="rede.html">Back to rede</a>
           <button type="button" id="nav-chat" class="nav-item" title="Chat" aria-current="page">
             <span data-icon="chat"></span><span class="nav-label">Chat</span>
           </button>
@@ -50,6 +52,12 @@
       </aside>
 
       <div class="workspace">
+        <nav id="course-nav" aria-label="Course workspace" hidden>
+          <button type="button" id="course-exit" aria-label="Back to rede">
+            <img src="rede-mark.svg" width="21" height="21" alt="">Back to rede
+          </button>
+          <select id="course-switch" aria-label="Open course"></select>
+        </nav>
         <header class="topbar">
           <p id="location-title" class="location-title">Chat</p>
           <nav id="course-tabs" class="course-tabs" aria-label="Course" hidden>
@@ -141,6 +149,8 @@
                 <h2 id="study-title" tabindex="-1">Study</h2>
                 <button type="button" id="toggle-study-setup" class="button button-secondary" aria-controls="study-setup" aria-expanded="false">Course setup</button>
               </div>
+              <div id="guide-status" class="status-panel" role="status" hidden></div>
+              <p id="study-progress-note" class="learning-copy progress-note">Only attempts completed without help count toward course progress. Practice quizzes allow help, and an attempt where you use it doesn’t count.</p>
               <section id="study-setup" class="learning-card" aria-labelledby="setup-title" hidden>
                 <h3 id="setup-title">Course setup</h3>
                 <form id="study-configure" class="learning-form">
@@ -193,11 +203,11 @@
                   </label>
                   <div id="study-course-image-list" class="attachment-grid" hidden></div>
                   <div class="learning-actions">
-                    <button type="submit" id="study-save" class="button button-primary">Save setup</button>
-                    <button type="submit" id="study-plan-roadmap" class="button button-secondary">Plan roadmap</button>
-                    <button type="submit" id="study-generate" class="button button-secondary" aria-describedby="study-generation-detail">Generate next guide</button>
+                    <button type="submit" id="study-save" data-guide-action class="button button-primary">Save setup</button>
+                    <button type="submit" id="study-plan-roadmap" data-guide-action class="button button-secondary">Plan roadmap</button>
+                    <button type="submit" id="study-generate" data-guide-action class="button button-secondary" aria-describedby="study-generation-detail">Generate next guide</button>
                   </div>
-                  <p id="study-generation-detail" class="learning-meta">Tutorio groups the syllabus into up to three topics. Each guide includes explanations, real-life applications, worked examples, and independent practice directions.</p>
+                  <p id="study-generation-detail" class="learning-meta">rede groups the syllabus into up to three topics. Each guide includes explanations, real-life applications, worked examples, and independent practice directions.</p>
                 </form>
                 <form id="study-pilot" class="learning-form pilot-form">
                   <label class="learning-field">Sample course material
@@ -207,7 +217,7 @@
                       <option value="programming">Programming</option>
                     </select>
                   </label>
-                  <button type="submit" id="study-load-pilot" class="button button-secondary">Load sample material</button>
+                  <button type="submit" id="study-load-pilot" data-guide-action class="button button-secondary">Load sample material</button>
                 </form>
               </section>
               <section id="study-next" class="learning-card learning-feature" aria-labelledby="study-next-title" hidden>
@@ -223,8 +233,8 @@
                     <span id="study-roadmap-count" class="section-count"></span>
                   </div>
                   <div id="study-roadmap-actions" class="learning-actions">
-                    <button type="button" id="roadmap-generate-next" class="button button-secondary" hidden>Generate next guide</button>
-                    <button type="button" id="roadmap-replan" class="button button-secondary">Refresh roadmap</button>
+                    <button type="button" id="roadmap-generate-next" data-guide-action class="button button-secondary" hidden>Generate next guide</button>
+                    <button type="button" id="roadmap-replan" data-guide-action class="button button-secondary">Refresh roadmap</button>
                   </div>
                 </div>
                 <div id="study-roadmap-items" class="roadmap-list"></div>
@@ -248,6 +258,7 @@
               <div class="surface-heading">
                 <h2 id="assessments-title" tabindex="-1">Assessments</h2>
               </div>
+              <p id="assessments-progress-note" class="learning-copy progress-note">Only attempts completed without help count toward course progress.</p>
               <div id="assessment-list" class="learning-stack"></div>
               <section id="assessment-attempt" class="learning-card" aria-labelledby="assessment-attempt-title" hidden></section>
             </section>
@@ -328,6 +339,7 @@
           <p id="assessment-generation-detail"></p>
         </div>
       </div>
+      <div id="assessment-coverage" class="learning-stack"></div>
       <div class="dialog-actions">
         <button type="button" id="assessment-generation-cancel" class="button button-secondary" autofocus>Cancel</button>
         <button type="button" id="assessment-generation-confirm" class="button button-primary"></button>

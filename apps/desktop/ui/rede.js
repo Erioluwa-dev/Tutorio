@@ -1,0 +1,1108 @@
+(() => {
+  'use strict';
+  const $ = (id) => document.getElementById(id);
+  const invoke = window.__TAURI__?.core?.invoke;
+  const demo = !invoke;
+  const agents = window.redeAgents;
+  const kinds = ['Notes', 'Cards', 'Quiz', 'Exam'];
+  const icons = ['book-open', 'layers', 'circle-check', 'timer'];
+  const escape = (s) =>
+    String(s).replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
+  const icon = (name) => `<svg class="ico" aria-hidden="true"><use href="rede-icons.svg#${name}"/></svg>`;
+  const leaf = '<span class="leaf"></span>';
+  const options = (values, current) =>
+    values.map((v) => `<option ${v === current ? 'selected' : ''}>${escape(v)}</option>`).join('');
+  for (const el of document.querySelectorAll('[data-icon]'))
+    el.insertAdjacentHTML('afterbegin', icon(el.dataset.icon));
+  const shell = $('shell'),
+    modal = $('modal'),
+    content = modal.querySelector('section'),
+    question = $('question');
+  const initial = { courses: [], threads: [], current: null, roles: ['Claude Code', 'Same as lead'], timings: {} };
+  function thread(id, title, course = '', messages = []) {
+    return {
+      id,
+      title,
+      course,
+      messages,
+      draft: '',
+      mode: 'Chat',
+      depthMode: 'auto',
+      agent: state?.roles[0] || 'Claude Code',
+      model: 'Auto',
+      effort: 'Auto',
+    };
+  }
+  let state = initial;
+  if (demo) {
+    state.courses = [
+      { id: 'cs', title: 'Data Structures' },
+      { id: 'ma', title: 'Calculus II' },
+      { id: 'os', title: 'Operating Systems' },
+    ];
+    state.threads = [
+      thread('trees', 'Binary search trees', 'cs', [
+        { role: 'user', text: 'How does a binary search tree work? Walk me through a search with an example.' },
+        {
+          role: 'assistant',
+          agent: 'Claude Code',
+          example: true,
+          text: 'Compare the target with the current node. Go left for smaller values and right for larger values. To find 6, visit 8, 3, then 6.',
+        },
+      ]),
+      thread('linked', 'Linked lists', 'cs', [
+        { role: 'user', text: 'How does a linked list store data?' },
+        {
+          role: 'assistant',
+          agent: 'Codex',
+          text: 'Each node stores a value and a reference to the next node. To insert after a node you already have, update two references. How would you insert at the head?',
+        },
+      ]),
+      thread('stack', 'Stacks and queues', 'cs'),
+      thread('series', 'Infinite series', 'ma'),
+      thread('parts', 'Integration by parts', 'ma'),
+      thread('process', 'Process scheduling', 'os'),
+    ];
+    state.current = 'trees';
+    Object.assign(state.threads[0], { model: 'Sonnet', effort: 'High' });
+  }
+  const current = () => state.threads.find((t) => t.id === state.current);
+  const course = (t) => state.courses.find((c) => c.id === t.course);
+  const jobs = [],
+    collapsed = new Set();
+  let tab = 'Notes',
+    panel = false;
+  const narrow = () => innerWidth <= 760;
+  window
+    .matchMedia('(max-width: 1020px)')
+    .addEventListener('change', (e) => shell.classList.toggle('collapsed', e.matches));
+  if (!navigator.platform.includes('Mac')) {
+    for (const key of document.querySelectorAll('kbd')) key.textContent = key.textContent.replace('⌘ ', 'Ctrl ');
+  }
+  function save() {
+    try {
+      state.layout = { tab, panel, collapsed: [...collapsed], width: shell.style.getPropertyValue('--width') };
+      window.redeStorage.setRoot(state);
+    } catch {
+      $('foot').textContent = 'Local storage full. New changes could not be saved.';
+    }
+  }
+  function popup(title, body) {
+    modal.querySelector('strong').textContent = title;
+    content.innerHTML = body;
+    if (!modal.open) modal.showModal();
+  }
+  window.addEventListener('rede-finish-draft', () =>
+    popup('Finish your draft', 'Save or cancel the open draft first.'),
+  );
+  modal.querySelector('button').onclick = () => modal.close();
+  function showError(e) {
+    popup('Could not complete action', escape(e.message || e));
+  }
+  function link(t) {
+    return `<button data-thread="${escape(t.id)}" class="thread ${t === current() ? 'active' : ''}"><span>${escape(t.title)}</span><i aria-label="Responding" hidden>•</i></button>`;
+  }
+  function tree() {
+    const pinned = state.threads.filter((t) => !t.archived && t.pinned);
+    const loose = state.threads.filter((t) => !t.archived && !course(t) && (!t.document || t.messages.length));
+    $('tree').innerHTML =
+      (pinned.length ? '<div class="label">Pinned</div>' + pinned.map(link).join('') : '') +
+      `<div class="label">Courses<button class="end" title="New course" id="create">${icon('plus')}</button></div>` +
+      state.courses
+        .map(
+          (c) =>
+            `<div class="group"><button data-folder="${escape(c.id)}">${icon(collapsed.has(c.id) ? 'folder' : 'folder-open')}<span>${escape(c.title)}</span></button><button data-new="${escape(c.id)}" title="New course chat">${icon('plus')}</button></div>${
+              collapsed.has(c.id)
+                ? ''
+                : (demo
+                    ? ''
+                    : `<button class="thread course-hub" data-hub="${escape(c.id)}">Study &amp; assessments</button>`) +
+                  state.threads
+                    .filter((t) => !t.archived && t.course === c.id)
+                    .map(link)
+                    .join('')
+            }`,
+        )
+        .join('') +
+      (loose.length ? '<div class="label">Chats</div>' + loose.map(link).join('') : '');
+    $('create').onclick = createCourse;
+    updateActivity();
+  }
+  function updateActivity() {
+    const running = jobs.filter((job) => !job.end);
+    const threads = new Set(running.map((job) => job.threadId));
+    for (const link of $('tree').querySelectorAll('[data-thread]'))
+      link.querySelector('i').hidden = !threads.has(link.dataset.thread);
+    $('running').textContent = running.length || '';
+  }
+  $('tree').onclick = (e) => {
+    const data = e.target.closest('button')?.dataset;
+    if (!data) return;
+    if (data.hub) window.redeCourseOpen(data.hub);
+    if (data.thread) open(data.thread);
+    if (data.new) create(data.new);
+    if (data.folder) {
+      if (!collapsed.delete(data.folder)) collapsed.add(data.folder);
+      tree();
+    }
+  };
+  function create(id = '') {
+    const t = thread(crypto.randomUUID(), 'New chat', id);
+    state.threads.unshift(t);
+    collapsed.delete(id);
+    open(t.id, false);
+    question.focus();
+  }
+  function createCourse() {
+    popup(
+      'New course',
+      '<form><input placeholder="Course title" maxlength="100" required><button class="primary">Create course</button></form>',
+    );
+    content.querySelector('input').focus();
+    content.querySelector('form').onsubmit = async (e) => {
+      e.preventDefault();
+      const title = e.target.elements[0].value.trim();
+      if (!title) return;
+      e.target.querySelector('button').disabled = true;
+      try {
+        const c = demo ? { id: crypto.randomUUID(), title } : await invoke('create_course', { title });
+        state.courses.unshift({ id: c.id, title: c.title });
+        create(c.id);
+      } catch (err) {
+        showError(err);
+      }
+    };
+  }
+  $('crumb').onclick = () => {
+    const t = current();
+    popup(
+      'Conversation',
+      `<form><label>Title<input required maxlength="120" value="${escape(t.title)}"></label><label>Course<select><option value="">Standalone</option>${state.courses.map((c) => `<option value="${escape(c.id)}" ${c.id === t.course ? 'selected' : ''}>${escape(c.title)}</option>`).join('')}</select></label><button class="primary">Save changes</button></form><button id="archive">${t.archived ? 'Restore' : 'Archive'} conversation</button>`,
+    );
+    $('archive').onclick = () => {
+      t.archived = !t.archived;
+      const next = state.threads.find((item) => !item.archived);
+      if (!t.archived) open(t.id);
+      else if (next) open(next.id, false);
+      else create();
+    };
+    content.querySelector('form').onsubmit = (e) => {
+      e.preventDefault();
+      t.title = e.target.elements[0].value.trim() || t.title;
+      const previousCourse = t.course;
+      t.course = e.target.elements[1].value;
+      if (t.course !== previousCourse && current() === t) window.redeSources?.openThread(t);
+      collapsed.delete(t.course);
+      modal.close();
+      heading();
+      tree();
+      save();
+    };
+  };
+  window.addEventListener('rede-note-title', (e) => {
+    const t = state.threads.find((t) => t.id === e.detail.id);
+    if (!t?.document) return;
+    t.title = e.detail.title;
+    save();
+    tree();
+    heading();
+  });
+  function heading() {
+    const t = current();
+    $('crumb').innerHTML =
+      (course(t) ? `<span>${escape(course(t).title)}</span>${icon('chevron-right')}` : '') +
+      `<span>${escape(t.title)}</span>`;
+    $('star').classList.toggle('active', !!t.pinned);
+    $('classic').hidden = demo;
+    $('classic').onclick = () => window.redeCourseOpen(course(t)?.id || '', 'today');
+  }
+  $('star').onclick = () => {
+    current().pinned = !current().pinned;
+    heading();
+    tree();
+    save();
+  };
+  // Roles change the conversation, never the Council's authoring and checking configuration.
+  const modes = {
+    Chat: { icon: 'message-square', prompt: '' },
+    Tutor: {
+      icon: 'graduation-cap',
+      prompt: 'Tutor the learner at the requested depth.',
+    },
+    Examiner: {
+      icon: 'circle-check',
+      prompt:
+        'Act as a practice examiner. Ask one question at a time, wait for the attempt before revealing the answer, then give feedback.',
+    },
+    Reviewer: {
+      icon: 'pen-line',
+      prompt:
+        'Review the learner’s work. Identify a strength, correct mistakes with reasons and propose one specific improvement.',
+    },
+  };
+  const trigger = $('agent-trigger');
+  const picker = $('agent-picker');
+  const role = $('chat-role');
+  const logo = (name) =>
+    !Object.hasOwn(agents, name)
+      ? icon('sparkles')
+      : `<svg class="provider-logo" aria-hidden="true"><use href="rede-logos.svg#${agents[name].id}"/></svg>`;
+  role.innerHTML = options(Object.keys(modes), 'Chat');
+  role.onchange = () => {
+    current().mode = role.value;
+    $('role-icon').innerHTML = icon(modes[role.value].icon);
+    depthControls(current());
+    window.redeSources?.sync(current());
+    messages();
+    save();
+  };
+  // Depth is a per-thread teaching preference. It does not change model effort or Council roles.
+  const depthMode = $('depth-mode');
+  const depthPrompts = {
+    deeper: 'Go one level deeper.',
+    simplify: 'Explain that more simply.',
+    example: 'Show me a worked example.',
+    accept: 'Take the suggested detour.',
+    return: 'Back to the lesson.',
+  };
+  function depthControls(t) {
+    depthMode.hidden = t.mode !== 'Tutor';
+    depthMode.value = /^[1-5]$/.test(t.depthMode) ? t.depthMode : 'auto';
+    for (const option of depthMode.options) {
+      if (option.value === 'auto') continue;
+      option.textContent = option.selected ? 'Level ' + option.value : option.value + ' · ' + option.dataset.label;
+    }
+    depthMode.title =
+      depthMode.value === 'auto'
+        ? 'Let the tutor adapt the depth of each explanation'
+        : 'Level ' + depthMode.value + ' · ' + depthMode.selectedOptions[0].dataset.label;
+  }
+  depthMode.onchange = () => {
+    const t = current();
+    t.depthMode = depthMode.value;
+    depthControls(t);
+    save();
+  };
+  function depthSummary(plan) {
+    if (!plan) return '';
+    return `<div class="depth-info"><strong>Level ${escape(plan.level)} · ${escape(plan.label)}</strong><span>${escape(plan.why)}</span></div>`;
+  }
+  function depthActions(plan) {
+    const action = (name, label) => `<button data-depth="${name}">${label}</button>`;
+    const adjust = [
+      plan.level < 5 && !plan.offer ? action('deeper', 'Go deeper') : '',
+      plan.level > 1 ? action('simplify', 'Simplify') : '',
+      action('example', 'Example'),
+      plan.detour ? action('return', 'Back to lesson') : '',
+    ].join('');
+    const offer =
+      plan.offer && !plan.detour
+        ? `<div class="depth-offer"><span>Explore level ${Number(plan.level) + 1}?</span>${action('accept', 'Take detour')}${action('stay', 'Stay here')}</div>`
+        : '';
+    return `<div class="depth-actions">${adjust}</div>${offer}`;
+  }
+  function sizeQuestion() {
+    if (!question.value) {
+      question.style.removeProperty('height');
+      return;
+    }
+    question.style.height = '0px';
+    question.style.height = Math.min(140, question.scrollHeight + 1) + 'px';
+  }
+  let composerWidth = 0;
+  new ResizeObserver(([entry]) => {
+    if (entry.contentRect.width > 0 && entry.contentRect.width !== composerWidth) {
+      composerWidth = entry.contentRect.width;
+      sizeQuestion();
+    }
+  }).observe(question);
+  function closePicker(returnFocus = false) {
+    picker.hidden = true;
+    trigger.setAttribute('aria-expanded', 'false');
+    if (returnFocus) trigger.focus();
+  }
+  function placePicker() {
+    // The composer sits mid-screen in an empty chat and near the bottom in a conversation.
+    const rect = trigger.getBoundingClientRect();
+    const above = rect.top - 18;
+    const below = innerHeight - rect.bottom - 18;
+    const openUp = above >= picker.scrollHeight + 2 || above >= below;
+    picker.style.maxHeight = Math.max(100, openUp ? above : below) + 'px';
+    picker.style.top = (openUp ? rect.top - picker.offsetHeight - 8 : rect.bottom + 8) + 'px';
+    picker.style.left = Math.max(10, Math.min(rect.right + 36, innerWidth - 10) - picker.offsetWidth) + 'px';
+  }
+  trigger.onclick = () => {
+    if (!picker.hidden) return closePicker(true);
+    picker.hidden = false;
+    trigger.setAttribute('aria-expanded', 'true');
+    placePicker();
+    (picker.querySelector('[aria-pressed=true]') || picker.querySelector('button')).focus({ preventScroll: true });
+  };
+  function outsidePicker(e) {
+    if (!picker.hidden && !picker.contains(e.target) && !trigger.contains(e.target)) closePicker();
+  }
+  document.addEventListener('pointerdown', outsidePicker);
+  document.addEventListener('focusin', outsidePicker);
+  document.addEventListener('keydown', (event) => {
+    if (event.key === 'Escape' && !picker.hidden) {
+      event.preventDefault();
+      closePicker(true);
+    }
+  });
+  window.addEventListener('resize', () => {
+    if (!picker.hidden) placePicker();
+  });
+  $('picker-done').onclick = () => closePicker(true);
+
+  function controls() {
+    closePicker();
+    const t = current();
+    if (!Object.hasOwn(agents, t.agent) || (available.length && !available.includes(t.agent)))
+      Object.assign(t, { agent: available[0] || Object.keys(agents)[0], model: 'Auto', effort: 'Auto' });
+    if (!Object.hasOwn(modes, t.mode)) t.mode = 'Chat';
+    role.value = t.mode;
+    depthControls(t);
+    $('role-icon').innerHTML = icon(modes[t.mode].icon);
+    $('agent-list').innerHTML = available.length
+      ? available
+          .map(
+            (name) =>
+              `<button data-agent="${escape(name)}" name="agent" value="${escape(name)}">${logo(name)}${escape(name)}${icon('check')}</button>`,
+          )
+          .join('')
+      : '<p>No compatible CLI detected. Install a supported CLI and restart rede.</p>';
+    $('agent-settings').hidden = !available.length;
+    refreshAgent();
+  }
+  function refreshAgent() {
+    const t = current();
+    const a = agents[t.agent];
+    if (!a.models.includes(t.model)) t.model = 'Auto';
+    if (!a.efforts.includes(t.effort)) t.effort = 'Auto';
+    trigger.innerHTML = (available.length ? logo(t.agent) : icon('sparkles')) + icon('chevron-down');
+    trigger.title = available.length ? `${t.agent} · ${t.model} · ${t.effort} effort` : 'No agents detected';
+    trigger.setAttribute('aria-label', 'Choose agent, model and effort. ' + trigger.title);
+    for (const button of $('agent-list').children) {
+      if (button.dataset.agent) button.setAttribute('aria-pressed', String(button.dataset.agent === t.agent));
+    }
+    for (const [name, list] of Object.entries({ model: a.models, effort: a.efforts })) {
+      const field = $('agent-' + name);
+      field.innerHTML = options(list, t[name]);
+      field.disabled = list.length === 1;
+    }
+  }
+  $('agent-list').onclick = (e) => {
+    const agent = e.target.closest('button')?.dataset.agent;
+    if (!agent || agent === current().agent) return;
+    Object.assign(current(), { agent, model: 'Auto', effort: 'Auto' });
+    refreshAgent();
+    window.redeSources?.sync(current());
+    save();
+  };
+  $('agent-settings').onchange = (e) => {
+    current()[e.target.name] = e.target.value;
+    refreshAgent();
+    window.redeSources?.sync(current());
+    save();
+  };
+  function assets() {
+    return `<div class="assets">${kinds.map((k, i) => `<button data-tool="${k}">${icon(icons[i])}${['Notes', 'Flashcards', 'Quiz', 'Exam'][i]}</button>`).join('')}</div>`;
+  }
+  function example() {
+    return `<h2>One comparison at a time</h2><p>Think of a binary search tree as a series of signposts. At each node, <b>smaller values go left</b> and <b>larger values go right</b>.</p>
+  <div class="example"><span class="trace-label">${icon('activity')} Search trace</span><strong>Find 6 in the tree</strong>
+  <div class="path"><b>8</b><span>left</span><b>3</b><span>right</span><b>6</b></div>
+  Go left at 8, then right at 3. We found 6 in three comparisons.</div>
+  <p>Each choice skips an entire branch. In a balanced tree, that makes search <b>O(log n)</b>. Can you trace the path to 10?</p>${assets()}`;
+  }
+  function answer(m, i) {
+    if (m.example) return example();
+    if (m.error) return '<div class="msg">' + escape(m.text) + '</div>';
+    const t = current();
+    const latestTutor = m.depth && i === t.messages.length - 1 && t.mode === 'Tutor';
+    const body = window.redeSources?.renderReply(m, i) ?? window.redeProse(m.text);
+    return (
+      depthSummary(m.depth) +
+      body +
+      (latestTutor ? depthActions(m.depth) : '') +
+      '<div class="assets"><button data-note="' +
+      i +
+      '">' +
+      icon('book-open') +
+      'Save as note</button>' +
+      (demo ? '' : '<button data-deck="' + i + '">' + icon('layers') + 'Generate flashcards</button>') +
+      '</div>'
+    );
+  }
+  $('messages').onclick = async (e) => {
+    const button = e.target.closest('button');
+    if (!button) return;
+    const { note, deck, depth } = button.dataset;
+    if (depth === 'stay') {
+      const t = current();
+      t.depth.offer = false;
+      t.depth.declined = true;
+      t.messages.at(-1).depth.offer = false;
+      save();
+      messages();
+      return;
+    }
+    if (depth) return send(depth);
+    if (note === undefined && deck === undefined) return;
+    const t = current(),
+      text = t.messages[note ?? deck].text;
+    const kind = deck === undefined ? 'Notes' : 'Cards';
+    try {
+      button.disabled = true;
+      const value =
+        kind === 'Notes'
+          ? text
+          : await run(
+              'Create 5 revision flashcards as a JSON array of [question, answer] string pairs. Return JSON only. Study material: ' +
+                text.slice(0, 14500),
+              t,
+              false,
+              'Flashcards',
+            );
+      const sourceMessage = t.messages[note ?? deck];
+      const noteText = kind === 'Notes' && Array.isArray(sourceMessage.citations)
+        ? sourceMessage.text.replace(/\[((?:S\d+)(?:\s*,\s*S\d+)*)\]/g, (_label, group) =>
+            group.split(/\s*,\s*/).map((key) => {
+              const citation = sourceMessage.citations.find((item) => item.label === key);
+              return citation ? `(Source: ${citation.title || 'Course source'}${citation.section ? `, ${citation.section}` : ''})` : `[${key}]`;
+            }).join(' '),
+          )
+        : value;
+      window.redeAddMaterial(t, kind, noteText, kind === 'Notes' ? {
+        role: t.messages[note].mode || t.mode || 'Chat',
+        agent: t.messages[note].agent || t.agent || '',
+        threadId: t.id,
+        ...(t.messages[note].date && { date: t.messages[note].date }),
+      } : undefined);
+      if (current() === t) study(kind);
+    } catch (err) {
+      showError(err);
+    } finally {
+      button.disabled = false;
+    }
+  };
+  function messageHtml(m, i) {
+    return m.role === 'user'
+      ? `<div class="msg user">${escape(m.text)}</div>`
+      : `<div class="answer"><div class="row speaker">${logo(m.agent)}${escape(m.agent)} <small>${m.error ? 'Failed' : demo ? 'Sample reply' : escape(m.mode || 'Chat')}</small></div>${answer(m, i)}</div>`;
+  }
+  function appendReply(t, reply) {
+    const feed = $('feed');
+    const follow = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 48;
+    $('job')?.remove();
+    $('messages').insertAdjacentHTML('beforeend', messageHtml(reply, t.messages.length - 1));
+    $('send').disabled = !available.length;
+    if (follow) feed.scrollTop = feed.scrollHeight;
+    if (question.value !== t.draft) {
+      question.value = t.draft;
+      sizeQuestion();
+    }
+  }
+  function messages(bottom = false) {
+    const t = current(),
+      pending = jobs.find((j) => j.threadId === t.id && !j.end && j.main);
+    $('chat').classList.toggle('welcome', !t.messages.length);
+    $('messages').innerHTML = t.messages.map(messageHtml).join('') ||
+      `<div class="welcome-title">${leaf}<h2>What are we learning today?</h2></div>${assets()}`;
+    if (pending)
+      $('messages').insertAdjacentHTML(
+        'beforeend',
+        `<button id="job">${icon('activity')} ${escape(pending.agent)} is responding…</button>`,
+      );
+    if ($('job')) $('job').onclick = activity;
+    $('send').disabled = !!pending || !available.length;
+    if (bottom) $('feed').scrollTop = $('feed').scrollHeight;
+  }
+  function open(id, keep = panel && !narrow()) {
+    modal.close();
+    state.current = id;
+    if (innerWidth <= 1020) shell.classList.add('collapsed');
+    question.value = current().draft;
+    sizeQuestion();
+    $('commands').hidden = question.value !== '/';
+    tree();
+    heading();
+    controls();
+    messages(!current().messages.some((m) => m.example) || current().messages.length > 2);
+    window.redeSources?.openThread(current());
+    if (keep) study(tab);
+    else closeStudy();
+    save();
+  }
+  function study(kind) {
+    modal.close();
+    panel = true;
+    tab = kind;
+    $('study').hidden = false;
+    $('tools').classList.add('active');
+    $('tabs').innerHTML = kinds
+      .map((k) => `<button class="${k === tab ? 'active' : ''}" data-tool="${k}">${k}</button>`)
+      .join('');
+    window.renderStudy($('document'), tab, current());
+    save();
+  }
+  function closeStudy() {
+    panel = false;
+    shell.classList.remove('full');
+    $('study').hidden = true;
+    $('tools').classList.remove('active');
+    save();
+  }
+  document.addEventListener('click', (e) => {
+    const k = e.target.closest('[data-tool]')?.dataset.tool;
+    if (k) study(k);
+  });
+  $('tools').onclick = () => (panel ? closeStudy() : study(tab));
+  $('close').onclick = closeStudy;
+  $('wide').onclick = () => shell.classList.toggle('full');
+  $('grip').onpointerdown = (e) => {
+    e.target.setPointerCapture(e.pointerId);
+    e.target.onpointermove = (event) =>
+      shell.style.setProperty('--width', Math.max(350, innerWidth - event.clientX) + 'px');
+    e.target.onlostpointercapture = () => {
+      e.target.onpointermove = null;
+      save();
+    };
+  };
+  $('collapse').onclick = $('expand').onclick = $('shade').onclick = () => shell.classList.toggle('collapsed');
+  $('new').onclick = () => create();
+  $('add').onclick = () => {
+    popup(
+      'Study tools',
+      assets() + '<button id="attach">' + icon('paperclip') + 'Insert text file (.txt, .md, .csv)</button>',
+    );
+    $('attach').onclick = () => {
+      modal.close();
+      $('file').click();
+    };
+  };
+  $('file').onchange = async (e) => {
+    const f = e.target.files[0];
+    if (!f) return;
+    const t = current();
+    e.target.value = '';
+    if (f.size > 15000) return showError('Choose a text file under 15 KB.');
+    t.draft += '\n' + (await f.text());
+    if (current() === t) {
+      question.value = t.draft;
+      sizeQuestion();
+    }
+    save();
+  };
+
+  function search(notes = false) {
+    popup(
+      notes ? 'Notebook' : 'Search workspace',
+      `<input id="query" type="search" placeholder="Search conversations and notes"><select aria-label="Filter" id="filter">${options(['All', 'Pinned', 'Archived', ...kinds, ...Object.keys(agents)], notes ? 'Notes' : 'All')}</select><select id="scope" aria-label="Course filter"><option value="">All courses</option>${state.courses.map((c) => `<option value="${escape(c.id)}">${escape(c.title)}</option>`).join('')}</select><div id="results"></div><div id="history-results"></div>`,
+    );
+    if (notes) {
+      content.insertAdjacentHTML(
+        'afterbegin',
+        '<button id="blank">' + icon('plus') + 'New standalone note</button>',
+      );
+      $('blank').onclick = () => {
+        const note = thread(crypto.randomUUID(), 'Untitled note');
+        note.document = true;
+        state.threads.unshift(note);
+        open(note.id, false);
+        study('Notes');
+        $('document').querySelector('[data-study=edit]').click();
+        $('document').querySelector('input').select();
+      };
+    }
+    let timer;
+    function update() {
+      const scope = $('scope').value;
+      const history = $('history-results');
+      history.replaceChildren();
+      clearTimeout(timer);
+      const q = $('query').value.toLowerCase(),
+        f = $('filter').value;
+      if (!demo && f === 'All' && q.trim())
+        timer = setTimeout(async () => {
+          try {
+            const matches = await invoke('rede_conversation_search', { query: q });
+            if (
+              !history.isConnected ||
+              $('query').value.toLowerCase() !== q ||
+              $('scope').value !== scope ||
+              $('filter').value !== f
+            )
+              return;
+            for (const row of matches) {
+              if (scope && scope !== row.courseId) continue;
+              const btn = document.createElement('button');
+              btn.textContent =
+                (state.courses.find((c) => c.id === row.courseId)?.title || 'General') + ' · ' + row.snippet;
+              btn.onclick = () => {
+                modal.close();
+                window.redeCourseOpen(row.courseId, 'chat');
+              };
+              history.append(btn);
+            }
+            if (history.childElementCount && !$('results').querySelector('button')) $('results').replaceChildren();
+          } catch {
+            history.textContent = 'Course history unavailable.';
+          }
+        }, 180);
+      const results = [];
+      for (const t of state.threads) {
+        if (!!t.archived !== (f === 'Archived') || (scope && t.course !== scope)) continue;
+        if ((f === 'Pinned' && !t.pinned) || (agents[f] && t.agent !== f)) continue;
+        if (f !== 'Notes' && kinds.includes(f) && !window.redeHas(t, f)) continue;
+        const courseTitle = course(t)?.title;
+        const matches = (...parts) => parts.join(' ').toLowerCase().includes(q);
+        const row = (title, mark, sub, index = '') =>
+          `<button data-result="${escape(t.id)}" data-note-index="${index}">${icon(mark)}${escape(title)}<small class="end">${escape(sub)}</small></button>`;
+        if (f !== 'Notes' && matches(t.title, courseTitle, t.draft, ...t.messages.map((m) => m.text))) {
+          results.push(
+            row(t.title, kinds.includes(f) ? icons[kinds.indexOf(f)] : 'message-square', courseTitle || 'Chat'),
+          );
+        }
+        if (f === 'Notes' || (f === 'All' && q)) {
+          for (const n of window.redeNotebook(t)) {
+            if (matches(t.title, courseTitle, n.title, n.body))
+              results.push(row(n.title, icons[0], courseTitle || t.title, n.index));
+          }
+        }
+      }
+      $('results').innerHTML = results.join('') || '<p>No results</p>';
+      $('results').onclick = (e) => {
+        const data = e.target.closest('button')?.dataset;
+        if (!data) return;
+        if (data.noteIndex !== '') {
+          const target = state.threads.find((t) => t.id === data.result);
+          const selected = target && window.redeSelectNote(target, Number(data.noteIndex));
+          if (!selected) {
+            popup('Finish your draft', 'Save or cancel the open draft before switching notes.');
+            return;
+          }
+          open(data.result, false);
+          study('Notes');
+        } else {
+          open(data.result, false);
+          if (f === 'Archived') $('crumb').click();
+          else if (kinds.includes(f)) study(f);
+        }
+      };
+    }
+    $('query').oninput = $('scope').onchange = $('filter').onchange = update;
+    update();
+    $('query').focus();
+  }
+  $('search').onclick = () => search();
+  $('library').onclick = () => search(true);
+  const label = (id) => Object.keys(agents).find((a) => agents[a].id === id);
+  let available = Object.keys(agents);
+  $('settings').onclick = () => {
+    const [lead, checker] = state.roles;
+    popup(
+      'Council settings',
+      `<p>One subscription can write and check questions. The checker solves them in a fresh session without seeing the answer key. A second provider may catch shared mistakes.</p>
+    <form><label>Lead tutor<select>${options(available, lead)}</select></label>
+    <label>Checker<select>${options(['Same as lead', ...available], checker)}</select></label>
+    <small>${demo ? 'Demo preferences stay in this browser.' : 'Applies to course authoring and assessment checks. New chats start with the lead tutor.'}</small>
+    <button class="primary" ${available.length ? '' : 'disabled'}>${available.length ? 'Save roles' : 'No compatible CLI found'}</button></form>`,
+    );
+    content.querySelector('form').onsubmit = async (e) => {
+      e.preventDefault();
+      const [lead, checker] = Array.from(content.querySelectorAll('select'), (s) => s.value);
+      try {
+        if (!demo)
+          await invoke('council_action', {
+            action: { type: 'configure', lead: agents[lead].id, checker: (agents[checker] || agents[lead]).id },
+          });
+        state.roles = [lead, checker];
+        save();
+        modal.close();
+      } catch (err) {
+        showError(err);
+      }
+    };
+  };
+  function activity() {
+    popup('Agent activity', '<div id="jobs"></div><div id="runs"></div>');
+    if (!demo) {
+      const runs = $('runs');
+      invoke('rede_recent_runs')
+        .then((rows) => {
+          runs.innerHTML =
+            '<h3>Course activity</h3>' +
+            rows
+              .map((r) => `<button data-run="${escape(r.runId)}">${escape(r.stage)} · ${escape(r.state)}</button>`)
+              .join('');
+          runs.onclick = () => {
+            modal.close();
+            window.redeCourseOpen('', 'council');
+          };
+        })
+        .catch(() => {
+          runs.textContent = 'Course history unavailable.';
+        });
+    }
+    renderJobs();
+  }
+  function jobStatus(j) {
+    const elapsed = Math.round(((j.end || Date.now()) - j.start) / 1000);
+    const times = state.timings[j.key] || [];
+    const estimate = Math.round(times.reduce((a, b) => a + b, 0) / times.length) - elapsed;
+    const eta = times.length < 3 ? 'Estimating…' : estimate > 0 ? '~' + estimate + 's remaining' : 'Finishing…';
+    return `${j.interrupted ? 'Interrupted' : j.cancelled ? 'Cancelled' : j.error ? 'Failed' : j.end ? 'Completed' : eta} · ${j.interrupted ? 'Started ' + new Date(j.start).toLocaleString() : elapsed + 's elapsed'} · ${j.model} / ${j.effort}`;
+  }
+  function renderJobs() {
+    if (!modal.open || !$('jobs')) return;
+    $('jobs').innerHTML =
+      jobs
+        .map((j, i) => {
+          const t = state.threads.find((t) => t.id === j.threadId);
+          if (!t) return '';
+          return `<article class="${j.end ? 'finished' : 'working'}"><strong>${escape(j.agent)} · ${escape(j.type)}</strong>
+      <p>${escape(j.task)}</p><small data-status="${i}">${escape(jobStatus(j))}</small>
+      <button data-index="${i}">${icon('arrow-up-right')}${escape(t.title)}</button>
+      ${!j.end && !demo ? `<button data-index="${i}" data-cancel>Cancel</button>` : ''}
+      ${j.main && (j.error || j.interrupted) && j.prompt ? `<button data-index="${i}" data-retry>Review &amp; retry</button>` : ''}</article>`;
+        })
+        .join('') || '<p class="hint">No recent activity. Send a message to track the response here.</p>';
+    $('jobs').onclick = async (e) => {
+      const button = e.target.closest('button');
+      const j = jobs[button?.dataset.index];
+      if (!j) return;
+      if (button.hasAttribute('data-cancel')) {
+        try {
+          if (!dispatched.has(j.id)) j.cancelled = true;
+          else if (!(await window.redeCancel(j.id)) && !j.end)
+            showError('Could not cancel this request. Try again.');
+        } catch (err) {
+          showError(err);
+        }
+        return;
+      }
+      const t = state.threads.find((t) => t.id === j.threadId);
+      if (button.hasAttribute('data-retry')) {
+        if (t.draft && t.draft !== j.prompt)
+          return popup('Draft already in progress', 'Save or send your current draft before retrying.');
+        t.draft = j.prompt;
+      }
+      open(t.id, false);
+      question.focus();
+    };
+  }
+  $('activity').onclick = activity;
+  setInterval(() => {
+    if (!modal.open) return;
+    for (const status of modal.querySelectorAll('#jobs .working [data-status]'))
+      status.textContent = jobStatus(jobs[status.dataset.status]);
+  }, 1000);
+  async function sample(prompt, mode, plan) {
+    await new Promise((resolve) => setTimeout(resolve, 2400));
+    if (plan) return window.redeDepth.sample(plan, prompt);
+    const q = prompt.split('Question: ').at(-1).toLowerCase();
+    if (mode === 'Examiner')
+      return 'A binary search tree has root 8, with 3 on the left and 10 on the right. To find 6, which branch would you take first, and why?';
+    if (mode === 'Reviewer')
+      return 'When you explain a search, give the reason for each turn. For example, “6 is smaller than 8, so go left.” Include the number of comparisons.';
+    if (/10|ten/.test(q))
+      return 'Yes, 10 is greater than 8. Go right from the root and you find 10 in two comparisons.';
+    if (/balance|complex|log/.test(q))
+      return 'A balanced tree roughly halves the remaining search space at each level. If all nodes lean to one side, you might visit every node instead. That changes O(log n) to O(n).';
+    if (/find 6|six/.test(q))
+      return 'From 8 go left to 3, then right to 6. That takes three comparisons. Try clicking 6 in the diagram to see the path.';
+    if (/tree|node|find|search|left|right|example/.test(q))
+      return 'Try finding 14. Start at 8 and go right to 10. Since 14 is greater than 10, go right once more. You visited 8 → 10 → 14.';
+    return 'This browser preview has sample replies about binary search trees. Try “How do I find 14?” or “Why does balance matter?” The desktop app uses your selected CLI for open-ended questions.';
+  }
+  const dispatched = new Set();
+  async function run(
+    prompt,
+    t,
+    main = false,
+    type = main ? 'Chat' : 'Study question',
+    { action = 'send', sideDepth, cited, reply: replyTarget } = {},
+  ) {
+    const { agent, model, effort } = t;
+    const mode = main && Object.hasOwn(modes, t.mode) ? t.mode : 'Chat';
+    const depthSetting = t.depthMode || 'auto';
+    if (main) type = mode;
+    const job = {
+      id: crypto.randomUUID(),
+      threadId: t.id,
+      prompt: main ? prompt : undefined,
+      type,
+      agent,
+      model,
+      effort,
+      main,
+      start: Date.now(),
+      task: prompt.split('Question: ').at(-1).slice(0, 120),
+      key: [agent, model, effort, type].join('/'),
+    };
+    jobs.unshift(job);
+    tree();
+    renderJobs();
+    if (main) messages(true);
+    try {
+      save();
+      await window.redeStorage.flush();
+      let plan;
+      let instruction = modes[mode].prompt;
+      if (mode === 'Tutor') {
+        const evidence = demo ? undefined : await window.redeDepth.evidence(t);
+        plan = window.redeDepth.plan({
+          preferences: state.preferences,
+          thread: { ...t, depthMode: depthSetting },
+          prompt,
+          action,
+          evidence,
+        });
+        instruction += '\n' + plan.instruction;
+      }
+      if (job.cancelled) throw Error('Request cancelled.');
+      dispatched.add(job.id);
+      const result = cited
+        ? await window.redeSources.citedChat({
+            requestId: job.id,
+            agent,
+            model,
+            effort,
+            prompt: instruction ? instruction + '\n\nLearner message:\n' + prompt : prompt,
+            history: main ? t.messages.slice(0, -1).filter((m) => !m.error) : [],
+            courseId: cited.courseId,
+            passages: cited.passages,
+            courseOnly: cited.courseOnly,
+          })
+        : demo
+          ? await sample(prompt, mode, plan || sideDepth)
+          : await window.redeSend({
+              requestId: job.id,
+              agent,
+              model,
+              effort,
+              prompt: instruction ? instruction + '\n\nLearner message:\n' + prompt : prompt,
+              history: main ? t.messages.slice(0, -1).filter((m) => !m.error) : [],
+            });
+      if (plan) {
+        const { instruction: _prompt, ...savedDepth } = plan;
+        t.depth = savedDepth;
+        window.redeDepth.remember((state.preferences ??= {}), savedDepth);
+      }
+      const times = (state.timings[job.key] ??= []);
+      times.push((Date.now() - job.start) / 1000);
+      if (times.length > 10) times.shift();
+      if (cited) {
+        if (replyTarget) {
+          replyTarget.citations = Array.isArray(result?.citations) ? result.citations : [];
+          replyTarget.removed = Number(result?.removed) || 0;
+          replyTarget.courseId = cited.courseId;
+        }
+        return typeof result?.text === 'string' ? result.text : '';
+      }
+      return result;
+    } catch (e) {
+      job.error = true;
+      job.cancelled = /cancelled/i.test(String(e.message || e));
+      throw e;
+    } finally {
+      dispatched.delete(job.id);
+      job.end = Date.now();
+      updateActivity();
+      renderJobs();
+      save();
+    }
+  }
+  window.redeAsk = (prompt, t, sideDepth) => run(prompt, t, false, 'Study question', { sideDepth });
+  async function deliver(t, prompt, action = 'send', options = {}) {
+    if (action === 'send') {
+      t.draft = '';
+      if (current() === t) {
+        question.value = '';
+        sizeQuestion();
+        $('commands').hidden = true;
+      }
+    }
+    if (t.title === 'New chat') t.title = prompt.slice(0, 42);
+    t.messages.push({ role: 'user', text: prompt, ...(action !== 'send' && { depthAction: action }) });
+    heading();
+    save();
+    const reply = { agent: t.agent, role: 'assistant', mode: t.mode };
+    try {
+      reply.text = await run(prompt, t, true, t.mode, {
+        action,
+        cited: options.cited,
+        reply,
+      });
+      if (options.general) reply.general = true;
+      if (reply.mode === 'Tutor') {
+        const { level, label, why, offer, detour } = t.depth;
+        reply.depth = { level, label, why, offer, detour };
+      }
+    } catch (e) {
+      reply.error = true;
+      reply.text = String(e.message || e);
+      if (action === 'send' && !t.draft) t.draft = prompt;
+    }
+    reply.date = Date.now();
+    t.messages.push(reply);
+    save();
+    if (current() === t) appendReply(t, reply);
+  }
+  async function send(action = 'send') {
+    const t = current(),
+      prompt = action === 'send' ? question.value.trim() : depthPrompts[action];
+    if (!prompt) return;
+    const command = ['/notes', '/flashcards', '/quiz', '/exam'].indexOf(prompt.toLowerCase());
+    if (command < 0 && $('send').disabled) return;
+    if (command >= 0) {
+      if (action === 'send') {
+        t.draft = question.value = '';
+        sizeQuestion();
+        $('commands').hidden = true;
+      }
+      study(kinds[command]);
+      save();
+      return;
+    }
+    if (window.redeSources && (await window.redeSources.begin(t, prompt, action))) return;
+    await deliver(t, prompt, action);
+  }
+  $('send').onclick = () => send();
+  question.oninput = () => {
+    sizeQuestion();
+    current().draft = question.value;
+    save();
+    $('commands').hidden = question.value !== '/';
+    window.redeSources?.promptChanged(current());
+  };
+  $('commands').innerHTML = assets();
+  $('commands').onclick = () => {
+    question.value = current().draft = '';
+    sizeQuestion();
+    $('commands').hidden = true;
+    save();
+  };
+  question.onkeydown = (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      e.preventDefault();
+      send();
+    }
+  };
+  document.onkeydown = (e) => {
+    if (modal.open || $('course-workbench').open || shell.inert) return;
+    if ((e.metaKey || e.ctrlKey) && ['k', 'j'].includes(e.key.toLowerCase())) {
+      e.preventDefault();
+      if (e.key.toLowerCase() === 'k') search();
+      else create();
+    }
+  };
+  window.redeRefreshCourses = async () => {
+    const [courses, council] = await Promise.all([
+      invoke('list_courses'),
+      invoke('council_view'),
+      window.redeLoadModels(),
+    ]);
+    state.courses = courses.map(({ id, title }) => ({ id, title }));
+    available = council.agents
+      .filter((a) => a.mode === 'automatic')
+      .map((a) => label(a.id))
+      .filter(Boolean);
+    state.roles = [
+      label(council.lead) || 'Claude Code',
+      council.checker === council.lead ? 'Same as lead' : label(council.checker) || 'Same as lead',
+    ];
+    for (const c of state.courses) {
+      if (!state.threads.some((t) => t.course === c.id))
+        state.threads.push(thread(crypto.randomUUID(), 'New chat', c.id));
+    }
+    if (current()) {
+      tree();
+      heading();
+      controls();
+      save();
+    }
+  };
+  async function init() {
+    const saved = await window.redeStorage.open();
+    if (saved) state = { ...initial, ...saved };
+    jobs.push(...(state.jobs || []));
+    state.jobs = jobs;
+    for (const job of jobs)
+      if (!job.end) {
+        job.end = Date.now();
+        job.interrupted = true;
+      }
+    const layout = state.layout;
+    if (layout) {
+      if (kinds.includes(layout.tab)) tab = layout.tab;
+      for (const id of layout.collapsed || []) collapsed.add(id);
+      if (/^\d+(\.\d+)?px$/.test(layout.width)) shell.style.setProperty('--width', layout.width);
+    }
+    if (!demo) {
+      await window.__TAURI__.event?.listen('tutorio:run-event', ({ payload }) => {
+        const runs = $('runs');
+        if (!runs || !modal.open || payload.parentId) return;
+        let item = Array.from(runs.querySelectorAll('button')).find((b) => b.dataset.run === payload.runId);
+        if (!item) {
+          item = document.createElement('button');
+          item.dataset.run = payload.runId;
+          runs.prepend(item);
+        }
+        const { stage, state, counts } = payload;
+        item.textContent = stage + ' · ' + state + (counts.total ? ' · ' + counts.done + '/' + counts.total : '');
+      });
+      $('foot').textContent = 'Loading your courses and local agents…';
+      await window.redeRefreshCourses();
+    }
+    $('foot').textContent = demo
+      ? 'Browser demo · Sample replies · Saved on this device'
+      : available.length
+        ? 'Local workspace · Your CLI subscription'
+        : 'Install and sign in to a supported agent CLI, then restart rede to chat.';
+    if (demo && new URLSearchParams(location.search).get('lesson') === 'depth') {
+      const lesson = state.threads.find((t) => t.id === 'trees');
+      if (lesson) {
+        state.current = lesson.id;
+        lesson.mode = 'Tutor';
+        lesson.draft ||= 'Why does a balanced tree make search faster?';
+      }
+      // Consume the link once so reloading after a role or thread change keeps the learner's choice.
+      const url = new URL(location.href);
+      url.searchParams.delete('lesson');
+      history.replaceState(null, '', url.href);
+    }
+    if (innerWidth <= 1020) shell.classList.add('collapsed');
+    if (current()) open(state.current, (layout?.panel ?? demo) && !narrow());
+    else create();
+  }
+  window.redeSources?.attach({
+    invoke,
+    current,
+    save,
+    deliver,
+    refresh() {
+      heading();
+      tree();
+      if (current()) {
+        messages(true);
+        question.value = current().draft;
+        sizeQuestion();
+      }
+    },
+  });
+  shell.inert = true;
+  init()
+    .then(() => {
+      shell.inert = false;
+      window.dismissRedeSplash?.(true);
+    })
+    .catch((err) => {
+      window.dismissRedeSplash?.(false);
+      if (!$('storage-status').hidden) return;
+      showError(err);
+      content.insertAdjacentHTML('beforeend', '<p><a href="index.html">Open the course workspace</a></p>');
+      modal.onclose = () => location.reload();
+    });
+})();

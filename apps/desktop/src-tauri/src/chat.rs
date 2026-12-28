@@ -1167,6 +1167,13 @@ fn mark_helped(workspace: &Workspace, course: CourseId, conversation: i64) -> Ch
     Ok(())
 }
 
+pub(crate) fn ensure_chat_allowed(workspace: &Workspace, course: Option<CourseId>) -> ChatResult<()> {
+    if let Some(title) = crate::study::running_mock(workspace, course)? {
+        return Err(format!("A mock exam is running in {title}. Your study agent is back when it ends."));
+    }
+    Ok(())
+}
+
 /// Stores the learner's message, runs the agent once and stores its reply. `ready` is the fix-it text when no CLI can
 /// run; then nothing is run and no agent message is stored. A failed run is returned as the notice, unstored, so the
 /// learner can retry; sending the same text again reuses that unanswered message. While a mock exam runs in any course
@@ -1190,9 +1197,7 @@ where
     if text.chars().count() > MAX_MESSAGE_CHARS {
         return Err(format!("Keep a message under {MAX_MESSAGE_CHARS} characters."));
     }
-    if let Some(title) = crate::study::running_mock(workspace, course)? {
-        return Err(format!("A mock exam is running in {title}. Your study agent is back when it ends."));
-    }
+    ensure_chat_allowed(workspace, course)?;
     let state = course.map(|id| course_state(workspace, id)).transpose()?;
     let (conversation, history) = {
         let db = workspace.connection()?;

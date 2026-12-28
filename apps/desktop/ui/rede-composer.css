@@ -1,0 +1,206 @@
+#choices {
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 0;
+  gap: 6px;
+}
+#role-control {
+  display: inline-flex;
+  align-items: center;
+  position: relative;
+  min-width: 0;
+  color: var(--ink);
+  border-radius: 7px;
+}
+#role-icon {
+  position: absolute;
+  display: flex;
+  left: 7px;
+  pointer-events: none;
+  color: var(--accent);
+}
+#role-icon .ico {
+  width: 15px;
+  height: 15px;
+}
+#choices #chat-role {
+  min-width: 0;
+  max-width: 100%;
+  border-radius: inherit;
+  font-size: 12px;
+  font-weight: 550;
+  padding: 5px 0 5px 25px;
+  color: inherit;
+}
+#agent-trigger {
+  margin-left: auto;
+  padding: 4px 6px;
+  gap: 4px;
+  height: 29px;
+  color: var(--ink);
+}
+#agent-trigger .ico {
+  width: 13px;
+  height: 13px;
+  color: var(--muted);
+}
+#agent-trigger[aria-expanded='true'] .ico:last-child {
+  transform: rotate(180deg);
+}
+#role-control:hover,
+#agent-trigger:hover,
+#agent-trigger[aria-expanded='true'],
+#agent-list button:hover {
+  background: var(--panel);
+}
+.provider-logo {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  color: var(--ink);
+}
+#agent-trigger .provider-logo {
+  width: 20px;
+  height: 20px;
+}
+#agent-picker {
+  position: fixed;
+  z-index: 20;
+  width: min(282px, 95vw);
+  border: 1px solid var(--line);
+  padding: 8px;
+  background: var(--paper);
+  color: var(--ink);
+  border-radius: 15px;
+  box-shadow:
+    0 12px 40px #16386826,
+    0 2px 6px #1638680d;
+  font-size: 13px;
+  overflow-y: auto;
+}
+.picker-heading,
+#agent-settings label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-left: 9px;
+}
+#picker-done {
+  font-size: 12px;
+  color: var(--accent);
+  font-weight: 650;
+}
+#agent-list button {
+  justify-content: flex-start;
+  width: 100%;
+  gap: 10px;
+  padding: 9px;
+  font-weight: 500;
+}
+#agent-list button .ico {
+  margin-left: auto;
+  visibility: hidden;
+  color: var(--accent);
+}
+#agent-list button[aria-pressed='true'] {
+  background: var(--soft);
+  color: var(--accent);
+  font-weight: 650;
+}
+#agent-list button[aria-pressed='true'] .ico {
+  visibility: visible;
+}
+#agent-list p {
+  margin: 8px;
+  line-height: 1.6;
+}
+#agent-settings {
+  display: grid;
+  gap: 7px;
+  padding: 10px 4px 4px 0;
+  border-top: 1px solid var(--line);
+  margin-top: 7px;
+}
+#agent-settings label {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 550;
+}
+#agent-settings select {
+  border-radius: 7px;
+  padding: 6px;
+  width: 68%;
+  text-overflow: ellipsis;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  font-weight: 500;
+}
+#agent-settings select:disabled {
+  cursor: default;
+}
+#choices #depth-mode {
+  min-width: 0;
+  max-width: 95px;
+  padding: 5px 3px;
+  font-size: 12px;
+  font-weight: 550;
+  color: var(--accent);
+  background: var(--soft);
+  border-radius: 7px;
+}
+.depth-info,
+.depth-actions,
+.depth-offer {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px 10px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.depth-info {
+  margin-bottom: 12px;
+  color: var(--muted);
+}
+.depth-info strong {
+  color: var(--accent);
+  font-weight: 600;
+}
+.depth-actions,
+.depth-offer {
+  margin-bottom: 12px;
+  gap: 5px;
+}
+.depth-actions button,
+.depth-offer button {
+  padding: 5px 9px;
+  font-weight: 550;
+  color: var(--accent);
+  background: var(--soft);
+}
+.depth-actions button:hover,
+.depth-offer button:hover {
+  color: var(--paper);
+  background: var(--accent);
+}
+.depth-offer {
+  border-left: 2px solid var(--accent);
+  padding: 3px 8px;
+}
+.depth-offer span {
+  margin-right: 5px;
+}
+@media (max-width: 390px) {
+  #choices #chat-role,
+  #choices #depth-mode {
+    font-size: 11px;
+  }
+  #choices #chat-role {
+    padding-left: 4px;
+  }
+  #role-icon {
+    display: none;
+  }
+}

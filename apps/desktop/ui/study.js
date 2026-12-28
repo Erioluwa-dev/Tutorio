@@ -202,6 +202,7 @@ function resetStudy(courseId) {
     courseImages: [], answers: new Map(), answerImages: new Map(), assisted: false, timer: null, stale: false,
   });
   showSetup(false);
+  renderGuideStatus();
   elements['study-configure'].reset();
   elements['study-pilot'].reset();
   elements['study-course-image-list'].replaceChildren();
@@ -267,8 +268,76 @@ function setStudyBusy(busy) {
   }
 }
 
+// The course window stays mounted when the learner returns to chat.
+const guideJobs = new Map();
+
+function renderGuideStatus() {
+  const job = guideJobs.get(study.courseId);
+  const status = elements['guide-status'];
+  status.hidden = !job;
+  status.textContent = job?.message || '';
+  status.dataset.tone = job?.error ? 'error' : '';
+  for (const button of elements['pane-study'].querySelectorAll('[data-guide-action]'))
+    button.disabled = !!job?.running;
+}
+
+function packButton(topic, title) {
+  const button = surfaceButton('Make study pack', () => makeStudyPack(topic, title));
+  button.dataset.guideAction = '';
+  return button;
+}
+
+async function generateGuide(actions, pending, success) {
+  const courseId = study.courseId;
+  if (guideJobs.get(courseId)?.running) return false;
+  const job = { running: true, message: pending };
+  guideJobs.set(courseId, job);
+  renderGuideStatus();
+  try {
+    let view;
+    const original = study.view;
+    for (const action of actions) {
+      view = await invoke('study_action', { courseId, action });
+    }
+    job.message = success;
+    // A course reload or an assessment save can finish during generation.
+    // Read the latest course in that case, without replacing the open answer form.
+    while (study.courseId === courseId) {
+      const work = study.loading || study.action || study.autosave;
+      if (work) {
+        await work;
+        continue;
+      }
+      if (!study.view) break;
+      if (study.view !== original) {
+        const previous = study.view;
+        view = await invoke('study_view', { courseId });
+        if (study.courseId !== courseId) break;
+        if (study.view !== previous || study.action || study.autosave || study.loading) continue;
+      }
+      const previousConcepts = study.view.concepts;
+      study.view = view;
+      renderStudyContent(previousConcepts);
+      if (actions.at(-1).type === 'build_study_pack') renderAssessmentList();
+      break;
+    }
+    return true;
+  } catch (error) {
+    job.error = true;
+    job.message = operationError(error, 'Could not finish generating study material. Try again.');
+    return false;
+  } finally {
+    job.running = false;
+    if (study.courseId === courseId) renderGuideStatus();
+  }
+}
+
 function changeStudy(actions, { pending, success = '', setup = false, applied, restoreFocus = true } = {}) {
   if (study.action || !study.view) return Promise.resolve(false);
+  if (['plan_roadmap', 'generate', 'build_study_pack'].includes(actions.at(-1)?.type))
+    return generateGuide(actions, pending, success);
+  if (guideJobs.get(study.courseId)?.running && ['configure', 'load_pilot'].includes(actions[0]?.type))
+    return Promise.resolve(false);
   const courseId = study.courseId;
   const activeElement = document.activeElement;
   let completed = false;
@@ -308,10 +377,11 @@ function changeStudy(actions, { pending, success = '', setup = false, applied, r
   return action;
 }
 
-function renderStudyContent() {
+function renderStudyContent(previousConcepts) {
   renderRoadmap();
-  renderNotes();
+  renderNotes(previousConcepts);
   renderReadiness();
+  renderGuideStatus();
 }
 
 function renderStudy() {
@@ -787,16 +857,66 @@ async function openConceptVideoSearch(topic) {
 const assessmentGenerationDialog = elements['assessment-generation-dialog'];
 let assessmentRequest = null;
 
-function confirmAssessmentGeneration(concept, option) {
+async function confirmAssessmentGeneration(concept, option) {
   if (study.action || assessmentGenerationDialog.open) return;
-  assessmentRequest = { courseId: study.courseId, concept, option };
+  const courseId = study.courseId;
+  const request = { courseId, concept, option, shorter: false };
+  // A slow answer for a dialog that was closed must not fill in the next one.
+  const current = () => assessmentRequest === request && study.courseId === courseId;
+  assessmentRequest = request;
   const label = option.kind === 'mock' ? 'timed mock' : 'practice quiz';
   elements['assessment-generation-title'].textContent = `Generate a ${option.count}-question ${label}?`;
-  elements['assessment-generation-detail'].textContent =
-    `Your lead tutor will write questions for “${concept.title}” and an independent checker will verify the answers. This uses both tutors’ usage allowances.`;
-  elements['assessment-generation-confirm'].textContent = `Generate ${option.count} questions`;
+  elements['assessment-generation-detail'].textContent = 'Checking course source coverage…';
+  elements['assessment-coverage'].replaceChildren();
+  elements['assessment-generation-confirm'].hidden = true;
+  elements['assessment-generation-confirm'].disabled = true;
   assessmentGenerationDialog.showModal();
   elements['assessment-generation-cancel'].focus();
+  try {
+    const coverage = await invoke('rede_exam_coverage', { courseId, conceptId: concept.id });
+    if (!current()) return;
+    const missing = (coverage.topics || []).filter((item) => item.missing);
+    const detail = elements['assessment-generation-detail'];
+    detail.textContent = coverage.title || `Coverage for “${concept.title}”`;
+    const list = elements['assessment-coverage'];
+    for (const item of coverage.topics || []) {
+      const card = node('article', undefined, `learning-card${item.missing ? ' coverage-missing' : ''}`);
+      const passageCount = Array.isArray(item.passages) ? item.passages.length : Number(item.passages) || 0;
+      const sourceCount = Array.isArray(item.sources) ? item.sources.length : Number(item.sources) || 0;
+      card.append(node('h3', item.topic));
+      card.append(node('p', `${passageCount} ${passageCount === 1 ? 'excerpt' : 'excerpts'} · ${sourceCount} ${sourceCount === 1 ? 'source' : 'sources'}${item.missing ? ' · Missing material' : ''}`, 'learning-meta'));
+      list.append(card);
+    }
+    const generate = elements['assessment-generation-confirm'];
+    if (!missing.length && coverage.ready) {
+      detail.textContent = `${coverage.title || concept.title}. Your lead tutor will write questions and an independent checker will verify the answers. This uses both tutors’ usage allowances.`;
+      generate.textContent = `Generate ${option.count} questions`;
+      generate.hidden = false;
+      generate.disabled = false;
+      return;
+    }
+    if (missing.length === (coverage.topics || []).length) {
+      list.append(node('p', 'Add course material before generating this assessment.', 'learning-copy'));
+      return;
+    }
+    request.coverageTopics = (coverage.topics || []).filter((item) => !item.missing).map((item) => item.topic);
+    const help = node('p', 'Add material in the Sources control in this course’s chat, or continue with a shorter paper that leaves the missing topics out.', 'learning-copy');
+    list.append(help);
+    const shorter = surfaceButton('Continue with shorter paper', () => {
+      if (!current()) return;
+      request.shorter = true;
+      elements['assessment-generation-title'].textContent = `Generate a shorter ${label}?`;
+      generate.textContent = 'Generate shorter paper';
+      generate.hidden = false;
+      generate.disabled = false;
+      help.textContent = 'The missing topics will be left out of this paper.';
+      shorter.hidden = true;
+    }, 'primary');
+    list.append(shorter);
+  } catch (error) {
+    if (!current()) return;
+    elements['assessment-generation-detail'].textContent = String(error?.message || error);
+  }
 }
 
 elements['assessment-generation-cancel'].addEventListener('click', () => assessmentGenerationDialog.close());
@@ -810,8 +930,11 @@ elements['assessment-generation-confirm'].addEventListener('click', () => {
     type: 'generate_assessment',
     conceptId: request.concept.id,
     assessment: request.option.kind,
+    ...(request.shorter && {
+      topics: request.coverageTopics,
+    }),
   }], {
-    pending: `Drafting and checking ${request.option.count} questions…`,
+    pending: request.shorter ? 'Drafting and checking a shorter paper…' : `Drafting and checking ${request.option.count} questions…`,
     success: 'The assessment is ready.',
     applied() { showCoursePane('assessments'); },
   });
@@ -822,10 +945,6 @@ function makeStudyPack(topic, title) {
   void changeStudy([{ type: 'build_study_pack', ...topic }], {
     pending: `Making a study pack for “${title}”: notes, quiz, then flashcards…`,
     success: `Study pack for “${title}” is ready. Review flashcards next.`,
-    applied() {
-      const concept = study.view?.concepts?.find((item) => item.id === topic.conceptId || item.title === title);
-      if (concept) void openFlashcards(concept.id);
-    },
   });
 }
 
@@ -867,9 +986,10 @@ function renderRoadmap() {
           success: `Study guide “${item.title}” is ready.`,
         });
       });
+    if (!item.generated) action.dataset.guideAction = '';
     header.append(copy, action);
     if (!item.generated) {
-      header.append(surfaceButton('Make study pack', () => makeStudyPack({ subtopic: item.title }, item.title), 'secondary'));
+      header.append(packButton({ subtopic: item.title }, item.title));
     }
     card.append(header);
     if (item.summary) {
@@ -886,7 +1006,7 @@ function renderRoadmap() {
   }
 }
 
-function renderNotes() {
+function renderNotes(previousConcepts) {
   const view = study.view;
   const next = view.next;
   const concepts = elements['study-concepts'];
@@ -896,6 +1016,8 @@ function renderNotes() {
     elements['study-next-title'].textContent = next.title;
     elements['study-next-description'].textContent = next.description;
     nextAction.hidden = false;
+    nextAction.toggleAttribute('data-guide-action', !!next.roadmapSubtopic);
+    nextAction.disabled = false;
     nextAction.textContent = next.roadmapSubtopic ? 'Generate guide' : studyActionLabel(view);
     nextAction.onclick = () => {
       if (next.roadmapSubtopic) {
@@ -911,7 +1033,11 @@ function renderNotes() {
   elements['study-notes'].hidden = false;
   elements['study-concept-count'].textContent = `${view.concepts.length} ${view.concepts.length === 1 ? 'guide' : 'guides'}`;
   elements['study-notes-pdf-actions'].hidden = view.concepts.length === 0;
-  concepts.replaceChildren();
+  // Keep the open sections and keyboard focus in guides the learner is reading.
+  const appendOnly = previousConcepts?.length && previousConcepts.every((item, index) =>
+    concepts.children[index]?.dataset.conceptId === item.id &&
+    JSON.stringify(view.concepts[index]) === JSON.stringify(item));
+  if (!appendOnly) concepts.replaceChildren();
   if (!view.concepts.length) {
     const emptyMsg = view.roadmap?.length
       ? 'Choose a roadmap topic to create its study guide. You can request an assessment after the guide is ready.'
@@ -919,7 +1045,7 @@ function renderNotes() {
     concepts.append(emptyCard('No guides ready yet', emptyMsg));
     return;
   }
-  for (const concept of view.concepts) {
+  for (const concept of view.concepts.slice(appendOnly ? previousConcepts.length : 0)) {
     const card = node('article', undefined, 'learning-card study-note-card');
     card.dataset.conceptId = concept.id;
     const title = node('h3', concept.title);
@@ -993,7 +1119,7 @@ function renderNotes() {
       surfaceButton('Save concept guide PDF', () => void handleNotesPdf('save', concept.id)),
       surfaceButton('Make flashcards', () => makeFlashcards(concept)),
       surfaceButton('Review flashcards', () => void openFlashcards(concept.id)),
-      surfaceButton('Make study pack', () => makeStudyPack({ conceptId: concept.id }, concept.title)),
+      packButton({ conceptId: concept.id }, concept.title),
       surfaceButton('Mark studied', () => {
         void changeStudy([{ type: 'record_study', conceptId: concept.id }], {
           pending: 'Recording study…',
@@ -1078,6 +1204,11 @@ function renderAssessmentList() {
     header.append(copy);
     if (activity.kind !== 'exam' || !attempts.length || inProgress) header.append(open);
     card.append(header, node('p', activity.instructions, 'learning-copy'), node('p', activityRules(activity), 'learning-meta'));
+    card.append(node(
+      'p',
+      activity.allowedHelp ? 'Counts toward progress only if you don’t use help.' : 'Counts toward progress.',
+      'learning-meta assessment-impact',
+    ));
     const finished = attempts.filter(({ status }) => status !== 'in_progress');
     if (finished.length) {
       const history = node('ul', undefined, 'attempt-history');
@@ -1506,6 +1637,39 @@ function renderResults(panel, activity, attempt) {
       if (figure) item.append(figure);
       const statusRow = answerStatusRow(question, activity.questions.indexOf(question) + 1);
       if (statusRow) item.append(statusRow);
+      if (attempt.status !== 'in_progress' && Array.isArray(question.evidence)) {
+        for (const evidence of question.evidence) {
+          const evidenceButton = surfaceButton(`Based on: ${evidence.title || 'Course source'}${evidence.section ? `, ${evidence.section}` : ''}`, async () => {
+            evidenceButton.disabled = true;
+            try {
+              const opened = await invoke('rede_citation_open', {
+                courseId: study.courseId,
+                sourceId: evidence.sourceId,
+                revision: evidence.revision,
+                position: evidence.position,
+              });
+              let passage = item.querySelector(`[data-evidence-index="${question.evidence.indexOf(evidence)}"]`);
+              if (!passage) {
+                passage = node('div', undefined, 'learning-copy');
+                passage.dataset.evidenceIndex = String(question.evidence.indexOf(evidence));
+                evidenceButton.after(passage);
+              }
+              const status = opened?.status === 'removed' ? 'This source was removed.' : opened?.status === 'changed' ? 'This source changed. This is the original passage.' : '';
+              passage.replaceChildren();
+              if (status) passage.append(node('p', status));
+              const title = [opened?.title || evidence.title, opened?.section || evidence.section].filter(Boolean).join(', ');
+              if (title) passage.append(node('p', title));
+              if (opened?.status !== 'removed') passage.append(node('p', opened?.text || ''));
+            } catch (error) {
+              evidenceButton.after(node('p', String(error?.message || error), 'learning-copy'));
+            } finally {
+              evidenceButton.disabled = false;
+            }
+          });
+          evidenceButton.classList.add('evidence-link');
+          item.append(evidenceButton);
+        }
+      }
     }
     item.append(node('p', score, 'learning-kicker'), renderNoteBody(feedback.message));
     const answer = attempt.answers.find(({ questionId }) => questionId === feedback.questionId);
@@ -1666,7 +1830,6 @@ elements['study-configure'].addEventListener('submit', (event) => {
     pending,
     success,
     setup: true,
-    applied() { if (generate || planRoadmap) showSetup(false); },
   });
 });
 elements['study-pilot'].addEventListener('submit', (event) => {

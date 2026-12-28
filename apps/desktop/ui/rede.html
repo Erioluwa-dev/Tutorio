@@ -1,0 +1,132 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>rede · Study workspace</title>
+    <link rel="icon" href="rede-mark.svg" />
+    <link rel="stylesheet" href="rede.css" />
+    <link rel="stylesheet" href="rede-study.css" />
+    <link rel="stylesheet" href="rede-composer.css" />
+    <link rel="stylesheet" href="rede-course.css" />
+    <link rel="stylesheet" href="rede-sources.css" />
+    <link rel="stylesheet" href="rede-splash.css" />
+    <script defer src="rede-agent.js"></script>
+    <script defer src="rede-storage.js"></script>
+    <script defer src="rede-course.js"></script>
+    <script defer src="rede-study.js"></script>
+    <script defer src="rede-depth.js"></script>
+    <script defer src="rede-sources.js"></script>
+    <script defer src="rede.js"></script>
+  </head>
+  <body>
+    <div id="splash">
+      <svg viewBox="0 0 32 32" width="84" height="84" aria-hidden="true">
+        <path fill="#124cbd" d="M15 7C11 4 7 3 3 3a2 2 0 0 0-2 2v14a3 3 0 0 0 3 3h1v7q0 1.6 1.3.6L12 25l3 1.5Z"/>
+        <path fill="#347bf5" d="M17 7q3-2.25 6-3V13l2.5-2 2.5 2V3h1a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2q-6 0-12 4.5Z"/>
+      </svg>
+      <strong>rede</strong>
+      <div role="status">Opening your workspace…</div>
+      <button hidden>Reload</button>
+    </div>
+    <div id="storage-status" role="alert" hidden></div>
+    <script src="rede-splash.js"></script>
+    <dialog id="course-workbench"></dialog>
+    <div id="shell">
+      <aside id="rail">
+        <header>
+          <span class="leaf"></span>rede<button
+            data-icon="panel-left"
+            title="Collapse sidebar"
+            id="collapse"
+          ></button>
+        </header>
+        <nav>
+          <button id="new" data-icon="square-pen">New chat <kbd>⌘ J</kbd></button>
+          <button id="search" data-icon="search">Search <kbd>⌘ K</kbd></button>
+          <button id="activity" data-icon="activity">Activity <span id="running"></span></button>
+          <button id="library" data-icon="book-marked">Notebook</button>
+        </nav>
+        <div id="tree"></div>
+        <footer>
+          <button id="settings" data-icon="settings">Council settings</button
+          ><button id="classic" hidden>Course tools</button>
+        </footer>
+      </aside>
+      <button id="shade" aria-label="Close navigation"></button>
+      <main id="chat">
+        <header>
+          <button id="expand" data-icon="panel-left" title="Open sidebar"></button
+          ><button id="crumb" title="Edit conversation"></button
+          ><button id="star" data-icon="bookmark" title="Pin conversation"></button
+          ><button id="tools" data-icon="panel-right" title="Study tools"></button>
+        </header>
+        <div id="feed"><div id="messages"></div></div>
+        <div id="base">
+          <div id="commands" hidden></div>
+          <div id="source-review" hidden></div>
+          <div id="composer">
+            <textarea id="question" placeholder="Ask anything, or type / for tools" aria-label="Message"></textarea>
+            <div class="row">
+              <button id="add" data-icon="plus" title="Study tools and attachments"></button>
+              <div id="choices">
+                <label id="role-control" title="Conversation role">
+                  <span id="role-icon"></span>
+                  <select name="role" id="chat-role" aria-label="Conversation role"></select>
+                </label>
+                <select id="depth-mode" name="depth" aria-label="Teaching depth" hidden>
+                  <option value="auto">Adaptive</option>
+                  <option value="1" data-label="Intuition">1 · Intuition</option>
+                  <option value="2" data-label="Understanding">2 · Understanding</option>
+                  <option value="3" data-label="Application">3 · Application</option>
+                  <option value="4" data-label="Derivation">4 · Derivation</option>
+                  <option value="5" data-label="Advanced">5 · Advanced</option>
+                </select>
+                <button
+                  id="agent-trigger"
+                  aria-expanded="false"
+                  aria-controls="agent-picker"
+                  aria-haspopup="dialog"
+                ></button>
+              </div>
+              <button id="send" data-icon="arrow-up" title="Send message"></button>
+            </div>
+            <div id="source-strip" hidden>
+              <button type="button" id="source-toggle" aria-pressed="false" aria-label="Course sources">
+                <span>Course sources</span><small id="source-state" aria-hidden="true">Off</small>
+              </button>
+              <label class="rd-only" id="source-only" hidden>
+                <input type="checkbox" id="source-only-toggle" />Course sources only
+              </label>
+              <button type="button" id="source-manage" class="rd-manage">Sources</button>
+            </div>
+          </div>
+          <small id="foot"></small>
+        </div>
+      </main>
+      <aside id="study" hidden>
+        <div id="grip"></div>
+        <header>
+          <div id="tabs"></div>
+          <button id="wide" data-icon="maximize-2" title="Expand or restore"></button
+          ><button id="close" data-icon="x" title="Close study tools"></button>
+        </header>
+        <div id="document"></div>
+      </aside>
+    </div>
+    <section id="agent-picker" role="dialog" aria-label="Agent settings" hidden>
+      <div class="picker-heading"><strong>Agent</strong><button id="picker-done">Done</button></div>
+      <div id="agent-list"></div>
+      <div id="agent-settings">
+        <label>Model<select id="agent-model" name="model"></select></label>
+        <label>Effort<select id="agent-effort" name="effort"></select></label>
+      </div>
+    </section>
+    <section id="sources-panel" role="dialog" aria-label="Course sources" hidden></section>
+    <dialog id="modal">
+      <header><strong></strong><button title="Close" data-icon="x"></button></header>
+      <section></section>
+    </dialog>
+    <input type="file" id="file" accept=".txt,.md,.csv" hidden />
+  </body>
+</html>

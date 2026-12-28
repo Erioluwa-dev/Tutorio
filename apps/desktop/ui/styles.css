@@ -4,129 +4,106 @@
   font-display: swap;
 }
 
-/* White, black and grey only. Actions are near-black (white in dark); the one place hue is allowed is a state that must
-   not be missed: a marked answer, an error, a delete. --forest is the action colour: the name predates
-   this palette and is kept because the panes and open branches read it. */
-:root {
-  color: var(--ink);
-  background: var(--paper);
-  font-family: -apple-system, 'Segoe UI Variable Text', 'Segoe UI', system-ui, sans-serif;
-  font-size: 15px;
-  line-height: 1.5;
-  --ink: #0d0d0d;
-  --forest: #0d0d0d;
-  --forest-hover: #333333;
-  --muted: #5d5d5d;
-  --line: #e5e5e5;
-  --paper: #ffffff;
-  --white: #ffffff;
-  --sidebar: #f9f9f9;
-  --focus: #0d0d0d;
-  --hand: 'Patrick Hand', Noteworthy, 'Bradley Hand', 'Segoe Print', cursive;
-  --pen: #262626;
-  --grid: #e8e8e8;
-  --margin-red: #a3a3a3;
-  --heading: #0d0d0d;
-  --on-forest: #ffffff;
-  --hover-tint: #ececec;
-  --hover-soft: #f4f4f4;
-  --hover-button: #f4f4f4;
-  --current-bg: #ececec;
-  --button-line: #d4d4d4;
-  --disabled-ink: #666666;
-  --disabled-bg: #ececec;
-  --danger-ink: #8e342b;
-  --danger-bg: #f8ebe6;
-  --danger-hover: #f4e0d9;
-  --error-ink: #96372c;
-  --error-bg: #fdf5f1;
-  --warn-ink: #404040;
-  --warn-bg: #ececec;
-  --placeholder: #6b6b6b;
-  --field-line: #cfcfcf;
-  --field-bg: #ffffff;
-  --kbd-line: #dcdcdc;
-  --kbd-bg: #f4f4f4;
-  --track: #e0e0e0;
-  --summary-bg: #f4f4f4;
-  --code-line: #e0e0e0;
-  --code-ink: #262626;
-  --code-bg: #f4f4f4;
-  --table-rule: #e8e8e8;
-  --table-head: #f4f4f4;
-  --callout-line: #8f8f8f;
-  --callout-bg: #f7f7f7;
-  --callout-warn-bg: #f0f0f0;
-  --callout-important-bg: #f4f4f4;
-  --notebook: #ffffff;
-  --notebook-shadow: rgba(0, 0, 0, 0.06);
-  --diagram-wash: rgba(255, 255, 255, 0.75);
-  --figure-paper: #ffffff;
-  --figure-wash: rgba(255, 255, 255, 0.7);
-  --highlight: #e0e0e0;
-  --calc-bg: #f0f0f0;
-  --dialog-shadow: #00000030;
-  --scrim: #00000061;
+@font-face {
+  font-family: 'DM Sans';
+  src: url('fonts/dm-sans-latin-wght-normal.woff2');
+  font-weight: 100 1000;
 }
 
-/* Dark: neutral greys (#212121 page, #171717 sidebar, #2a2a2a raised surface), shared with chat-pane.css so the shell and
-   the pane read as one window. Contrast: ink #ececec on #212121 13.6:1, on #2a2a2a 12.1:1; muted #b4b4b4 on #212121
-   7.8:1, on #2a2a2a 6.9:1; placeholder #a3a3a3 on #2a2a2a 5.7:1. Figure images keep a white card: they are drawn in dark
-   ink. */
-@media (prefers-color-scheme: dark) {
-  :root {
-    --ink: #ececec;
-    --forest: #ffffff;
-    --forest-hover: #d9d9d9;
-    --muted: #b4b4b4;
-    --line: #383838;
-    --paper: #212121;
-    --white: #2a2a2a;
-    --sidebar: #171717;
-    --focus: #ffffff;
-    --pen: #dedede;
-    --grid: #363636;
-    --margin-red: #6e6e6e;
-    --heading: #ececec;
-    --on-forest: #0d0d0d;
-    --hover-tint: #2f2f2f;
-    --hover-soft: #303030;
-    --hover-button: #343434;
-    --current-bg: #303030;
-    --button-line: #4a4a4a;
-    --disabled-ink: #9b9b9b;
-    --disabled-bg: #303030;
-    --danger-ink: #ffc9c9;
-    --danger-bg: #3a1414;
-    --danger-hover: #4a1a1a;
-    --error-ink: #ffc9c9;
-    --error-bg: #3a1414;
-    --warn-ink: #d9d9d9;
-    --warn-bg: #383838;
-    --placeholder: #a3a3a3;
-    --field-line: #4a4a4a;
-    --field-bg: #2a2a2a;
-    --kbd-line: #4a4a4a;
-    --kbd-bg: #303030;
-    --track: #424242;
-    --summary-bg: #303030;
-    --code-line: #424242;
-    --code-ink: #dedede;
-    --code-bg: #171717;
-    --table-rule: #383838;
-    --table-head: #303030;
-    --callout-line: #8f8f8f;
-    --callout-bg: #262626;
-    --callout-warn-bg: #303030;
-    --callout-important-bg: #303030;
-    --notebook: #2a2a2a;
-    --notebook-shadow: rgba(0, 0, 0, 0.35);
-    --diagram-wash: rgba(255, 255, 255, 0.04);
-    --highlight: #4d4d4d;
-    --calc-bg: #303030;
-    --dialog-shadow: #00000080;
-    --scrim: rgb(0 0 0 / 0.5);
-  }
+/* Course workspace inherits the Snow palette. Exported diagrams keep a light canvas. */
+:root {
+  color-scheme: light;
+  color: var(--ink);
+  background: var(--paper);
+  font-family: 'DM Sans', system-ui, sans-serif;
+  font-size: 15px;
+  line-height: 1.5;
+  --hand: 'DM Sans', system-ui, sans-serif;
+  --figure-paper: #ffffff;
+  --figure-wash: rgba(255,255,255,.7);
+  --ink: #152c4b;
+  --forest: #165fd5;
+  --forest-hover: #184f9f;
+  --muted: #506783;
+  --line: #d4e2f5;
+  --paper: #fbfdff;
+  --white: #ffffff;
+  --sidebar: #edf5ff;
+  --focus: #165fd5;
+  --pen: #17385b;
+  --grid: #d2e1f3;
+  --margin-red: #8badd3;
+  --heading: #152c4b;
+  --on-forest: #ffffff;
+  --hover-tint: #deeaff;
+  --hover-soft: #e8f2ff;
+  --hover-button: #e2edfe;
+  --current-bg: #e8f2ff;
+  --button-line: #b9cde6;
+  --disabled-ink: #5c708a;
+  --disabled-bg: #e8f2ff;
+  --danger-ink: #983431;
+  --danger-bg: #ffeded;
+  --danger-hover: #ffdddd;
+  --error-ink: #983431;
+  --error-bg: #ffeded;
+  --warn-ink: #184f9f;
+  --warn-bg: #d4e2f5;
+  --placeholder: #5a7396;
+  --field-line: #b9cde6;
+  --field-bg: #ffffff;
+  --kbd-line: #b9cde6;
+  --kbd-bg: #e8f2ff;
+  --track: #c6d7ef;
+  --summary-bg: #e8f2ff;
+  --code-line: #c6d7ef;
+  --code-ink: #17385b;
+  --code-bg: #edf5ff;
+  --table-rule: #d4e2f5;
+  --table-head: #e8f2ff;
+  --callout-line: #5580be;
+  --callout-bg: #f4f8ff;
+  --callout-warn-bg: #e8f2ff;
+  --callout-important-bg: #e8f2ff;
+  --notebook: #ffffff;
+  --notebook-shadow: rgba(0, 0, 0, 0.35);
+  --diagram-wash: rgba(255, 255, 255, 0.04);
+  --highlight: #c6e0ff;
+  --calc-bg: #e8f2ff;
+  --dialog-shadow: #00000080;
+  --scrim: rgb(0 0 0 / 0.5);
+}
+
+html .chat-pane {
+  --chat-bg: var(--paper);
+  --chat-surface: var(--white);
+  --chat-fill: var(--current-bg);
+  --chat-fill-hover: var(--hover-button);
+  --chat-ink: var(--ink);
+  --chat-muted: var(--muted);
+  --chat-line: var(--line);
+  --chat-line-strong: var(--button-line);
+  --chat-primary: var(--forest);
+  --chat-on-primary: var(--on-forest);
+  --chat-focus: var(--focus);
+  --chat-alert-bg: var(--error-bg);
+  --chat-alert-ink: var(--error-ink);
+  --chat-ok: #18623d;
+}
+
+/* AgentChat injects its own inline variables for the OS theme. */
+html .an-root {
+  --an-background: var(--paper) !important;
+  --an-background-secondary: var(--sidebar) !important;
+  --an-background-tertiary: var(--white) !important;
+  --an-foreground: var(--ink) !important;
+  --an-foreground-muted: var(--muted) !important;
+  --an-border-color: var(--line) !important;
+  --an-primary-color: var(--forest) !important;
+  --an-tool-background: var(--white) !important;
+  --an-input-background: var(--white) !important;
+  --an-code-background: var(--sidebar) !important;
+  --an-code-foreground: var(--ink) !important;
 }
 
 *, *::before, *::after { box-sizing: border-box; }
@@ -381,6 +358,7 @@ kbd { padding: 1px 5px; border: 1px solid var(--kbd-line); border-radius: 5px; b
 .learning-card > .button { justify-self: start; }
 .learning-copy, .learning-meta { color: var(--muted); line-height: 1.55; overflow-wrap: anywhere; white-space: pre-wrap; }
 .learning-meta { font-size: 13.5px; }
+.progress-note { margin-bottom: 18px; max-width: 78ch; }
 .learning-kicker { color: var(--muted); font-size: 13.5px; }
 .learning-form { display: grid; gap: 18px; }
 fieldset.learning-fields { margin: 0; padding: 0; border: 0; }
@@ -701,3 +679,90 @@ input { width: 100%; min-height: 44px; padding: 8px 14px; border: 1px solid var(
 .flashcard-front { font-size: 20px; font-weight: 500; line-height: 1.4; overflow-wrap: anywhere; }
 .flashcard-back { color: var(--ink); overflow-wrap: anywhere; }
 .flashcard-body > .learning-meta { margin: 18px 0 8px; }
+.brand-name::before {
+  content: '';
+  display: inline-block;
+  vertical-align: middle;
+  width: 24px;
+  height: 24px;
+  margin-right: 7px;
+  background: url(rede-mark.svg) center/contain no-repeat;
+}
+.nav-item[href="rede.html"] {text-decoration:none;color:var(--forest)}
+
+/* Embedded course workspace. The parent owns global navigation and window close. */
+.embedded-course .app-shell { display: block; }
+.embedded-course .sidebar { display: none; }
+.embedded-course #course-nav {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-height: 51px;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--sidebar);
+  overflow-x: auto;
+}
+.embedded-course #course-nav :is(button, select) {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  width: auto;
+  min-height: 32px;
+  padding: 5px 10px;
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font: 550 13px 'DM Sans', system-ui, sans-serif;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.embedded-course #course-nav #course-exit { color: var(--forest); padding-left: 0; margin-right: 10px; }
+.embedded-course #course-nav :is(button:hover, [aria-current='page']) {
+  color: var(--forest);
+  background: var(--white);
+  border-color: var(--line);
+}
+.embedded-course #course-nav #course-switch {
+  max-width: min(28vw, 320px);
+  margin-left: auto;
+  text-overflow: ellipsis;
+  border-color: var(--line);
+  background: var(--white);
+  color: var(--ink);
+}
+.embedded-course .topbar { top: 51px; border-bottom: 1px solid var(--line); }
+.embedded-course .course-tab[aria-current='page'] { color: var(--forest); font-weight: 600; }
+.embedded-course .course-tab, .embedded-course .button { border-radius: 9px; }
+.embedded-course .topbar:has(#course-tabs[hidden]):has(#open-approval[hidden]):has(#chat-goal-slot:empty) {
+  display: none;
+}
+.embedded-course #course-nav .nav-create { margin: 0; }
+@media (max-width: 860px) {
+  .embedded-course #course-nav { padding-inline: 8px; gap: 1px; }
+  .embedded-course #course-nav .nav-item { padding-inline: 6px; }
+  .embedded-course #course-nav .nav-item:not(.nav-create) [data-icon] { display: none; }
+  .embedded-course #course-nav .nav-create .nav-label { display: none; }
+}
+@media (max-width: 520px) {
+  .embedded-course #course-nav :is(#nav-today, #nav-chat, #nav-council) .nav-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    padding: 0;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .embedded-course #course-nav :is(#nav-today, #nav-chat, #nav-council) [data-icon] { display: inline-flex; }
+}
+
+/* Opens the course passage behind a marked question. */
+.evidence-link {
+  width: fit-content;
+  max-width: 100%;
+  text-align: left;
+}

@@ -1,4 +1,5 @@
 mod checks;
+pub mod depth;
 mod pilot;
 mod readiness;
 mod sql;
@@ -130,6 +131,8 @@ pub enum Action {
     GenerateAssessment {
         concept_id: ConceptId,
         assessment: Assessment,
+        #[serde(default)]
+        topics: Option<Vec<String>>,
     },
     ReviewWritten {
         attempt_id: AttemptId,
@@ -218,9 +221,21 @@ pub struct Question {
     feedback: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     diagram: Option<Value>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    evidence: Vec<AssessmentEvidence>,
     /// D-002: the checker's blind solve, kept for the answer status. Never sent to the UI.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     check: Option<checks::CheckRecord>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssessmentEvidence {
+    pub source_id: String,
+    pub revision: i64,
+    pub position: usize,
+    pub title: String,
+    pub section: String,
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -280,6 +295,37 @@ pub struct RoadmapItem {
     pub summary: String,
     #[serde(default)]
     pub subtopics: Vec<String>,
+}
+
+#[derive(Clone)]
+pub(crate) struct IndexedGuide {
+    pub id: String,
+    pub title: String,
+    pub text: String,
+    pub subtopics: Vec<String>,
+}
+
+pub(crate) fn indexed_guides(workspace: &Workspace, course_id: CourseId) -> StudyResult<Vec<IndexedGuide>> {
+    let course = workspace.course(course_id)?;
+    indexed_guides_from_connection(&workspace.connection()?, course_id, course.title)
+}
+
+pub(crate) fn indexed_guides_from_connection(connection: &Connection, course_id: CourseId, title: String) -> StudyResult<Vec<IndexedGuide>> {
+    let study = read(connection, course_id, title)?;
+    Ok(study.concepts.iter().map(|concept| {
+        let subtopics = study.roadmap.iter()
+            .find(|item| normalized(&item.title) == normalized(&concept.title))
+            .map(|item| item.subtopics.clone())
+            .unwrap_or_default();
+        let text = [&concept.summary, &concept.body, &concept.example]
+            .into_iter().filter(|part| !part.trim().is_empty()).cloned().collect::<Vec<_>>().join("\n\n");
+        IndexedGuide {
+            id: format!("guide:{course_id}:{}", concept.id),
+            title: concept.title.clone(),
+            text: if text.trim().is_empty() { concept.title.clone() } else { text },
+            subtopics,
+        }
+    }).collect())
 }
 
 #[derive(Clone, Deserialize, Serialize)]
@@ -388,6 +434,7 @@ const COURSE_MOCK_MIN_CONCEPTS: usize = 3;
 
 pub struct GeneratedPlan {
     concepts: Vec<GeneratedConcept>,
+    evidence_map: BTreeMap<String, AssessmentEvidence>,
 }
 
 #[derive(Deserialize)]
@@ -426,6 +473,8 @@ struct GeneratedQuestion {
     choices: Vec<String>,
     correct_index: usize,
     feedback: String,
+    #[serde(default)]
+    evidence: Vec<String>,
     /// The checker's latest blind solve of this question, saved with it on install.
     #[serde(skip)]
     check: Option<checks::CheckRecord>,
@@ -503,7 +552,7 @@ impl GeneratedPlan {
                 "assignments":assignments, "exam_minutes":exam["minutes"],
             })).map_err(|_| "A generated artifact is incomplete.")?);
         }
-        let plan = Self { concepts };
+        let plan = Self { concepts, evidence_map: BTreeMap::new() };
         if !(1..=6).contains(&plan.concepts.len())
             || !plan.concepts.iter().all(|concept| {
                 bounded(&concept.title, 140)
@@ -638,6 +687,7 @@ impl GeneratedPlan {
                 .map(|(position, question)| json!({
                     "number": position + 1, "prompt": question.prompt, "choices": question.choices,
                     "correct_index": question.correct_index, "feedback": question.feedback, "diagram": question.diagram,
+                    "evidence": question.evidence,
                 }))
                 .collect::<Vec<_>>()
         )
@@ -661,7 +711,7 @@ impl GeneratedPlan {
                 }
                 let question: GeneratedQuestion = serde_json::from_value(fields)
                     .map_err(|_| "A replacement question is incomplete.")?;
-                if !question_ok(&question) {
+                if !question_ok(&question) || !evidence_labels_ok(&question.evidence, &self.evidence_map.keys().cloned().collect()) {
                     return Err("A replacement question is incomplete or has duplicate choices.".into());
                 }
                 let mut question = question;
@@ -722,6 +772,11 @@ fn question_ok(question: &GeneratedQuestion) -> bool {
                 .any(|other| other.trim().eq_ignore_ascii_case(choice.trim()))
         })
         && question.diagram.as_ref().is_none_or(|diagram| crate::diagram::validate(diagram).is_ok())
+}
+
+fn evidence_labels_ok(labels: &[String], allowed: &HashSet<String>) -> bool {
+    (1..=3).contains(&labels.len()) && labels.iter().all(|label| allowed.contains(label))
+        && labels.iter().collect::<HashSet<_>>().len() == labels.len()
 }
 
 fn bounded(text: &str, max: usize) -> bool {
@@ -1104,6 +1159,8 @@ impl Study {
             covered * 100 / concepts.len()
         };
         let next = self.next(&concepts, now);
+        let exam_in_progress = self.attempts.iter().any(|attempt| attempt.status == Status::InProgress
+            && self.activities.iter().any(|activity| activity.id == attempt.activity_id && activity.kind == Kind::Exam));
         let roadmap_view: Vec<_> = self
             .roadmap
             .iter()
@@ -1166,22 +1223,29 @@ impl Study {
                 "rubric": activity.questions.iter().filter_map(|question| match &question.key { Key::Rubric(criteria) => Some(criteria), _ => None }).flatten().collect::<Vec<_>>(),
                 "questionCount": activity.questions.len(),
                 "questions": activity.questions.iter().filter(|_| activity.kind != Kind::Exam || self.attempts.iter().any(|attempt| attempt.activity_id == activity.id))
-                    .map(|question| json!({
-                    "id": question.id, "prompt": question.prompt, "choices": question.choices, "points": question.points,
-                    "hasDiagram": question.diagram.is_some(),
-                    // D-002: status and checks only; never the key or the checker's answer.
-                    "answerStatus": checks::answer_status(question),
-                    // Drawings are sent only once an activity is started, to keep each refresh small.
-                    "diagramSvg": question.diagram.as_ref()
-                        .filter(|_| self.attempts.iter().any(|attempt| attempt.activity_id == activity.id))
-                        .and_then(notes_pdf::render_diagram_svg),
-                })).collect::<Vec<_>>(),
+                    .map(|question| {
+                        let submitted = self.attempts.iter().any(|attempt| attempt.activity_id == activity.id && attempt.status != Status::InProgress)
+                            && !self.attempts.iter().any(|attempt| attempt.activity_id == activity.id && attempt.status == Status::InProgress);
+                        let mut view = json!({
+                            "id": question.id, "prompt": question.prompt, "choices": question.choices, "points": question.points,
+                            "hasDiagram": question.diagram.is_some(),
+                            // D-002: status and checks only; never the key or the checker's answer.
+                            "answerStatus": checks::answer_status(question),
+                            // Drawings are sent only once an activity is started, to keep each refresh small.
+                            "diagramSvg": question.diagram.as_ref()
+                                .filter(|_| self.attempts.iter().any(|attempt| attempt.activity_id == activity.id))
+                                .and_then(notes_pdf::render_diagram_svg),
+                        });
+                        if submitted && !exam_in_progress { view["evidence"] = json!(question.evidence); }
+                        view
+                    }).collect::<Vec<_>>(),
             })).collect::<Vec<_>>(),
             "attempts": self.attempts.iter().map(|attempt| json!({
                 "id": attempt.id, "activityId": attempt.activity_id, "status": attempt.status,
                 "startedAt": timestamp_at(attempt.started_at), "deadline": attempt.deadline.and_then(timestamp_at),
-                "answers": attempt.answers, "assisted": attempt.assisted, "score": attempt.score,
-                "maxScore": attempt.max_score, "feedback": attempt.feedback,
+                "answers": if exam_in_progress && attempt.status != Status::InProgress { Vec::new() } else { attempt.answers.clone() },
+                "assisted": attempt.assisted, "score": attempt.score,
+                "maxScore": attempt.max_score, "feedback": if exam_in_progress { Vec::new() } else { attempt.feedback.clone() },
             })).collect::<Vec<_>>(),
             "next": next,
             "readiness": {"percent": percent, "covered": covered, "total": concepts.len(),
@@ -2013,6 +2077,24 @@ pub fn any_assisted(workspace: &Workspace, course_id: CourseId, items: &[Diagnos
 /// for `chatting`, the course the learner is in; another course's is logged and passed over, so one damaged record
 /// does not shut every conversation. Reads only.
 pub fn running_mock(workspace: &Workspace, chatting: Option<CourseId>) -> StudyResult<Option<String>> {
+    running_mock_inner(workspace, chatting)
+}
+
+pub(crate) fn running_mock_strict(connection: &Connection) -> StudyResult<bool> {
+    let mut statement = connection.prepare("SELECT course_id FROM desktop_study").map_err(storage)?;
+    let ids = statement.query_map([], |row| row.get::<_, String>(0)).map_err(storage)?;
+    let now = OffsetDateTime::now_utc().unix_timestamp();
+    for id in ids {
+        let id = serde_json::from_value::<CourseId>(Value::String(id.map_err(storage)?))
+            .map_err(|_| "Could not check whether a mock exam is running.")?;
+        let study = read(connection, id, String::new())
+            .map_err(|_| "Could not check whether a mock exam is running.")?;
+        if study.exam_running(now) { return Ok(true); }
+    }
+    Ok(false)
+}
+
+fn running_mock_inner(workspace: &Workspace, chatting: Option<CourseId>) -> StudyResult<Option<String>> {
     let connection = workspace.connection()?;
     let mut statement = connection.prepare("SELECT course_id FROM desktop_study").map_err(storage)?;
     let ids = statement.query_map([], |row| row.get::<_, String>(0)).map_err(storage)?;
@@ -2103,6 +2185,7 @@ pub fn lengthen_activity(workspace: &Workspace, course_id: CourseId, activity_id
                 key: Key::Exact(format!("Extra key {n}")),
                 feedback: format!("Extra explanation {n}"),
                 diagram: None,
+                evidence: Vec::new(),
                 check: None,
             });
         }
@@ -2624,16 +2707,37 @@ pub fn rate_flashcard(
 }
 
 impl GeneratedPlan {
-    pub fn from_assessment(artifacts: &[Value], assessment: Assessment, title: &str) -> StudyResult<Self> {
+    /// Every selected topic needs a question that cites a passage about it.
+    pub fn require_topic_evidence(&self, topics: &[String], evidence: &[(String, crate::rede::Passage)]) -> StudyResult<()> {
+        for topic in topics {
+            let covered = self.concepts.iter().flat_map(|concept| &concept.questions).any(|question| {
+                evidence.iter().any(|(label, passage)| question.evidence.contains(label) && crate::rede_sources::matches_topic(passage, topic))
+            });
+            if !covered {
+                return Err(format!("The generated assessment has no cited question for topic: {topic}. Generate it again."));
+            }
+        }
+        Ok(())
+    }
+
+    pub fn from_assessment(
+        artifacts: &[Value], assessment: Assessment, title: &str, question_count: usize,
+        evidence: &[(String, crate::rede::Passage)],
+    ) -> StudyResult<Self> {
         let draft = artifacts.iter().rev()
             .find(|item| item["kind"] == assessment.tool() && item["draft"]["title"] == title)
             .map(|item| &item["draft"])
             .ok_or("The tutor did not return the approved assessment.")?;
         let questions: Vec<GeneratedQuestion> = serde_json::from_value(draft["questions"].clone())
             .map_err(|_| "The tutor returned incomplete questions.")?;
+        let evidence_map: BTreeMap<String, AssessmentEvidence> = evidence.iter().map(|(label, passage)| (label.clone(), AssessmentEvidence {
+            source_id: passage.source_id.clone(), revision: passage.revision, position: passage.position,
+            title: passage.title.clone(), section: passage.section.clone(),
+        })).collect();
+        let allowed: HashSet<String> = evidence_map.keys().cloned().collect();
         let mut seen = HashSet::new();
-        if questions.len() != assessment.count() || !questions.iter().all(|q| {
-            question_ok(q) && seen.insert(normalized(&q.prompt))
+        if questions.len() != question_count || !questions.iter().all(|q| {
+            question_ok(q) && evidence_labels_ok(&q.evidence, &allowed) && seen.insert(normalized(&q.prompt))
         }) {
             return Err("The tutor returned invalid or duplicate questions.".into());
         }
@@ -2660,7 +2764,7 @@ impl GeneratedPlan {
             #[cfg(test)]
             assignments: Vec::new(),
             exam_minutes,
-        }] })
+        }], evidence_map })
     }
 }
 
@@ -2672,7 +2776,28 @@ pub fn install_assessment(
     mut plan: GeneratedPlan,
 ) -> StudyResult<Value> {
     let item = plan.concepts.pop().ok_or("No verified assessment to save.")?;
-    with_study(workspace, course_id, |study, _| {
+    // Synchronize guides before checking the source rows in the saving transaction.
+    crate::rede_sources::rede_sources_impl(workspace, course_id)?;
+    let cited: Vec<_> = item.questions.iter().flat_map(|q| &q.evidence)
+        .filter_map(|label| plan.evidence_map.get(label)).cloned().collect();
+    with_study_checked(workspace, course_id, |tx| {
+        if running_mock_strict(tx)? { return Err("A mock exam is running. Try again after it ends.".into()); }
+        let current_guides = indexed_guides_from_connection(tx, course_id, String::new())?;
+        for evidence in &cited {
+            let current: bool = tx.query_row(
+                "SELECT EXISTS(SELECT 1 FROM rede_sources s JOIN rede_source_passages p ON p.source_id=s.id AND p.revision=s.revision WHERE s.course_id=?1 AND s.id=?2 AND s.enabled=1 AND s.removed=0 AND s.revision=?3 AND p.position=?4)",
+                params![course_id.to_string(), evidence.source_id, evidence.revision, evidence.position as i64], |r| r.get(0),
+            ).map_err(storage)?;
+            if !current { return Err("The assessment evidence changed or was disabled. Generate the assessment again.".into()); }
+            if evidence.source_id.starts_with("guide:") {
+                let content: String = tx.query_row("SELECT content FROM rede_sources WHERE id=?1", [&evidence.source_id], |r| r.get(0)).map_err(storage)?;
+                if !current_guides.iter().any(|guide| guide.id == evidence.source_id && guide.text == content) {
+                    return Err("The assessment evidence changed or was disabled. Generate the assessment again.".into());
+                }
+            }
+        }
+        Ok(())
+    }, |study, _| {
         if !study.concepts.iter().any(|concept| concept.id == concept_id && concept.title == item.title) {
             return Err("The study guide changed while the assessment was being prepared.".into());
         }
@@ -2695,6 +2820,7 @@ pub fn install_assessment(
                 id: format!("q{}", index + 1), prompt: question.prompt, choices: question.choices,
                 points: 1, key: Key::Exact(correct), feedback: question.feedback, diagram: question.diagram,
                 check: question.check,
+                evidence: question.evidence.iter().filter_map(|label| plan.evidence_map.get(label).cloned()).collect(),
             }
         }).collect();
         study.activities.push(Activity {
@@ -2777,6 +2903,7 @@ pub fn install_plan(
                             key: Key::Exact(correct),
                             feedback: question.feedback,
                             diagram: question.diagram,
+                            evidence: Vec::new(),
                             check: question.check,
                         }
                     })
@@ -2814,6 +2941,7 @@ pub fn install_plan(
                     key: Key::Rubric(assignment.rubric),
                     feedback: "Add your answer before handing in the assignment.".into(),
                     diagram: None,
+                    evidence: Vec::new(),
                     check: None,
                 })
                 .collect();
@@ -2847,11 +2975,21 @@ fn with_study(
     course_id: CourseId,
     change: impl FnOnce(&mut Study, OffsetDateTime) -> StudyResult<bool>,
 ) -> StudyResult<Value> {
+    with_study_checked(workspace, course_id, |_| Ok(()), change)
+}
+
+fn with_study_checked(
+    workspace: &Workspace,
+    course_id: CourseId,
+    check: impl FnOnce(&Connection) -> StudyResult<()>,
+    change: impl FnOnce(&mut Study, OffsetDateTime) -> StudyResult<bool>,
+) -> StudyResult<Value> {
     let course = workspace.course(course_id)?;
     let mut connection = workspace.connection()?;
     let tx = connection
         .transaction_with_behavior(TransactionBehavior::Immediate)
         .map_err(storage)?;
+    check(&tx)?;
     let mut study = read(&tx, course_id, course.title.clone())?;
     let now = OffsetDateTime::now_utc();
     let upgraded = study.refresh_course_mock();
@@ -3001,6 +3139,28 @@ fn storage(_: impl std::fmt::Display) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn assessment_evidence_labels_are_required_known_and_distinct() {
+        use super::evidence_labels_ok;
+        let allowed = ["E1".to_owned(), "E2".to_owned()].into_iter().collect();
+        assert!(evidence_labels_ok(&["E1".into()], &allowed));
+        assert!(!evidence_labels_ok(&[], &allowed));
+        assert!(!evidence_labels_ok(&["E3".into()], &allowed));
+        assert!(!evidence_labels_ok(&["E1".into(), "E1".into()], &allowed));
+        assert!(!evidence_labels_ok(&["E1".into(), "E2".into(), "E1".into(), "E2".into()], &allowed));
+    }
+
+    #[test]
+    fn older_saved_questions_load_without_evidence() {
+        use super::{Key, Question};
+        let question = Question { id: "q1".into(), prompt: "Q?".into(), choices: vec!["A".into(), "B".into()],
+            points: 1, key: Key::Exact("A".into()), feedback: "F".into(), diagram: None, evidence: Vec::new(), check: None };
+        let mut saved = serde_json::to_value(question).unwrap();
+        saved.as_object_mut().unwrap().remove("evidence");
+        let loaded: Question = serde_json::from_value(saved).unwrap();
+        assert!(loaded.evidence.is_empty());
+    }
+
     #[test]
     fn contradictory_verdicts_for_one_criterion_are_distrusted() {
         use super::{contradictory_reviews, CriterionReview};
@@ -3254,6 +3414,36 @@ mod tests {
     }
 
     #[test]
+    fn course_mock_preserves_evidence_and_hides_submitted_feedback_until_it_ends() {
+        let mut study = pilot();
+        let now = OffsetDateTime::UNIX_EPOCH;
+        let course = CourseId::new();
+        let evidence = AssessmentEvidence { source_id: "source".into(), revision: 1, position: 0, title: "Lecture".into(), section: "Section".into() };
+        study.concepts[0].course_exam_question.as_mut().unwrap().evidence.push(evidence.clone());
+        study.activities.retain(|activity| activity.mock_concepts.is_empty());
+        assert!(study.refresh_course_mock());
+        let mock_id = study.course_mock_id().unwrap();
+        let mock = study.activities.iter().find(|activity| activity.id == mock_id).unwrap();
+        assert_eq!(mock.questions[0].evidence[0].source_id, "source");
+        let practice = study.activities.iter_mut().find(|activity| activity.id == "interval-practice").unwrap();
+        practice.questions[0].evidence.push(evidence);
+        answer(&mut study, "interval-practice", "Collecting a larger comparable sample", false, now);
+        let view = study.view(course, "Statistics".into(), now);
+        let shown = |view: &Value, id: &str| view["activities"].as_array().unwrap().iter().find(|activity| activity["id"] == id).unwrap()["questions"][0].clone();
+        assert_eq!(shown(&view, "interval-practice")["evidence"][0]["sourceId"], "source");
+        study.start(mock_id.clone(), now).unwrap();
+        let view = study.view(course, "Statistics".into(), now);
+        assert!(shown(&view, "interval-practice").get("evidence").is_none());
+        assert!(shown(&view, &mock_id).get("evidence").is_none());
+        assert_eq!(view["attempts"][0]["feedback"], json!([]));
+        assert_eq!(view["attempts"][0]["answers"], json!([]));
+        let attempt = study.attempts.last().unwrap().id;
+        study.update(attempt, Vec::new(), false, true, now).unwrap();
+        let view = study.view(course, "Statistics".into(), now);
+        assert_eq!(shown(&view, &mock_id)["evidence"][0]["sourceId"], "source");
+    }
+
+    #[test]
     fn timed_course_mock_grades_each_concept_and_restores_saved_work() {
         let mut study = pilot();
         let now = OffsetDateTime::UNIX_EPOCH;
@@ -3324,10 +3514,10 @@ mod tests {
                 "prompt": format!("{subject} question {number}?"),
                 "choices": ["True", "False"],
                 "correct_index": if number == 80 { 1 } else { 0 },
-                "feedback": "Revisit the lesson."
+                "feedback": "Revisit the lesson.", "evidence": ["E1"]
             })
         };
-        GeneratedPlan::from_artifacts(&[
+        let mut plan = GeneratedPlan::from_artifacts(&[
             json!({"kind": "create_note", "draft": {
                 "title": title, "summary": "Core idea.", "body": "## Foundations\n\nStart from a familiar example.", "example": "Worked example."
             }}),
@@ -3345,8 +3535,11 @@ mod tests {
             json!({"kind": "set_exam", "draft": {
                 "title": title, "minutes": 45, "questions": (41..=80).map(question).collect::<Vec<_>>()
             }}),
-        ])
-        .unwrap()
+        ]).unwrap();
+        plan.evidence_map.insert("E1".into(), AssessmentEvidence {
+            source_id: "source".into(), revision: 1, position: 0, title: "Guide".into(), section: "Section".into(),
+        });
+        plan
     }
 
     #[test]
@@ -3514,12 +3707,17 @@ mod tests {
         let fix = |number: u64, prompt: &str| {
             json!({"kind": "replace_questions", "draft": {"questions": [{
                 "number": number, "prompt": prompt, "choices": ["Yes", "No"], "correct_index": 0,
-                "feedback": "Fixed.",
+                "feedback": "Fixed.", "evidence": ["E1"],
                 "diagram": {"kind": "geometry", "circle": {"centre": "O", "radius": 2}, "points": [{"name": "A", "angle": 0}]}
             }]}})
         };
         assert!(plan.replace_questions(&[fix(3, "Something else?")], &disputed).is_err());
         assert!(plan.replace_questions(&[fix(80, "Circle question 1?")], &disputed).is_err());
+        let invalid_evidence = |labels: Value| json!({"kind":"replace_questions","draft":{"questions":[{
+            "number":80,"prompt":"Is OA a radius?","choices":["Yes","No"],"correct_index":0,"feedback":"Fixed.","evidence":labels
+        }]}});
+        assert!(plan.replace_questions(&[invalid_evidence(json!([]))], &disputed).is_err());
+        assert!(plan.replace_questions(&[invalid_evidence(json!(["E2"]))], &disputed).is_err());
         assert_eq!(plan.replace_questions(&[fix(80, "Is OA a radius?")], &disputed).unwrap(), [79]);
         assert!(plan.disagreements(&disputed, &[0]).is_empty());
         assert!(plan.blind_subset(&disputed)[0]["diagram"].is_object());
@@ -3537,7 +3735,7 @@ mod tests {
         let first = plan.questions().next().unwrap().check.clone().unwrap();
         assert_eq!(first, checks::CheckRecord { checker: "Checker A".into(), blind_answer: Some(0), replaced: false });
         let fix = json!({"kind": "replace_questions", "draft": {"questions": [{
-            "number": 80, "prompt": "Is OA a radius?", "choices": ["Yes", "No"], "correct_index": 0, "feedback": "Fixed."
+            "number": 80, "prompt": "Is OA a radius?", "choices": ["Yes", "No"], "correct_index": 0, "feedback": "Fixed.", "evidence": ["E1"]
         }]}});
         assert_eq!(plan.replace_questions(&[fix], &disputed).unwrap(), [79]);
         let last = plan.questions().last().unwrap().check.clone().unwrap();
@@ -3865,6 +4063,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let workspace = Workspace::open(&dir.path().join("tutorio.db")).unwrap();
         init(&workspace.connection().unwrap()).unwrap();
+        crate::rede_store::init(&workspace).unwrap();
+        crate::chat::init(&workspace.connection().unwrap()).unwrap();
         let course = workspace.create_course("Mechanics").unwrap().id;
         let topic = "Forces and motion";
         let items = vec![RoadmapItem {
@@ -3885,10 +4085,32 @@ mod tests {
         let assessment = Assessment::Quiz;
         let questions: Vec<Value> = (1..=assessment.count()).map(|n| json!({
             "prompt": format!("Forces problem {n}?"), "choices": ["A", "B"],
-            "correct_index": 0, "feedback": "Use the net force."
+            "correct_index": 0, "feedback": "Use the net force.", "evidence": ["E1"]
         })).collect();
         let quiz = json!({"kind": "create_quiz", "draft": {"title": topic, "questions": questions}});
-        let mut plan = GeneratedPlan::from_assessment(&[quiz], assessment, topic).unwrap();
+        let source = crate::rede_sources::rede_source_add_impl(&workspace, course, "Forces".into(), "material".into(), "F=ma".into()).unwrap();
+        let passage = crate::rede::Passage { source_id: source.id.clone(), revision: 1, position: 0, title: "Forces".into(), kind: "material".into(), section: "Newton".into(), text: "F=ma".into() };
+        let guide = crate::rede_sources::rede_sources_impl(&workspace, course).unwrap().into_iter().find(|source| source.kind == "guide").unwrap();
+        let guide_ref = crate::rede_sources::PassageRef { source_id: guide.id.clone(), revision: guide.revision, position: 0 };
+        let old_guide = crate::rede_sources::load(&workspace, course, &[guide_ref]).unwrap().remove(0);
+        let guide_plan = GeneratedPlan::from_assessment(&[quiz.clone()], assessment, topic, assessment.count(), &[("E1".into(), old_guide)]).unwrap();
+        let connection = workspace.connection().unwrap();
+        let raw: String = connection.query_row("SELECT document FROM desktop_study WHERE course_id=?1", [course.to_string()], |row| row.get(0)).unwrap();
+        let mut document: Value = serde_json::from_str(&raw).unwrap();
+        document["concepts"][0]["body"] = json!("A changed guide after assessment generation.");
+        connection.execute("UPDATE desktop_study SET document=?1 WHERE course_id=?2", params![document.to_string(), course.to_string()]).unwrap();
+        assert!(install_assessment(&workspace, course, concept, assessment, guide_plan).unwrap_err().contains("evidence"));
+        let stale_plan = GeneratedPlan::from_assessment(&[quiz.clone()], assessment, topic, assessment.count(), &[("E1".into(), passage.clone())]).unwrap();
+        crate::rede_sources::rede_source_update_impl(&workspace, course, source.id.clone(), None, None, Some(false)).unwrap();
+        assert!(install_assessment(&workspace, course, concept, assessment, stale_plan).unwrap_err().contains("evidence"));
+        crate::rede_sources::rede_source_update_impl(&workspace, course, source.id.clone(), None, None, Some(true)).unwrap();
+        let mut plan = GeneratedPlan::from_assessment(&[quiz], assessment, topic, assessment.count(), &[("E1".into(), passage.clone())]).unwrap();
+        assert!(plan.require_topic_evidence(&["unrelated zirconium".into()], &[("E1".into(), passage.clone())]).is_err());
+        // A passage on the topic counts only when a question cites it; the question need not repeat the topic's name.
+        assert!(plan.require_topic_evidence(&["Forces".into()], &[("E2".into(), passage.clone())]).is_err());
+        assert!(plan.require_topic_evidence(&["Newton".into()], &[("E1".into(), passage.clone())]).is_ok());
+        assert!(plan.require_topic_evidence(&["Forces".into()], &[("E1".into(), passage)]).is_ok());
+        assert!(!plan.blind_subset(&[0]).to_string().contains("E1"));
         let all: Vec<usize> = (0..assessment.count()).collect();
         let mut answers = vec![Some(0); assessment.count()];
         answers[1] = Some(1);
@@ -3905,6 +4127,19 @@ mod tests {
         assert_eq!(view["activities"][0]["kind"], "quiz");
         assert_eq!(view["activities"][0]["questionCount"], assessment.count());
         assert_eq!(view["concepts"][0]["title"], topic);
+        assert!(shown[0].get("evidence").is_none());
+        let activity_id = view["activities"][0]["id"].as_str().unwrap().to_owned();
+        with_study(&workspace, course, |study, now| {
+            study.start(activity_id, now)?;
+            let id = study.attempts.last().unwrap().id;
+            study.update(id, Vec::new(), false, true, now)?;
+            Ok(true)
+        }).unwrap();
+        let after = change(&workspace, course, None).unwrap();
+        assert_eq!(after["activities"][0]["questions"][0]["evidence"][0]["sourceId"], source.id);
+        let activity_id = after["activities"][0]["id"].as_str().unwrap().to_owned();
+        let retake = with_study(&workspace, course, |study, now| { study.start(activity_id, now)?; Ok(true) }).unwrap();
+        assert!(retake["activities"][0]["questions"][0].get("evidence").is_none());
         assert!(assessment_reference(&workspace, course, concept, assessment).is_err());
     }
 

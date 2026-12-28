@@ -1,0 +1,506 @@
+[
+  {
+    "message": "Explain binary search trees",
+    "topic": "trees",
+    "request": "send",
+    "split": "tune"
+  },
+  {
+    "message": "What is recursion?",
+    "topic": "recursion",
+    "request": "send",
+    "split": "tune"
+  },
+  {
+    "message": "Teach photosynthesis",
+    "topic": "photo",
+    "request": "send",
+    "split": "tune"
+  },
+  {
+    "message": "Explain probability",
+    "topic": "prob",
+    "request": "send",
+    "split": "holdout"
+  },
+  {
+    "message": "How does a binary search tree work?",
+    "topic": "trees",
+    "request": "send",
+    "split": "tune"
+  },
+  {
+    "message": "What are BSTs?",
+    "topic": "trees",
+    "request": "send",
+    "split": "tune"
+  },
+  {
+    "message": "Explain BST",
+    "topic": "trees",
+    "request": "send",
+    "split": "tune"
+  },
+  {
+    "message": "How do recursive calls work?",
+    "topic": "recursion",
+    "request": "send",
+    "split": "holdout"
+  },
+  {
+    "message": "Explain probabilities",
+    "topic": "prob",
+    "request": "send",
+    "split": "tune"
+  },
+  {
+    "message": "What is photosynthesiss?",
+    "topic": "photo",
+    "request": "send",
+    "split": "tune"
+  },
+  {
+    "message": "binary search treess please",
+    "topic": "trees",
+    "request": "send",
+    "split": "tune"
+  },
+  {
+    "message": "What is recursio?",
+    "topic": "recursion",
+    "request": "send",
+    "split": "holdout"
+  },
+  {
+    "message": "Compare recursion and probability",
+    "topic": "ambiguous",
+    "request": "send",
+    "split": "tune"
+  },
+  {
+    "message": "Photosynthesis versus probability",
+    "topic": "ambiguous",
+    "request": "send",
+    "split": "tune"
+  },
+  {
+    "message": "Compare BST and recursion",
+    "topic": "ambiguous",
+    "request": "send",
+    "split": "tune"
+  },
+  {
+    "message": "Binary search trees and photosynthesis",
+    "topic": "ambiguous",
+    "request": "send",
+    "split": "holdout"
+  },
+  {
+    "message": "I still do not understand",
+    "topic": "none",
+    "request": "simplify",
+    "split": "tune"
+  },
+  {
+    "message": "Please break it down",
+    "topic": "none",
+    "request": "simplify",
+    "split": "tune"
+  },
+  {
+    "message": "I am lost",
+    "topic": "none",
+    "request": "simplify",
+    "split": "tune"
+  },
+  {
+    "message": "Slow down please",
+    "topic": "none",
+    "request": "simplify",
+    "split": "holdout"
+  },
+  {
+    "message": "Go deeper",
+    "topic": "none",
+    "request": "deeper",
+    "split": "tune"
+  },
+  {
+    "message": "Please give more detail",
+    "topic": "none",
+    "request": "deeper",
+    "split": "tune"
+  },
+  {
+    "message": "Explain in depth",
+    "topic": "none",
+    "request": "deeper",
+    "split": "tune"
+  },
+  {
+    "message": "Can we dig deeper?",
+    "topic": "none",
+    "request": "deeper",
+    "split": "holdout"
+  },
+  {
+    "message": "Show me the proof",
+    "topic": "none",
+    "request": "proof",
+    "split": "tune"
+  },
+  {
+    "message": "Prove it please",
+    "topic": "none",
+    "request": "proof",
+    "split": "tune"
+  },
+  {
+    "message": "Give a derivation",
+    "topic": "none",
+    "request": "proof",
+    "split": "tune"
+  },
+  {
+    "message": "Derive this result",
+    "topic": "none",
+    "request": "proof",
+    "split": "holdout"
+  },
+  {
+    "message": "Give me an example",
+    "topic": "none",
+    "request": "example",
+    "split": "tune"
+  },
+  {
+    "message": "Please illustrate this",
+    "topic": "none",
+    "request": "example",
+    "split": "tune"
+  },
+  {
+    "message": "Show an example",
+    "topic": "none",
+    "request": "example",
+    "split": "tune"
+  },
+  {
+    "message": "Can you demonstrate?",
+    "topic": "none",
+    "request": "example",
+    "split": "holdout"
+  },
+  {
+    "message": "Back to the lesson",
+    "topic": "none",
+    "request": "return",
+    "split": "tune"
+  },
+  {
+    "message": "Return to the lesson",
+    "topic": "none",
+    "request": "return",
+    "split": "tune"
+  },
+  {
+    "message": "Back to my original topic",
+    "topic": "none",
+    "request": "return",
+    "split": "tune"
+  },
+  {
+    "message": "Stay here",
+    "topic": "none",
+    "request": "stay",
+    "split": "holdout"
+  },
+  {
+    "message": "Don't go deeper",
+    "topic": "none",
+    "request": "stay",
+    "split": "tune"
+  },
+  {
+    "message": "Don't make it simpler",
+    "topic": "none",
+    "request": "stay",
+    "split": "tune"
+  },
+  {
+    "message": "Do not simplify this",
+    "topic": "none",
+    "request": "stay",
+    "split": "tune"
+  },
+  {
+    "message": "No proof please",
+    "topic": "none",
+    "request": "stay",
+    "split": "holdout"
+  },
+  {
+    "message": "What is a proof?",
+    "topic": "none",
+    "request": "send",
+    "split": "tune"
+  },
+  {
+    "message": "Give an example of deeper recursion",
+    "topic": "recursion",
+    "request": "example",
+    "split": "tune"
+  },
+  {
+    "message": "What does simpler mean?",
+    "topic": "none",
+    "request": "send",
+    "split": "tune"
+  },
+  {
+    "message": "Why is depth important in recursion?",
+    "topic": "recursion",
+    "request": "send",
+    "split": "holdout"
+  },
+  {
+    "message": "The book says \"go deeper\". What does it mean?",
+    "topic": "none",
+    "request": "send",
+    "split": "tune"
+  },
+  {
+    "message": "What does \"simpler\" mean?",
+    "topic": "none",
+    "request": "send",
+    "split": "tune"
+  },
+  {
+    "message": "The phrase \"show me the proof\" appears here",
+    "topic": "none",
+    "request": "send",
+    "split": "tune"
+  },
+  {
+    "message": "Explain \"probability\"",
+    "topic": "prob",
+    "request": "send",
+    "split": "holdout"
+  },
+  {
+    "message": "Abeg explain recursion",
+    "topic": "recursion",
+    "request": "send",
+    "split": "tune"
+  },
+  {
+    "message": "I no understand this one",
+    "topic": "none",
+    "request": "simplify",
+    "split": "tune"
+  },
+  {
+    "message": "Please break am down for me",
+    "topic": "none",
+    "request": "simplify",
+    "split": "tune"
+  },
+  {
+    "message": "This thing too hard abeg",
+    "topic": "none",
+    "request": "simplify",
+    "split": "holdout"
+  },
+  {
+    "message": "I don tire, explain probability again",
+    "topic": "prob",
+    "request": "send",
+    "split": "tune"
+  },
+  {
+    "message": "Oya give me one example of photosynthesis",
+    "topic": "photo",
+    "request": "example",
+    "split": "tune"
+  },
+  {
+    "message": "I dey lost for recursion",
+    "topic": "recursion",
+    "request": "simplify",
+    "split": "tune"
+  },
+  {
+    "message": "Make it plain please",
+    "topic": "none",
+    "request": "simplify",
+    "split": "holdout"
+  },
+  {
+    "message": "Please explain recursion again",
+    "topic": "recursion",
+    "request": "send",
+    "split": "tune"
+  },
+  {
+    "message": "Now teach probability instead",
+    "topic": "prob",
+    "request": "send",
+    "split": "tune"
+  },
+  {
+    "message": "What about photosynthesis?",
+    "topic": "photo",
+    "request": "send",
+    "split": "tune"
+  },
+  {
+    "message": "Switch to binary search trees",
+    "topic": "trees",
+    "request": "send",
+    "split": "holdout"
+  },
+  {
+    "message": "Can you explain it again?",
+    "topic": "none",
+    "request": "send",
+    "split": "tune"
+  },
+  {
+    "message": "Why does that happen?",
+    "topic": "none",
+    "request": "send",
+    "split": "tune"
+  },
+  {
+    "message": "I see",
+    "topic": "none",
+    "request": "send",
+    "split": "tune"
+  },
+  {
+    "message": "Thanks, that makes sense",
+    "topic": "none",
+    "request": "send",
+    "split": "holdout"
+  },
+  {
+    "message": "Explique la photosynthèse",
+    "topic": "photo",
+    "request": "send",
+    "split": "tune"
+  },
+  {
+    "message": "Que es probabilidad?",
+    "topic": "none",
+    "request": "send",
+    "split": "tune"
+  },
+  {
+    "message": "Explique la récursion",
+    "topic": "recursion",
+    "request": "send",
+    "split": "tune"
+  },
+  {
+    "message": "¿Qué es una prueba?",
+    "topic": "none",
+    "request": "send",
+    "split": "holdout"
+  },
+  {
+    "message": "Can you go deeper into probability?",
+    "topic": "prob",
+    "request": "deeper",
+    "split": "tune"
+  },
+  {
+    "message": "Simplify photosynthesis please",
+    "topic": "photo",
+    "request": "simplify",
+    "split": "tune"
+  },
+  {
+    "message": "Show the proof for recursion",
+    "topic": "recursion",
+    "request": "proof",
+    "split": "tune"
+  },
+  {
+    "message": "An example of a binary search tree",
+    "topic": "trees",
+    "request": "example",
+    "split": "holdout"
+  },
+  {
+    "message": "What is a binary tree?",
+    "topic": "none",
+    "request": "send",
+    "split": "tune"
+  },
+  {
+    "message": "Is search always fast?",
+    "topic": "none",
+    "request": "send",
+    "split": "tune"
+  },
+  {
+    "message": "How does a tree grow?",
+    "topic": "none",
+    "request": "send",
+    "split": "tune"
+  },
+  {
+    "message": "Tell me about chemistry",
+    "topic": "none",
+    "request": "send",
+    "split": "holdout"
+  },
+  {
+    "message": "What is recursive probability?",
+    "topic": "ambiguous",
+    "request": "send",
+    "split": "tune"
+  },
+  {
+    "message": "Recursion and BSTs please",
+    "topic": "ambiguous",
+    "request": "send",
+    "split": "tune"
+  },
+  {
+    "message": "Dont make this more complicated",
+    "topic": "none",
+    "request": "stay",
+    "split": "tune"
+  },
+  {
+    "message": "Do not give an example",
+    "topic": "none",
+    "request": "stay",
+    "split": "holdout"
+  },
+  {
+    "message": "Could you explain that in simpler words?",
+    "topic": "none",
+    "request": "simplify",
+    "split": "tune"
+  },
+  {
+    "message": "I am confused about photosynthesis",
+    "topic": "photo",
+    "request": "simplify",
+    "split": "tune"
+  },
+  {
+    "message": "Let us stay on this",
+    "topic": "none",
+    "request": "stay",
+    "split": "tune"
+  },
+  {
+    "message": "Can we return to the lesson?",
+    "topic": "none",
+    "request": "return",
+    "split": "holdout"
+  }
+]

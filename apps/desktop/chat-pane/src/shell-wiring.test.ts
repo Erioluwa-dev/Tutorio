@@ -40,7 +40,8 @@ describe("Chat view wiring in the Dev Mode shell", () => {
 
   test("the app starts in Chat and mounts the pane on load", () => {
     expect(app).toMatch(/const state = \{[^}]*location: 'chat',/)
-    expect(app).toMatch(/addEventListener\('DOMContentLoaded', \(\) => \{[^}]*showChat\(/)
+    // An embedded course returns early to its own setup; the standalone page goes on to Chat.
+    expect(app).toMatch(/addEventListener\('DOMContentLoaded', \(\) => \{\s*if \(embeddedCourse\) \{[^}]*return;\s*\}\s*showChat\(/)
   })
 
   test("the pane's built css and js are linked by tag, not inlined", () => {
@@ -76,7 +77,7 @@ describe("Chat view wiring in the Dev Mode shell", () => {
 
   test("switching to a course's conversation keeps the draft; leaving the course still asks about it", () => {
     expect(body(app, "openConversation")).toContain("transition(showConversation, { keepsDraft: true })")
-    expect(app).toContain("await prepareStudyDeparture() && (keepsDraft || await allowDeparture())")
+    expect(app).toContain("if (!await prepareStudyDeparture() || (!keepsDraft && !await allowDeparture())) return false")
     expect(app).toMatch(/elements\['nav-chat'\][\s\S]{0,120}transition\(showChat\)/)
   })
 

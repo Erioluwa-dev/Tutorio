@@ -1,10 +1,38 @@
-# Tutorio Dev Mode
+# rede
 
-**Tutorio Dev Mode** is the CLI-agent edition of Tutorio for developers and power learners (alongside the standard **Tutorio** edition powered by a provider API key for everyday users).
+Pronounced “read”, rede takes its name from an Old English word for counsel. It is the desktop successor to Tutorio Dev Mode. Its Tauri identifier is unchanged so existing course databases remain at the same path.
 
-From **Tutorio Dev Mode**, open an existing course or create one. In **Study**, set your topic, target, exam date, and attach course images (lecture slides, syllabus photos, or past-question screenshots). Load a local pilot for statistics, history, or programming, or ask your selected lead tutor to generate a plan. In **Assessments**, you can also attach photos of handwritten work or equations to written assignments for multimodal rubric grading. Built-in pilots and PDF study-note typesetting work offline, and all drafts, images, submissions, PDFs, and progress stay in your local SQLite workspace.
+![rede workspace](../../docs/rede/workspace.png)
 
-In **Council**, pick **Claude Code** (with automatic `claude-legacy` fallback on macOS 12 Monterey), **Codex**, **OpenCode**, or **Antigravity (`agy`)** as your **Lead** orchestrator, and choose a **different** tutor as **Checker**. Every unattended tutor runs in auto mode strictly confined to Tutorio's structured MCP authoring tools (with shell, file, and web tools disabled), and a fresh session from the independent checker solves scored questions blindly before activities are published. The roadmap groups the syllabus into up to three study topics. A study guide saves independently, and a quiz or timed mock starts only after you confirm its question count. Generated guides include typeset LaTeX formulas (`$...$` / `$$...$$`), inline SVG formula cards, and one-click A4 PDF export.
+## Start a session
+
+Use **New chat** for a standalone conversation or the plus beside a course to create a thread. Click its title to rename it or assign a course. Ctrl/Cmd K searches the workspace. Ctrl/Cmd J opens a chat. Click the logo on the bottom right of the message box to choose an installed CLI, model and supported effort. The separate selector on the left changes the conversation role between Chat, Tutor, Examiner and Reviewer. Model access depends on your plan.
+
+Open **Notebook → New standalone note**, enter a title and body, then save. Use **+ Subtopic** to write each section. **Contents** jumps between sections. The speech bubble next to each heading asks about that section. The pencil edits it. Existing Markdown headings appear in Contents too. The study pane accepts `/notes`, `/flashcards`, `/quiz` and `/exam` in the composer. Highlight a passage to discuss it or make a card. You can save agent replies to notes and generate practice decks. These local drills are self-study exercises. Only the structured course flow records mastery.
+
+**Activity** keeps chat, side questions and deck requests across restarts. Cancel an active request or bring an interrupted prompt back to the composer for review. Time remaining appears after three comparable completions. A second agent can work in a different thread while the first is running.
+
+The desktop stores your chats, notes, cards and practice alongside existing course data in `tutorio.db`. Before the first upgrade, rede backs up an existing database and checks the snapshot. It imports your local WebView records once and keeps the originals for recovery. See [backup and recovery](src-tauri/src/rede_store/RECOVERY.md). The public sample uses browser storage.
+
+Under any course, choose **Study & assessments** to open the existing study tools, conversations, uploads, verified assessments and PDF export. Use **Back to rede** to resume your chat. Click a chat title to archive it. Choose **Search → Archived** to restore it.
+
+## Adaptive tutoring
+
+In **Tutor**, leave the depth selector on **Adaptive** or choose a specific level. Each answer shows its level and a short reason. Use **Simplify**, **Example** or **Go deeper** to adjust the lesson. **Back to lesson** returns from an extension. These controls do not change assessment scores. Course-based calibration requires a matching concept and graded evidence. See [the decision rules](../../docs/REDE.md#hybrid-adaptive-teaching).
+
+A subtopic’s **Go deeper** action opens a side explanation. To keep it, choose **Save as subtopic**, review the draft, then save. Its inclusion in the note does not add it to verified exams.
+
+## Course sources and citations
+
+In a course chat, choose **Sources** to add pasted text or a `.txt` or `.md` file. Turn on **Course sources**, ask your question, review the excerpts and send. Select a label such as **[S1]** in the reply to read the passage. The text stays in your local database, but chosen excerpts go to your selected agent's provider.
+
+Before a quiz or timed mock, rede shows how much material covers each subtopic. After you submit, **Based on** opens the passage behind each question. Sources are unavailable while a timed mock runs. See [how retrieval works](../../docs/REDE_RETRIEVAL.md).
+
+## Structured courses
+
+From **Course tools**, open an existing course or create one. In **Study**, set your topic, target, exam date, and attach course images (lecture slides, syllabus photos, or past-question screenshots). Load a local pilot for statistics, history, or programming, or ask your selected lead tutor to generate a plan. In **Assessments**, you can also attach photos of handwritten work or equations to written assignments for multimodal rubric grading. Built-in pilots and PDF study-note typesetting work offline, and all drafts, images, submissions, PDFs, and progress stay in your local SQLite workspace.
+
+In **Council**, pick **Claude Code** (with automatic `claude-legacy` fallback on macOS 12 Monterey), **Codex**, **OpenCode**, or **Antigravity (`agy`)** as your **Lead** orchestrator, and select **Use lead tutor · Fresh session** as **Checker** to cover both roles with one subscription. New workspaces with one eligible CLI use that setup automatically. With several eligible CLIs, the default prefers a second checker. Existing workspaces keep their saved choices. Each role consumes usage on its assigned plan. A fresh session hides the answer key, though the same model can repeat its own mistakes. Every unattended tutor runs in auto mode strictly confined to Tutorio's structured MCP authoring tools (with shell, file, and web tools disabled), and a fresh session from the independent checker solves scored questions blindly before activities are published. The roadmap groups the syllabus into up to three study topics. A study guide saves independently, and a quiz or timed mock starts only after you confirm its question count. Generated guides include typeset LaTeX formulas (`$...$` / `$$...$$`), inline SVG formula cards, and one-click A4 PDF export.
 
 ## Connect an external reviewer
 
@@ -25,3 +53,10 @@ External clients can request one-time consent for `read_protected_file` or `dele
 ## Run pane (React island)
 
 Council's **Run** pane is a React island in `apps/desktop/run-pane`, built with Vite into `apps/desktop/ui/run-pane/` (`run-pane.js`, `run-pane.css`). It mounts `packages/agent-ui` with the full trace from `tutorio:run-event` and replays a reopened run through `run_log`. The rest of the UI is vanilla JS. `ui/` ships as committed files with no build step in `tauri.conf.json`, so the built output is committed too. After changing the island, rebuild and commit it: `bun run --cwd apps/desktop/run-pane build`.
+
+
+## Preview and tests
+
+Run `sh scripts/preview.sh /absolute/path/to/new-directory` from this folder to create a static browser demo. Serve the resulting directory over HTTPS or localhost. Sample replies run locally. The preview has no API server or CLI credentials. The [exam sources walkthrough](../../docs/REDE_RETRIEVAL.md) illustrates the evidence rules with local sample passages.
+
+Run `node --test tests/rede-agent.test.mjs tests/rede-depth.test.mjs` for the bridge tests and `node tests/rede-workspace.cjs`, `node tests/rede-courses.cjs`, `node tests/rede-session.cjs`, `node tests/rede-notes.cjs`, `node tests/rede-sources.cjs`, `node tests/rede-exam-sources.cjs` `node tests/rede-tasks.cjs` and `node tests/rede-splash.cjs` with Playwright and its Chromium browser available for browser and mocked IPC checks. Run `cargo test --locked` from `src-tauri` for the desktop suite. To check signed-in CLIs, set `REDE_LIVE_AGENTS=codex,claude` and run `cargo test --locked live_ -- --ignored --nocapture`. This uses your plan's allowance. `node tests/rede-perf.cjs` and the ignored `large_workspace_store_probe` test measure a large workspace.

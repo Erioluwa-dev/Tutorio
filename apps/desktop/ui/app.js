@@ -73,6 +73,9 @@ function icon(name, className) {
 }
 
 function invoke(command, args) {
+  // The reusable workbench stays mounted while closed.
+  if (embeddedCourse && command === 'council_pending' && !window.frameElement?.closest('dialog')?.open)
+    return Promise.resolve([]);
   return window.__TAURI__.core.invoke(command, args);
 }
 
@@ -92,6 +95,7 @@ function markCourseTab() {
 function updateLocation() {
   const pageTitles = { council: 'Council', chat: 'Chat' };
   const title = state.currentCourse?.title ?? pageTitles[state.location] ?? 'Today';
+  if (embeddedCourse) elements['course-switch'].value = state.currentCourse?.id || '';
   elements['location-title'].textContent = title;
   elements['location-title'].title = title;
   elements['course-tabs'].hidden = !state.currentCourse;
@@ -115,6 +119,14 @@ function updateLocation() {
 }
 
 function renderCourses() {
+  if (embeddedCourse) {
+    elements['course-switch'].replaceChildren(
+      new Option('Select course', ''),
+      ...state.courses.map(course => new Option(course.title, course.id)),
+    );
+    elements['course-switch'].firstElementChild.disabled = true;
+    elements['course-switch'].value = state.currentCourse?.id || '';
+  }
   const navigation = elements['course-navigation'];
   const grid = elements['course-grid'];
   const focusedCourse = document.activeElement?.dataset.courseId;
@@ -352,7 +364,7 @@ async function loadDraft(courseId) {
     draftInput.readOnly = !canEdit;
     elements['editor-body'].hidden = false;
     if (!canEdit) {
-      setDraftStatus('Draft is read-only. Restart Tutorio to resume editing.', 'error');
+      setDraftStatus('Draft is read-only. Restart rede to resume editing.', 'error');
     } else if (draft.updatedAt) {
       showTimestamp('Restored saved draft');
     } else {
@@ -520,7 +532,9 @@ async function transition(action, { keepsDraft = false } = {}) {
   if (state.transitioning) return;
   state.transitioning = true;
   try {
-    if (await prepareStudyDeparture() && (keepsDraft || await allowDeparture())) await action();
+    if (!await prepareStudyDeparture() || (!keepsDraft && !await allowDeparture())) return false;
+    await action();
+    return true;
   } finally {
     state.transitioning = false;
     if (state.closePending) {
@@ -609,7 +623,7 @@ async function requestClose() {
     try {
       await invoke('close_window');
     } catch {
-      const message = 'Couldn’t close Tutorio. Try closing it again.';
+      const message = 'Couldn’t close rede. Try closing it again.';
       if (createDialog.open) setCreateError(message);
       else if (state.location === 'chat') showCourseListStatus(message);
       else if (state.location === 'council') surfaceStatus('council', message, { error: true });
@@ -732,9 +746,67 @@ for (const id of ['close-create', 'cancel-create']) {
 createDialog.addEventListener('cancel', (event) => {
   if (state.createPromise || state.transitioning) event.preventDefault();
 });
-const closeConfirmationReady = registerCloseConfirmation();
+// The parent alone subscribes to native close requests in the embedded workspace.
+const closeConfirmationReady = embeddedCourse ? Promise.resolve(true) : registerCloseConfirmation();
 // Dev Mode opens on Chat (D-44). Deferred scripts have all run by now, so the pane bundle and study.js are ready.
 document.addEventListener('DOMContentLoaded', () => {
+  if (embeddedCourse) {
+    setupWorkbench();
+    return;
+  }
   showChat();
-  void loadCourses();
+  void loadCourses().then(() => {
+    if (location.hash) void openCourse(decodeURIComponent(location.hash.slice(1)));
+  });
 }, { once: true });
+
+// Use the same unsaved draft and in-flight study checks as course changes.
+document.querySelector('a[href="rede.html"]').addEventListener('click', event => {
+  event.preventDefault();
+  void transition(() => location.assign('rede.html'));
+});
+
+// Reuse the standalone navigation controls and the existing draft/assessment guards.
+function setupWorkbench() {
+  const toolbar = elements['course-nav'];
+  const courses = elements['course-switch'];
+  for (const name of ['today', 'chat', 'council']) toolbar.insertBefore(elements['nav-' + name], courses);
+  elements['nav-chat'].querySelector('.nav-label').textContent = 'General chat';
+  elements['nav-chat'].title = 'General chat';
+  toolbar.append(elements['nav-create']);
+  toolbar.hidden = false;
+  courses.onchange = async () => {
+    await openCourse(courses.value);
+    courses.value = state.currentCourse?.id || '';
+  };
+  elements['course-exit'].onclick = () => void window.parent.redePrepareClose();
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('dialog[open]')) {
+      event.preventDefault();
+      void window.parent.redePrepareClose();
+    }
+  });
+  window.redeCourseBridge = {
+    async open(courseId, pane) {
+      await loadCourses();
+      if (!window.frameElement?.closest('dialog')?.open) return;
+      const course = state.courses.find(item => item.id === courseId);
+      if (pane === 'council') showCouncil();
+      else if (pane === 'general' || (pane === 'chat' && !courseId)) showChat();
+      else if (pane === 'today' || !course) showToday();
+      else if (pane === 'chat') showCourse(course);
+      else {
+        setCurrentCourse(course);
+        showWorkspace(coursePanes.includes(pane) ? pane : 'study');
+      }
+    },
+    async leave() {
+      if (document.querySelector('dialog[open]') || state.transitioning) return false;
+      return transition(() => {
+        setCurrentCourse(null);
+        state.location = 'inactive';
+        showOnly('inactive');
+      });
+    },
+  };
+}

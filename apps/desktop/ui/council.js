@@ -66,53 +66,30 @@ function requestCouncil(action, pending, success = '') {
 
 const leadCapableIds = new Set(['claude', 'codex', 'opencode', 'antigravity']);
 
-function roleField(id, title, current, agents, { optional = false, forbiddenId = null } = {}) {
+function roleField(id, title, current, agents, { optional = false } = {}) {
   const label = node('label', title, 'learning-field');
   const select = node('select');
   select.id = id;
   if (optional) {
+    const shared = node('option', 'Use lead tutor · Fresh session');
+    shared.value = 'same';
+    select.append(shared);
     const none = node('option', 'No checker');
     none.value = '';
     select.append(none);
   }
   for (const agent of agents) {
     const mode = labelFor(agent.mode);
-    const sameAsLead = forbiddenId && agent.id === forbiddenId;
     const usable = ['automatic', 'connected'].includes(agent.mode);
-    const text = sameAsLead
-      ? `${agent.label} · Same as lead`
-      : agent.mode === 'automatic'
-        ? agent.label
-        : `${agent.label} · ${mode}`;
+    const text = agent.mode === 'automatic' ? agent.label : `${agent.label} · ${mode}`;
     const option = node('option', text);
     option.value = agent.id;
-    option.dataset.baseLabel = agent.mode === 'automatic' ? agent.label : `${agent.label} · ${mode}`;
-    option.dataset.usable = String(usable);
-    option.disabled = sameAsLead || (!usable && agent.id !== current);
+    option.disabled = !usable && agent.id !== current;
     select.append(option);
   }
-  select.value = current && current !== forbiddenId ? current : '';
+  select.value = current ?? '';
   label.append(select);
   return label;
-}
-
-function syncCheckerOptions(leadSelect, checkerSelect) {
-  const lead = leadSelect.value;
-  for (const option of checkerSelect.options) {
-    if (!option.value) continue;
-    const sameAsLead = option.value === lead;
-    const usable = option.dataset.usable === 'true';
-    option.disabled = sameAsLead || !usable;
-    option.textContent = sameAsLead
-      ? `${option.dataset.baseLabel.split(' · ')[0]} · Same as lead`
-      : option.dataset.baseLabel;
-  }
-  if (checkerSelect.value === lead) {
-    const replacement = [...checkerSelect.options].find(
-      (opt) => opt.value && opt.value !== lead && opt.value !== 'local' && !opt.disabled,
-    ) ?? [...checkerSelect.options].find((opt) => opt.value && opt.value !== lead && !opt.disabled);
-    checkerSelect.value = replacement?.value ?? '';
-  }
 }
 
 function renderCouncilSettings(view) {
@@ -121,7 +98,7 @@ function renderCouncilSettings(view) {
   settings.append(node('h3', 'Tutor roles'));
   const hint = node(
     'p',
-    'Pick Claude Code, Codex, OpenCode, or Antigravity as lead orchestrator in auto mode (confined to Tutorio tools). The checker must be a different tutor.',
+    'One subscription can cover both roles. The checker solves questions in a fresh session without the answer key. A second tutor can help catch shared mistakes.',
     'learning-meta',
   );
   settings.append(hint);
@@ -136,14 +113,11 @@ function renderCouncilSettings(view) {
   );
   const checkerField = roleField(
     'council-checker',
-    'Checker (must differ from lead)',
-    view.checker,
+    'Checker',
+    view.checker === view.lead ? 'same' : view.checker,
     view.agents,
-    { optional: true, forbiddenId: view.lead },
+    { optional: true },
   );
-  const leadSelect = leadField.querySelector('select');
-  const checkerSelect = checkerField.querySelector('select');
-  leadSelect.addEventListener('change', () => syncCheckerOptions(leadSelect, checkerSelect));
   roles.append(leadField, checkerField);
   const actions = node('div', undefined, 'learning-actions');
   const save = node('button', 'Save roles', 'button button-primary');
@@ -158,7 +132,8 @@ function renderCouncilSettings(view) {
   form.addEventListener('submit', (event) => {
     event.preventDefault();
     const lead = document.getElementById('council-lead').value;
-    const checker = document.getElementById('council-checker').value || null;
+    const selected = document.getElementById('council-checker').value;
+    const checker = selected === 'same' ? lead : selected || null;
     void requestCouncil({ type: 'configure', lead, checker }, 'Saving tutor roles…', 'Tutor roles saved.');
   });
   settings.append(form);
@@ -173,7 +148,7 @@ function renderThinkingLevel(view) {
   section.append(node('h3', 'Thinking level'));
   section.append(node(
     'p',
-    'How hard the tutors think on every run. It uses your own tutor accounts, so it costs no Tutorio credits. Each run also has a turn limit, a time limit and a cap on each tool output.',
+    'How hard the tutors think on every run. It uses your own tutor accounts, so it costs no rede credits. Each run also has a turn limit, a time limit and a cap on each tool output.',
     'learning-meta',
   ));
   const group = node('fieldset', undefined, 'learning-fields');
@@ -199,7 +174,7 @@ function renderThinkingLevel(view) {
   section.append(group);
   const unsupported = thinking.agents.filter((agent) => !agent.supported).map((agent) => agent.label);
   if (unsupported.length) {
-    section.append(node('p', `The level does nothing for ${unsupported.join(', ')}: Tutorio has no per-run thinking setting to send it.`, 'learning-meta'));
+    section.append(node('p', `The level does nothing for ${unsupported.join(', ')}: rede has no per-run thinking setting to send it.`, 'learning-meta'));
   }
   return section;
 }

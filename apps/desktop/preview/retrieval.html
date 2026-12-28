@@ -1,0 +1,52 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>rede · Exam sources</title>
+    <link rel="icon" href="rede-mark.svg" />
+    <link rel="stylesheet" href="rede.css" />
+    <link rel="stylesheet" href="retrieval.css" />
+    <script src="retrieval.js" defer></script>
+  </head>
+  <body>
+    <header>
+      <a href="./"><img src="rede-mark.svg" width="28" alt="" />rede</a
+      ><span>Data Structures &nbsp; / &nbsp; Binary search trees</span><strong>Retrieval preview</strong>
+    </header>
+    <main>
+      <h1>What should the exam cover?</h1>
+      <p>
+        Choose a subtopic and the sources the tutor may use. Remove the lecture to see what happens when evidence is
+        missing.
+      </p>
+      <div class="grid">
+        <section id="scope">
+          <label for="objective">Subtopic</label>
+          <select id="objective">
+            <option value="cost">Search cost</option>
+            <option value="traversal">In-order traversal</option>
+          </select>
+          <h2>Course sources</h2>
+          <label
+            ><input type="checkbox" checked id="lecture" /> Lecture 4 · Trees <small>Course material</small></label
+          >
+          <label><input type="checkbox" checked id="past" /> 2024 exam <small>Format only</small></label>
+          <label><input type="checkbox" id="personal" /> My revision notes <small>Tutoring only</small></label>
+          <hr />
+          <p id="status" aria-live="polite"></p>
+          <button id="start" class="primary">Try a practice question →</button>
+        </section>
+        <section id="evidence" aria-live="polite"></section>
+      </div>
+      <footer>
+        Interactive example with fictional course material. Search runs locally over sample passages. The questions
+        and explanations are prewritten.
+      </footer>
+    </main>
+    <dialog id="attempt" aria-label="Practice question">
+      <form method="dialog"><button class="dismiss">Close</button></form>
+      <div id="paper"></div>
+    </dialog>
+  </body>
+</html>
