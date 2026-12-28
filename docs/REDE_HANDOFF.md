@@ -17,7 +17,7 @@ A student can now open a course chat, choose a tutor, turn a reply into a note, 
 
 ### Instructions for the next agent
 
-Finish the open Phase 6 items below. Work on `feat/rede-desktop`. Inspect the existing implementation and tests first. Several later features already have working foundations. Follow the repository’s AGENTS.md instructions for resource limits and commit attribution.
+Finish the open Phase 6 items below. Work on a branch from `main`. Inspect the existing implementation and tests first. Several later features already have working foundations. Follow the repository’s AGENTS.md instructions for resource limits and commit attribution.
 
 At the end of each phase, run the relevant tests, capture screenshots and show a working demo. Keep public previews limited to sample content. Identify which features require the native app. Update this checklist with evidence, open issues and the phase status. Commit and push to draft PR #16, verify the remote head, report back and **wait for explicit approval before starting the next phase**.
 

@@ -16,7 +16,7 @@
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: url(rede-snow.svg) center / max(100%, 167vh) 100% no-repeat;
+  background: url(rede-snow.svg) center bottom / cover no-repeat;
   opacity: 0.62;
 }
 #splash strong {
