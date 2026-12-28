@@ -1096,8 +1096,10 @@
   init()
     .then(() => {
       shell.inert = false;
+      window.dismissRedeSplash?.(true);
     })
     .catch((err) => {
+      window.dismissRedeSplash?.(false);
       if (!$('storage-status').hidden) return;
       showError(err);
       content.insertAdjacentHTML('beforeend', '<p><a href="index.html">Open the course workspace</a></p>');
