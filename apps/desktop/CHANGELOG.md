@@ -1,8 +1,18 @@
-# Tutorio Dev Mode changelog
+# rede changelog
 
-## 0.5.8 (unreleased)
+Versions before 0.5.8 were released as Tutorio Dev Mode.
 
-Fixes two crashes in 0.5.7 (PR #13, chat-first Dev Mode).
+## 0.5.8 (28 December 2026)
+
+The first release named rede.
+
+- **A new chat workspace.** Chats sit beside notes, flashcards, quizzes and timed exams, in a blue and white design.
+- **SQLite storage.** Chats, notes, cards and practice share the course database. A checked backup is saved before the upgrade.
+- **Course sources.** Answers and exam questions link to the exact passage they used.
+- **Teaching depth.** Tutor has five levels, and you can simplify a step or go deeper.
+- **A new logo and loading screen.** The screen clears when the workspace opens, or at once if there is an error.
+
+The entries below were written before the redesign. They include fixes for two crashes in 0.5.7 (PR #13, chat-first Dev Mode).
 
 - **White, black and grey.** The cream, green and lime palette is gone from the app, note diagrams and exported PDFs, in
   light and dark. Colour is left only on marked answers, errors and delete actions. The Run trace now follows dark mode.

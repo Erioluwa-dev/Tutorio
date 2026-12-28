@@ -25,13 +25,14 @@ Deck practice never changes your course progress. Only graded course work does.
 
 ## Install
 
-There is no packaged rede release yet. The [releases page](https://github.com/Erioluwa-dev/Tutorio/releases) has version 0.5.6, which came out under the old name, Tutorio Dev Mode, and lacks most of what is described here. Build from source to use rede today.
+Download rede for Windows or an Intel Mac from the [releases page](https://github.com/Erioluwa-dev/Tutorio/releases/latest). The release notes explain how to open it if your computer shows a warning. You also need one supported agent, installed and signed in: Claude Code, Codex, OpenCode or Antigravity.
+
+On Linux, or to work on rede, build it from source.
 
 You need:
 
 - [Rust](https://rustup.rs) and [Node.js](https://nodejs.org) 22 or newer
 - the [Tauri 2 system packages](https://v2.tauri.app/start/prerequisites/) for your computer
-- one supported agent, installed and signed in: Claude Code, Codex, OpenCode or Antigravity
 
 ```bash
 git clone https://github.com/Erioluwa-dev/Tutorio.git
@@ -45,13 +46,13 @@ If you used Tutorio Dev Mode, rede opens the same courses. It saves a checked ba
 
 ## Status
 
-Version 0.5.8 is in development.
+The current version is 0.5.8, an early release.
 
 | Platform | State |
 |---|---|
 | Linux | Tested from source. No installer is produced. |
-| Windows | The installer has not been tested. |
-| macOS 12 or newer, Intel | The installer has not been tested. It is not notarized by Apple. |
+| Windows | The installer builds and the tests pass. It has not been tried on a real PC yet. |
+| macOS 12 or newer, Intel | The installer builds and the tests pass. It has not been tried on a real Mac yet, and it is not notarized by Apple. |
 
 Known limits:
 
