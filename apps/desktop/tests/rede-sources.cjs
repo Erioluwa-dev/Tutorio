@@ -809,7 +809,7 @@ function requireCourse(courseId) {
         inCode: root.querySelector('code .rd-cite, pre .rd-cite') !== null,
         unknown: root.textContent.includes('[S9]'),
         htmlText: root.textContent.includes('<span title="[S1]">plain</span>'),
-        maths: root.textContent.includes('$x^2$'),
+        maths: root.querySelector('[data-math="x^2"]') !== null,
       };
     });
     // S1, S2, and the [S1] a learner can read inside escaped HTML; never the ones in code.

@@ -161,10 +161,7 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
       <figcaption aria-live="polite"><span>Fig. 1</span> Search path · ${route.join(' → ')}</figcaption>
     </figure>`;
   };
-  const formatted = (text) =>
-    esc(text)
-      .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-      .replace(/`([^`]+)`/g, '<code>$1</code>');
+  const formatted = (text) => window.redeMarkdown.render(text, { inline: true });
   // Headings are the source of truth for both the outline and exported Markdown.
   // Keep the ranges so editing one section preserves the others verbatim.
   function splitTopics(body) {
@@ -189,21 +186,15 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
     return topics;
   }
   function prose(body, example) {
-    return body
-      .split(/\n+/)
-      .map((line) => {
-        if (line === '[tree]' && example) return diagram();
-        if (/^#{1,4} /.test(line)) return `<h3>${formatted(line.replace(/^#+ /, ''))}</h3>`;
-        if (line.startsWith('> ')) return `<blockquote>${formatted(line.slice(2))}</blockquote>`;
-        return line ? `<p>${formatted(line)}</p>` : '';
-      })
-      .join('');
+    const source = String(body ?? '');
+    let marker = 'REDE_TREE_DIAGRAM_MARKER_7f2a';
+    while (source.includes(marker)) marker += '_';
+    const rendered = window.redeMarkdown.render(
+      source.split('\n').map((line) => line === '[tree]' && example ? marker : line).join('\n'),
+    );
+    return rendered.replace(`<p>${marker}</p>`, diagram());
   }
-  window.redeProse = (text) =>
-    text
-      .split('```')
-      .map((part, i) => (i % 2 ? '<pre>' + esc(part) + '</pre>' : prose(part, false)))
-      .join('');
+  window.redeProse = (text) => window.redeMarkdown.render(text);
   const shuffle = (values) => {
     const result = values.slice();
     for (let i = result.length - 1; i > 0; i--) {
