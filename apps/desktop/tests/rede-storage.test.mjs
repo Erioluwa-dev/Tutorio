@@ -53,7 +53,7 @@ function setup({
       },
     }),
   };
-  const window = { document };
+  const window = { document, addEventListener(name, cb) { listeners[name] = cb; } };
   if (!preview)
     window.__TAURI__ = {
       event: {
@@ -86,7 +86,7 @@ function setup({
   });
   return {
     storage: window.redeStorage,
-    window,
+    window: Object.assign(window, { dispatchUnload: () => listeners.pagehide() }),
     values,
     downloads,
     status,
@@ -107,6 +107,7 @@ test('browser preview uses its own keys and supports immediate reload', async ()
   assert.equal(await f.storage.open(), null);
   f.storage.setRoot({ draft: 'preview' });
   f.storage.setStudy('trees', { cards: [1] });
+  f.window && await f.storage.flush();
   assert.equal(f.values.get('rede.preview.v1'), '{"draft":"preview"}');
   assert.equal(f.values.get('rede.desktop.v1'), 'private');
   assert.equal(f.storage.getStudy('trees').cards[0], 1);
@@ -152,7 +153,7 @@ test('failed import offers raw recovery and never writes an empty replacement', 
   assert.equal(f.values.get('rede.desktop.v1'), 'invalid{');
 });
 
-test('desktop coalesces snapshots and keeps unsubmitted mutations out of the cache', async () => {
+test('desktop coalesces root changes until the save and keeps study snapshots', async () => {
   const f = setup();
   const root = await f.storage.open();
   assert.equal(f.reads(), 0);
@@ -164,7 +165,6 @@ test('desktop coalesces snapshots and keeps unsubmitted mutations out of the cac
   f.storage.setRoot(root);
   root.draft = 'latest';
   f.storage.setRoot(root);
-  root.draft = 'unsubmitted';
   assert.equal(f.writes().length, 0);
   await f.fire();
   assert.deepEqual(f.writes(), [
@@ -273,4 +273,31 @@ test('discard after a revision conflict requires a separate confirmation', async
   f.status.buttons.Reload();
   f.status.buttons['Discard and reload']();
   assert.equal(reloaded, true);
+});
+
+
+test('root edits during a save are sent in the next pass', async () => {
+  const pending = Promise.withResolvers();
+  const f = setup({ save: ({ revision }) => revision === 1 ? pending.promise : { revision: revision + 1 } });
+  const root = await f.storage.open();
+  root.draft = 'first';
+  f.storage.setRoot(root);
+  const saving = f.storage.flush();
+  await f.fire();
+  root.draft = 'second';
+  f.storage.setRoot(root);
+  pending.resolve({ revision: 2 });
+  await saving;
+  assert.deepEqual(f.writes().map((call) => call.root.draft), ['first', 'second']);
+});
+
+test('preview saves the latest root when the page unloads', async () => {
+  const f = setup({ preview: true });
+  await f.storage.open();
+  const root = { draft: 'first' };
+  f.storage.setRoot(root);
+  root.draft = 'last';
+  f.storage.setRoot(root);
+  f.window.dispatchUnload();
+  assert.equal(JSON.parse(f.values.get('rede.preview.v1')).draft, 'last');
 });

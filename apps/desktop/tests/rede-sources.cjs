@@ -980,6 +980,26 @@ function requireCourse(courseId) {
     csThread = root.threads.find((thread) => thread.id === 't-cs');
     assert.equal(csThread.messages.at(-1).error, true);
 
+    // Retrying a failed cited reply retrieves sources again and keeps a different draft.
+    await page.fill('#question', 'A different source draft');
+    db.calls.length = 0;
+    await page.locator('#messages [data-try-again]').last().click();
+    await page.waitForSelector('#rd-review-send');
+    assert.deepEqual(callNames(), ['rede_retrieve']);
+    await page.click('#rd-review-send');
+    await page.waitForFunction(() => !document.querySelector('#rd-review-send'));
+    await page.waitForFunction(() => {
+      const answers = document.querySelectorAll('#messages .answer');
+      return answers.length && !answers[answers.length - 1].querySelector('.speaker small')?.textContent.includes('Failed') && !document.querySelector('#job');
+    });
+    assert.equal(await page.inputValue('#question'), 'A different source draft');
+    root = await rootNow();
+    csThread = root.threads.find((thread) => thread.id === 't-cs');
+    assert.equal(csThread.messages.filter((message) => message.role === 'user' && message.text === 'Explain balanced tree search again').length, 1);
+    const citedRetry = db.calls.find((call) => call.name === 'rede_cited_chat');
+    assert.ok(citedRetry);
+    assert.ok(!citedRetry.args.history.some((message) => message.text === 'Explain balanced tree search again'));
+
     // The graded mock message comes back from retrieval and from normal chat the same way.
     db.mock = true;
     db.calls.length = 0;

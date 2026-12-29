@@ -13,6 +13,7 @@
   let closing = false;
   let paused = false;
   let rootDirty = false;
+  let rootVersion = 0;
   const studies = new Map();
   const dirty = new Set();
 
@@ -126,19 +127,19 @@
     // Defer one tick so flush() installs the shared promise even for an empty queue.
     await Promise.resolve();
     try {
-      // Match object references after each write so edits arriving mid-save stay in the queue.
       while (rootDirty || dirty.size) {
-        const savedRoot = root;
+        const savedVersion = rootVersion;
+        const savedRoot = rootDirty ? copy(root) : null;
         const changed = Object.fromEntries(Array.from(dirty, (id) => [id, studies.get(id)]));
         const result = await invoke('rede_workspace_save', {
           revision,
-          root: rootDirty ? savedRoot : null,
+          root: savedRoot,
           studies: changed,
         });
         if (!Number.isSafeInteger(result.revision) || result.revision <= revision)
           throw Error('Invalid save revision.');
         revision = result.revision;
-        if (root === savedRoot) rootDirty = false;
+        if (rootVersion === savedVersion) rootDirty = false;
         for (const [id, value] of Object.entries(changed)) {
           if (studies.get(id) === value) dirty.delete(id);
         }
@@ -156,10 +157,31 @@
   }
 
   async function flush() {
-    if (!native) return;
+    if (!native) {
+      clearTimeout(timer);
+      timer = undefined;
+      try {
+        if (rootDirty) {
+          localStorage.setItem(previewKey, JSON.stringify(root));
+          rootDirty = false;
+        }
+        paused = false;
+      } catch (error) {
+        paused = true;
+        report(error);
+        throw error;
+      }
+      return;
+    }
     clearTimeout(timer);
     timer = undefined;
     return (active ??= drain());
+  }
+
+  if (!native) {
+    const savePreview = () => { void flush().catch(() => {}); };
+    window.addEventListener('pagehide', savePreview);
+    window.addEventListener('beforeunload', savePreview);
   }
 
   window.redeStorage = {
@@ -175,9 +197,9 @@
       dirty.add(id);
     },
     setRoot(value) {
-      if (!native) return localStorage.setItem(previewKey, JSON.stringify(value));
       schedule();
-      root = copy(value);
+      root = value;
+      rootVersion++;
       rootDirty = true;
     },
     flush,

@@ -224,6 +224,19 @@ function bridge(name, args = {}) {
     for (let attempt = 0; attempt < 100 && await page.inputValue('#question') !== 'Question after a failed task'; attempt += 1) await page.waitForTimeout(20);
     assert.equal(await page.inputValue('#question'), 'Question after a failed task');
     assert.equal(db.calls.filter((call) => call.name === 'rede_chat').length, failedCallCount + 1);
+    await page.fill('#question', 'A different draft');
+    const retryCount = db.held.size;
+    await page.locator('#messages [data-try-again]').last().click();
+    for (let attempt = 0; attempt < 100 && db.held.size === retryCount; attempt += 1) await page.waitForTimeout(20);
+    assert.equal(db.held.size, retryCount + 1);
+    const retried = [...db.held.values()].at(-1);
+    assert.ok(!retried.args.history.some((message) => message.text === 'Question after a failed task'));
+    assert.equal(await page.inputValue('#question'), 'A different draft');
+    retried.resolve('Reply after retry');
+    await waitForMessage('a', 'Reply after retry');
+    const retriedMessages = saved().find((t) => t.id === 'a').messages;
+    assert.equal(retriedMessages.filter((message) => message.role === 'user' && message.text === 'Question after a failed task').length, 1);
+    assert.equal(await page.inputValue('#question'), 'A different draft');
     // 10. Empty course IDs stay unassigned in recent activity.
     db.recent = [{ runId: 'unassigned-run', courseId: '', stage: 'Student task', state: 'running' }];
     await page.click('#activity');

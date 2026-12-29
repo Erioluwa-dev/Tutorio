@@ -79,7 +79,19 @@
   if (!navigator.platform.includes('Mac')) {
     for (const key of document.querySelectorAll('kbd')) key.textContent = key.textContent.replace('⌘ ', 'Ctrl ');
   }
+  function chatHistory(messages) {
+    return messages.filter((message, index) => !message.error &&
+      !(message.role === 'user' && (messages[index + 1]?.role === 'assistant' && messages[index + 1]?.error)));
+  }
+  function pruneJobs(jobs) {
+    const finished = jobs.filter((job) => job.end).sort((a, b) => b.end - a.end);
+    const keep = new Set(finished.slice(0, 50));
+    for (let i = jobs.length - 1; i >= 0; i--) {
+      if (jobs[i].end && !keep.has(jobs[i])) jobs.splice(i, 1);
+    }
+  }
   function save() {
+    pruneJobs(jobs);
     try {
       state.layout = { tab, panel, collapsed: [...collapsed], width: shell.style.getPropertyValue('--width') };
       window.redeStorage.setRoot(state);
@@ -417,7 +429,8 @@
   }
   function answer(m, i) {
     if (m.example) return example();
-    if (m.error) return '<div class="msg">' + escape(m.text) + '</div>';
+    if (m.error) return '<div class="msg">' + escape(m.text) + '</div>' +
+      (current().messages[i - 1]?.role === 'user' ? `<div class="assets"><button data-try-again="${i}">Try again</button></div>` : '');
     const t = current();
     const latestTutor = m.depth && i === t.messages.length - 1 && t.mode === 'Tutor';
     const body = window.redeSources?.renderReply(m, i) ?? window.redeProse(m.text);
@@ -437,7 +450,33 @@
   $('messages').onclick = async (e) => {
     const button = e.target.closest('button');
     if (!button) return;
-    const { note, deck, depth } = button.dataset;
+    const { note, deck, depth, tryAgain } = button.dataset;
+    if (tryAgain !== undefined) {
+      const t = current();
+      const index = Number(tryAgain);
+      const user = t.messages[index - 1], failed = t.messages[index];
+      if ($('send').disabled || !failed?.error || user?.role !== 'user') return;
+      retrying.set(t, { user, failed });
+      button.disabled = true;
+      const count = t.messages.length;
+      try {
+        if (window.redeSources && (await window.redeSources.begin(t, user.text, 'send'))) {
+          if (t.messages.length === count + 2 && t.messages.at(-1)?.error) {
+            t.messages.splice(t.messages.indexOf(failed), 1);
+            t.messages.splice(t.messages.indexOf(user), 1);
+            t.messages.splice(t.messages.length - 2, 1, user);
+            retrying.delete(t);
+            save();
+            if (current() === t) { messages(); question.value = t.draft; sizeQuestion(); }
+          }
+          return;
+        }
+        await deliver(t, user.text);
+      } finally {
+        button.disabled = false;
+      }
+      return;
+    }
     if (depth === 'stay') {
       const t = current();
       t.depth.offer = false;
@@ -817,6 +856,7 @@
     return 'This browser preview has sample replies about binary search trees. Try “How do I find 14?” or “Why does balance matter?” The desktop app uses your selected CLI for open-ended questions.';
   }
   const dispatched = new Set();
+  const retrying = new WeakMap();
   async function run(
     prompt,
     t,
@@ -870,7 +910,7 @@
             model,
             effort,
             prompt: instruction ? instruction + '\n\nLearner message:\n' + prompt : prompt,
-            history: main ? t.messages.slice(0, -1).filter((m) => !m.error) : [],
+            history: main ? chatHistory(t.messages.slice(0, -1)) : [],
             courseId: cited.courseId,
             passages: cited.passages,
             courseOnly: cited.courseOnly,
@@ -883,7 +923,7 @@
               model,
               effort,
               prompt: instruction ? instruction + '\n\nLearner message:\n' + prompt : prompt,
-              history: main ? t.messages.slice(0, -1).filter((m) => !m.error) : [],
+              history: main ? chatHistory(t.messages.slice(0, -1)) : [],
             });
       if (plan) {
         const { instruction: _prompt, ...savedDepth } = plan;
@@ -916,7 +956,13 @@
   }
   window.redeAsk = (prompt, t, sideDepth) => run(prompt, t, false, 'Study question', { sideDepth });
   async function deliver(t, prompt, action = 'send', options = {}) {
-    if (action === 'send') {
+    const retry = action === 'send' && retrying.get(t);
+    if (retry && retry.user.text === prompt && t.messages.includes(retry.failed) && t.messages.includes(retry.user)) {
+      t.messages.splice(t.messages.indexOf(retry.failed), 1);
+      t.messages.splice(t.messages.indexOf(retry.user), 1);
+    }
+    retrying.delete(t);
+    if (action === 'send' && !retry) {
       t.draft = '';
       if (current() === t) {
         question.value = '';
@@ -925,7 +971,7 @@
       }
     }
     if (t.title === 'New chat') t.title = prompt.slice(0, 42);
-    t.messages.push({ role: 'user', text: prompt, ...(action !== 'send' && { depthAction: action }) });
+    t.messages.push(retry ? retry.user : { role: 'user', text: prompt, ...(action !== 'send' && { depthAction: action }) });
     heading();
     save();
     const reply = { agent: t.agent, role: 'assistant', mode: t.mode };
@@ -943,7 +989,7 @@
     } catch (e) {
       reply.error = true;
       reply.text = String(e.message || e);
-      if (action === 'send' && !t.draft) t.draft = prompt;
+      if (action === 'send' && !retry && !t.draft) t.draft = prompt;
     }
     reply.date = Date.now();
     t.messages.push(reply);
@@ -954,6 +1000,7 @@
     const t = current(),
       prompt = action === 'send' ? question.value.trim() : depthPrompts[action];
     if (!prompt) return;
+    retrying.delete(t);
     const command = ['/notes', '/flashcards', '/quiz', '/exam'].indexOf(prompt.toLowerCase());
     if (command < 0 && $('send').disabled) return;
     if (command >= 0) {
@@ -1034,6 +1081,7 @@
         job.end = Date.now();
         job.interrupted = true;
       }
+    pruneJobs(jobs);
     const layout = state.layout;
     if (layout) {
       if (kinds.includes(layout.tab)) tab = layout.tab;
@@ -1083,6 +1131,7 @@
     save,
     deliver,
     refresh() {
+      if (current() && retrying.has(current())) current().draft = question.value;
       heading();
       tree();
       if (current()) {
