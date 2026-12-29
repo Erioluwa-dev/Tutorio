@@ -179,7 +179,12 @@ fn turn_sink(request_id: String, cited: bool, emit: impl Fn(serde_json::Value) +
                 };
                 payload["kind"] = "tool".into();
                 payload["callId"] = id.into();
-                payload["name"] = name.into();
+                let known = ["search_course_sources", "list_notes", "read_notes", "propose_note", "propose_cards"]
+                    .into_iter().find(|tool| name.ends_with(tool)).unwrap_or("");
+                let (title, detail) = crate::rede_tools::step_text(known, None);
+                payload["name"] = known.into();
+                payload["title"] = title.into();
+                payload["detail"] = detail.into();
                 payload["state"] = tool_state.into();
                 payload["elapsedMs"] = u64::try_from(elapsed).unwrap_or(u64::MAX).into();
             }
@@ -209,14 +214,14 @@ fn emit_active(window: &tauri::Window, request_id: &str, event: serde_json::Valu
 pub async fn rede_chat(
     window: tauri::Window, workspace: tauri::State<'_, crate::workspace::Workspace>,
     agent: String, model: Option<String>, effort: Level, prompt: String,
-    history: Vec<Turn>, request_id: Option<String>,
-) -> Result<String, String> {
+    history: Vec<Turn>, request_id: Option<String>, thread_id: Option<String>, include_proposals: Option<bool>,
+) -> Result<serde_json::Value, String> {
     let sink = Some(request_id.as_ref().map(|id| {
         let active_id = id.clone();
         turn_sink(id.clone(), false, move |event| emit_active(&window, &active_id, event))
     })
         .unwrap_or_else(|| Arc::new(|_| {})));
-    rede_chat_inner(sink, workspace, agent, model, effort, prompt, history, request_id).await
+    rede_chat_inner(sink, workspace, agent, model, effort, prompt, history, request_id, thread_id, include_proposals.unwrap_or(false)).await
 }
 
 #[cfg(test)]
@@ -225,35 +230,8 @@ pub async fn rede_chat(
     workspace: tauri::State<'_, crate::workspace::Workspace>, agent: String,
     model: Option<String>, effort: Level, prompt: String, history: Vec<Turn>, request_id: Option<String>,
 ) -> Result<String, String> {
-    rede_chat_inner(None, workspace, agent, model, effort, prompt, history, request_id).await
-}
-
-async fn rede_chat_inner(
-    sink: Option<stream::Sink>,
-    workspace: tauri::State<'_, crate::workspace::Workspace>,
-    agent: String,
-    model: Option<String>,
-    effort: Level,
-    prompt: String,
-    history: Vec<Turn>,
-    request_id: Option<String>,
-) -> Result<String, String> {
-    crate::chat::ensure_chat_allowed(&workspace, None)?;
-    checked_inputs(&agent, model.as_deref(), effort)?;
-    let input = compose(&prompt, &history)?;
-    let (answer, _) = cancellable(
-        request_id,
-        Box::pin(run_turn(sink, agents::run_with_model(
-            &agent,
-            &input,
-            None,
-            &[],
-            effort,
-            model.as_deref(),
-        ))),
-    )
-    .await?;
-    Ok(answer)
+    let value = rede_chat_inner(None, workspace, agent, model, effort, prompt, history, request_id, None, false).await?;
+    Ok(value.as_str().unwrap_or_default().to_owned())
 }
 
 #[cfg(not(test))]
@@ -262,14 +240,14 @@ pub async fn rede_cited_chat(
     window: tauri::Window, workspace: tauri::State<'_, crate::workspace::Workspace>,
     request_id: Option<String>, agent: String, model: Option<String>, effort: Level,
     prompt: String, history: Vec<Turn>, course_id: contracts::CourseId,
-    passages: Vec<PassageRef>, course_only: bool,
+    passages: Vec<PassageRef>, course_only: bool, thread_id: Option<String>, include_proposals: Option<bool>,
 ) -> Result<serde_json::Value, String> {
     let sink = Some(request_id.as_ref().map(|id| {
         let active_id = id.clone();
         turn_sink(id.clone(), true, move |event| emit_active(&window, &active_id, event))
     })
         .unwrap_or_else(|| Arc::new(|_| {})));
-    rede_cited_chat_inner(sink, workspace, request_id, agent, model, effort, prompt, history, course_id, passages, course_only).await
+    rede_cited_chat_inner(sink, workspace, request_id, agent, model, effort, prompt, history, course_id, passages, course_only, thread_id, include_proposals.unwrap_or(false)).await
 }
 
 #[cfg(test)]
@@ -279,46 +257,129 @@ pub async fn rede_cited_chat(
     agent: String, model: Option<String>, effort: Level, prompt: String, history: Vec<Turn>,
     course_id: contracts::CourseId, passages: Vec<PassageRef>, course_only: bool,
 ) -> Result<serde_json::Value, String> {
-    rede_cited_chat_inner(None, workspace, request_id, agent, model, effort, prompt, history, course_id, passages, course_only).await
+    rede_cited_chat_inner(None, workspace, request_id, agent, model, effort, prompt, history, course_id, passages, course_only, None, false).await
 }
 
-async fn rede_cited_chat_inner(
-    sink: Option<stream::Sink>,
-    workspace: tauri::State<'_, crate::workspace::Workspace>,
-    request_id: Option<String>,
-    agent: String,
-    model: Option<String>,
-    effort: Level,
-    prompt: String,
-    history: Vec<Turn>,
-    course_id: contracts::CourseId,
-    passages: Vec<PassageRef>,
-    course_only: bool,
-) -> Result<serde_json::Value, String> {
+fn tool_prompt(input: String) -> String {
+    input.replace("You have no tools.", "You can search approved course passages, read saved notes and suggest notes or cards. Most questions need no tools. Suggestions wait for the student to confirm.")
+}
+
+/// Writes this turn's passages and notes where the tool server can read them. Without it the turn runs text-only.
+fn stage_turn(workspace: &crate::workspace::Workspace, thread_id: Option<&str>, course: Option<&str>, passages: Vec<Passage>, course_only: bool) -> Option<(tempfile::TempDir, String)> {
+    use rusqlite::OptionalExtension;
+    let thread_id = thread_id?;
+    let conn = workspace.connection().ok()?;
+    let metadata: Option<String> = conn
+        .query_row("SELECT metadata FROM rede_threads WHERE id=?1", [thread_id], |row| row.get(0))
+        .optional()
+        .ok()?;
+    // A chat that is not saved yet has no notes to read, but it can still search passages and suggest things.
+    let own_course = metadata
+        .map(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok()
+            .and_then(|value| value["course"].as_str().map(str::to_owned)).unwrap_or_default());
+    if let (Some(course), Some(own)) = (course, own_course.as_deref()) && course != own {
+        return None;
+    }
+    let notes = match own_course {
+        Some(own) if !course_only => crate::rede_tools::load_notes(&conn, thread_id, &own),
+        _ => vec![],
+    };
+    let dir = tempfile::tempdir().ok()?;
+    let tool = crate::rede_tools::stage(dir.path(), &crate::rede_tools::Context { passages, notes, course_only }).ok()?;
+    Some((dir, tool))
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn rede_chat_inner(sink: Option<stream::Sink>, workspace: tauri::State<'_, crate::workspace::Workspace>, agent: String, model: Option<String>, effort: Level, prompt: String, history: Vec<Turn>, request_id: Option<String>, thread_id: Option<String>, include: bool) -> Result<serde_json::Value, String> {
+    crate::chat::ensure_chat_allowed(&workspace, None)?;
     checked_inputs(&agent, model.as_deref(), effort)?;
-    if passages.len() > 6 {
-        return Err("Choose at most six passages.".into());
-    }
+    let staged = if include { stage_turn(&workspace, thread_id.as_deref(), None, vec![], false) } else { None };
+    let input = compose(&prompt, &history)?;
+    let input = if staged.is_some() { tool_prompt(input) } else { input };
+    let (answer, proposals) = cancellable(request_id, Box::pin(run_turn(sink, agents::run_with_model(&agent, &input, staged.as_ref().map(|(_, tool)| tool.as_str()), &[], effort, model.as_deref())))).await?;
+    crate::chat::ensure_chat_allowed(&workspace, None)?;
+    Ok(if include { serde_json::json!({"text":answer,"proposals":proposals}) } else { answer.into() })
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn rede_cited_chat_inner(sink: Option<stream::Sink>, workspace: tauri::State<'_, crate::workspace::Workspace>, request_id: Option<String>, agent: String, model: Option<String>, effort: Level, prompt: String, history: Vec<Turn>, course_id: contracts::CourseId, passages: Vec<PassageRef>, course_only: bool, thread_id: Option<String>, include: bool) -> Result<serde_json::Value, String> {
+    checked_inputs(&agent, model.as_deref(), effort)?;
+    if passages.len() > 6 { return Err("Choose at most six passages.".into()); }
     let loaded = rede_sources::load(&workspace, course_id, &passages)?;
-    if course_only && loaded.is_empty() {
-        return Err("Course-only chat needs at least one current passage.".into());
-    }
+    if course_only && loaded.is_empty() { return Err("Course-only chat needs at least one current passage.".into()); }
+    let staged = if include { stage_turn(&workspace, thread_id.as_deref(), Some(&course_id.to_string()), loaded.clone(), course_only) } else { None };
     let input = crate::rede_citations::compose(&prompt, &history, &loaded, course_only)?;
-    let (answer, _) = cancellable(
-        request_id,
-        Box::pin(run_turn(sink, agents::run_with_model(
-            &agent, &input, None, &[], effort, model.as_deref(),
-        ))),
-    ).await?;
+    let input = if staged.is_some() { tool_prompt(input) } else { input };
+    let (answer, proposals) = cancellable(request_id, Box::pin(run_turn(sink, agents::run_with_model(&agent, &input, staged.as_ref().map(|(_, tool)| tool.as_str()), &[], effort, model.as_deref())))).await?;
     // A mock or source change may have happened while the agent was answering.
     rede_sources::load(&workspace, course_id, &passages)?;
     let checked = crate::rede_citations::check(&answer, &loaded);
-    Ok(serde_json::json!({"text":checked.text,"citations":checked.citations,"removed":checked.removed}))
+    let mut result = serde_json::json!({"text":checked.text,"citations":checked.citations,"removed":checked.removed});
+    if include { result["proposals"] = proposals.into(); }
+    Ok(result)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn tool_wording_replaces_only_the_text_only_notice() {
+        let plain = compose("Hello", &[]).unwrap();
+        assert!(plain.contains("You have no tools."));
+        let with_tools = tool_prompt(plain);
+        assert!(with_tools.contains("Suggestions wait for the student"));
+        assert!(!with_tools.contains("You have no tools."));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn chat_turns_hand_the_agent_only_this_courses_notes_and_return_its_suggestions() {
+        use std::os::unix::fs::PermissionsExt;
+        use tauri::Manager;
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = crate::workspace::Workspace::open(&dir.path().join("db")).unwrap();
+        crate::rede_store::init(&workspace).unwrap();
+        crate::chat::init(&workspace.connection().unwrap()).unwrap();
+        crate::study::init(&workspace.connection().unwrap()).unwrap();
+        let app = tauri::test::mock_app();
+        app.manage(workspace);
+        let binary = dir.path().join("claude");
+        let seen = dir.path().join("seen");
+        // Stands in for Claude: keeps its arguments, writes one suggestion the way the tool server does, then answers.
+        std::fs::write(&binary, format!(r##"#!/bin/sh
+printf '%s\n' "$@" > '{0}'
+cat >> '{0}'
+receipts=$(grep -oE '[^" ]*tutorio-rede-tools-receipts.jsonl' '{0}' | head -1)
+[ -n "$receipts" ] && printf '%s\n' '{{"kind":"note","payload":{{"title":"Limits","body":"Body"}}}}' >> "$receipts"
+printf '%s\n' '{{"type":"result","is_error":false,"result":"answer"}}'
+"##, seen.display())).unwrap();
+        std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let probes = [("claude", binary.clone())];
+        let turn = |include| agents::with_test_probes(&probes, rede_chat_inner(None,
+            app.state::<crate::workspace::Workspace>(), "claude".into(), None, Level::Auto, "Hello".into(), vec![],
+            None, Some("new-chat".into()), include));
+        let value = turn(true).await.unwrap();
+        assert_eq!(value["text"], "answer");
+        assert_eq!(value["proposals"][0]["payload"]["title"], "Limits");
+        let said = std::fs::read_to_string(&seen).unwrap();
+        assert!(said.contains("--rede-tools") && said.contains("wait for the student to confirm"), "{said}");
+        let value = turn(false).await.unwrap();
+        assert_eq!(value, "answer");
+        let said = std::fs::read_to_string(&seen).unwrap();
+        assert!(!said.contains("--rede-tools") && said.contains("You have no tools."), "{said}");
+    }
+
+    #[test]
+    fn tool_events_do_not_expose_provider_names() {
+        let output = Arc::new(Mutex::new(Vec::new()));
+        let captured = Arc::clone(&output);
+        let sink = turn_sink("request".into(), false, move |event| captured.lock().unwrap().push(event));
+        sink(stream::Event::Tool { id: "1".into(), name: "mcp__tutorio__read_notes".into(), state: "running" });
+        let events = output.lock().unwrap();
+        assert_eq!(events[0]["title"], "Read your notes");
+        assert_eq!(events[0]["name"], "read_notes");
+    }
 
     #[test]
     fn cited_events_never_include_text_and_sequences_are_contiguous() {
@@ -362,7 +423,7 @@ printf '%s\n' '{"type":"result","is_error":false,"result":"checked answer"}'
         let sink = turn_sink("cited".into(), true, move |event| saved.lock().unwrap().push(event));
         let result = agents::with_test_probes(&[("claude", binary)], rede_cited_chat_inner(
             Some(sink), app.state::<crate::workspace::Workspace>(), Some("cited".into()), "claude".into(),
-            None, Level::Auto, "Hello".into(), vec![], course, vec![], false,
+            None, Level::Auto, "Hello".into(), vec![], course, vec![], false, None, false,
         )).await.unwrap();
         assert_eq!(result["text"], "checked answer");
         assert!(output.lock().unwrap().iter().all(|event| event["kind"] != "delta" && event.get("text").is_none()));
@@ -392,7 +453,7 @@ exec sleep 30
         let saved = Arc::clone(&output);
         let sink = turn_sink("cancel-stream".into(), false, move |event| saved.lock().unwrap().push(event));
         let work = rede_chat_inner(Some(sink), app.state::<crate::workspace::Workspace>(), "claude".into(), None,
-            Level::Auto, "Hello".into(), vec![], Some("cancel-stream".into()));
+            Level::Auto, "Hello".into(), vec![], Some("cancel-stream".into()), None, false);
         let drive = async {
             tokio::time::timeout(Duration::from_secs(5), async {
                 loop {

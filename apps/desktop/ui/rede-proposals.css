@@ -1,0 +1,4 @@
+.rede-proposal { margin: 12px 0; padding: 12px; border: 1px solid var(--line); border-radius: 12px; }
+.rede-proposal p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0; }
+.rede-proposal button { min-height: 44px; margin-right: 8px; padding-inline: 16px; border: 1px solid var(--line); }
+.rede-proposal [role=alert]:empty { display: none; }

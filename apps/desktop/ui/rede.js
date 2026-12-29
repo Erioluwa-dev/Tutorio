@@ -446,7 +446,7 @@
     const body = window.redeSources?.renderReply(m, i) ?? window.redeProse(m.text);
     return (
       depthSummary(m.depth) +
-      body +
+      body + window.redeProposals.html(t, m, i, save) +
       (latestTutor ? depthActions(m.depth) : '') +
       '<div class="assets"><button data-note="' +
       i +
@@ -927,6 +927,7 @@
       const result = cited
         ? await window.redeSources.citedChat({
             requestId: job.id,
+            threadId: main ? t.id : null, includeProposals: main,
             agent,
             model,
             effort,
@@ -940,6 +941,7 @@
           ? await sample(prompt, mode, plan || sideDepth)
           : await window.redeSend({
               requestId: job.id,
+              threadId: main ? t.id : null, includeProposals: main,
               agent,
               model,
               effort,
@@ -955,6 +957,7 @@
       const times = (state.timings[job.key] ??= []);
       times.push((Date.now() - job.start) / 1000);
       if (times.length > 10) times.shift();
+      if (replyTarget && Array.isArray(result?.proposals)) replyTarget.proposals = result.proposals;
       if (cited) {
         if (replyTarget) {
           replyTarget.citations = Array.isArray(result?.citations) ? result.citations : [];
@@ -963,7 +966,7 @@
         }
         return typeof result?.text === 'string' ? result.text : '';
       }
-      return result;
+      return typeof result?.text === 'string' ? result.text : result;
     } catch (e) {
       job.error = true;
       job.cancelled = job.cancelled || /cancelled/i.test(String(e.message || e));

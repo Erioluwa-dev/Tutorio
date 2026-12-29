@@ -712,7 +712,7 @@
     return true;
   }
 
-  function citedChat({ requestId, agent, model, effort, prompt, history, courseId, passages, courseOnly }) {
+  function citedChat({ requestId, agent, model, effort, prompt, history, courseId, passages, courseOnly, threadId, includeProposals }) {
     if (!invoke) throw Error('Open the desktop app to use your local agents.');
     const providers = window.redeAgents || {};
     const provider = providers[agent];
@@ -721,6 +721,7 @@
     }
     return invoke('rede_cited_chat', {
       requestId,
+      threadId, includeProposals,
       agent: provider.id,
       model: model === 'Auto' ? null : provider.id === 'claude' ? model.toLowerCase() : model,
       effort: effort.toLowerCase(),

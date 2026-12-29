@@ -106,8 +106,10 @@ async function exercise(browser, native) {
       lead: 'codex',
       checker: 'codex',
     });
-    const { requestId, ...params } = calls.find((c) => c.name === 'rede_chat').args;
+    const { requestId, threadId, includeProposals, ...params } = calls.find((c) => c.name === 'rede_chat').args;
     assert.ok(requestId);
+    assert.ok(threadId);
+    assert.equal(includeProposals, true);
     assert.deepEqual(params, {
       prompt: 'Help me study',
       history: [],

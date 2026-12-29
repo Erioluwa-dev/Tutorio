@@ -347,7 +347,7 @@ function requireCourse(courseId) {
       if (name === 'rede_cited_chat') {
         onlyKeys(
           args,
-          ['requestId', 'agent', 'model', 'effort', 'prompt', 'history', 'courseId', 'passages', 'courseOnly'],
+          ['requestId', 'threadId', 'includeProposals', 'agent', 'model', 'effort', 'prompt', 'history', 'courseId', 'passages', 'courseOnly'],
           name,
         );
         requireCourse(args.courseId);
@@ -400,7 +400,7 @@ function requireCourse(courseId) {
         return { text: chunks.join('\n\n'), citations, removed: db.removed || 0 };
       }
       if (name === 'rede_chat') {
-        onlyKeys(args, ['requestId', 'agent', 'model', 'effort', 'prompt', 'history'], name);
+        onlyKeys(args, ['requestId', 'threadId', 'includeProposals', 'agent', 'model', 'effort', 'prompt', 'history'], name);
         assert.equal(typeof args.requestId, 'string');
         assert.equal(typeof args.agent, 'string');
         assert.ok(args.model === null || typeof args.model === 'string');
@@ -775,7 +775,7 @@ function requireCourse(courseId) {
     const citedCall = db.calls.find((call) => call.name === 'rede_cited_chat');
     assert.ok(citedCall, 'rede_cited_chat was not called');
     assert.deepEqual(Object.keys(citedCall.args).sort(), [
-      'agent', 'courseId', 'courseOnly', 'effort', 'history', 'model', 'passages', 'prompt', 'requestId',
+      'agent', 'courseId', 'courseOnly', 'effort', 'history', 'includeProposals', 'model', 'passages', 'prompt', 'requestId', 'threadId',
     ]);
     assert.deepEqual(citedCall.args.passages, [
       { sourceId: 'g-cs', revision: 1, position: 0 },
@@ -830,7 +830,7 @@ function requireCourse(courseId) {
       [...document.querySelectorAll('#messages .answer')].some((el) => el.textContent.includes('A general answer from the test bridge.')),
     );
     assert.deepEqual(callNames(), ['rede_chat']);
-    assert.deepEqual(Object.keys(db.calls[0].args).sort(), ['agent', 'effort', 'history', 'model', 'prompt', 'requestId']);
+    assert.deepEqual(Object.keys(db.calls[0].args).sort(), ['agent', 'effort', 'history', 'includeProposals', 'model', 'prompt', 'requestId', 'threadId']);
     assert.equal(db.calls[0].args.prompt, 'Plain question without sources');
     assert.equal(await page.inputValue('#question'), '');
     await page.click('#source-toggle');

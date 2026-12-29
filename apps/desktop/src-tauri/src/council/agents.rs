@@ -360,10 +360,22 @@ pub async fn run_with_model(
     }
 }
 
+/// A rede chat turn with study tools keeps the limits of an ordinary chat, not those of long authoring work.
+fn is_rede_chat(tool: Option<&str>) -> bool {
+    tool.is_some_and(|tool| tool.starts_with(crate::rede_tools::TOOL_PREFIX))
+}
+
+fn receipts_name(tool: Option<&str>) -> &'static str {
+    if is_rede_chat(tool) { crate::rede_tools::RECEIPTS_FILE } else { "tutorio-authoring-receipts.jsonl" }
+}
+
 /// The arguments that start this binary's tool server for a run: the chat's study tools when `tool` names a study
 /// context (`study:<path>`), otherwise the authoring server for that one tool. Both write receipts to `receipts`.
 fn tool_server_args(tool: Option<&str>, receipts: &Path) -> Vec<String> {
     let receipts = receipts.to_string_lossy().into_owned();
+    if let Some(context) = tool.and_then(|tool| tool.strip_prefix(crate::rede_tools::TOOL_PREFIX)) {
+        return vec!["--rede-tools".into(), context.into(), receipts];
+    }
     match tool.and_then(|tool| tool.strip_prefix(crate::study_tools::TOOL_PREFIX)) {
         Some(context) => vec!["--study-tools".into(), context.into(), receipts],
         None => vec!["--authoring-tools".into(), tool.unwrap_or_default().into(), receipts],
@@ -390,7 +402,7 @@ async fn run_claude(
 ) -> Result<(String, Vec<Value>), String> {
     let authoring = tool.is_some();
     let directory = tempfile::tempdir().map_err(io_err)?;
-    let receipts = directory.path().join("tutorio-authoring-receipts.jsonl");
+    let receipts = directory.path().join(receipts_name(tool));
     let staged = if images.is_empty() {
         None
     } else {
@@ -475,7 +487,7 @@ async fn run_claude(
         directory.path(),
         Some(prompt),
         &extra_env,
-        &levels::limits(authoring),
+        &levels::limits(authoring && !is_rede_chat(tool)),
         "Claude Code",
         true,
         observer.as_mut(),
@@ -502,7 +514,7 @@ async fn run_codex(
 ) -> Result<(String, Vec<Value>), String> {
     let authoring = tool.is_some();
     let directory = tempfile::tempdir().map_err(io_err)?;
-    let receipts = directory.path().join("tutorio-authoring-receipts.jsonl");
+    let receipts = directory.path().join(receipts_name(tool));
     let last_message = directory.path().join("tutorio-codex-last.txt");
     let staged = if images.is_empty() {
         None
@@ -591,7 +603,7 @@ async fn run_codex(
         directory.path(),
         Some(prompt),
         &extra_env,
-        &levels::limits(authoring),
+        &levels::limits(authoring && !is_rede_chat(tool)),
         "Codex",
         false,
         None,
@@ -633,7 +645,7 @@ async fn run_agy(
     let authoring = tool.is_some();
     let directory = tempfile::tempdir().map_err(io_err)?;
     let workdir = std::fs::canonicalize(directory.path()).unwrap_or_else(|_| directory.path().to_path_buf());
-    let receipts = workdir.join("tutorio-authoring-receipts.jsonl");
+    let receipts = workdir.join(receipts_name(tool));
     let staged = if images.is_empty() {
         None
     } else {
@@ -706,7 +718,7 @@ async fn run_agy(
         }
     });
 
-    let timeout_flag = if authoring { "870s" } else { "110s" };
+    let timeout_flag = if authoring && !is_rede_chat(tool) { "870s" } else { "110s" };
     let stream_agy = super::stream::sink().is_some();
     let mut arguments: Vec<String> = vec![
         "--mode".into(),
@@ -728,7 +740,7 @@ async fn run_agy(
 
     let raw = match spawn_and_collect(
         executable, &arguments, &workdir, None, &extra_env,
-        &levels::limits(authoring), "Antigravity", false, None,
+        &levels::limits(authoring && !is_rede_chat(tool)), "Antigravity", false, None,
     ).await {
         Err(error) if stream_agy && error == "\0unsupported:agy-stream-json" => {
             if let Some(sink) = super::stream::sink() { sink(super::stream::Event::Reset); }
@@ -736,7 +748,7 @@ async fn run_agy(
                 arguments[index + 1] = "json".into();
             }
             spawn_and_collect(executable, &arguments, &workdir, None, &extra_env,
-                &levels::limits(authoring), "Antigravity", false, None).await.map_err(|error| {
+                &levels::limits(authoring && !is_rede_chat(tool)), "Antigravity", false, None).await.map_err(|error| {
                     if error.starts_with("\0unsupported:") { "Antigravity returned an error. Check that it is signed in and available.".into() } else { error }
                 })?
         }
@@ -763,7 +775,7 @@ async fn run_opencode(
 ) -> Result<(String, Vec<Value>), String> {
     let authoring = tool.is_some();
     let directory = tempfile::tempdir().map_err(io_err)?;
-    let receipts = directory.path().join("tutorio-authoring-receipts.jsonl");
+    let receipts = directory.path().join(receipts_name(tool));
     let config_file = directory.path().join("opencode.json");
     let staged = if images.is_empty() {
         None
@@ -860,7 +872,7 @@ async fn run_opencode(
         directory.path(),
         None,
         &extra_env,
-        &levels::limits(authoring),
+        &levels::limits(authoring && !is_rede_chat(tool)),
         "OpenCode",
         false,
         None,
@@ -1249,6 +1261,12 @@ fn io_err(_: impl std::fmt::Display) -> String {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn rede_tool_server_receives_snapshot_and_receipt_paths() {
+        let args = super::tool_server_args(Some("rede:/tmp/context.json"), std::path::Path::new("/tmp/receipts.jsonl"));
+        assert_eq!(args, ["--rede-tools", "/tmp/context.json", "/tmp/receipts.jsonl"]);
+    }
+
     use super::*;
 
     async fn capped(input: &[u8], max: u64, stream: bool) -> Result<Vec<u8>, std::io::Error> {
