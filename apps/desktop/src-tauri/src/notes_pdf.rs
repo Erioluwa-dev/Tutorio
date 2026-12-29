@@ -504,7 +504,17 @@ fn typeset_math_svg(cleaned: &str, ink: &str, block: bool) -> Option<String> {
 #set page(width: auto, height: auto, margin: if data.block { (x: 6pt, y: 5pt) } else { (x: 1.5pt, y: 1.5pt) }, fill: none)
 #set text(font: ("Libertinus Serif", "New Computer Modern"), size: if data.block { 13pt } else { 11.5pt }, fill: rgb(data.ink))
 #show math.equation: set text(font: "New Computer Modern Math")
-#mitex(data.latex, block: data.block)
+// A formula in a sentence keeps its full height, with equal space around the middle of the text line.
+#if data.block { mitex(data.latex) } else {
+  let formula(bottom) = { set text(top-edge: "bounds", bottom-edge: bottom); box(mitex(data.latex, block: false)) }
+  context {
+    let up = measure(formula("baseline")).height
+    let down = measure(formula("bounds")).height - up
+    let middle = 2.8pt
+    let half = calc.max(up - middle, down + middle)
+    pad(top: half - up + middle, bottom: half - down - middle, formula("bounds"))
+  }
+}
 "##
     .to_owned();
     let world = MemoryWorld::new(snippet, payload);
@@ -794,6 +804,18 @@ pub fn open_with_default_app(target: &std::ffi::OsStr) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sentence_maths_keeps_its_full_height() {
+        let height = |latex: &str| -> f64 {
+            let svg = render_inline_math_svg(latex, "#111827").unwrap();
+            let view = svg.split("viewBox=\"").nth(1).unwrap().split('"').next().unwrap();
+            view.split(' ').nth(3).unwrap().parse().unwrap()
+        };
+        let letter = height("x");
+        assert!(height(r"\frac{d}{dx}") > letter * 1.8);
+        assert!(height(r"\int x\,dx") > letter * 1.4);
+    }
 
     #[test]
     fn renders_formula_svg_and_publication_pdf_offline() {
