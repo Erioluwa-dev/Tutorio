@@ -14,8 +14,10 @@
   let paused = false;
   let rootDirty = false;
   let rootVersion = 0;
+  let draftVersion = 0;
   const studies = new Map();
   const dirty = new Set();
+  const drafts = new Map();
 
   function legacySnapshot() {
     // Recovery copies stay untouched. Only the native importer parses the legacy JSON.
@@ -30,7 +32,7 @@
   }
 
   function exportRecovery(snapshot) {
-    const data = snapshot || { revision, root, studies: Object.fromEntries(studies) };
+    const data = snapshot || { revision, root, studies: Object.fromEntries(studies), drafts: Object.fromEntries([...drafts].map(([id, draft]) => [id, draft.text])) };
     const blob = new Blob([JSON.stringify(data)], { type: 'application/json' });
     const link = document.createElement('a');
     link.download = 'rede-recovery-' + Date.now() + '.json';
@@ -127,14 +129,16 @@
     // Defer one tick so flush() installs the shared promise even for an empty queue.
     await Promise.resolve();
     try {
-      while (rootDirty || dirty.size) {
+      while (rootDirty || dirty.size || drafts.size) {
         const savedVersion = rootVersion;
         const savedRoot = rootDirty ? copy(root) : null;
         const changed = Object.fromEntries(Array.from(dirty, (id) => [id, studies.get(id)]));
+        const draftChanges = new Map(drafts);
         const result = await invoke('rede_workspace_save', {
           revision,
           root: savedRoot,
           studies: changed,
+          ...(draftChanges.size && { drafts: Object.fromEntries([...draftChanges].map(([id, draft]) => [id, draft.text])) }),
         });
         if (!Number.isSafeInteger(result.revision) || result.revision <= revision)
           throw Error('Invalid save revision.');
@@ -142,6 +146,9 @@
         if (rootVersion === savedVersion) rootDirty = false;
         for (const [id, value] of Object.entries(changed)) {
           if (studies.get(id) === value) dirty.delete(id);
+        }
+        for (const [id, draft] of draftChanges) {
+          if (drafts.get(id)?.version === draft.version) drafts.delete(id);
         }
       }
       paused = false;
@@ -201,6 +208,19 @@
       root = value;
       rootVersion++;
       rootDirty = true;
+    },
+    setDraft(id, text) {
+      if (!ready) throw Error('Workspace must be opened first.');
+      if (!native) {
+        const thread = root?.threads?.find((item) => item.id === id);
+        if (thread) thread.draft = text;
+        rootDirty = true;
+        rootVersion++;
+        schedule();
+        return;
+      }
+      drafts.set(id, { text, version: ++draftVersion });
+      schedule();
     },
     flush,
   };

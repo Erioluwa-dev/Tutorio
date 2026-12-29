@@ -63,6 +63,10 @@ function validate(study) {
         Object.values(args.studies).forEach(validate);
         if (args.root) db.root = args.root;
         Object.assign(db.studies, args.studies);
+        for (const [id, text] of Object.entries(args.drafts || {})) {
+          const thread = db.root.threads.find((item) => item.id === id);
+          if (thread) thread.draft = text;
+        }
         return { revision: ++db.revision };
       }
       if (name === 'council_view') return { lead: 'codex', checker: 'codex', agents: [{ id: 'codex', mode: 'automatic' }] };

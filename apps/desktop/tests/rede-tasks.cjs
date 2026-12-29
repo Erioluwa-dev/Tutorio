@@ -25,6 +25,10 @@ function bridge(name, args = {}) {
   if (name === 'rede_workspace_open') return { revision: db.revision, imported: true, root: db.root, studies: {} };
   if (name === 'rede_workspace_save') {
     if (args.root) db.root = JSON.parse(JSON.stringify(args.root));
+    for (const [id, text] of Object.entries(args.drafts || {})) {
+      const thread = db.root.threads.find((item) => item.id === id);
+      if (thread) thread.draft = text;
+    }
     return { revision: ++db.revision };
   }
   if (name === 'list_courses') return [{ id: 'cs', title: 'Systems' }];
@@ -237,6 +241,20 @@ function bridge(name, args = {}) {
     const retriedMessages = saved().find((t) => t.id === 'a').messages;
     assert.equal(retriedMessages.filter((message) => message.role === 'user' && message.text === 'Question after a failed task').length, 1);
     assert.equal(await page.inputValue('#question'), 'A different draft');
+    await page.fill('#question', 'Question that fails again');
+    const sameDraftRetryCount = db.held.size;
+    await page.click('#send');
+    for (let attempt = 0; attempt < 100 && db.held.size === sameDraftRetryCount; attempt += 1) await page.waitForTimeout(20);
+    [...db.held.values()].at(-1).reject(new Error('Bridge offline again'));
+    for (let attempt = 0; attempt < 100 && !(await page.locator('#messages [data-try-again]').count()); attempt += 1) await page.waitForTimeout(20);
+    const failedAgainCount = db.held.size;
+    await page.locator('#messages [data-try-again]').last().click();
+    assert.equal(await page.inputValue('#question'), '');
+    for (let attempt = 0; attempt < 100 && db.held.size === failedAgainCount; attempt += 1) await page.waitForTimeout(20);
+    [...db.held.values()].at(-1).resolve('Second retry success');
+    await waitForMessage('a', 'Second retry success');
+    assert.equal(await page.inputValue('#question'), '');
+    assert.equal(saved().find((t) => t.id === 'a').messages.filter((message) => message.role === 'user' && message.text === 'Question that fails again').length, 1);
     // 10. Empty course IDs stay unassigned in recent activity.
     db.recent = [{ runId: 'unassigned-run', courseId: '', stage: 'Student task', state: 'running' }];
     await page.click('#activity');

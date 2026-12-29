@@ -228,10 +228,14 @@ function requireCourse(courseId) {
         return { revision: db.revision, imported: true, root: copy(db.root), studies: copy(db.studies) };
       }
       if (name === 'rede_workspace_save') {
-        onlyKeys(args, ['revision', 'root', 'studies'], name);
+        onlyKeys(args, ['revision', 'root', 'studies', 'drafts'], name, ['revision', 'root', 'studies']);
         assert.equal(args.revision, db.revision);
         if (args.root) db.root = copy(args.root);
         if (args.studies) Object.assign(db.studies, copy(args.studies));
+        for (const [id, text] of Object.entries(args.drafts || {})) {
+          const thread = db.root.threads.find((item) => item.id === id);
+          if (thread) thread.draft = text;
+        }
         return { revision: ++db.revision };
       }
       if (name === 'list_courses') {
@@ -986,6 +990,12 @@ function requireCourse(courseId) {
     await page.locator('#messages [data-try-again]').last().click();
     await page.waitForSelector('#rd-review-send');
     assert.deepEqual(callNames(), ['rede_retrieve']);
+    await page.click('#rd-review-cancel');
+    root = await rootNow();
+    csThread = root.threads.find((thread) => thread.id === 't-cs');
+    assert.equal(csThread.messages.filter((message) => message.role === 'user' && message.text === 'Explain balanced tree search again').length, 1);
+    await page.locator('#messages [data-try-again]').last().click();
+    await page.waitForSelector('#rd-review-send');
     await page.click('#rd-review-send');
     await page.waitForFunction(() => !document.querySelector('#rd-review-send'));
     await page.waitForFunction(() => {

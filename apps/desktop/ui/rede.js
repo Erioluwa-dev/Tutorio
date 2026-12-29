@@ -99,6 +99,22 @@
       $('foot').textContent = 'Local storage full. New changes could not be saved.';
     }
   }
+  function setDraft(t, text) {
+    t.draft = text;
+    window.redeStorage.setDraft(t.id, text);
+  }
+  function takeRetryPair(t, retry) {
+    if (!retry || !t.messages.includes(retry.failed) || !t.messages.includes(retry.user)) return () => {};
+    const index = Math.min(t.messages.indexOf(retry.user), t.messages.indexOf(retry.failed));
+    t.messages.splice(t.messages.indexOf(retry.failed), 1);
+    t.messages.splice(t.messages.indexOf(retry.user), 1);
+    let taken = true;
+    return () => {
+      if (!taken) return;
+      taken = false;
+      t.messages.splice(Math.min(index, t.messages.length), 0, retry.user, retry.failed);
+    };
+  }
   function popup(title, body) {
     modal.querySelector('strong').textContent = title;
     content.innerHTML = body;
@@ -463,21 +479,25 @@
       const user = t.messages[index - 1], failed = t.messages[index];
       if ($('send').disabled || !failed?.error || user?.role !== 'user') return;
       retrying.set(t, { user, failed });
+      if (question.value === user.text) {
+        question.value = '';
+        setDraft(t, '');
+        sizeQuestion();
+      }
       button.disabled = true;
-      const count = t.messages.length;
+      const restoreRetry = takeRetryPair(t, retrying.get(t));
       try {
         if (window.redeSources && (await window.redeSources.begin(t, user.text, 'send'))) {
-          if (t.messages.length === count + 2 && t.messages.at(-1)?.error) {
-            t.messages.splice(t.messages.indexOf(failed), 1);
-            t.messages.splice(t.messages.indexOf(user), 1);
-            t.messages.splice(t.messages.length - 2, 1, user);
-            retrying.delete(t);
-            save();
-            if (current() === t) { messages(); question.value = t.draft; sizeQuestion(); }
-          }
+          const sourceFailed = t.messages.at(-1)?.error && t.messages.at(-2)?.text === user.text;
+          if (sourceFailed) retrying.delete(t);
+          else restoreRetry();
           return;
         }
+        restoreRetry();
         await deliver(t, user.text);
+      } catch (error) {
+        restoreRetry();
+        throw error;
       } finally {
         button.disabled = false;
       }
@@ -624,7 +644,7 @@
     const t = current();
     e.target.value = '';
     if (f.size > 15000) return showError('Choose a text file under 15 KB.');
-    t.draft += '\n' + (await f.text());
+    setDraft(t, t.draft + '\n' + (await f.text()));
     if (current() === t) {
       question.value = t.draft;
       sizeQuestion();
@@ -821,7 +841,7 @@
       if (button.hasAttribute('data-retry')) {
         if (t.draft && t.draft !== j.prompt)
           return popup('Draft already in progress', 'Save or send your current draft before retrying.');
-        t.draft = j.prompt;
+        setDraft(t, j.prompt);
       }
       open(t.id, false);
       question.focus();
@@ -964,13 +984,10 @@
   window.redeAsk = (prompt, t, sideDepth) => run(prompt, t, false, 'Study question', { sideDepth });
   async function deliver(t, prompt, action = 'send', options = {}) {
     const retry = action === 'send' && retrying.get(t);
-    if (retry && retry.user.text === prompt && t.messages.includes(retry.failed) && t.messages.includes(retry.user)) {
-      t.messages.splice(t.messages.indexOf(retry.failed), 1);
-      t.messages.splice(t.messages.indexOf(retry.user), 1);
-    }
+    if (retry && retry.user.text === prompt) takeRetryPair(t, retry);
     retrying.delete(t);
     if (action === 'send' && !retry) {
-      t.draft = '';
+      setDraft(t, '');
       if (current() === t) {
         question.value = '';
         sizeQuestion();
@@ -996,7 +1013,7 @@
     } catch (e) {
       reply.error = true;
       reply.text = String(e.message || e);
-      if (action === 'send' && !retry && !t.draft) t.draft = prompt;
+      if (action === 'send' && !retry && !t.draft) setDraft(t, prompt);
     }
     reply.date = Date.now();
     t.messages.push(reply);
@@ -1012,7 +1029,8 @@
     if (command < 0 && $('send').disabled) return;
     if (command >= 0) {
       if (action === 'send') {
-        t.draft = question.value = '';
+        setDraft(t, '');
+        question.value = '';
         sizeQuestion();
         $('commands').hidden = true;
       }
@@ -1026,14 +1044,14 @@
   $('send').onclick = () => send();
   question.oninput = () => {
     sizeQuestion();
-    current().draft = question.value;
-    save();
+    setDraft(current(), question.value);
     $('commands').hidden = question.value !== '/';
     window.redeSources?.promptChanged(current());
   };
   $('commands').innerHTML = assets();
   $('commands').onclick = () => {
-    question.value = current().draft = '';
+    question.value = '';
+    setDraft(current(), '');
     sizeQuestion();
     $('commands').hidden = true;
     save();
@@ -1140,7 +1158,7 @@
     save,
     deliver,
     refresh() {
-      if (current() && retrying.has(current())) current().draft = question.value;
+      if (current() && retrying.has(current())) setDraft(current(), question.value);
       heading();
       tree();
       if (current()) {
