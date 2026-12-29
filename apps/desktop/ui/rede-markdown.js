@@ -3,7 +3,7 @@
   const escape = (value) => String(value ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
   const escapeChar = (value) => value === '&' ? '&amp;' : value === '<' ? '&lt;' : value === '>' ? '&gt;' : value === '"' ? '&quot;' : value === "'" ? '&#39;' : value;
   const mathText = (value) => value.replace(/\\(?:text|mathrm|operatorname)\{([^{}]*)\}/g, '$1').replace(/\\frac\{([^{}]*)\}\{([^{}]*)\}/g, '$1/$2').replace(/\\sqrt\{([^{}]*)\}/g, '√$1').replace(/\\([A-Za-z]+)/g, '$1').replace(/[{}]/g, '').trim();
-  const validLink = (href) => /^(?:https?:|mailto:)/i.test(href.trim());
+  const validLink = (href) => /^https?:/i.test(href.trim());
   const imageData = (src) => /^data:image\/(?:png|jpeg|webp|gif);base64,[a-z0-9+/]+=*$/i.test(src.trim());
   const closeAt = (text, token, start) => text.indexOf(token, start);
 
@@ -134,15 +134,17 @@
       const opener = /^\s*(\$\$|\\\[)/.exec(line);
       if (opener) {
         const closer = opener[1] === '$$' ? '$$' : '\\]';
-        const first = line.trim().slice(2); const body = [];
-        let end = i; let rest = first;
-        while (end < lines.length && !rest.trimEnd().endsWith(closer)) { body.push(rest); rest = lines[++end] ?? ''; }
-        // Unclosed maths, such as a reply still arriving, stays as plain text.
-        if (end < lines.length) {
-          body.push(rest.trimEnd().slice(0, -2)); i = end + 1;
-          const latex = body.join('\n').trim();
-          out += `<div class="rm-math rm-block" data-math="${escape(latex)}">${escape(mathText(latex))}</div>`; continue;
+        const first = line.trimStart().slice(2); const body = [];
+        let end = i, rest = first, at = rest.indexOf(closer);
+        while (at < 0 && end + 1 < lines.length) { body.push(rest); rest = lines[++end]; at = rest.indexOf(closer); }
+        if (at >= 0) {
+          body.push(rest.slice(0, at)); i = end + 1;
+          const latex = body.join('\n').trim(), tail = rest.slice(at + closer.length);
+          out += `<div class="rm-math rm-block" data-math="${escape(latex)}">${escape(mathText(latex))}</div>`;
+          if (tail.trim()) out += `<p>${inline(tail.trim())}</p>`;
+          continue;
         }
+        out += `<p>${escape(line)}</p>`; i++; continue;
       }
       out += `<p>${inline(line)}</p>`; i++;
     }

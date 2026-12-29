@@ -2,6 +2,15 @@
 
 Versions before 0.5.8 were released as Tutorio Dev Mode.
 
+## Unreleased
+
+- **Notes in the student's own style.** Before the first note, rede asks whether to keep it simple or technical, how long, and in what layout. Paste a sample of notes you like and rede copies its shape and headings, shows a draft, and uses the same template for later notes. Calculation subjects start with Introduction, Worked examples and Why this approach. English ends with a quiz.
+- **Pictures, videos and maths.** Notes can hold free pictures with their credit, YouTube videos that rede has checked exist, and typeset formulas. Videos open in your browser.
+- **Flashcards that explain.** Each card has a hint and a reason, and repeated questions are skipped.
+- **Live replies.** Replies appear as they are written, with a Stop button. A cited reply appears once its sources are checked.
+- **Study tools for the chat agent.** The agent can search your passages, read this course's notes, and suggest notes or cards. Nothing is saved until you choose to add it.
+- **Less waiting.** Typing saves only the draft you are editing, agents are checked side by side, and saved notes are read from memory.
+
 ## 0.5.8 (28 December 2026)
 
 The first release named rede.

@@ -9,9 +9,13 @@
   function close() {
     if (!session) return;
     const old = session;
+    const area = old.dialog.querySelector('[name=body]');
+    if (area && area.value !== old.body) { old.body = area.value; persist(); }
+    void window.redeStorage.flush().catch(() => {});
     session = null;
     if (old.job) window.redeNoteCancel(old.job);
     old.dialog.remove();
+    window.dispatchEvent(new CustomEvent('rede-note-draft-changed', {detail:{id:old.thread.id}}));
     if (old.opener?.isConnected) old.opener.focus();
   }
   function start(thread, args, mode, index) {
@@ -58,7 +62,7 @@
       <label>Paste a sample of your notes<textarea name="sample" rows="6">${esc(s.sample)}</textarea></label><p data-count>${s.sample.length} of 4,000 characters</p><button type="button" data-action="clear">Clear sample</button></details>
       ${settingsMode ? scopes(s) : ''}
       <div class="rns-actions"><button class="primary" data-action="generate">${settingsMode ? 'Preview style' : 'Show draft'}</button>
-      ${settingsMode ? '<button data-action="save-template">Save template</button>' : '<button data-action="original">Save original reply</button>'}
+      ${settingsMode ? '<button data-action="save-template">Save template</button>' : s.mode === 'draft' ? '<button data-action="original">Save original reply</button>' : ''}
       ${settingsMode && s.thread.course ? '<button data-action="remove-course">Remove course template</button>' : ''}${settingsMode ? '<button data-action="reset">Reset my style</button>' : ''}<button data-action="close">Cancel</button></div>`);
   }
   function persist() {
@@ -66,6 +70,7 @@
     if (study.draft && study.draft.token !== s.token) return false;
     study.draft = {type:'proposal', noteStyle:true, token:s.token, title:s.title, body:s.body, mode:s.mode, index:s.index, original:s.original, source:s.source, reference:s.reference, style:s.style, kind:s.kind, changed:s.changed, scope:s.scope};
     write(s.thread, study);
+    window.dispatchEvent(new CustomEvent('rede-note-draft-changed', {detail:{id:s.thread.id}}));
     return true;
   }
   async function generate() {
@@ -112,6 +117,7 @@
   }
   function input(e) {
     const s = session, el = e.target;
+    if (el.name === 'body') { s.body = el.value; persist(); }
     if (el.name === 'sample') { s.sample = el.value; s.dialog.querySelector('[data-count]').textContent = `${s.sample.length} of 4,000 characters`; }
     if (el.name === 'level') { s.style.level = el.value; s.changed = true; if (s.mode === 'draft') s.scope = 'default'; }
     if (el.name === 'kind') { s.kind = el.value; s.style.kind = el.value; s.changed = true; if (s.mode === 'draft') s.scope = 'default'; }
@@ -149,6 +155,7 @@
     if (action === 'preview-edit') { s.body = s.dialog.querySelector('[name=body]').value; persist(); return preview(); }
     if (action === 'preview') return preview();
     if (action === 'discard') { const d = data(s.thread); if (d.draft?.noteStyle) { delete d.draft; write(s.thread, d); } close(); return window.redeShowNotes(s.thread); }
+    if (action === 'original' && s.mode !== 'draft') return;
     if (action === 'original' || action === 'save' || action === 'save-new' || action === 'replace') {
       const d = data(s.thread);
       if (action === 'replace' && !N.canReplace(d.notes[s.index], s.original)) return preview('This note changed while you were working.');

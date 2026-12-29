@@ -40,8 +40,13 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
   const pending = new Map();
   const sideDrafts = new Map();
   let mounted;
-  let mediaChanged;
-  window.addEventListener('rede-media-changed', event => mediaChanged?.(event.detail.id));
+  let mediaChanged, draftChanged;
+  window.addEventListener('rede-media-changed', event => mediaChanged?.(event.detail));
+  window.addEventListener('rede-note-draft-changed', event => draftChanged?.(event.detail.id));
+  const draftSnapshot = draft => JSON.stringify(draft ?? null);
+  window.redeGuardStudyDraft = (state, latest, loaded) => {
+    if (latest?.draft && draftSnapshot(latest.draft) !== loaded) state.draft = latest.draft;
+  };
   const inlineAnswers = new Map();
   let navigation = null;
   const read = (thread) => {
@@ -234,6 +239,7 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
     const body = find('.fs-scroll');
     const chat = find('.fs-chat');
     let state = read(thread);
+    let loadedDraft = draftSnapshot(state.draft), suppressResume = false;
     const note = () => state.notes[state.active];
     const timed = kind === 'Exam';
     const draftView = () => (kind === 'Notes' && state.draft ? state.draft.type || 'edit' : '');
@@ -259,8 +265,11 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
     };
     const save = () => {
       try {
-        state.media = window.redeStorage.getStudy(thread.id)?.media || state.media;
+        const latest = window.redeStorage.getStudy(thread.id);
+        state.media = latest?.media || state.media;
+        window.redeGuardStudyDraft(state, latest, loadedDraft);
         window.redeStorage.setStudy(thread.id, state);
+        loadedDraft = draftSnapshot(state.draft);
       } catch {
         alert('Storage is full. Copy your work before leaving this panel.');
       }
@@ -285,7 +294,7 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
         <textarea aria-label="Note body" placeholder="Write your note…" rows="16">${esc(n.body)}</textarea>
         <div class="rede-media-editor"><label>Words for picture or video <input aria-label="Words for picture or video" maxlength="80"></label> ${button("mediaPicture", "Picture")} ${button("mediaVideo", "Video")}</div>
         <small>Use ## for a subtopic or save and choose + Subtopic.</small></form>`;
-      if (view === 'proposal' && n.noteStyle) { queueMicrotask(() => window.redeNoteStyle.resume(thread)); return `<p>Your draft is saved. It isn't in your notes yet.</p>${primary('openDraft', 'Open draft')} ${button('discard', 'Discard')}`; }
+      if (view === 'proposal' && n.noteStyle) { if (!suppressResume) queueMicrotask(() => window.redeNoteStyle.resume(thread)); return `<p>Your draft is saved. It isn't in your notes yet.</p>${primary('openDraft', 'Open draft')} ${button('discard', 'Discard')}`; }
       if (view === 'proposal')
         return `<div class="fs-form"><div class="fs-row"><b>Review note change</b><i></i>${button('discard', 'Discard')} ${button('revise', 'Edit')} ${primary('accept', 'Save')}</div>
         <small>${n.mode === 'append' ? 'Text to add' : 'Current text and replacement'}</small>
@@ -965,14 +974,27 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
       view = draftView();
       draw();
     };
-    mediaChanged = id => {
+    mediaChanged = ({id, marker}) => {
       if (id !== thread.id || !root.isConnected || view || kind !== 'Notes') return;
-      state = read(thread);
-      draw();
+      state.media = read(thread).media;
+      const top = body.scrollTop;
+      body.querySelectorAll('.rede-media').forEach(box => {
+        if (box.dataset.kind !== marker.kind || box.dataset.words.trim().toLowerCase() !== marker.words.trim().toLowerCase()) return;
+        const wrapper = document.createElement('div'); wrapper.innerHTML = window.redeMedia.html(marker, state); box.replaceWith(wrapper.firstElementChild);
+      });
+      body.scrollTop = top;
+      void window.redeMedia.hydrate(body, {thread});
+    };
+    draftChanged = id => {
+      if (id !== thread.id || !root.isConnected || kind !== 'Notes') return;
+      state = read(thread); loadedDraft = draftSnapshot(state.draft); view = draftView();
+      suppressResume = true; draw(); suppressResume = false;
     };
     mounted = (storageKey, id) => {
       if (storageKey !== key(thread) || !root.isConnected) return;
-      state = read(thread);
+      const editing = !!state.draft || view === 'edit' || view === 'topic';
+      state = read(thread); loadedDraft = draftSnapshot(state.draft);
+      if (kind === 'Notes' && id === null && !editing) { view = draftView(); draw(); return; }
       if (id !== chatKey() || chat.hidden) return;
       const input = chat.querySelector('input');
       const selection = input === document.activeElement && [input.selectionStart, input.selectionEnd];

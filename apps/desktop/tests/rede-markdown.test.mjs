@@ -35,7 +35,7 @@ test('renders quotes, callouts, dividers, and inline or display maths', () => {
 });
 
 test('allows safe links and image data while escaping unsafe markup and destinations', () => {
-  assert.equal(render('[site](https://example.test/a?x="q") [mail](mailto:a@example.test) [bad](javascript:alert(1))'), '<p><a href="https://example.test/a?x=&quot;q&quot;" data-external rel="noopener noreferrer" target="_blank">site</a> <a href="mailto:a@example.test" data-external rel="noopener noreferrer" target="_blank">mail</a> bad</p>');
+  assert.equal(render('[site](https://example.test/a?x="q") [mail](mailto:a@example.test) [bad](javascript:alert(1))'), '<p><a href="https://example.test/a?x=&quot;q&quot;" data-external rel="noopener noreferrer" target="_blank">site</a> mail bad</p>');
   assert.equal(render('![pic](data:image/png;base64,AAAA) ![alt" onerror="x](https://example.test/i.png)'), '<p><img class="rm-image" src="data:image/png;base64,AAAA" alt="pic" loading="lazy"> <a href="https://example.test/i.png" data-external rel="noopener noreferrer" target="_blank">alt&quot; onerror=&quot;x</a></p>');
   assert.equal(render('![vector](data:image/svg+xml;base64,PHN2Zz4=)'), '<p>vector</p>');
   assert.equal(render('<script>alert(1)</script>'), '<p>&lt;script&gt;alert(1)&lt;/script&gt;</p>');
@@ -61,4 +61,12 @@ test('keeps maths that starts with a number, both maths styles, and prices as te
 test('numbered steps keep counting across blank lines and text between them', () => {
   assert.equal(render('1. a\n\n2. b'), '<ol><li>a</li><li>b</li></ol>');
   assert.equal(render('1. a\nwhy\n2. b'), '<ol><li>a</li></ol><p>why</p><ol start="2"><li>b</li></ol>');
+});
+
+test('display maths closes at the first delimiter and preserves following text', () => {
+  assert.equal(render('$$E=mc^2$$.\n$$x$$ then words\n$$y$$'), '<div class="rm-math rm-block" data-math="E=mc^2">E=mc^2</div><p>.</p><div class="rm-math rm-block" data-math="x">x</div><p>then words</p><div class="rm-math rm-block" data-math="y">y</div>');
+  assert.equal(render('$$unfinished $x\nordinary words'), '<p>$$unfinished $x</p><p>ordinary words</p>');
+});
+test('mailto destinations are plain text for links and images', () => {
+  assert.equal(render('[email](mailto:a@example.test) ![contact](mailto:b@example.test)'), '<p>email contact</p>');
 });

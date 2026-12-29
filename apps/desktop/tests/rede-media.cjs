@@ -4,7 +4,7 @@ const path = require('node:path');
 const pixel = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/aZkAAAAASUVORK5CYII=';
 const picture = {title:'A tree', page:'https://example.org/tree', data:pixel, credit:'Artist', license:'CC BY'};
 const video = {id:'abcdefghijk', url:'https://www.youtube.com/watch?v=abcdefghijk', title:'Tree lesson', channel:'Teacher', thumb:pixel};
-const db = {revision:1, imported:true, root:{current:'media', threads:[{id:'media', title:'Media', course:'', messages:[{role:'assistant', agent:'Codex', mode:'Tutor', text:'Math $x^2$ and [source](https://example.org).'}], draft:'', mode:'Chat', depthMode:'auto', agent:'Codex', model:'Auto', effort:'Auto'}], timings:{}}, studies:{media:{notes:[{title:'Media', body:'A formula $x^2$.\n\n[[picture: tree]]\n\n[[video: tree]]', versions:[]}], active:0, cards:[], pos:0, learned:[], chats:{}}}};
+const db = {revision:1, imported:true, root:{current:'media', threads:[{id:'media', title:'Media', course:'', messages:[{role:'assistant', agent:'Codex', mode:'Tutor', text:'Math $x^2$ and [source](https://example.org).'}], draft:'', mode:'Chat', depthMode:'auto', agent:'Codex', model:'Auto', effort:'Auto'}], timings:{}}, studies:{media:{notes:[{title:'Media', body:'A formula $x^2$.\n\n[[picture: tree]]\n\n[[video: tree]]' + '\n\nA line to scroll past.'.repeat(40), versions:[]}], active:0, cards:[], pos:0, learned:[], chats:{}}}};
 (async () => {
   const browser = await chromium.launch();
   try {
@@ -26,12 +26,22 @@ const db = {revision:1, imported:true, root:{current:'media', threads:[{id:'medi
     await page.goto('https://rede.test/rede.html'); await page.waitForSelector('#shell:not([inert])');
     await page.click('#tools'); await page.click('#tabs [data-tool=Notes]');
     await page.waitForSelector('.rede-math-image');
-    await page.click('[data-media=find]'); await page.click('.rede-media-choices button');
+    await page.fill('[data-media-input=video]', 'half typed');
+    await page.click('[data-media=find]');
+    await page.evaluate(() => { document.querySelector('.fs-scroll').scrollTop = 100; window.mediaTop = document.querySelector('.fs-scroll').scrollTop; });
+    await page.locator('.rede-media-choices button').evaluate(button => button.click());
+    assert.equal(await page.locator('[data-media-input=video]').inputValue(), 'half typed');
+    assert.equal(await page.evaluate(() => document.querySelector('.fs-scroll').scrollTop), await page.evaluate(() => window.mediaTop));
     assert.match(await page.locator('.rede-media').first().innerText(), /Picture: A tree\. Artist, CC BY\./);
     await page.click('[data-media=source]');
+    await page.click('[data-media=remove]');
+    await page.evaluate(() => window.redeMedia.resolve('[[picture: tree]]', {id:'media'}));
+    assert.equal(await page.locator('[data-media-input=video]').inputValue(), 'half typed');
+    await page.click('[data-media=choose]');
     await page.fill('[data-media-input=video]', 'https://youtu.be/bad'); await page.click('[data-media=add-video]');
     assert.match(await page.locator('.rede-media').last().innerText(), /That isn't a YouTube video/);
     await page.fill('[data-media-input=video]', 'https://youtu.be/abcdefghijk'); await page.click('[data-media=add-video]');
+    assert.equal(await page.locator('.rede-media-choices button').count(), 1);
     await page.click('[data-media=watch]'); await page.evaluate(() => window.redeStorage.flush());
     assert.equal(db.studies.media.media['picture:tree'].title, 'A tree');
     assert.equal(db.studies.media.media['video:tree'].id, 'abcdefghijk');

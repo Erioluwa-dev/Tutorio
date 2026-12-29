@@ -67,7 +67,7 @@
         buffer.status = labels[name] || 'Working…';
       } else buffer.status = `${buffer.agent} is thinking…`;
     } else if (event.kind === 'delta') buffer.status = `${buffer.agent} is writing…`;
-    if (buffer.line?.isConnected) buffer.line.textContent = buffer.status;
+    if (buffer.line?.isConnected && buffer.line.textContent !== buffer.status) buffer.line.textContent = buffer.status;
   }
   function receive(event) {
     const buffer = buffers.get(event?.requestId);
@@ -90,11 +90,13 @@
     row.id = 'job';
     row.className = 'live-job';
     const line = document.createElement('span');
+    line.setAttribute('role', 'status');
+    line.setAttribute('aria-live', 'polite');
     line.textContent = buffer.status;
     const button = document.createElement('button');
     button.type = 'button';
     button.textContent = 'Stop';
-    button.onclick = stop;
+    button.onclick = () => { const focused = document.activeElement === button; stop(); if (focused) document.getElementById('question')?.focus(); };
     row.append(line, button);
     const preview = document.createElement('div');
     preview.className = 'answer live-answer';

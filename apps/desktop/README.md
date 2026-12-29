@@ -22,6 +22,14 @@ In **Tutor**, leave the depth selector on **Adaptive** or choose a specific leve
 
 A subtopic’s **Go deeper** action opens a side explanation. To keep it, choose **Save as subtopic**, review the draft, then save. Its inclusion in the note does not add it to verified exams.
 
+## Notes, cards and pictures
+
+Choose **Note style** in the Notes panel to set the level, length and layout, or paste a sample of notes you like. Rede uses only the shape and headings of the sample. You can keep a style for one course or for everything. **Rewrite note** puts an existing note in your style. Every generated note opens as a draft first.
+
+While editing a note, type a few words and choose **Picture** or **Video**. Picture searches send only those words to Wikimedia Commons, or to Openverse when Commons is busy. Openverse allows ten searches a day without an account. Each picture keeps its credit and licence. When you save a note that names a picture, rede looks it up for you. For a video, find one on YouTube and paste its link. Rede checks that it exists, and it opens in your browser. Pictures and videos are unavailable while a timed mock runs.
+
+In a chat, the agent can search the passages you attached, read notes from the same course and suggest a note or cards. Open the suggestion to read it, then add or dismiss it.
+
 ## Course sources and citations
 
 In a course chat, choose **Sources** to add pasted text or a `.txt` or `.md` file. Turn on **Course sources**, ask your question, review the excerpts and send. Select a label such as **[S1]** in the reply to read the passage. The text stays in your local database, but chosen excerpts go to your selected agent's provider.
@@ -59,4 +67,4 @@ Council's **Run** pane is a React island in `apps/desktop/run-pane`, built with 
 
 Run `sh scripts/preview.sh /absolute/path/to/new-directory` from this folder to create a static browser demo. Serve the resulting directory over HTTPS or localhost. Sample replies run locally. The preview has no API server or CLI credentials. The [exam sources walkthrough](../../docs/REDE_RETRIEVAL.md) illustrates the evidence rules with local sample passages.
 
-Run `node --test tests/rede-agent.test.mjs tests/rede-depth.test.mjs` for the bridge tests and `node tests/rede-workspace.cjs`, `node tests/rede-courses.cjs`, `node tests/rede-session.cjs`, `node tests/rede-notes.cjs`, `node tests/rede-sources.cjs`, `node tests/rede-exam-sources.cjs` `node tests/rede-tasks.cjs` and `node tests/rede-splash.cjs` with Playwright and its Chromium browser available for browser and mocked IPC checks. Run `cargo test --locked` from `src-tauri` for the desktop suite. To check signed-in CLIs, set `REDE_LIVE_AGENTS=codex,claude` and run `cargo test --locked live_ -- --ignored --nocapture`. This uses your plan's allowance. `node tests/rede-perf.cjs` and the ignored `large_workspace_store_probe` test measure a large workspace.
+Run `node --test tests/*.test.mjs` for the unit tests and `node tests/rede-workspace.cjs`, `node tests/rede-courses.cjs`, `node tests/rede-session.cjs`, `node tests/rede-notes.cjs`, `node tests/rede-sources.cjs`, `node tests/rede-exam-sources.cjs` `node tests/rede-tasks.cjs`, `node tests/rede-splash.cjs`, `node tests/rede-live.cjs`, `node tests/rede-media.cjs`, `node tests/rede-note-style.cjs`, `node tests/rede-practice.cjs` and `node tests/rede-proposals.cjs` with Playwright and its Chromium browser available for browser and mocked IPC checks. Run `cargo test --locked` from `src-tauri` for the desktop suite. To check signed-in CLIs, build the app, set `REDE_LIVE_AGENTS=codex,claude` and `REDE_TOOL_PROGRAM` to the built app, and run `cargo test --locked live_ -- --ignored --nocapture`. This uses your plan's allowance. `node tests/rede-perf.cjs` and the ignored `large_workspace_store_probe` test measure a large workspace.

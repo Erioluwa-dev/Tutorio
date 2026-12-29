@@ -38,7 +38,7 @@
     }
     study.media = media;
     window.redeStorage.setStudy(id, study);
-    window.dispatchEvent(new CustomEvent('rede-media-changed', {detail:{id}}));
+    window.dispatchEvent(new CustomEvent('rede-media-changed', {detail:{id, marker}}));
     return true;
   }
   const mathCache = new Map(), generations = new WeakMap();
