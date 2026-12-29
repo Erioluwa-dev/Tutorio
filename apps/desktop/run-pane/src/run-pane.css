@@ -34,7 +34,5 @@
 .run-pane-steer p { flex-basis: 100%; margin: 0; font-size: 13px; color: var(--muted, #5d5d5d); }
 .run-pane input:focus-visible, .run-pane button:focus-visible { outline: 2px solid var(--focus, #0d0d0d); outline-offset: 2px; }
 .run-pane-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
-/* agent-ui's shimmer sweeps black unless its .dark class is set, which the trace does not use; on the dark ground that hides the letters. */
-@media (prefers-color-scheme: dark) {
-  .run-pane-trace [class*="--base-gradient-color"] { --base-color: var(--muted, #b4b4b4); --base-gradient-color: var(--ink, #ececec); }
-}
+/* agent-ui's shimmer sweeps black unless its .dark class is set, which the trace does not use. Taking both colours from the page keeps the letters readable in every theme. */
+.run-pane-trace [class*="--base-gradient-color"] { --base-color: var(--muted, #5d5d5d); --base-gradient-color: var(--ink, #0d0d0d); }
