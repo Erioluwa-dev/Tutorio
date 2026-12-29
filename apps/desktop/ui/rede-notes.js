@@ -122,9 +122,28 @@ Paired means an example beside its explanation.
 When unclear choose mixed, medium, numbered and terms.
 Apart from section headings, never copy sample text into the output.`, String(sample ?? ''));
   }
+  function repairJSON(text) {
+    const commands = /^(?:nabla|neq|ne|nu|notin|not|ni|newline|rightarrow|rightleftharpoons|rfloor|rceil|rbrace|rvert|boxed|bigcup|bigcap|bigl|bigr|big|because|boldsymbol|bmod|bullet|bot|triangle|tfrac|therefore|tanh|textbf|textit|textrm|top|flat|theta|times|tan|text|to|tau|right|rho|rangle|beta|bar|binom|begin|frac|forall|alpha|gamma|delta|epsilon|lambda|mu|pi|sigma|phi|omega|sqrt|left|infty|sum|int|cdot|mathrm|mathbf|overline|partial|leq|geq|neq|sin|cos|log|lim|exp)(?![A-Za-z])/;
+    let out = '', quoted = false;
+    for (let i = 0; i < text.length; i++) {
+      const c = text[i];
+      if (c === '"') { quoted = !quoted; out += c; continue; }
+      if (quoted && c === '\\') {
+        const next = text[i + 1] || '';
+        if (next === '\\' || next === '"' || next === '/' || (next === 'u' && /^[0-9a-fA-F]{4}/.test(text.slice(i + 2)))) {
+          out += c + next; i++; continue;
+        }
+        if (commands.test(text.slice(i + 1)) || !/[ntrbf]/.test(next)) out += '\\';
+        out += c; continue;
+      }
+      out += c;
+    }
+    return out;
+  }
+  function parseJSON(text) { return JSON.parse(repairJSON(text)); }
   function parseTemplate(text) {
     try {
-      const value = JSON.parse(String(text).trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''));
+      const value = parseJSON(String(text).trim().replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/, ''));
       const fields = ['layout','detail','examples','emphasis','sections'];
       if (!object(value) || Object.keys(value).length !== fields.length || !fields.every(k => Object.hasOwn(value, k)) ||
           !fields.slice(0, 4).every(k => allowed[k].includes(value[k])) || !validSections(value.sections) || bytes(value) > 1024) return null;
@@ -181,7 +200,7 @@ string fields: q, a, why, hint, section.
 Return [] if the material cannot support a useful card.`, {source:String(source), sections:safeSections});
   }
   function checkDraft(text) {
-    let body = String(text ?? '').trim().replace(/^```(?:markdown|md)\s*\n([\s\S]*?)\n```\s*$/i, '$1').trim();
+    let body = String(text ?? '').trim().replace(/^(```|~~~)(?:markdown|md)?[ \t]*\r?\n([\s\S]*?)\r?\n\1[ \t]*$/i, '$2').trim();
     if (body === 'INSUFFICIENT_SOURCE') return {ok:false, reason:'insufficient'};
     if (body === 'REVIEW_NEEDED') return {ok:false, reason:'review'};
     body = body.replace(/^#\s+[^\n]*(?:\n|$)/, '').trim();
@@ -189,20 +208,32 @@ Return [] if the material cannot support a useful card.`, {source:String(source)
   }
   function arrayFromText(text) {
     const input = String(text ?? '');
-    for (let start = input.indexOf('['); start !== -1; start = input.indexOf('[', start + 1)) {
-      let depth = 0, quoted = false, escaped = false;
-      for (let i = start; i < input.length; i++) {
-        const c = input[i];
-        if (quoted) { if (escaped) escaped = false; else if (c === '\\') escaped = true; else if (c === '"') quoted = false; }
-        else if (c === '"') quoted = true;
-        else if (c === '[') depth++;
-        else if (c === ']' && --depth === 0) {
-          try { const result = JSON.parse(input.slice(start, i + 1)); if (Array.isArray(result)) return result; } catch {}
-          break;
+    const valid = value => Array.isArray(value) && value.every(item =>
+      (Array.isArray(item) && item.length === 2 && item.every(x => typeof x === 'string')) ||
+      (object(item) && typeof item.q === 'string' && typeof item.a === 'string'));
+    const scan = source => {
+      let stack = [], start = -1, quoted = false, escaped = false;
+      for (let i = 0; i < source.length; i++) {
+        const c = source[i];
+        if (quoted) { if (escaped) escaped = false; else if (c === '\\') escaped = true; else if (c === '"') quoted = false; continue; }
+        if (c === '"' && stack.length) { quoted = true; continue; }
+        if (c === '[' || c === '{') { if (!stack.length && c === '[') start = i; stack.push(c); }
+        else if (c === ']' || c === '}') {
+          if (!stack.length) continue;
+          if (stack.pop() !== (c === ']' ? '[' : '{')) { stack = []; start = -1; continue; }
+          if (!stack.length && start >= 0) {
+            try { const result = parseJSON(source.slice(start, i + 1)); if (valid(result)) return result; } catch {}
+            start = -1;
+          }
         }
       }
+      return null;
+    };
+    for (const match of input.matchAll(/(?:```|~~~)(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n(?:```|~~~)/gi)) {
+      const result = scan(match[1]);
+      if (result) return result;
     }
-    return null;
+    return scan(input);
   }
   function parseCards(text) {
     const input = arrayFromText(text) || [];
@@ -268,7 +299,7 @@ Return [] if the material cannot support a useful card.`, {source:String(source)
         if (fence.quiz) {
           if (fence.start > last) result.push({type:'text', text:text.slice(last, fence.start)});
           let questions = null;
-          try { questions = checkQuiz(JSON.parse(text.slice(fence.content, line.index))); } catch {}
+          try { questions = checkQuiz(parseJSON(text.slice(fence.content, line.index))); } catch {}
           result.push(questions ? {type:'quiz', questions} : {type:'broken'});
           last = line.index + content.length;
         }

@@ -104,16 +104,10 @@
     window.redeStorage.setDraft(t.id, text);
   }
   function takeRetryPair(t, retry) {
-    if (!retry || !t.messages.includes(retry.failed) || !t.messages.includes(retry.user)) return () => {};
-    const index = Math.min(t.messages.indexOf(retry.user), t.messages.indexOf(retry.failed));
+    if (!retry || !t.messages.includes(retry.failed) || !t.messages.includes(retry.user)) return false;
     t.messages.splice(t.messages.indexOf(retry.failed), 1);
     t.messages.splice(t.messages.indexOf(retry.user), 1);
-    let taken = true;
-    return () => {
-      if (!taken) return;
-      taken = false;
-      t.messages.splice(Math.min(index, t.messages.length), 0, retry.user, retry.failed);
-    };
+    return true;
   }
   function popup(title, body) {
     modal.querySelector('strong').textContent = title;
@@ -477,7 +471,8 @@
       const t = current();
       const index = Number(tryAgain);
       const user = t.messages[index - 1], failed = t.messages[index];
-      if ($('send').disabled || !failed?.error || user?.role !== 'user') return;
+      if ($('send').disabled || !failed?.error || user?.role !== 'user' || retryLoading.has(t) ||
+          (retrying.has(t) && document.querySelector('#source-review .rd-review'))) return;
       retrying.set(t, { user, failed });
       if (question.value === user.text) {
         question.value = '';
@@ -485,20 +480,13 @@
         sizeQuestion();
       }
       button.disabled = true;
-      const restoreRetry = takeRetryPair(t, retrying.get(t));
+      retryLoading.add(t);
       try {
-        if (window.redeSources && (await window.redeSources.begin(t, user.text, 'send'))) {
-          const sourceFailed = t.messages.at(-1)?.error && t.messages.at(-2)?.text === user.text;
-          if (sourceFailed) retrying.delete(t);
-          else restoreRetry();
-          return;
-        }
-        restoreRetry();
-        await deliver(t, user.text);
-      } catch (error) {
-        restoreRetry();
-        throw error;
+        const action = user.depthAction || 'send';
+        if (window.redeSources && (await window.redeSources.begin(t, user.text, action))) return;
+        await deliver(t, user.text, action);
       } finally {
+        retryLoading.delete(t);
         button.disabled = false;
       }
       return;
@@ -816,19 +804,19 @@
     if (!modal.open || !$('jobs')) return;
     $('jobs').innerHTML =
       jobs
-        .map((j, i) => {
+        .map((j) => {
           const t = state.threads.find((t) => t.id === j.threadId);
           if (!t) return '';
           return `<article class="${j.end ? 'finished' : 'working'}"><strong>${escape(j.agent)} · ${escape(j.type)}</strong>
-      <p>${escape(j.task)}</p><small data-status="${i}">${escape(jobStatus(j))}</small>
-      <button data-index="${i}">${icon('arrow-up-right')}${escape(t.title)}</button>
-      ${!j.end && !demo ? `<button data-index="${i}" data-cancel>Cancel</button>` : ''}
-      ${j.main && (j.error || j.interrupted) && j.prompt ? `<button data-index="${i}" data-retry>Review &amp; retry</button>` : ''}</article>`;
+      <p>${escape(j.task)}</p><small data-status="${escape(j.id)}">${escape(jobStatus(j))}</small>
+      <button data-job-id="${escape(j.id)}">${icon('arrow-up-right')}${escape(t.title)}</button>
+      ${!j.end && !demo ? `<button data-job-id="${escape(j.id)}" data-cancel>Cancel</button>` : ''}
+      ${j.main && (j.error || j.interrupted) && j.prompt ? `<button data-job-id="${escape(j.id)}" data-retry>Review &amp; retry</button>` : ''}</article>`;
         })
         .join('') || '<p class="hint">No recent activity. Send a message to track the response here.</p>';
     $('jobs').onclick = async (e) => {
       const button = e.target.closest('button');
-      const j = jobs[button?.dataset.index];
+      const j = jobs.find((job) => job.id === button?.dataset.jobId);
       if (!j) return;
       if (button.hasAttribute('data-cancel')) {
         try {
@@ -852,7 +840,7 @@
   setInterval(() => {
     if (!modal.open) return;
     for (const status of modal.querySelectorAll('#jobs .working [data-status]'))
-      status.textContent = jobStatus(jobs[status.dataset.status]);
+      { const job = jobs.find((item) => item.id === status.dataset.status); if (job) status.textContent = jobStatus(job); }
   }, 1000);
   async function sample(prompt, mode, plan) {
     await new Promise((resolve) => setTimeout(resolve, 2400));
@@ -879,6 +867,7 @@
   }
   const dispatched = new Set();
   const retrying = new WeakMap();
+  const retryLoading = new WeakSet();
   async function cancelJob(job) {
     if (job.end || job.cancelled) return;
     job.cancelled = true;
@@ -993,8 +982,8 @@
   window.redeNoteCancel = id => { const job = jobs.find(j => j.id === id); if (job) void cancelJob(job); };
   window.redeShowNotes = t => { if (current() === t) study('Notes'); };
   async function deliver(t, prompt, action = 'send', options = {}) {
-    const retry = action === 'send' && retrying.get(t);
-    if (retry && retry.user.text === prompt) takeRetryPair(t, retry);
+    const candidate = retrying.get(t);
+    const retry = candidate && candidate.user.text === prompt && (candidate.user.depthAction || 'send') === action && takeRetryPair(t, candidate) ? candidate : null;
     retrying.delete(t);
     if (action === 'send' && !retry) {
       setDraft(t, '');
@@ -1167,6 +1156,16 @@
     current,
     save,
     deliver,
+    retryError(thread, prompt, error, action) {
+      const retry = retrying.get(thread);
+      if (!retry || retry.user.text !== prompt || (retry.user.depthAction || 'send') !== action || !thread.messages.includes(retry.failed)) return false;
+      retry.failed.text = String(error?.message || error);
+      retry.failed.date = Date.now();
+      retrying.delete(thread);
+      save();
+      if (current() === thread) messages(true);
+      return true;
+    },
     refresh() {
       if (current() && retrying.has(current())) setDraft(current(), question.value);
       heading();

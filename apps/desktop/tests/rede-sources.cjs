@@ -990,6 +990,11 @@ function requireCourse(courseId) {
     await page.locator('#messages [data-try-again]').last().click();
     await page.waitForSelector('#rd-review-send');
     assert.deepEqual(callNames(), ['rede_retrieve']);
+    await page.evaluate(() => window.redeStorage.flush());
+    root = await rootNow();
+    assert.equal(root.threads.find((thread) => thread.id === 't-cs').messages.at(-1).error, true);
+    await page.locator('#messages [data-try-again]').last().click();
+    assert.deepEqual(callNames(), ['rede_retrieve']);
     await page.click('#rd-review-cancel');
     root = await rootNow();
     csThread = root.threads.find((thread) => thread.id === 't-cs');

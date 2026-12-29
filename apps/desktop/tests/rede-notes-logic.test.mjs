@@ -73,3 +73,27 @@ test('media offsets and replacement, and replacement guard', () => {
   assert.equal(n.canReplace({...note,references:[]}, note), false);
   assert.equal(n.canReplace(null, note), false);
 });
+test('repairs raw LaTeX in JSON while retaining valid escapes', () => {
+  const raw = String.raw`[{"q":"Use \frac and \theta and \alpha","a":"\beta \right \nabla \(x\)","why":"Line\nNext and \\alpha"}]`;
+  const card = n.parseCards(raw)[0];
+  assert.equal(card.q, String.raw`Use \frac and \theta and \alpha`);
+  assert.equal(card.a, String.raw`\beta \right \nabla \(x\)`);
+  assert.equal(card.why, 'Line\nNext and ' + String.raw`\alpha`);
+  const template = String.raw`{"layout":"bullets","detail":"short","examples":"numbered","emphasis":"terms","sections":["\alpha","Second"]}`;
+  assert.equal(n.parseTemplate(template), null); // Template headings reject backslashes.
+  const quiz = String.raw`[{"q":"\theta?","options":["yes","no"],"a":"yes","why":"\frac","section":"Intro"}]`;
+  assert.equal(n.splitQuiz('```quiz\n' + quiz + '\n```')[0].questions[0].q, String.raw`\theta?`);
+});
+test('selects complete top level card arrays', () => {
+  assert.equal(n.parseCards('See [1]\n```json\n[{"q":"Q","a":"A"}]\n```')[0].q, 'Q');
+  assert.throws(() => n.parseCards('[{"q":"Q","options":[["nested","answer"]]'), /card/i);
+});
+test('strips only whole reply plain fences', () => {
+  assert.equal(n.checkDraft('```\n# Title\nBody\n```').body, 'Body');
+  assert.equal(n.checkDraft('~~~\n# Title\nBody\n~~~').body, 'Body');
+  assert.equal(n.checkDraft('Before\n```\ntext\n```').body, 'Before\n```\ntext\n```');
+});
+test('keeps common maths commands whose first letters look like JSON escapes', () => {
+  assert.deepEqual(plain(n.parseCards(String.raw`[{"q":"$a \rightarrow b$, $\therefore$ and $\boxed{4}$","a":"$x \notin A$"}]`))[0].q, String.raw`$a \rightarrow b$, $\therefore$ and $\boxed{4}$`);
+  assert.equal(n.parseCards(String.raw`[{"q":"$\\rightarrow$","a":"One.\nNext line"}]`)[0].a, 'One.\nNext line');
+});

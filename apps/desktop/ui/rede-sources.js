@@ -643,6 +643,7 @@
   }
 
   async function deliverError(thread, prompt, error, action = 'send') {
+    if (hooks.retryError?.(thread, prompt, error, action)) return;
     if (thread.title === 'New chat') thread.title = prompt.slice(0, 42);
     thread.messages.push({ role: 'user', text: prompt, ...(action !== 'send' && { depthAction: action }) });
     thread.messages.push({

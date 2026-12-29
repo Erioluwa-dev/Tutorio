@@ -255,6 +255,24 @@ function bridge(name, args = {}) {
     await waitForMessage('a', 'Second retry success');
     assert.equal(await page.inputValue('#question'), '');
     assert.equal(saved().find((t) => t.id === 'a').messages.filter((message) => message.role === 'user' && message.text === 'Question that fails again').length, 1);
+    // A failed depth action is retried as that action, with the original user question.
+    const depthThread = db.root.threads.find((t) => t.id === 'a');
+    depthThread.mode = 'Tutor';
+    depthThread.messages.push({role:'user', text:'Go one level deeper.', depthAction:'deeper'}, {role:'assistant', text:'depth failed', error:true});
+    await page.reload();
+    await page.waitForSelector('#shell:not([inert])');
+    const depthCount = db.held.size;
+    await page.locator('#messages [data-try-again]').last().click();
+    for (let attempt = 0; attempt < 100 && db.held.size === depthCount; attempt += 1) await page.waitForTimeout(20);
+    assert.equal(db.held.size, depthCount + 1);
+    [...db.held.values()].at(-1).resolve('Depth retry success');
+    await waitForMessage('a', 'Depth retry success');
+    assert.equal(saved().find((t) => t.id === 'a').messages.at(-2).depthAction, 'deeper');
+
+    // Activity buttons retain their job ID when old finished jobs are pruned.
+    await page.click('#activity');
+    assert.ok(await page.locator('#jobs button[data-job-id]').count());
+    await page.keyboard.press('Escape');
     // 10. Empty course IDs stay unassigned in recent activity.
     db.recent = [{ runId: 'unassigned-run', courseId: '', stage: 'Student task', state: 'running' }];
     await page.click('#activity');
