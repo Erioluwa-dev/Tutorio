@@ -300,5 +300,7 @@ Return [] if the material cannot support a useful card.`, {source:String(source)
     try { return note.title === baseline.title && note.body === baseline.body && JSON.stringify(note.references || []) === JSON.stringify(baseline.references || []); }
     catch { return false; }
   }
-  window.redeNotes = {kinds, detectKind, resolveStyle, saveStyle, removeStyle, describeStyle, headingsFor, templatePrompt, parseTemplate, draftPrompt, rewritePrompt, cardsPrompt, checkDraft, parseCards, questionKey, mergeCards, readCard, splitQuiz, checkQuiz, findMedia, fillMedia, canReplace};
+  const addedText = ({added, skipped}) =>
+    `Added ${added} ${added === 1 ? 'card' : 'cards'}.${skipped ? ` Skipped ${skipped} you already have.` : ''}`;
+  window.redeNotes = {addedText, kinds, detectKind, resolveStyle, saveStyle, removeStyle, describeStyle, headingsFor, templatePrompt, parseTemplate, draftPrompt, rewritePrompt, cardsPrompt, checkDraft, parseCards, questionKey, mergeCards, readCard, splitQuiz, checkQuiz, findMedia, fillMedia, canReplace};
 })();

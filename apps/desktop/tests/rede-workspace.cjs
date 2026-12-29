@@ -72,7 +72,7 @@ async function exercise(browser, native) {
             if (name === 'council_view')
               return { lead: 'codex', checker: 'codex', agents: [{ id: 'codex', mode: 'automatic' }] };
             if (name === 'rede_codex_models') return ['test-model'];
-            if (name === 'rede_chat' && args.prompt.startsWith('Create 5'))
+            if (name === 'rede_chat' && args.prompt.includes('Create up to five flashcards'))
               return JSON.stringify([
                 ['Which animal barks?', 'Dog'],
                 ['Which animal purrs?', 'Cat'],

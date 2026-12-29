@@ -447,6 +447,12 @@
       '</div>'
     );
   }
+  window.redeGenerateCards = async (thread, source, sections = [], noteId) => {
+    const prompt = window.redeNotes.cardsPrompt({source, sections, style: window.redeNotes.resolveStyle(state.preferences, thread.course)});
+    if (typeof prompt !== 'string') throw new Error('Choose a shorter passage so I can use all of it.');
+    const value = await run(prompt, thread, false, 'Flashcards');
+    return window.redeAddMaterial(thread, 'Cards', value, noteId ? {noteId} : undefined);
+  };
   $('messages').onclick = async (e) => {
     const button = e.target.closest('button');
     if (!button) return;
@@ -496,13 +502,7 @@
       const value =
         kind === 'Notes'
           ? text
-          : await run(
-              'Create 5 revision flashcards as a JSON array of [question, answer] string pairs. Return JSON only. Study material: ' +
-                text.slice(0, 14500),
-              t,
-              false,
-              'Flashcards',
-            );
+          : await window.redeGenerateCards(t, text);
       const sourceMessage = t.messages[note ?? deck];
       const noteText = kind === 'Notes' && Array.isArray(sourceMessage.citations)
         ? sourceMessage.text.replace(/\[((?:S\d+)(?:\s*,\s*S\d+)*)\]/g, (_label, group) =>
@@ -512,12 +512,13 @@
             }).join(' '),
           )
         : value;
-      window.redeAddMaterial(t, kind, noteText, kind === 'Notes' ? {
+      if (kind === 'Cards') window.redeCardNotice = window.redeNotes.addedText(value);
+      else window.redeAddMaterial(t, kind, noteText, {
         role: t.messages[note].mode || t.mode || 'Chat',
         agent: t.messages[note].agent || t.agent || '',
         threadId: t.id,
         ...(t.messages[note].date && { date: t.messages[note].date }),
-      } : undefined);
+      });
       if (current() === t) study(kind);
     } catch (err) {
       showError(err);
