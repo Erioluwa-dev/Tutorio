@@ -81,6 +81,9 @@ html .chat-pane {
   --chat-alert-bg: var(--error-bg);
   --chat-alert-ink: var(--error-ink);
   --chat-ok: var(--success);
+  --chat-good-tint: var(--good-tint);
+  --chat-bad-tint: var(--bad-tint);
+  --chat-shadow: 0 2px 12px var(--shadow);
 }
 
 /* AgentChat injects its own inline variables for the OS theme. */

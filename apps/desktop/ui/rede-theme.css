@@ -1,0 +1,302 @@
+:root, [data-theme=snow] {
+  color-scheme: light;
+  --surface: #FFFFFF;
+  --sky: #1456AE;
+  --edge: #BDCDE3;
+  --ink: #152C4B;
+  --muted: #566D8B;
+  --paper: #FBFDFF;
+  --panel: #F1F6FD;
+  --line: #D9E5F4;
+  --soft: #E2EDFF;
+  --accent: #165FD5;
+  --gold: #245CA7;
+  --rail: #EDF5FF;
+  --frame: #E2EDFA;
+  --active: #D3E6FF;
+  --accent-text: #114EAE;
+  --on-accent: #FFFFFF;
+  --muted-strong: #465E7D;
+  --control: #617794;
+  --focus: #114EAE;
+  --error: #8A1C1C;
+  --success: #12603E;
+  --warning: #7A4308;
+  --selection: #152C4B;
+  --good-tint: #E3ECE8;
+  --bad-tint: #F4EBEB;
+  --code-bg: #F1F6FD;
+  --picture: #FFFFFF;
+  --shadow: #16386826;
+  --overlay: #12325E46;
+  --landscape: url(rede-snow.svg);
+  --mark: url(rede-mark.svg);
+  --math-filter: none;
+}
+[data-theme=night] {
+  color-scheme: dark;
+  --surface: #172536;
+  --sky: #A6D4FF;
+  --edge: #40566E;
+  --ink: #EAF2FC;
+  --muted: #BBCDE0;
+  --paper: #111D2B;
+  --panel: #1C2D40;
+  --line: #33485F;
+  --soft: #223850;
+  --accent: #9BCBFF;
+  --gold: #B8CFF8;
+  --rail: #142335;
+  --frame: #0B1522;
+  --active: #26415D;
+  --accent-text: #9BCBFF;
+  --on-accent: #0B2037;
+  --muted-strong: #BBCDE0;
+  --control: #829FBC;
+  --focus: #BBDCFF;
+  --error: #FFB9B5;
+  --success: #91E4BF;
+  --warning: #FFCE88;
+  --selection: #EAF2FC;
+  --good-tint: #173322;
+  --bad-tint: #3A1519;
+  --code-bg: #1C2D40;
+  --picture: #F1F5FA;
+  --shadow: #00000066;
+  --overlay: #030B16A6;
+  --landscape: url(rede-night.svg);
+  --mark: url(rede-mark-dark.svg);
+  --math-filter: invert(1);
+}
+[data-theme=parchment] {
+  color-scheme: light;
+  --surface: #FFF9EB;
+  --sky: #694129;
+  --edge: #C9B89B;
+  --ink: #332B22;
+  --muted: #5E5143;
+  --paper: #FAF2E1;
+  --panel: #F3EAD6;
+  --line: #DDD0B6;
+  --soft: #ECE1C9;
+  --accent: #824524;
+  --gold: #65472F;
+  --rail: #F5EBD6;
+  --frame: #E4D7BF;
+  --active: #E7D9BB;
+  --accent-text: #75401F;
+  --on-accent: #FFF9EB;
+  --muted-strong: #5E5143;
+  --control: #827057;
+  --focus: #72360C;
+  --error: #872828;
+  --success: #235638;
+  --warning: #734109;
+  --selection: #332B22;
+  --good-tint: #E5E5D6;
+  --bad-tint: #F4E6D9;
+  --code-bg: #F3EAD6;
+  --picture: #FFF9EB;
+  --shadow: #49351C26;
+  --overlay: #38270F52;
+  --landscape: url(rede-parchment.svg);
+  --mark: url(rede-mark.svg);
+  --math-filter: none;
+}
+[data-theme=summit] {
+  color-scheme: light;
+  --surface: #FFFFFF;
+  --sky: #002F73;
+  --edge: #72839A;
+  --ink: #060F1B;
+  --muted: #283749;
+  --paper: #FFFFFF;
+  --panel: #F4F7FB;
+  --line: #93A3B8;
+  --soft: #E6EFFF;
+  --accent: #003985;
+  --gold: #173764;
+  --rail: #F6F9FF;
+  --frame: #DCEAFF;
+  --active: #DCEAFF;
+  --accent-text: #003985;
+  --on-accent: #FFFFFF;
+  --muted-strong: #283749;
+  --control: #384A60;
+  --focus: #002E76;
+  --error: #780016;
+  --success: #004327;
+  --warning: #602E00;
+  --selection: #060F1B;
+  --good-tint: #E0E8E5;
+  --bad-tint: #F3E8EA;
+  --code-bg: #F4F7FB;
+  --picture: #FFFFFF;
+  --shadow: #060F1B00;
+  --overlay: #060F1B80;
+  --landscape: url(rede-summit.svg);
+  --mark: url(rede-mark.svg);
+  --math-filter: none;
+}
+
+/* Shades that only Snow draws exactly, named by their Snow value. The other themes use the nearest shared colour. */
+:root, [data-theme=snow] {
+  --snow-16386832: #16386832;
+  --snow-0e2e5761: #0e2e5761;
+  --snow-405c80: #405c80;
+  --snow-e6effe: #e6effe;
+  --snow-d8eaff: #d8eaff;
+  --snow-104599: #104599;
+  --snow-425976: #425976;
+  --snow-e1eeff: #e1eeff;
+  --snow-f1f6fe: #f1f6fe;
+  --snow-a2bfe8: #a2bfe8;
+  --snow-b9cde6: #b9cde6;
+  --snow-183e7712: #183e7712;
+  --snow-216cdb33: #216cdb33;
+  --snow-173c6d2e: #173c6d2e;
+  --snow-12325e46: #12325e46;
+  --snow-cfdff1: #cfdff1;
+  --snow-ffffffc9: #ffffffc9;
+  --snow-cfdef2: #cfdef2;
+  --snow-2a4262: #2a4262;
+  --snow-3d76c9: #3d76c9;
+  --snow-2871c8: #2871c8;
+  --snow-c2daf9: #c2daf9;
+  --snow-1463dd: #1463dd;
+  --snow-246fea55: #246fea55;
+  --snow-f2f8ffed: #f2f8ffed;
+  --snow-d9e6f5: #d9e6f5;
+  --snow-546a8b: #546a8b;
+  --snow-eaf2fe: #eaf2fe;
+  --snow-dfeafa: #dfeafa;
+  --snow-163c771e: #163c771e;
+  --snow-263f60: #263f60;
+  --snow-102749: #102749;
+  --snow-d4e7ff: #d4e7ff;
+  --snow-354e72: #354e72;
+  --snow-436a9b: #436a9b;
+  --snow-9fbbe3: #9fbbe3;
+  --snow-e3efff: #e3efff;
+  --snow-216be4: #216be4;
+  --snow-29486e: #29486e;
+  --snow-d3e1f4: #d3e1f4;
+  --snow-eaf3ff: #eaf3ff;
+  --snow-396acc: #396acc;
+  --snow-bbcfe8: #bbcfe8;
+  --snow-133b7512: #133b7512;
+  --snow-347cff18: #347cff18;
+  --snow-4184e7: #4184e7;
+  --snow-eff7ff4a: #eff7ff4a;
+  --snow-c4dbf7: #c4dbf7;
+  --snow-ffffff35: #ffffff35;
+  --snow-102f64: #102f64;
+  --snow-ffffffd6: #ffffffd6;
+  --snow-c8def5: #c8def5;
+  --snow-fffffff5: #fffffff5;
+  --snow-10447d28: #10447d28;
+  --snow-ffffffe3: #ffffffe3;
+  --snow-15376524: #15376524;
+  --snow-1638680d: #1638680d;
+  --snow-0008: #0008;
+  --snow-0f4bb5: #0f4bb5;
+  --snow-b9d3f6: #b9d3f6;
+  --snow-cfe0f5: #cfe0f5;
+  --snow-f7fbff: #f7fbff;
+  --snow-f0c4c4: #f0c4c4;
+  --snow-fff0f0: #fff0f0;
+  --snow-e6bcbc: #e6bcbc;
+  --snow-f0d6a8: #f0d6a8;
+  --snow-fff6e6: #fff6e6;
+}
+[data-theme=night], [data-theme=parchment], [data-theme=summit] {
+  --snow-16386832: var(--shadow);
+  --snow-0e2e5761: var(--shadow);
+  --snow-405c80: var(--muted-strong);
+  --snow-e6effe: var(--soft);
+  --snow-d8eaff: var(--active);
+  --snow-104599: var(--accent-text);
+  --snow-425976: var(--muted-strong);
+  --snow-e1eeff: var(--soft);
+  --snow-f1f6fe: var(--panel);
+  --snow-a2bfe8: var(--edge);
+  --snow-b9cde6: var(--edge);
+  --snow-183e7712: var(--shadow);
+  --snow-216cdb33: var(--panel);
+  --snow-173c6d2e: var(--shadow);
+  --snow-12325e46: var(--overlay);
+  --snow-cfdff1: var(--line);
+  --snow-ffffffc9: var(--panel);
+  --snow-cfdef2: var(--line);
+  --snow-2a4262: var(--ink);
+  --snow-3d76c9: var(--accent);
+  --snow-2871c8: var(--accent);
+  --snow-c2daf9: var(--active);
+  --snow-1463dd: var(--accent);
+  --snow-246fea55: var(--panel);
+  --snow-f2f8ffed: var(--panel);
+  --snow-d9e6f5: var(--line);
+  --snow-546a8b: var(--muted);
+  --snow-eaf2fe: var(--rail);
+  --snow-dfeafa: var(--frame);
+  --snow-163c771e: var(--shadow);
+  --snow-263f60: var(--ink);
+  --snow-102749: var(--ink);
+  --snow-d4e7ff: var(--active);
+  --snow-354e72: var(--muted-strong);
+  --snow-436a9b: var(--muted);
+  --snow-9fbbe3: var(--edge);
+  --snow-e3efff: var(--soft);
+  --snow-216be4: var(--accent);
+  --snow-29486e: var(--muted-strong);
+  --snow-d3e1f4: var(--line);
+  --snow-eaf3ff: var(--rail);
+  --snow-396acc: var(--accent);
+  --snow-bbcfe8: var(--edge);
+  --snow-133b7512: var(--shadow);
+  --snow-347cff18: var(--panel);
+  --snow-4184e7: var(--accent);
+  --snow-eff7ff4a: var(--panel);
+  --snow-c4dbf7: var(--active);
+  --snow-ffffff35: var(--panel);
+  --snow-102f64: var(--ink);
+  --snow-ffffffd6: var(--panel);
+  --snow-c8def5: var(--active);
+  --snow-fffffff5: var(--panel);
+  --snow-10447d28: var(--shadow);
+  --snow-ffffffe3: var(--panel);
+  --snow-15376524: var(--shadow);
+  --snow-1638680d: var(--shadow);
+  --snow-0008: var(--overlay);
+  --snow-0f4bb5: var(--accent-text);
+  --snow-b9d3f6: var(--edge);
+  --snow-cfe0f5: var(--line);
+  --snow-f7fbff: var(--paper);
+  --snow-f0c4c4: var(--edge);
+  --snow-fff0f0: var(--panel);
+  --snow-e6bcbc: var(--edge);
+  --snow-f0d6a8: var(--edge);
+  --snow-fff6e6: var(--paper);
+}
+
+:root { accent-color: var(--accent); }
+::selection { background: var(--selection); color: var(--paper); }
+:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+[data-theme=summit] :focus-visible { outline-width: 3px; }
+input::placeholder, textarea::placeholder { opacity: 1; color: var(--muted); }
+select, option { background-color: var(--surface); color: var(--ink); }
+.rede-math-image { filter: var(--math-filter); }
+.rm-image, .rede-media figure img, .rede-media-choices img { background: var(--picture); }
+.rede-mark-left { fill: #124cbd; }
+.rede-mark-right { fill: #347bf5; }
+[data-theme=night] .rede-mark-left { fill: #397df5; }
+[data-theme=night] .rede-mark-right { fill: #79bdff; }
+@media (forced-colors: active) { #rail, #chat.welcome, #splash::before { background-image: none; } }
+
+#tree .thread.active, #running:not(:empty) { background: var(--active); }
+#tree .thread.active { color: var(--accent-text); }
+#tree .thread.active .label, .trace-label, #rail kbd { color: var(--muted-strong); }
+#rail footer, #tree .thread, #splash [role=status] { background-color: var(--rail); }
+#composer, #modal input, #modal select { border-color: var(--control); }
+#composer:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+#question:focus-visible, .fs-topic:focus-visible, .fs-chat input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }

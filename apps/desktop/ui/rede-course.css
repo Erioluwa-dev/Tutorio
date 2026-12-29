@@ -10,10 +10,10 @@
   background: var(--paper);
   border: 1px solid var(--line);
   border-radius: 16px;
-  box-shadow: 0 16px 70px #16386832;
+  box-shadow: 0 16px 70px var(--snow-16386832);
 }
 #course-workbench::backdrop {
-  background: #0e2e5761;
+  background: var(--snow-0e2e5761);
 }
 #course-frame {
   display: block;

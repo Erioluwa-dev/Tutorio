@@ -1,5 +1,5 @@
 .rns-dialog { width: min(760px, calc(100% - 24px)); max-height: calc(100% - 24px); border: 1px solid var(--edge); border-radius: 12px; padding: 0; color: var(--ink); background: var(--paper); }
-.rns-dialog::backdrop { background: #0008; }
+.rns-dialog::backdrop { background: var(--snow-0008); }
 .rns-content { padding: 24px; overflow-wrap: anywhere; }
 .rns-content label { display: block; margin: 12px 0; }
 .rns-content label small { display: block; margin-left: 24px; }
