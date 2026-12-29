@@ -9,6 +9,7 @@ mod diagram;
 mod rede;
 mod rede_citations;
 mod rede_history;
+mod rede_media;
 mod rede_materials;
 mod rede_store;
 mod rede_sources;
@@ -459,6 +460,10 @@ fn main() {
             rede_sources::rede_exam_coverage,
             rede_history::rede_conversation_search,
             rede_history::rede_recent_runs,
+            rede_media::rede_video_check,
+            rede_media::rede_find_pictures,
+            rede_media::rede_open_link,
+            rede_media::rede_math,
             rede::rede_chat,
             rede::rede_cited_chat,
             rede::rede_cancel,
@@ -528,6 +533,10 @@ mod future_sizes {
                 subtopic: None,
             }),
             "rede_chat" => |ws, _course| rede::rede_chat(ws, String::new(), None, levels::Level::Auto, String::new(), vec![], None),
+            "rede_video_check" => |ws, _course| rede_media::rede_video_check(ws, vec![]),
+            "rede_find_pictures" => |ws, _course| rede_media::rede_find_pictures(ws, String::new(), 4),
+            "rede_open_link" => |ws, _course| rede_media::rede_open_link(ws, String::new()),
+            "rede_math" => |_ws, _course| rede_media::rede_math(vec![]),
             "chat_send" => |ws, course| chat_send(ws, Some(course), String::new()),
             "chat_card_confirm" => |ws, _course| chat_card_confirm(ws, 1, None),
             "diagnostic_answer" => |ws, _course| diagnostic_answer(ws, 1, 0, String::new()),

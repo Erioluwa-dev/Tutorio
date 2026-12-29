@@ -473,7 +473,7 @@ fn render_math_svg(latex: &str, ink: &'static str) -> Option<String> {
     render_math_svg_mode(latex, ink, true)
 }
 
-fn render_inline_math_svg(latex: &str, ink: &'static str) -> Option<String> {
+pub(crate) fn render_inline_math_svg(latex: &str, ink: &'static str) -> Option<String> {
     render_math_svg_mode(latex, ink, false)
 }
 
@@ -734,18 +734,46 @@ pub fn open_in_viewer(path: &Path) -> Result<(), String> {
         .map_err(|_| "Tutorio saved the PDF, but could not open your default PDF viewer.".into())
 }
 
+/// Hands the target straight to Windows, so an `&` in a link is never read as a command.
+#[cfg(target_os = "windows")]
+pub fn open_with_default_app(target: &std::ffi::OsStr) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "shell32")]
+    unsafe extern "system" {
+        fn ShellExecuteW(
+            hwnd: *mut std::ffi::c_void,
+            operation: *const u16,
+            file: *const u16,
+            parameters: *const u16,
+            directory: *const u16,
+            show: i32,
+        ) -> *mut std::ffi::c_void;
+    }
+    let operation: Vec<u16> = "open".encode_utf16().chain(std::iter::once(0)).collect();
+    let file: Vec<u16> = target.encode_wide().chain(std::iter::once(0)).collect();
+    let result = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            operation.as_ptr(),
+            file.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            1,
+        )
+    };
+    if result as isize <= 32 {
+        Err(std::io::Error::other("ShellExecuteW could not open the target"))
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
 pub fn open_with_default_app(target: &std::ffi::OsStr) -> std::io::Result<()> {
     #[cfg(target_os = "macos")]
     let mut command = {
         let mut cmd = std::process::Command::new("/usr/bin/open");
         cmd.arg(target);
-        cmd
-    };
-    #[cfg(target_os = "windows")]
-    let mut command = {
-        use std::os::windows::process::CommandExt;
-        let mut cmd = std::process::Command::new("explorer.exe");
-        cmd.arg(target).creation_flags(0x08000000);
         cmd
     };
     #[cfg(all(unix, not(target_os = "macos")))]
@@ -761,7 +789,6 @@ pub fn open_with_default_app(target: &std::ffi::OsStr) -> std::io::Result<()> {
         .stderr(Stdio::null())
         .spawn()
         .map(|_| ())
-
 }
 
 #[cfg(test)]
