@@ -2,3 +2,6 @@
 .rede-proposal p { white-space: pre-wrap; overflow-wrap: anywhere; margin: 8px 0; }
 .rede-proposal button { min-height: 44px; margin-right: 8px; padding-inline: 16px; border: 1px solid var(--line); }
 .rede-proposal [role=alert]:empty { display: none; }
+.answer .rede-proposal button { display: inline-flex; width: auto; margin: 0.4rem 0.4rem 0 0; }
+.rede-proposal summary { cursor: pointer; }
+.rede-proposal section + section { margin-top: 0.8rem; padding-top: 0.8rem; border-top: 1px solid var(--line); }

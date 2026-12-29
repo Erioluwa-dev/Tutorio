@@ -987,13 +987,19 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
     };
     draftChanged = id => {
       if (id !== thread.id || !root.isConnected || kind !== 'Notes') return;
-      state = read(thread); loadedDraft = draftSnapshot(state.draft); view = draftView();
+      const latest = read(thread);
+      if (draftSnapshot(latest.draft) === loadedDraft || (view && view !== 'proposal')) return;
+      const top = body.scrollTop, shown = view;
+      state = latest; loadedDraft = draftSnapshot(state.draft); view = draftView();
       suppressResume = true; draw(); suppressResume = false;
+      if (view === shown) body.scrollTop = top;
     };
     mounted = (storageKey, id) => {
       if (storageKey !== key(thread) || !root.isConnected) return;
       const editing = !!state.draft || view === 'edit' || view === 'topic';
+      const active = state.active;
       state = read(thread); loadedDraft = draftSnapshot(state.draft);
+      if (kind === 'Notes' && editing && state.notes[active]) state.active = active;
       if (kind === 'Notes' && id === null && !editing) { view = draftView(); draw(); return; }
       if (id !== chatKey() || chat.hidden) return;
       const input = chat.querySelector('input');

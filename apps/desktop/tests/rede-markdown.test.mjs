@@ -70,3 +70,9 @@ test('display maths closes at the first delimiter and preserves following text',
 test('mailto destinations are plain text for links and images', () => {
   assert.equal(render('[email](mailto:a@example.test) ![contact](mailto:b@example.test)'), '<p>email contact</p>');
 });
+
+test('unclosed maths and numbered references leave later text alone', () => {
+  assert.equal(render('$$oops\n\nReal words.\n\n$$y$$'), '<p>$$oops</p><p>Real words.</p><div class="rm-math rm-block" data-math="y">y</div>');
+  assert.doesNotMatch(render('\\[1\\] Smith, 2020'), /rm-block/);
+  assert.match(render('\\[x = 2\\]'), /rm-block/);
+});

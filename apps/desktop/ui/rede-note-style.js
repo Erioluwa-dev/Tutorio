@@ -17,6 +17,7 @@
     old.dialog.remove();
     window.dispatchEvent(new CustomEvent('rede-note-draft-changed', {detail:{id:old.thread.id}}));
     if (old.opener?.isConnected) old.opener.focus();
+    else document.getElementById('question')?.focus();
   }
   function start(thread, args, mode, index) {
     if (session) close();
@@ -151,7 +152,8 @@
       const d = data(s.thread); if (d.draft?.noteStyle) { delete d.draft; write(s.thread, d); }
       close(); return window.redeShowNotes(s.thread);
     }
-    if (action === 'edit') return shell(`<h2>Edit draft</h2><label>Note body<textarea name="body" rows="16">${esc(s.body)}</textarea></label><div class="rns-actions"><button data-action="preview-edit">Preview</button><button data-action="preview">Cancel</button></div>`);
+    if (action === 'edit') { s.beforeEdit = s.body; return shell(`<h2>Edit draft</h2><label>Note body<textarea name="body" rows="16">${esc(s.body)}</textarea></label><div class="rns-actions"><button data-action="preview-edit">Preview</button><button data-action="cancel-edit">Cancel</button></div>`); }
+    if (action === 'cancel-edit') { s.body = s.beforeEdit; persist(); return preview(); }
     if (action === 'preview-edit') { s.body = s.dialog.querySelector('[name=body]').value; persist(); return preview(); }
     if (action === 'preview') return preview();
     if (action === 'discard') { const d = data(s.thread); if (d.draft?.noteStyle) { delete d.draft; write(s.thread, d); } close(); return window.redeShowNotes(s.thread); }

@@ -136,8 +136,9 @@
         const closer = opener[1] === '$$' ? '$$' : '\\]';
         const first = line.trimStart().slice(2); const body = [];
         let end = i, rest = first, at = rest.indexOf(closer);
-        while (at < 0 && end + 1 < lines.length) { body.push(rest); rest = lines[++end]; at = rest.indexOf(closer); }
-        if (at >= 0) {
+        // Display maths never holds a blank line, so an unclosed opener stops there.
+        while (at < 0 && end + 1 < lines.length && lines[end + 1].trim()) { body.push(rest); rest = lines[++end]; at = rest.indexOf(closer); }
+        if (at >= 0 && !(closer === '\\]' && /^\s*\d[\d,\s-]*$/.test(rest.slice(0, at)))) {
           body.push(rest.slice(0, at)); i = end + 1;
           const latex = body.join('\n').trim(), tail = rest.slice(at + closer.length);
           out += `<div class="rm-math rm-block" data-math="${escape(latex)}">${escape(mathText(latex))}</div>`;

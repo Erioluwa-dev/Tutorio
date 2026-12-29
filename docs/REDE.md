@@ -24,6 +24,8 @@ A learner can create a standalone document in Notebook or use New note in the st
 
 Generated notes follow a saved note style, which holds a level, length, layout and up to six section headings. A pasted sample is sent once to the chosen agent to read its shape, and only the resulting settings are kept. A note body stores a picture or video as a marker such as `[[picture: water cycle]]`, and the chosen item is stored beside the note.
 
+![A note with typeset maths and a credited picture](rede/note-media.png)
+
 The chat agent gets five local tools: search passages, list notes, read notes, suggest a note and suggest cards. Each turn, rede writes that chat's passages and course notes to a private temporary file, and the tools read it from memory. A tool call takes a few milliseconds, so most of the wait is the agent's own thinking. Note titles are named in the request so the agent need not ask for them first.
 
 ## Release checks
