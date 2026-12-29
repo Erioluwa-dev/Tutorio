@@ -121,7 +121,7 @@
     if (!modal.open) modal.showModal();
   }
   window.addEventListener('rede-finish-draft', () =>
-    popup('Finish your draft', 'Save or cancel the open draft first.'),
+    popup('Finish your draft', 'Save or cancel your open draft first.'),
   );
   modal.querySelector('button').onclick = () => modal.close();
   function showError(e) {
@@ -533,12 +533,12 @@
           )
         : value;
       if (kind === 'Cards') window.redeCardNotice = window.redeNotes.addedText(value);
-      else window.redeAddMaterial(t, kind, noteText, {
+      else return window.redeNoteStyle.draft(t, { source: noteText, title: t.title, reference: {
         role: t.messages[note].mode || t.mode || 'Chat',
         agent: t.messages[note].agent || t.agent || '',
         threadId: t.id,
         ...(t.messages[note].date && { date: t.messages[note].date }),
-      });
+      }});
       if (current() === t) study(kind);
     } catch (err) {
       showError(err);
@@ -577,6 +577,7 @@
   }
   function open(id, keep = panel && !narrow()) {
     modal.close();
+    window.redeNoteStyle?.close();
     state.current = id;
     if (innerWidth <= 1020) shell.classList.add('collapsed');
     question.value = current().draft;
@@ -856,6 +857,11 @@
   async function sample(prompt, mode, plan) {
     await new Promise((resolve) => setTimeout(resolve, 2400));
     if (plan) return window.redeDepth.sample(plan, prompt);
+    if (prompt.includes('Describe how this sample presents information.')) return JSON.stringify({layout:'bullets', detail:'short', examples:'numbered', emphasis:'terms', sections:null});
+    if (prompt.includes('study note using the supplied material') || prompt.includes('Rewrite this existing note')) {
+      const headings = prompt.match(/in this order: ([^\n]+)/)?.[1]?.split(', ') || ['Introduction', 'Examples', 'Key points'];
+      return headings.map((h, i) => `## ${h}\n\n${['This note explains the topic in the supplied material.', 'Use the supplied example to practise the idea.', 'Review the main facts and their meaning.'][i % 3]}`).join('\n\n');
+    }
     const q = prompt.split('Question: ').at(-1).toLowerCase();
     if (mode === 'Examiner')
       return 'A binary search tree has root 8, with 3 on the left and 10 on the right. To find 6, which branch would you take first, and why?';
@@ -886,7 +892,7 @@
     t,
     main = false,
     type = main ? 'Chat' : 'Study question',
-    { action = 'send', sideDepth, cited, reply: replyTarget } = {},
+    { action = 'send', sideDepth, cited, reply: replyTarget, title, onJob } = {},
   ) {
     const { agent, model, effort } = t;
     const mode = main && Object.hasOwn(modes, t.mode) ? t.mode : 'Chat';
@@ -902,10 +908,11 @@
       effort,
       main,
       start: Date.now(),
-      task: prompt.split('Question: ').at(-1).slice(0, 120),
+      task: title || prompt.split('Question: ').at(-1).slice(0, 120),
       key: [agent, model, effort, type].join('/'),
     };
     jobs.unshift(job);
+    onJob?.(job.id);
     if (main) window.redeLive.start(job.id, agent, !!cited);
     tree();
     renderJobs();
@@ -981,7 +988,10 @@
       save();
     }
   }
-  window.redeAsk = (prompt, t, sideDepth) => run(prompt, t, false, 'Study question', { sideDepth });
+  window.redeAsk = (prompt, t, sideDepth, options = {}) => run(prompt, t, false, 'Study question', { sideDepth, ...options });
+  window.redeNoteContext = () => ({preferences: (state.preferences ??= {}), courses: state.courses, save});
+  window.redeNoteCancel = id => { const job = jobs.find(j => j.id === id); if (job) void cancelJob(job); };
+  window.redeShowNotes = t => { if (current() === t) study('Notes'); };
   async function deliver(t, prompt, action = 'send', options = {}) {
     const retry = action === 'send' && retrying.get(t);
     if (retry && retry.user.text === prompt) takeRetryPair(t, retry);

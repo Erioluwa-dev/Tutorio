@@ -1,0 +1,24 @@
+.rns-dialog { width: min(760px, calc(100% - 24px)); max-height: calc(100% - 24px); border: 1px solid var(--edge); border-radius: 12px; padding: 0; color: var(--ink); background: var(--paper); }
+.rns-dialog::backdrop { background: #0008; }
+.rns-content { padding: 24px; overflow-wrap: anywhere; }
+.rns-content label { display: block; margin: 12px 0; }
+.rns-content label small { display: block; margin-left: 24px; }
+.rns-content textarea, .rns-content select { display: block; width: 100%; max-width: 100%; font: inherit; }
+.rns-content button, .rns-content select, .rns-content summary { min-height: 44px; }
+.rns-content button:focus-visible, .rns-content input:focus-visible, .rns-content select:focus-visible, .rns-content textarea:focus-visible, .rns-content summary:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+.rns-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
+.rns-comparison { display: flex; gap: 20px; }
+.rns-comparison section { flex: 1; min-width: 0; overflow-x: auto; }
+@media (max-width: 600px) { .rns-content { padding: 16px; } .rns-actions, .rns-comparison { flex-direction: column; } .rns-actions button { width: 100%; } }
+.rns-content h2 { margin: 0 0 12px; }
+.rns-content fieldset, .rns-content details { margin: 16px 0; padding: 8px 16px; border: 1px solid var(--line); border-radius: 12px; }
+.rns-content legend { padding: 0 6px; font-weight: 600; }
+.rns-content label small, .rns-content summary small { color: var(--muted); }
+.rns-content summary { display: flex; flex-direction: column; justify-content: center; font-weight: 600; cursor: pointer; }
+.rns-content summary small { font-weight: 400; }
+.rns-content input[type=radio] { accent-color: var(--accent); }
+.rns-content textarea, .rns-content select { margin-top: 8px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; color: var(--ink); background: var(--surface); }
+.rns-content textarea:focus-visible, .rns-content select:focus-visible { outline-width: 2px; outline-offset: 0; }
+.rns-actions button { padding-inline: 16px; }
+.rns-actions button:not(.primary) { border: 1px solid var(--line); }
+.rns-comparison section { padding: 4px 16px; border: 1px solid var(--line); border-radius: 12px; }

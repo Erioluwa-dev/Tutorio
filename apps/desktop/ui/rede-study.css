@@ -485,3 +485,8 @@
     flex-wrap: wrap;
   }
 }
+
+/* The toolbar has more buttons than a narrow panel can hold on one line. */
+.fs-root .fs-tools {
+  flex-wrap: wrap;
+}

@@ -1159,6 +1159,7 @@ function requireCourse(courseId) {
     const citedIndex = csThread.messages.findIndex((message) => message.citations?.length);
     assert.ok(citedIndex >= 0);
     await page.click(`#messages [data-note="${citedIndex}"]`);
+    await page.click('.rns-dialog [data-action=original]');
     await page.evaluate(() => window.redeStorage.flush());
     const savedCitedNote = db.studies['t-cs'].notes.find((item) => item.body.includes('(Source:'));
     assert.ok(savedCitedNote);

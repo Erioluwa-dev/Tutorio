@@ -116,6 +116,7 @@ async function exercise(browser, native) {
       effort: 'high',
     });
     await page.click('[data-note]');
+    await page.click('.rns-dialog [data-action=original]');
     assert.match(await page.innerText('#document'), /answer from the test bridge/);
     await page.click('[data-deck]');
     await page.waitForSelector('[data-study=flip]');

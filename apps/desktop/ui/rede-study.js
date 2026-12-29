@@ -57,6 +57,19 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
       chats: {},
     };
   };
+  function updateStoredNote(thread, state, title, text, references = []) {
+    const n = state.notes[state.active];
+    if (n.body === text && n.title === title && (n.authored || n.body) && JSON.stringify(n.references || []) === JSON.stringify(references)) return;
+    if (n.body || n.authored) {
+      n.versions.unshift({ title:n.title, body:n.body, date:Date.now(), references:n.references || [] });
+      n.versions.length = Math.min(n.versions.length, 20);
+    }
+    n.title = title; n.body = text; n.authored = true; n.references = references;
+    if (thread.document && state.active === 0) window.dispatchEvent(new CustomEvent('rede-note-title', {detail:{id:thread.id, title}}));
+  }
+  window.redeUpdateStoredNote = updateStoredNote;
+  window.redeStudyRead = read;
+  window.redeStudyWrite = (thread, data) => window.redeStorage.setStudy(thread.id, data);
   window.redeNotebook = (thread) => {
     const { notes, draft, active } = read(thread);
     const entries = notes
@@ -249,18 +262,7 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
       }
     };
     function updateNote(title, text, references = note().references || []) {
-      const n = note();
-      if (n.body === text && n.title === title && (n.authored || n.body) && JSON.stringify(n.references || []) === JSON.stringify(references)) return;
-      if (n.body || n.authored) {
-        n.versions.unshift({ title: n.title, body: n.body, date: Date.now(), references: n.references || [] });
-        n.versions.length = Math.min(n.versions.length, 20);
-      }
-      n.title = title;
-      n.body = text;
-      n.authored = true;
-      n.references = references;
-      if (thread.document && state.active === 0)
-        window.dispatchEvent(new CustomEvent('rede-note-title', { detail: { id: thread.id, title } }));
+      updateStoredNote(thread, state, title, text, references);
       save();
     }
     function notes() {
@@ -278,6 +280,7 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
         <input aria-label="Note title" required maxlength="160" value="${esc(n.title)}" placeholder="Note title">
         <textarea aria-label="Note body" placeholder="Write your note…" rows="16">${esc(n.body)}</textarea>
         <small>Use ## for a subtopic or save and choose + Subtopic.</small></form>`;
+      if (view === 'proposal' && n.noteStyle) { queueMicrotask(() => window.redeNoteStyle.resume(thread)); return `<p>Your draft is saved. It isn't in your notes yet.</p>${primary('openDraft', 'Open draft')} ${button('discard', 'Discard')}`; }
       if (view === 'proposal')
         return `<div class="fs-form"><div class="fs-row"><b>Review note change</b><i></i>${button('discard', 'Discard')} ${button('revise', 'Edit')} ${primary('accept', 'Save')}</div>
         <small>${n.mode === 'append' ? 'Text to add' : 'Current text and replacement'}</small>
@@ -338,12 +341,14 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
       return `<div class="fs-row fs-tools">
         <select aria-label="Choose note">${state.notes.map((item, i) => `<option value="${i}" ${i === state.active ? 'selected' : ''}>${state.notes.length === 1 ? 'Study notes' : esc(item.title)}</option>`).join('')}</select>
         ${button('new', icon('M12 5v14M5 12h14') + ' New note', 'New note')}
+        ${button('style', 'Note style')}
         <i></i>
         ${button('duplicate', icon('M9 9h11v11H9zM5 15H3V3h12v2'), 'Duplicate note')}
         ${button('versions', icon('M3 4v6h6M3 10a9 9 0 1 1 2 8M12 7v5l3 2'), 'Version history')}
         ${button('download', icon('M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4'), 'Export Markdown')}
         ${button('generate', 'Generate flashcards')}
         ${button('edit', icon('m15 5 4 4M4 20l5-1L21 7l-4-4L5 15z') + ' Edit')}
+        ${n.body ? button('rewrite', 'Rewrite note') : ''}
       </div><p role="status">${esc(notice)}</p>${navigation?.back && navigation.threadId === thread.id ? button('returnQuestion', 'Back to question') : ''}${refs ? `<small class="fs-references">Includes text from ${esc(refs)}</small>` : ''}
       <article><h2>${esc(n.title)}</h2>
       <div class="fs-row fs-topic-tools">
@@ -351,7 +356,7 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
         ${button('topic', icon('M12 5v14M5 12h14') + ' Subtopic', 'Add subtopic')}
       </div>
       <nav class="fs-outline" aria-label="Note contents" hidden>${outline}</nav>
-      ${n.body ? introHtml + sections : `<p>Start a note here or turn a conversation into a study guide.</p>${primary('edit', 'Write a note')} ${thread.messages?.some((m) => m.role === 'assistant' && !m.error) ? button('copy', 'Use last reply') : ''}`}
+      ${n.body ? introHtml + sections : `<p>Write a note or save a tutor reply.</p>${primary('edit', 'Write a note')} ${thread.messages?.some((m) => m.role === 'assistant' && !m.error) ? button('copy', 'Use last reply') : ''}`}
       </article>`;
     }
     let currentQuiz = [];
@@ -556,6 +561,15 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
         return;
       }
       switch (op) {
+        case 'openDraft':
+          window.redeNoteStyle.resume(thread);
+          return;
+        case 'style':
+          if (!blockDraft()) window.redeNoteStyle.open(thread);
+          return;
+        case 'rewrite':
+          if (!blockDraft()) window.redeNoteStyle.rewrite(thread, state.active);
+          return;
         case 'generate': {
           if (blockDraft() || !note().body) return;
           const n = note();
@@ -708,10 +722,8 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
         case 'copy': {
           if (blockDraft()) return;
           const source = thread.messages.filter((m) => m.role === 'assistant' && !m.error).at(-1);
-          state.draft = { type: 'proposal', mode: 'replace', title: note().title, baseBody: note().body, body: source.text,
-            references: addReferences(sourceOf(source, source.mode || thread.mode || 'Chat')) };
-          view = 'proposal';
-          break;
+          document.querySelector(`[data-note="${thread.messages.indexOf(source)}"]`)?.click();
+          return;
         }
         case 'download': {
           const link = document.createElement('a');
