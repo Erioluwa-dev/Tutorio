@@ -1,0 +1,11 @@
+.rede-media { margin: 1rem 0; padding: 1rem; border: 1px solid var(--edge); border-radius: 0.6rem; background: var(--surface); color: var(--ink); overflow-wrap: anywhere; }
+.rede-media figure { margin: 0 0 0.75rem; }
+.rede-media figure img { display: block; max-width: 100%; max-height: 320px; object-fit: contain; }
+.rede-media figcaption { margin-top: 0.5rem; color: var(--muted); }
+.rede-media button, .rede-media input { min-height: 44px; max-width: 100%; }
+.rede-media input { color: var(--ink); background: var(--paper); border: 1px solid var(--edge); }
+.rede-media-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 0.5rem; }
+.rede-media-choices button { display: flex; flex-direction: column; align-items: start; overflow-wrap: anywhere; }
+.rede-media-choices img { max-width: 100%; max-height: 120px; object-fit: contain; }
+.rede-math-image { max-width: 100%; height: auto; vertical-align: middle; background: #fff; padding: 2px; border-radius: 2px; }
+.rm-block .rede-math-image { display: block; }

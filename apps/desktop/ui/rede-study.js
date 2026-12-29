@@ -40,6 +40,8 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
   const pending = new Map();
   const sideDrafts = new Map();
   let mounted;
+  let mediaChanged;
+  window.addEventListener('rede-media-changed', event => mediaChanged?.(event.detail.id));
   const inlineAnswers = new Map();
   let navigation = null;
   const read = (thread) => {
@@ -127,6 +129,7 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
     }
     window.redeStorage.setStudy(thread.id, data);
     mounted?.(key(thread), null);
+    if (kind === 'Notes') void window.redeMedia?.resolve(value, thread);
   };
   const diagram = (target = 6) => {
     const nodes = [
@@ -256,6 +259,7 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
     };
     const save = () => {
       try {
+        state.media = window.redeStorage.getStudy(thread.id)?.media || state.media;
         window.redeStorage.setStudy(thread.id, state);
       } catch {
         alert('Storage is full. Copy your work before leaving this panel.');
@@ -279,6 +283,7 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
         <div class="fs-row"><b>${n.create || !note().body ? 'New note' : 'Edit note'}</b><i></i>${button('back', 'Cancel')}<button class="fs-primary">Save</button></div>
         <input aria-label="Note title" required maxlength="160" value="${esc(n.title)}" placeholder="Note title">
         <textarea aria-label="Note body" placeholder="Write your note…" rows="16">${esc(n.body)}</textarea>
+        <div class="rede-media-editor"><label>Words for picture or video <input aria-label="Words for picture or video" maxlength="80"></label> ${button("mediaPicture", "Picture")} ${button("mediaVideo", "Video")}</div>
         <small>Use ## for a subtopic or save and choose + Subtopic.</small></form>`;
       if (view === 'proposal' && n.noteStyle) { queueMicrotask(() => window.redeNoteStyle.resume(thread)); return `<p>Your draft is saved. It isn't in your notes yet.</p>${primary('openDraft', 'Open draft')} ${button('discard', 'Discard')}`; }
       if (view === 'proposal')
@@ -305,7 +310,11 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
       const intro = n.body.slice(0, topics[0]?.start);
       let quizNumber = 0;
       const noteBody = (text) => window.redeNotes.splitQuiz(text).map((part) => {
-        if (part.type === 'text') return prose(part.text, thread.id === 'trees');
+        if (part.type === 'text') {
+          const markers = window.redeNotes.findMedia(part.text); let at = 0, out = '';
+          for (const marker of markers) { out += prose(part.text.slice(at, marker.start), thread.id === 'trees') + window.redeMedia.html(marker, state); at = marker.end; }
+          return out + prose(part.text.slice(at), thread.id === 'trees');
+        }
         if (part.type === 'broken') return `<div class="fs-inline-quiz" role="alert"><p>I couldn't load these questions.</p>${button('edit', 'Edit note')}</div>`;
         return part.questions.map((q) => {
           const id = quizNumber++;
@@ -483,7 +492,9 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
       } else find('.fs-clock').textContent = Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
     };
     function draw() {
+      state.media = window.redeStorage.getStudy(thread.id)?.media || state.media;
       body.innerHTML = kind === 'Notes' && view !== 'add' ? notes() : practice();
+      void window.redeMedia?.hydrate(body, {thread});
       body.scrollTop = 0;
       showChat();
       if (timed) tick();
@@ -530,6 +541,7 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
     };
     body.oninput = (event) => {
       if (view !== 'edit' && view !== 'topic') return;
+      if (event.target.matches('[aria-label="Words for picture or video"]')) return;
       const form = event.target.form;
       state.draft = {
         ...state.draft,
@@ -570,6 +582,17 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
         case 'rewrite':
           if (!blockDraft()) window.redeNoteStyle.rewrite(thread, state.active);
           return;
+        case 'mediaPicture':
+        case 'mediaVideo': {
+          const form = event.target.closest('form');
+          const words = form.querySelector('[aria-label="Words for picture or video"]').value.trim().replace(/[\]\r\n]/g, '');
+          if (!words) { form.querySelector('[aria-label="Words for picture or video"]').focus(); return; }
+          const area = form.querySelector('textarea');
+          const marker = `[[${op === 'mediaPicture' ? 'picture' : 'video'}: ${words}]]`;
+          const start = area.selectionStart, end = area.selectionEnd;
+          area.setRangeText('\n\n' + marker + '\n\n', start, end, 'end');
+          area.dispatchEvent(new Event('input', {bubbles:true})); area.focus(); return;
+        }
         case 'generate': {
           if (blockDraft() || !note().body) return;
           const n = note();
@@ -910,6 +933,7 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
         delete state.draft;
         updateNote(n.title, before + replacement + (after ? '\n\n' + after : ''), draft.references || n.references || []);
         save();
+        void window.redeMedia?.resolve(note().body, thread);
         view = '';
         draw();
         jump(section ? sections.indexOf(section) : sections.length);
@@ -924,6 +948,7 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
           draft?.references || note().references || [],
         );
         save();
+        void window.redeMedia?.resolve(note().body, thread);
       } else if (form.dataset.form === 'card') {
         if (!a.value.trim() || !b.value.trim()) return;
         const merged = window.redeNotes.mergeCards(state.cards, state.cardDetails, [{q:a.value.trim(), a:b.value.trim(), why:form.elements[2].value.trim(), hint:form.elements[3].value.trim()}]);
@@ -938,6 +963,11 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
         return ask(prompt);
       }
       view = draftView();
+      draw();
+    };
+    mediaChanged = id => {
+      if (id !== thread.id || !root.isConnected || view || kind !== 'Notes') return;
+      state = read(thread);
       draw();
     };
     mounted = (storageKey, id) => {

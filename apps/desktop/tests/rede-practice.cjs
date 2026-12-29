@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const path = require('node:path');
 const studies = { t: { notes: [{title:'Note', body:'## Rule\n\nExplanation', versions:[]}], active:0, cards:[['Old?', 'Old answer']], learned:[0], pos:0, chats:{} } };
 const calls = [];
-const window = { redeStorage: { getStudy: id => studies[id], setStudy: (id, value) => { calls.push('rede_workspace_save'); studies[id] = value; } } };
+const window = { addEventListener() {}, redeStorage: { getStudy: id => studies[id], setStudy: (id, value) => { calls.push('rede_workspace_save'); studies[id] = value; } } };
 const context = vm.createContext({window, TextEncoder, console, clearInterval: () => {}, setInterval: () => 1});
 for (const file of ['rede-markdown.js', 'rede-notes.js', 'rede-study.js']) vm.runInContext(fs.readFileSync(path.join(__dirname, '../ui', file), 'utf8'), context);
 const result = window.redeAddMaterial({id:'t'}, 'Cards', JSON.stringify([

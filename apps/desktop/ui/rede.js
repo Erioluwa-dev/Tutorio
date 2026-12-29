@@ -545,6 +545,7 @@
     $('job')?.remove();
     $('messages').querySelector('.live-answer')?.remove();
     $('messages').insertAdjacentHTML('beforeend', messageHtml(reply, t.messages.length - 1));
+    void window.redeMedia?.hydrate($('messages'), {thread:t});
     $('reply-announcement').textContent = reply.text;
     $('send').disabled = !available.length;
     if (follow) feed.scrollTop = feed.scrollHeight;
@@ -559,6 +560,7 @@
     $('chat').classList.toggle('welcome', !t.messages.length);
     $('messages').innerHTML = t.messages.map(messageHtml).join('') ||
       `<div class="welcome-title">${leaf}<h2>What are we learning today?</h2></div>${assets()}`;
+    void window.redeMedia?.hydrate($('messages'), {thread:t});
     if (pending) window.redeLive.attach(pending.id, () => cancelJob(pending));
     $('send').disabled = !!pending || !available.length;
     if (bottom) $('feed').scrollTop = $('feed').scrollHeight;
