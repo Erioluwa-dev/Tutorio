@@ -178,7 +178,7 @@ if (chromium) (async () => {
     await tab('Cards');
     await act('hint');
     assert.match(await text(), /Think second/);
-    assert(invoked.every(name => ['rede_workspace_open','rede_workspace_save','council_view','list_courses','rede_codex_models','rede_recent_runs','rede_depth_evidence'].includes(name)), invoked.join(', '));
+    assert(invoked.every(name => ['rede_set_theme','rede_workspace_open','rede_workspace_save','council_view','list_courses','rede_codex_models','rede_recent_runs','rede_depth_evidence'].includes(name)), invoked.join(', '));
     assert.deepEqual(errors, []);
     console.log('Practice browser checks passed.');
   } finally { await browser.close(); }

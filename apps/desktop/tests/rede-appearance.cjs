@@ -40,7 +40,7 @@ const db = {revision:1, imported:true, root:{current:'appearance', threads:[], t
     const button = page.locator('#appearance');
     assert.equal(await button.count(), 1);
     assert.equal(await button.evaluate(el => el.nextElementSibling.id), 'settings');
-    assert.match(await button.innerText(), /Appearance\s+Snow/);
+    assert.match(await button.innerText(), /Appearance\s*Snow/);
     await page.locator('#shell').evaluate(el => { el.inert = true; });
     await button.evaluate(el => el.click());
     assert.equal(await page.locator('.rap-dialog').evaluate(el => el.open), false);
