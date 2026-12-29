@@ -263,8 +263,10 @@ fn list_notes_rejects_unknown_fields_and_caps_list_and_bytes() {
     assert_eq!(data["truncated"], true);
     assert!(serde_json::to_vec(&reply["result"]).unwrap().len() <= 4 * 1024);
     for note in data["notes"].as_array().unwrap() {
-        assert!(note["title"].as_str().unwrap().chars().count() <= 201);
+        assert!(note["title"].as_str().unwrap().chars().count() <= 200);
     }
+    let (filtered, _) = one_call("list_notes", json!({"query":"body"}), &long_titles);
+    assert!(text_of(&filtered).contains("query narrows the list"));
 }
 
 #[test]
@@ -329,6 +331,85 @@ fn read_notes_returns_markdown_and_truncates_to_the_cap() {
     let data = data_of(&reply);
     assert_eq!(data["truncated"], true);
     assert_eq!(data["notes"].as_array().unwrap().len(), 4);
+}
+
+#[test]
+fn read_notes_offset_resumes_a_long_note_and_rejects_multiple_ids() {
+    let context = Context { passages: vec![], notes: vec![Note::new("long", "Long", "c", "é".repeat(20_000))], course_only: false };
+    let (mut text, mut offset, mut reads) = (String::new(), 0, 0);
+    loop {
+        let (reply, _) = one_call("read_notes", json!({"ids":["long"],"offset":offset}), &context);
+        assert!(!is_error(&reply), "{}", text_of(&reply));
+        assert!(serde_json::to_vec(&reply["result"]).unwrap().len() <= READ_CAP);
+        let data = data_of(&reply);
+        text.push_str(data["notes"][0]["markdown"].as_str().unwrap());
+        reads += 1;
+        assert!(reads < 10, "reading never finished");
+        let Some(next) = data["nextOffset"].as_u64() else { break };
+        offset = next;
+    }
+    assert!(reads > 1);
+    assert_eq!(text, context.notes[0].body);
+    let (bad, _) = one_call("read_notes", json!({"ids":["long","long"],"offset":1}), &context);
+    assert_rejected(&bad, "exactly one");
+}
+
+#[test]
+fn excerpt_handles_lowercase_expansion_without_shifting_original_offsets() {
+    let source = format!("{}İ{}needle{}", "x".repeat(400), "y".repeat(120), "z".repeat(500));
+    let result = super::tools::excerpt(&source, &["needle".into()], 360);
+    assert!(result.contains("needle"));
+    assert!(result.starts_with(&format!("…{}needle", "y".repeat(80))), "{result}");
+}
+
+#[test]
+fn missing_receipt_sink_does_not_consume_proposal_quota() {
+    let context = basic_context();
+    let requests = vec![
+        call_request(1, "propose_note", json!({"title":"First","body":"body"})),
+        call_request(2, "propose_note", json!({"title":"Second","body":"body"})),
+        call_request(3, "propose_note", json!({"title":"Third","body":"body"})),
+    ];
+    let mut input = Vec::new();
+    for request in requests { write_frame(&mut input, &request).unwrap(); }
+    let mut output = Vec::new();
+    serve_optional(input.as_slice(), &mut output, None, None, Some(&context)).unwrap();
+    let replies: Vec<Value> = String::from_utf8(output).unwrap().lines().map(|line| serde_json::from_str(line).unwrap()).collect();
+    for reply in &replies { assert_rejected(reply, "could not keep"); }
+}
+
+#[test]
+fn note_output_caps_large_identifiers_and_courses_and_trims_quickly() {
+    let context = Context {
+        passages: vec![],
+        notes: vec![
+            Note::new("x".repeat(201), "Skip", "c", "body"),
+            Note::new("ok", "T".repeat(500), "c".repeat(200_000), "\"\\\u{0001}".repeat(66_667)),
+        ],
+        course_only: false,
+    };
+    let start = Instant::now();
+    let (listed, _) = one_call("list_notes", json!({}), &context);
+    assert!(!is_error(&listed));
+    let elapsed = start.elapsed();
+    let listed_data = data_of(&listed);
+    assert!(listed_data["notes"].as_array().unwrap().iter().all(|note| note["id"].as_str().unwrap().chars().count() <= 200));
+    assert!(listed_data["notes"][0]["title"].as_str().unwrap().chars().count() <= 200);
+    assert!(elapsed.as_millis() < 100, "list took {elapsed:?}");
+    let start = Instant::now();
+    let (read, _) = one_call("read_notes", json!({"ids":["ok"]}), &context);
+    assert!(!is_error(&read));
+    assert!(start.elapsed().as_millis() < 100, "read took {:?}", start.elapsed());
+}
+
+#[test]
+fn load_notes_missing_or_course_less_thread_never_loads_another_course() {
+    let db = setup_notes_db();
+    assert!(load_notes(&db, "missing-thread", "course-b").is_empty());
+    db.execute("UPDATE rede_threads SET metadata='{}' WHERE id='thread-a'", []).unwrap();
+    let notes = load_notes(&db, "thread-a", "course-b");
+    assert_eq!(notes.len(), 2);
+    assert!(notes.iter().all(|note| note.course.is_empty()));
 }
 
 #[test]
@@ -680,6 +761,25 @@ fn bad_context_file_is_refused_and_stage_caps_at_two_megabytes() {
     let error = stage(directory.path(), &huge).unwrap_err();
     assert!(error.contains("2 MB"), "{error}");
     assert!(read_context(&context_path).is_some());
+}
+
+#[cfg(unix)]
+#[test]
+fn context_and_temp_paths_refuse_symlink_files() {
+    use std::os::unix::fs::symlink;
+    let directory = tempfile::tempdir().unwrap();
+    let real = directory.path().join("real.json");
+    std::fs::write(&real, serde_json::to_vec(&basic_context()).unwrap()).unwrap();
+    let context = directory.path().join(CONTEXT_FILE);
+    symlink(&real, &context).unwrap();
+    assert!(read_context(&context).is_none());
+    assert!(temp_path(Some(&context), CONTEXT_FILE).is_none());
+    let receipts = directory.path().join(RECEIPTS_FILE);
+    symlink(&real, &receipts).unwrap();
+    assert!(!regular_non_symlink_or_missing(&receipts));
+    let steps = directory.path().join(STEPS_FILE);
+    symlink(&real, &steps).unwrap();
+    assert!(!regular_non_symlink_or_missing(&steps));
 }
 
 #[test]

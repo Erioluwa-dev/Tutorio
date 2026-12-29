@@ -62,15 +62,17 @@ pub fn load_notes(conn: &Connection, thread_id: &str, course_id: &str) -> Vec<No
     load_notes_inner(conn, thread_id, course_id).unwrap_or_default()
 }
 
-fn load_notes_inner(conn: &Connection, thread_id: &str, course_id: &str) -> rusqlite::Result<Vec<Note>> {
+fn load_notes_inner(conn: &Connection, thread_id: &str, _course_id: &str) -> rusqlite::Result<Vec<Note>> {
     let metadata: Option<String> = conn
         .query_row("SELECT metadata FROM rede_threads WHERE id=?1", [thread_id], |row| row.get(0))
         .optional()?;
-    let own_course = metadata
-        .as_deref()
-        .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
+    let Some(metadata) = metadata else {
+        return Ok(Vec::new());
+    };
+    let own_course = serde_json::from_str::<serde_json::Value>(&metadata)
+        .ok()
         .and_then(|value| value.get("course").and_then(serde_json::Value::as_str).map(str::to_owned));
-    let effective = own_course.unwrap_or_else(|| course_id.to_owned());
+    let effective = own_course.as_deref().filter(|course| !course.is_empty()).unwrap_or("");
     let mut statement = conn.prepare(
         "SELECT d.document_id,d.title,COALESCE(json_extract(rt.metadata,'$.course'),''),
                 COALESCE((SELECT MAX(v.saved_at) FROM rede_study_versions v WHERE v.document_id=d.document_id),0) AS newest

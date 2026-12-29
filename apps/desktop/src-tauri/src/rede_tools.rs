@@ -61,12 +61,21 @@ fn temp_path(raw: Option<&Path>, name: &str) -> Option<PathBuf> {
     }
     let parent = std::fs::canonicalize(raw.parent()?).ok()?;
     let temp = std::fs::canonicalize(std::env::temp_dir()).ok()?;
-    parent.starts_with(temp).then(|| parent.join(name))
+    let path = parent.join(name);
+    if !parent.starts_with(temp) {
+        return None;
+    }
+    if let Ok(metadata) = std::fs::symlink_metadata(&path)
+        && (metadata.file_type().is_symlink() || !metadata.is_file())
+    {
+        return None;
+    }
+    Some(path)
 }
 
 fn read_context(path: &Path) -> Option<Context> {
-    let info = std::fs::metadata(path).ok()?;
-    if !info.is_file() || info.len() > MAX_CONTEXT_BYTES as u64 {
+    let info = std::fs::symlink_metadata(path).ok()?;
+    if info.file_type().is_symlink() || !info.is_file() || info.len() > MAX_CONTEXT_BYTES as u64 {
         return None;
     }
     let bytes = std::fs::read(path).ok()?;
@@ -78,6 +87,7 @@ pub fn run(context_path: Option<&Path>, receipts_path: Option<&Path>) -> io::Res
     let context_path = temp_path(context_path, CONTEXT_FILE);
     let receipts_path = temp_path(receipts_path, RECEIPTS_FILE);
     let mut steps = context_path.as_ref().and_then(|path| {
+        if !regular_non_symlink_or_missing(&path.with_file_name(STEPS_FILE)) { return None; }
         std::fs::OpenOptions::new()
             .append(true)
             .create(true)
@@ -86,6 +96,7 @@ pub fn run(context_path: Option<&Path>, receipts_path: Option<&Path>) -> io::Res
     });
     let context = context_path.as_deref().and_then(read_context);
     let mut sink = receipts_path.and_then(|path| {
+        if !regular_non_symlink_or_missing(&path) { return None; }
         std::fs::OpenOptions::new().append(true).create(true).open(path).ok()
     });
     serve_optional(
@@ -95,6 +106,13 @@ pub fn run(context_path: Option<&Path>, receipts_path: Option<&Path>) -> io::Res
         steps.as_mut().map(|file| file as &mut dyn Write),
         context.as_ref(),
     )
+}
+
+fn regular_non_symlink_or_missing(path: &Path) -> bool {
+    match std::fs::symlink_metadata(path) {
+        Ok(metadata) => metadata.is_file() && !metadata.file_type().is_symlink(),
+        Err(error) => error.kind() == io::ErrorKind::NotFound,
+    }
 }
 
 /// Writes the snapshot where `--rede-tools` will accept it and returns the lead CLI tool argument.
@@ -193,6 +211,9 @@ fn serve_optional(
                 } else {
                     tools::call(name, &params["arguments"], context)
                 };
+                if is_proposal(name) && result.get("structuredContent").is_some() && sink.is_none() {
+                    result = rejected("Tutorio could not keep this proposal.");
+                }
                 cap_text_blocks(&mut result);
                 if let Some(receipt) = result.get("structuredContent").cloned() {
                     let mut kept = true;
@@ -206,7 +227,9 @@ fn serve_optional(
                         if let Some(fields) = result.as_object_mut() {
                             fields.remove("structuredContent");
                         }
-                        proposals += 1;
+                        if is_proposal(name) {
+                            proposals += 1;
+                        }
                     }
                 }
                 write_step(
