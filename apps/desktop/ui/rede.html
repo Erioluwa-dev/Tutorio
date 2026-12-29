@@ -13,6 +13,7 @@
     <link rel="stylesheet" href="rede-sources.css" />
     <link rel="stylesheet" href="rede-splash.css" />
     <script defer src="rede-agent.js"></script>
+    <script defer src="rede-live.js"></script>
     <script defer src="rede-storage.js"></script>
     <script defer src="rede-course.js"></script>
     <script defer src="rede-markdown.js"></script>
@@ -65,6 +66,7 @@
           ><button id="tools" data-icon="panel-right" title="Study tools"></button>
         </header>
         <div id="feed"><div id="messages"></div></div>
+        <div id="reply-announcement" class="reply-announcement" aria-live="polite" aria-atomic="true"></div>
         <div id="base">
           <div id="commands" hidden></div>
           <div id="source-review" hidden></div>

@@ -535,7 +535,9 @@
     const feed = $('feed');
     const follow = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 48;
     $('job')?.remove();
+    $('messages').querySelector('.live-answer')?.remove();
     $('messages').insertAdjacentHTML('beforeend', messageHtml(reply, t.messages.length - 1));
+    $('reply-announcement').textContent = reply.text;
     $('send').disabled = !available.length;
     if (follow) feed.scrollTop = feed.scrollHeight;
     if (question.value !== t.draft) {
@@ -549,12 +551,7 @@
     $('chat').classList.toggle('welcome', !t.messages.length);
     $('messages').innerHTML = t.messages.map(messageHtml).join('') ||
       `<div class="welcome-title">${leaf}<h2>What are we learning today?</h2></div>${assets()}`;
-    if (pending)
-      $('messages').insertAdjacentHTML(
-        'beforeend',
-        `<button id="job">${icon('activity')} ${escape(pending.agent)} is responding…</button>`,
-      );
-    if ($('job')) $('job').onclick = activity;
+    if (pending) window.redeLive.attach(pending.id, () => cancelJob(pending));
     $('send').disabled = !!pending || !available.length;
     if (bottom) $('feed').scrollTop = $('feed').scrollHeight;
   }
@@ -814,9 +811,7 @@
       if (!j) return;
       if (button.hasAttribute('data-cancel')) {
         try {
-          if (!dispatched.has(j.id)) j.cancelled = true;
-          else if (!(await window.redeCancel(j.id)) && !j.end)
-            showError('Could not cancel this request. Try again.');
+          await cancelJob(j);
         } catch (err) {
           showError(err);
         }
@@ -858,6 +853,14 @@
   }
   const dispatched = new Set();
   const retrying = new WeakMap();
+  async function cancelJob(job) {
+    if (job.end || job.cancelled) return;
+    job.cancelled = true;
+    window.redeLive.end(job.id);
+    if (dispatched.has(job.id)) {
+      try { await window.redeCancel(job.id); } catch { /* The request will still be ignored. */ }
+    }
+  }
   async function run(
     prompt,
     t,
@@ -883,6 +886,7 @@
       key: [agent, model, effort, type].join('/'),
     };
     jobs.unshift(job);
+    if (main) window.redeLive.start(job.id, agent, !!cited);
     tree();
     renderJobs();
     if (main) messages(true);
@@ -926,6 +930,7 @@
               prompt: instruction ? instruction + '\n\nLearner message:\n' + prompt : prompt,
               history: main ? chatHistory(t.messages.slice(0, -1)) : [],
             });
+      if (job.cancelled) throw Error('Request cancelled.');
       if (plan) {
         const { instruction: _prompt, ...savedDepth } = plan;
         t.depth = savedDepth;
@@ -945,10 +950,11 @@
       return result;
     } catch (e) {
       job.error = true;
-      job.cancelled = /cancelled/i.test(String(e.message || e));
+      job.cancelled = job.cancelled || /cancelled/i.test(String(e.message || e));
       throw e;
     } finally {
       dispatched.delete(job.id);
+      if (main) window.redeLive.end(job.id, false);
       job.end = Date.now();
       updateActivity();
       renderJobs();
@@ -1050,11 +1056,10 @@
     const [courses, council] = await Promise.all([
       invoke('list_courses'),
       invoke('council_view'),
-      window.redeLoadModels(),
     ]);
     state.courses = courses.map(({ id, title }) => ({ id, title }));
     available = council.agents
-      .filter((a) => a.mode === 'automatic')
+      .filter((a) => a.mode === 'automatic' || a.mode === 'pending' || a.pending === true)
       .map((a) => label(a.id))
       .filter(Boolean);
     state.roles = [
@@ -1090,6 +1095,9 @@
       if (/^\d+(\.\d+)?px$/.test(layout.width)) shell.style.setProperty('--width', layout.width);
     }
     if (!demo) {
+      await window.__TAURI__.event?.listen('rede:turn', ({ payload }) => window.redeLive.receive(payload));
+      await window.__TAURI__.event?.listen('rede:agents-changed', () => window.redeRefreshCourses().catch(() => {}));
+      window.redeLoadModels();
       await window.__TAURI__.event?.listen('tutorio:run-event', ({ payload }) => {
         const runs = $('runs');
         if (!runs || !modal.open || payload.parentId) return;
