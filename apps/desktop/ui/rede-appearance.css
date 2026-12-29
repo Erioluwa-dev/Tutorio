@@ -1,0 +1,226 @@
+#appearance {
+  position: relative;
+}
+#appearance .rap-current {
+  margin-left: auto;
+  overflow: hidden;
+  max-width: 90px;
+  color: var(--muted);
+  font-size: 11px;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rap-icon {
+  width: 17px;
+  height: 17px;
+}
+.rap-dialog {
+  width: 380px;
+  max-width: calc(100vw - 32px);
+  max-height: 560px;
+  overflow-y: auto;
+  padding: 0;
+  border: 1px solid var(--edge);
+  border-radius: 12px;
+  color: var(--ink);
+  background: var(--paper);
+  box-shadow: 0 12px 40px var(--shadow);
+}
+.rap-dialog::backdrop {
+  background: var(--overlay);
+}
+.rap-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px 6px;
+}
+.rap-header h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.rap-close {
+  width: 34px;
+  height: 34px;
+  color: var(--muted);
+  font-size: 22px;
+}
+.rap-form {
+  padding: 0 18px 16px;
+}
+.rap-options {
+  min-width: 0;
+  margin: 0;
+  padding: 6px 0 0;
+  border: 0;
+}
+.rap-options legend {
+  padding: 0 0 6px;
+  font-weight: 650;
+}
+.rap-option {
+  display: grid;
+  grid-template-columns: 18px 48px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  margin: 3px 0;
+  padding: 9px 8px;
+  border: 1px solid transparent;
+  border-radius: 9px;
+  cursor: pointer;
+}
+.rap-option.is-selected {
+  border-color: var(--control);
+  background: var(--panel);
+}
+.rap-option input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+.rap-copy {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+.rap-label {
+  font-weight: 600;
+}
+.rap-copy small {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.35;
+}
+.rap-preview-pair,
+.rap-preview {
+  display: flex;
+  position: relative;
+  width: 48px;
+  height: 34px;
+  overflow: hidden;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  background: var(--paper);
+}
+.rap-preview-pair {
+  border: 0;
+  background: transparent;
+}
+.rap-preview-pair .rap-preview {
+  width: 24px;
+  border-radius: 0;
+}
+.rap-preview-pair .rap-preview:first-child {
+  border-radius: 6px 0 0 6px;
+}
+.rap-preview-pair .rap-preview:last-child {
+  border-radius: 0 6px 6px 0;
+  border-left: 0;
+}
+.rap-preview-pair .rap-preview i {
+  width: 5px;
+}
+.rap-preview-pair .rap-preview b,
+.rap-preview-pair .rap-preview em {
+  left: 8px;
+  width: 12px;
+}
+.rap-preview-pair .rap-preview em {
+  width: 9px;
+}
+.rap-preview-pair .rap-preview small {
+  left: 8px;
+  width: 7px;
+}
+.rap-preview i {
+  display: block;
+  flex: none;
+  width: 8px;
+  height: 100%;
+  background: var(--rail);
+}
+.rap-preview b,
+.rap-preview em {
+  position: absolute;
+  left: 13px;
+  display: block;
+  width: 18px;
+  height: 2px;
+  border-radius: 2px;
+  background: var(--ink);
+}
+.rap-preview b {
+  top: 9px;
+}
+.rap-preview em {
+  top: 14px;
+  width: 13px;
+}
+.rap-preview small {
+  position: absolute;
+  top: 22px;
+  left: 13px;
+  width: 9px;
+  height: 5px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+.rap-preview::after {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: 9px;
+  height: 8px;
+  background: var(--control);
+  clip-path: polygon(0 100%, 0 70%, 35% 20%, 58% 62%, 78% 35%, 100% 72%, 100% 100%);
+  content: '';
+}
+.rap-status {
+  min-height: 0;
+  margin: 0;
+  color: var(--error);
+  font-size: 12px;
+  line-height: 1.4;
+}
+.rap-status:empty {
+  display: none;
+}
+.rap-actions {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 12px;
+}
+.rap-done {
+  min-width: 76px;
+  min-height: 38px;
+  padding: 8px 16px;
+  border-radius: 8px;
+  color: var(--on-accent);
+  background: var(--accent);
+}
+.rap-dialog :focus-visible,
+#appearance:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+.rap-option input:focus-visible {
+  outline-offset: 2px;
+}
+@media (max-width: 430px) {
+  .rap-form {
+    padding-right: 12px;
+    padding-left: 12px;
+  }
+  .rap-header {
+    padding-right: 12px;
+    padding-left: 16px;
+  }
+  .rap-option {
+    grid-template-columns: 18px 48px minmax(0, 1fr);
+    gap: 7px;
+    padding-right: 5px;
+    padding-left: 5px;
+  }
+}
