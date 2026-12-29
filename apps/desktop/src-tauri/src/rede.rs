@@ -1,6 +1,7 @@
 //! Text-only conversations use the same confined CLI solver as the Council.
 //! No study server, tools, images or prior CLI session cross the thread boundary.
-use crate::council::agents;
+use crate::council::{agents, stream};
+use std::sync::Arc;
 use crate::rede_sources::{self, PassageRef};
 pub use crate::rede_sources::Passage;
 use crate::levels::{self, Level};
@@ -9,7 +10,7 @@ use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 use tokio::sync::watch;
 
-static REQUESTS: LazyLock<Mutex<HashMap<String, watch::Sender<()>>>> =
+static REQUESTS: LazyLock<Mutex<HashMap<String, watch::Sender<bool>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
 
 // Keep ownership until the solver drops, including on errors and task aborts.
@@ -31,7 +32,7 @@ pub fn rede_cancel(request_id: String) -> bool {
         .lock()
         .unwrap_or_else(|e| e.into_inner())
         .get(&request_id)
-        .is_some_and(|sender| sender.send(()).is_ok())
+        .is_some_and(|sender| sender.send(true).is_ok())
 }
 
 async fn cancellable<T>(
@@ -44,7 +45,7 @@ async fn cancellable<T>(
     if id.trim().is_empty() || id.len() > 128 {
         return Err("Invalid request ID.".into());
     }
-    let (sender, mut signal) = watch::channel(());
+    let (sender, mut signal) = watch::channel(false);
     {
         let mut requests = REQUESTS.lock().unwrap_or_else(|e| e.into_inner());
         if requests.contains_key(&id) {
@@ -53,11 +54,15 @@ async fn cancellable<T>(
         requests.insert(id.clone(), sender);
     }
     let _registration = Registration(id);
-    // Drop the solver directly on cancellation. Its CLI child has kill_on_drop enabled.
+    // Drop the solver before returning, even if the caller keeps this completed future alive.
+    let mut work = Box::pin(work);
     tokio::select! {
         biased;
-        _ = signal.changed() => Err("Request cancelled.".into()),
-        result = work => result,
+        _ = signal.changed() => {
+            drop(work);
+            Err("Request cancelled.".into())
+        },
+        result = &mut work => result,
     }
 }
 
@@ -150,8 +155,81 @@ fn checked_inputs(agent: &str, model: Option<&str>, effort: Level) -> Result<(),
     Ok(())
 }
 
+fn turn_sink(request_id: String, cited: bool, emit: impl Fn(serde_json::Value) + Send + Sync + 'static) -> stream::Sink {
+    use stream::Event;
+    use std::time::Instant;
+    let state = Mutex::new((0_u64, 1_u64, HashMap::<String, Instant>::new()));
+    Arc::new(move |event| {
+        if cited && matches!(event, Event::Delta(_)) { return; }
+        let mut state = state.lock().unwrap_or_else(|e| e.into_inner());
+        let reset = matches!(event, Event::Reset);
+        if reset { state.1 += 1; state.0 = 0; state.2.clear(); }
+        let event = if cited && reset { Event::Status("starting") } else { event };
+        state.0 += 1;
+        let mut payload = serde_json::json!({"requestId": request_id, "attempt": state.1, "seq": state.0});
+        match event {
+            Event::Reset => { payload["kind"] = "reset".into(); payload["reason"] = "compatibility".into(); }
+            Event::Status(phase) => { payload["kind"] = "status".into(); payload["phase"] = phase.into(); }
+            Event::Delta(text) => { payload["kind"] = "delta".into(); payload["text"] = text.into(); }
+            Event::Tool { id, name, state: tool_state } => {
+                let elapsed = if tool_state == "running" {
+                    state.2.entry(id.clone()).or_insert_with(Instant::now).elapsed().as_millis()
+                } else {
+                    state.2.remove(&id).map(|start| start.elapsed().as_millis()).unwrap_or(0)
+                };
+                payload["kind"] = "tool".into();
+                payload["callId"] = id.into();
+                payload["name"] = name.into();
+                payload["state"] = tool_state.into();
+                payload["elapsedMs"] = u64::try_from(elapsed).unwrap_or(u64::MAX).into();
+            }
+        }
+        emit(payload);
+    })
+}
+
+async fn run_turn<T>(sink: Option<stream::Sink>, work: impl Future<Output = T>) -> T {
+    if let Some(sink) = sink {
+        sink(stream::Event::Status("starting"));
+        stream::within(sink, work).await
+    } else { work.await }
+}
+
+#[cfg(not(test))]
+fn emit_active(window: &tauri::Window, request_id: &str, event: serde_json::Value) {
+    use tauri::Emitter;
+    let requests = REQUESTS.lock().unwrap_or_else(|e| e.into_inner());
+    if requests.get(request_id).is_some_and(|sender| !*sender.borrow()) {
+        let _ = window.emit("rede:turn", event);
+    }
+}
+
+#[cfg(not(test))]
 #[tauri::command]
 pub async fn rede_chat(
+    window: tauri::Window, workspace: tauri::State<'_, crate::workspace::Workspace>,
+    agent: String, model: Option<String>, effort: Level, prompt: String,
+    history: Vec<Turn>, request_id: Option<String>,
+) -> Result<String, String> {
+    let sink = Some(request_id.as_ref().map(|id| {
+        let active_id = id.clone();
+        turn_sink(id.clone(), false, move |event| emit_active(&window, &active_id, event))
+    })
+        .unwrap_or_else(|| Arc::new(|_| {})));
+    rede_chat_inner(sink, workspace, agent, model, effort, prompt, history, request_id).await
+}
+
+#[cfg(test)]
+#[tauri::command]
+pub async fn rede_chat(
+    workspace: tauri::State<'_, crate::workspace::Workspace>, agent: String,
+    model: Option<String>, effort: Level, prompt: String, history: Vec<Turn>, request_id: Option<String>,
+) -> Result<String, String> {
+    rede_chat_inner(None, workspace, agent, model, effort, prompt, history, request_id).await
+}
+
+async fn rede_chat_inner(
+    sink: Option<stream::Sink>,
     workspace: tauri::State<'_, crate::workspace::Workspace>,
     agent: String,
     model: Option<String>,
@@ -165,21 +243,47 @@ pub async fn rede_chat(
     let input = compose(&prompt, &history)?;
     let (answer, _) = cancellable(
         request_id,
-        Box::pin(agents::run_with_model(
+        Box::pin(run_turn(sink, agents::run_with_model(
             &agent,
             &input,
             None,
             &[],
             effort,
             model.as_deref(),
-        )),
+        ))),
     )
     .await?;
     Ok(answer)
 }
 
+#[cfg(not(test))]
 #[tauri::command]
 pub async fn rede_cited_chat(
+    window: tauri::Window, workspace: tauri::State<'_, crate::workspace::Workspace>,
+    request_id: Option<String>, agent: String, model: Option<String>, effort: Level,
+    prompt: String, history: Vec<Turn>, course_id: contracts::CourseId,
+    passages: Vec<PassageRef>, course_only: bool,
+) -> Result<serde_json::Value, String> {
+    let sink = Some(request_id.as_ref().map(|id| {
+        let active_id = id.clone();
+        turn_sink(id.clone(), true, move |event| emit_active(&window, &active_id, event))
+    })
+        .unwrap_or_else(|| Arc::new(|_| {})));
+    rede_cited_chat_inner(sink, workspace, request_id, agent, model, effort, prompt, history, course_id, passages, course_only).await
+}
+
+#[cfg(test)]
+#[tauri::command]
+pub async fn rede_cited_chat(
+    workspace: tauri::State<'_, crate::workspace::Workspace>, request_id: Option<String>,
+    agent: String, model: Option<String>, effort: Level, prompt: String, history: Vec<Turn>,
+    course_id: contracts::CourseId, passages: Vec<PassageRef>, course_only: bool,
+) -> Result<serde_json::Value, String> {
+    rede_cited_chat_inner(None, workspace, request_id, agent, model, effort, prompt, history, course_id, passages, course_only).await
+}
+
+async fn rede_cited_chat_inner(
+    sink: Option<stream::Sink>,
     workspace: tauri::State<'_, crate::workspace::Workspace>,
     request_id: Option<String>,
     agent: String,
@@ -202,9 +306,9 @@ pub async fn rede_cited_chat(
     let input = crate::rede_citations::compose(&prompt, &history, &loaded, course_only)?;
     let (answer, _) = cancellable(
         request_id,
-        Box::pin(agents::run_with_model(
+        Box::pin(run_turn(sink, agents::run_with_model(
             &agent, &input, None, &[], effort, model.as_deref(),
-        )),
+        ))),
     ).await?;
     // A mock or source change may have happened while the agent was answering.
     rede_sources::load(&workspace, course_id, &passages)?;
@@ -215,6 +319,98 @@ pub async fn rede_cited_chat(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn cited_events_never_include_text_and_sequences_are_contiguous() {
+        let output = Arc::new(Mutex::new(Vec::new()));
+        let captured = Arc::clone(&output);
+        let sink = turn_sink("request".into(), true, move |event| captured.lock().unwrap().push(event));
+        sink(stream::Event::Status("starting"));
+        sink(stream::Event::Delta("[S1] private preview".into()));
+        sink(stream::Event::Tool { id: "call".into(), name: "search".into(), state: "running" });
+        sink(stream::Event::Reset);
+        let events = output.lock().unwrap();
+        assert_eq!(events.len(), 3);
+        assert_eq!(events[0], serde_json::json!({"requestId":"request", "attempt":1, "seq":1, "kind":"status", "phase":"starting"}));
+        assert_eq!(events[1]["seq"], 2);
+        assert_eq!(events[1]["kind"], "tool");
+        assert_eq!(events[2], serde_json::json!({"requestId":"request", "attempt":2, "seq":1, "kind":"status", "phase":"starting"}));
+        assert!(events.iter().all(|event| event.get("text").is_none()));
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn cited_chat_with_a_streaming_cli_emits_no_text() {
+        use std::os::unix::fs::PermissionsExt;
+        use tauri::Manager;
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = crate::workspace::Workspace::open(&dir.path().join("db")).unwrap();
+        crate::rede_store::init(&workspace).unwrap();
+        crate::chat::init(&workspace.connection().unwrap()).unwrap();
+        crate::study::init(&workspace.connection().unwrap()).unwrap();
+        let course = workspace.create_course("Course").unwrap().id;
+        let app = tauri::test::mock_app();
+        app.manage(workspace);
+        let binary = dir.path().join("claude");
+        std::fs::write(&binary, r##"#!/bin/sh
+printf '%s\n' '{"type":"stream_event","event":{"delta":{"type":"text_delta","text":"unverified"}}}'
+printf '%s\n' '{"type":"result","is_error":false,"result":"checked answer"}'
+"##).unwrap();
+        std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let output = Arc::new(Mutex::new(Vec::new()));
+        let saved = Arc::clone(&output);
+        let sink = turn_sink("cited".into(), true, move |event| saved.lock().unwrap().push(event));
+        let result = agents::with_test_probes(&[("claude", binary)], rede_cited_chat_inner(
+            Some(sink), app.state::<crate::workspace::Workspace>(), Some("cited".into()), "claude".into(),
+            None, Level::Auto, "Hello".into(), vec![], course, vec![], false,
+        )).await.unwrap();
+        assert_eq!(result["text"], "checked answer");
+        assert!(output.lock().unwrap().iter().all(|event| event["kind"] != "delta" && event.get("text").is_none()));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn cancelling_stream_stops_child_and_further_events() {
+        use std::os::unix::fs::PermissionsExt;
+        use std::time::Duration;
+        use tauri::Manager;
+        let dir = tempfile::tempdir().unwrap();
+        let workspace = crate::workspace::Workspace::open(&dir.path().join("db")).unwrap();
+        crate::chat::init(&workspace.connection().unwrap()).unwrap();
+        crate::study::init(&workspace.connection().unwrap()).unwrap();
+        let app = tauri::test::mock_app();
+        app.manage(workspace);
+        let binary = dir.path().join("claude");
+        let pid = dir.path().join("pid");
+        std::fs::write(&binary, format!(r##"#!/bin/sh
+printf '%s' $$ > '{}'
+printf '%s\n' '{{"type":"stream_event","event":{{"delta":{{"type":"text_delta","text":"first"}}}}}}'
+exec sleep 30
+"##, pid.display())).unwrap();
+        std::fs::set_permissions(&binary, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let output = Arc::new(Mutex::new(Vec::new()));
+        let saved = Arc::clone(&output);
+        let sink = turn_sink("cancel-stream".into(), false, move |event| saved.lock().unwrap().push(event));
+        let work = rede_chat_inner(Some(sink), app.state::<crate::workspace::Workspace>(), "claude".into(), None,
+            Level::Auto, "Hello".into(), vec![], Some("cancel-stream".into()));
+        let drive = async {
+            tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    if output.lock().unwrap().iter().any(|event| event["kind"] == "delta") { break; }
+                    tokio::time::sleep(Duration::from_millis(10)).await;
+                }
+            }).await.unwrap();
+            assert!(rede_cancel("cancel-stream".into()));
+        };
+        let (result, ()) = agents::with_test_probes(&[("claude", binary)], async { tokio::join!(work, drive) }).await;
+        assert_eq!(result.unwrap_err(), "Request cancelled.");
+        let count = output.lock().unwrap().len();
+        let proc = std::path::PathBuf::from(format!("/proc/{}", std::fs::read_to_string(pid).unwrap()));
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while proc.exists() { tokio::time::sleep(Duration::from_millis(10)).await; }
+        }).await.unwrap();
+        assert_eq!(output.lock().unwrap().len(), count);
+    }
 
     #[tokio::test]
     async fn cancellation_is_scoped_and_releases_the_solver() {

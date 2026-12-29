@@ -401,6 +401,10 @@ fn main() {
             council::init(&connection).map_err(std::io::Error::other)?;
             run_events::init(&connection).map_err(std::io::Error::other)?;
             chat::init(&connection).map_err(std::io::Error::other)?;
+            let probe_handle = app.handle().clone();
+            council::agents::install_probe_notifications(move || {
+                let _ = probe_handle.emit("rede:agents-changed", ());
+            });
             let handle = app.handle().clone();
             run_events::install(database.clone(), move |event| {
                 // No listener yet (the Run pane is not open) is fine: the log still has the event.
