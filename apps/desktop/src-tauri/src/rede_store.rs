@@ -330,11 +330,12 @@ fn open(workspace: &Workspace, legacy: Option<Value>) -> StoreResult<Value> {
     Ok(result)
 }
 
-fn save(
+fn save_with_drafts(
     workspace: &Workspace,
     revision: i64,
     root: Option<Value>,
     studies: Value,
+    drafts: Option<Value>,
 ) -> StoreResult<Value> {
     let mut db = connect(workspace)?;
     let tx = db
@@ -347,9 +348,30 @@ fn save(
     if let Some(root) = root {
         save_root(&tx, root)?;
     }
+    if let Some(drafts) = drafts {
+        let drafts = drafts.as_object().ok_or("Invalid drafts.")?;
+        for (id, value) in drafts {
+            let text = value.as_str().ok_or("Invalid thread draft.")?;
+            tx.execute(
+                "INSERT INTO rede_drafts(thread_id,content) SELECT id,?2 FROM rede_threads WHERE id=?1
+                 ON CONFLICT(thread_id) DO UPDATE SET content=excluded.content WHERE content<>excluded.content",
+                params![id, text],
+            ).map_err(error)?;
+        }
+    }
     save_studies(&tx, &studies, false)?;
     tx.commit().map_err(error)?;
     Ok(json!({"revision":revision+1}))
+}
+
+#[cfg(test)]
+fn save(
+    workspace: &Workspace,
+    revision: i64,
+    root: Option<Value>,
+    studies: Value,
+) -> StoreResult<Value> {
+    save_with_drafts(workspace, revision, root, studies, None)
 }
 
 #[tauri::command]
@@ -366,8 +388,9 @@ pub async fn rede_workspace_save(
     revision: i64,
     root: Option<Value>,
     studies: Value,
+    drafts: Option<Value>,
 ) -> StoreResult<Value> {
-    save(&workspace, revision, root, studies)
+    save_with_drafts(&workspace, revision, root, studies, drafts)
 }
 
 #[cfg(test)]
