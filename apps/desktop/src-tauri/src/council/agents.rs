@@ -361,6 +361,15 @@ pub async fn run_with_model(
 }
 
 /// A rede chat turn with study tools keeps the limits of an ordinary chat, not those of long authoring work.
+/// The program agents start for study tools: this app. Live tests point it at a built app.
+fn tool_program() -> Result<std::path::PathBuf, String> {
+    #[cfg(test)]
+    if let Some(path) = std::env::var_os("REDE_TOOL_PROGRAM") {
+        return Ok(path.into());
+    }
+    std::env::current_exe().map_err(io_err)
+}
+
 fn is_rede_chat(tool: Option<&str>) -> bool {
     tool.is_some_and(|tool| tool.starts_with(crate::rede_tools::TOOL_PREFIX))
 }
@@ -426,7 +435,7 @@ async fn run_claude(
     let events_file = directory.path().join("tutorio-run-events.jsonl");
     let mut extra_env: Vec<(&str, std::ffi::OsString)> = Vec::new();
     if authoring || staged.is_some() {
-        let current = std::env::current_exe().map_err(io_err)?;
+        let current = tool_program()?;
         let index = arguments
             .iter()
             .position(|argument| argument == "--mcp-config")
@@ -565,7 +574,7 @@ async fn run_codex(
 
     let mut extra_env: Vec<(&str, std::ffi::OsString)> = Vec::new();
     if authoring || staged.is_some() {
-        let current = std::env::current_exe().map_err(io_err)?;
+        let current = tool_program()?;
         let cmd_toml = serde_json::to_string(&current.to_string_lossy()).map_err(io_err)?;
         let mut mcp_args: Vec<String> = Vec::new();
         if authoring {
@@ -656,7 +665,7 @@ async fn run_agy(
     let mut extra_env: Vec<(&str, std::ffi::OsString)> = Vec::new();
     if authoring {
         std::fs::File::create(&receipts).map_err(io_err)?;
-        let current = std::env::current_exe().map_err(io_err)?;
+        let current = tool_program()?;
         let agents_dir = workdir.join(".agents");
         std::fs::create_dir_all(&agents_dir).map_err(io_err)?;
         let current_str = current.to_string_lossy();
@@ -787,7 +796,7 @@ async fn run_opencode(
         vec![("OPENCODE_CONFIG", config_file.as_os_str().to_owned())];
     let (mcp, permission) = if authoring {
         std::fs::File::create(&receipts).map_err(io_err)?;
-        let current = std::env::current_exe().map_err(io_err)?;
+        let current = tool_program()?;
         let current_str = current.to_string_lossy().into_owned();
         let mut cmd = vec![current_str];
         cmd.extend(tool_server_args(tool, &receipts));
@@ -810,7 +819,7 @@ async fn run_opencode(
             }),
         )
     } else if let Some((_, _, ref manifest)) = staged {
-        let current = std::env::current_exe().map_err(io_err)?;
+        let current = tool_program()?;
         let current_str = current.to_string_lossy().into_owned();
         let manifest_str = manifest.to_string_lossy().into_owned();
         extra_env.push(("TUTORIO_VISION_IMAGES", manifest.as_os_str().to_owned()));
