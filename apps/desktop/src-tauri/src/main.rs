@@ -12,6 +12,7 @@ mod rede_history;
 mod rede_materials;
 mod rede_store;
 mod rede_sources;
+mod rede_tools;
 mod levels;
 mod notes_pdf;
 mod plan;
@@ -363,6 +364,17 @@ fn main() {
         .is_some_and(|argument| argument == "--study-tools")
     {
         if study_tools::run().is_err() {
+            std::process::exit(1);
+        }
+        return;
+    }
+    if std::env::args_os()
+        .nth(1)
+        .is_some_and(|argument| argument == "--rede-tools")
+    {
+        let context = std::env::args_os().nth(2).map(std::path::PathBuf::from);
+        let receipts = std::env::args_os().nth(3).map(std::path::PathBuf::from);
+        if rede_tools::run(context.as_deref(), receipts.as_deref()).is_err() {
             std::process::exit(1);
         }
         return;
