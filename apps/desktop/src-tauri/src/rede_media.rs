@@ -17,7 +17,8 @@ use crate::workspace::Workspace;
 const MAX_VIDEO_LINKS: usize = 6;
 const MAX_PICTURES: usize = 4;
 const MAX_MATH_ITEMS: usize = 100;
-const PICTURE_MAX_BYTES: usize = 600 * 1024;
+// Reserve space for the longest supported data URL prefix and base64 padding.
+const PICTURE_MAX_BYTES: usize = ((300 * 1024 - 23) / 4) * 3;
 const THUMB_MAX_BYTES: usize = 200 * 1024;
 const SEARCH_MAX_BYTES: usize = 1024 * 1024;
 const REQUEST_TIMEOUT: Duration = Duration::from_secs(5);
@@ -205,13 +206,20 @@ impl<T: Transport> Media<T> {
     }
 
     fn fetch(&self, url: &str, max_bytes: usize) -> Result<HttpResponse, String> {
+        self.fetch_checked(url, max_bytes, false)
+    }
+
+    fn fetch_checked(&self, url: &str, max_bytes: usize, openverse_search: bool) -> Result<HttpResponse, String> {
         let mut current = url.to_owned();
         for _ in 0..=5 {
             let parts = parse_url(&current).ok_or("That link is not valid.")?;
             if !matches!(parts.scheme.as_str(), "http" | "https") {
                 return Err("Only http and https links are allowed.".into());
             }
-            if !is_media_host(&parts.host) {
+            if !is_media_host(&parts.host)
+                && !(openverse_search && parts.scheme == "https"
+                    && parts.host == "api.openverse.org" && parts.path == "/v1/images/")
+            {
                 return Err("That link points outside the allowed media sites.".into());
             }
             let response = self.transport.get(&current, max_bytes)?;
@@ -340,60 +348,114 @@ impl<T: Transport> Media<T> {
             return Ok(cached);
         }
         let results = self.search_pictures(query, limit)?;
-        if let Ok(value) = serde_json::to_value(&results) {
-            self.cache_insert(key, value);
+        if !results.is_empty() {
+            if let Ok(value) = serde_json::to_value(&results) {
+                self.cache_insert(key, value);
+            }
         }
         Ok(results)
     }
 
     fn search_pictures(&self, query: &str, limit: usize) -> Result<Vec<Picture>, String> {
         let url = format!(
-            "https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrsearch={}&prop=imageinfo&iiprop=url%7Cextmetadata%7Cmime&iiurlwidth=640",
+            "https://commons.wikimedia.org/w/api.php?action=query&format=json&generator=search&gsrnamespace=6&gsrlimit=20&gsrsearch={}&prop=imageinfo&iiprop=url%7Cextmetadata%7Cmime&iiurlwidth=500",
             percent_encode(query)
         );
-        let data = self.commons_json(&url)?;
-        let mut candidates = Vec::new();
-        if let Some(pages) = data.pointer("/query/pages") {
-            if let Some(object) = pages.as_object() {
-                for (ordinal, (pageid, page)) in object.iter().enumerate() {
-                    if let Some(candidate) = picture_candidate(ordinal, pageid.clone(), page) {
-                        candidates.push(candidate);
-                    }
-                }
-            } else if let Some(array) = pages.as_array() {
-                for (ordinal, page) in array.iter().enumerate() {
-                    let pageid = page["pageid"].as_i64().unwrap_or(ordinal as i64 + 1);
-                    if let Some(candidate) =
-                        picture_candidate(ordinal, pageid.to_string(), page)
-                    {
-                        candidates.push(candidate);
-                    }
-                }
+        let commons = self.commons_json(&url).and_then(|data| {
+            let mut candidates = picture_candidates(&data);
+            candidates.sort_by_key(|candidate| (candidate.index, candidate.ordinal));
+            candidates.sort_by_key(|candidate| other_language(&candidate.title, query));
+            self.load_pictures(&candidates, limit)
+        });
+        if commons.as_ref().is_ok_and(|pictures| !pictures.is_empty()) {
+            return commons;
+        }
+        if let Ok(pictures) = self.openverse_pictures(query, limit) {
+            if !pictures.is_empty() {
+                return Ok(pictures);
             }
         }
-        candidates.sort_by_key(|candidate| (candidate.index, candidate.ordinal));
+        commons
+    }
 
-        let mut results = Vec::new();
-        let mut first_error: Option<String> = None;
-        for candidate in candidates {
-            match self.load_picture(&candidate) {
-                Ok(picture) => {
-                    results.push(picture);
-                    if results.len() >= limit {
-                        break;
-                    }
-                }
-                Err(error) => {
-                    if first_error.is_none() {
-                        first_error = Some(error);
+    fn openverse_pictures(&self, query: &str, limit: usize) -> Result<Vec<Picture>, String> {
+        let url = format!(
+            "https://api.openverse.org/v1/images/?q={}&source=wikimedia&license=by,by-sa,cc0,pdm&page_size=12",
+            percent_encode(query)
+        );
+        let response = self.fetch_checked(&url, SEARCH_MAX_BYTES, true)?;
+        let data: Value = serde_json::from_slice(&response.body)
+            .map_err(|_| "The picture service sent an unreadable reply.".to_owned())?;
+        let mut ids = Vec::new();
+        if let Some(results) = data["results"].as_array() {
+            for result in results {
+                if let Some(id) = result["foreign_landing_url"].as_str().and_then(commons_page_id) {
+                    if !ids.contains(&id) {
+                        ids.push(id);
                     }
                 }
             }
         }
-        if results.is_empty()
-            && let Some(error) = first_error
-        {
-            return Err(error);
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let url = format!(
+            "https://commons.wikimedia.org/w/api.php?action=query&format=json&pageids={}&prop=imageinfo&iiprop=url%7Cextmetadata%7Cmime&iiurlwidth=500",
+            percent_encode(&ids.join("|"))
+        );
+        let response = self.fetch(&url, SEARCH_MAX_BYTES)?;
+        let data: Value = serde_json::from_slice(&response.body)
+            .map_err(|_| "The picture service sent an unreadable reply.".to_owned())?;
+        if data.get("error").is_some() {
+            return Err("The picture service could not look up those pictures.".into());
+        }
+        let candidates = picture_candidates(&data);
+        let mut ordered = Vec::new();
+        for id in &ids {
+            if let Some(candidate) = candidates.iter().find(|candidate| &candidate.pageid == id) {
+                ordered.push(candidate);
+            }
+        }
+        self.load_picture_refs(&ordered, limit)
+    }
+
+    fn load_pictures(&self, candidates: &[PictureCandidate], limit: usize) -> Result<Vec<Picture>, String> {
+        let refs: Vec<_> = candidates.iter().collect();
+        self.load_picture_refs(&refs, limit)
+    }
+
+    fn load_picture_refs(&self, candidates: &[&PictureCandidate], limit: usize) -> Result<Vec<Picture>, String> {
+        let mut results = Vec::new();
+        let mut first_error = None;
+        for chunk in candidates.chunks(4) {
+            let loaded = std::thread::scope(|scope| {
+                let handles: Vec<_> = chunk.iter().map(|candidate| {
+                    scope.spawn(move || self.load_picture(candidate))
+                }).collect();
+                handles.into_iter().map(|handle| {
+                    handle.join().unwrap_or_else(|_| Err("The picture load stopped unexpectedly.".into()))
+                }).collect::<Vec<_>>()
+            });
+            for result in loaded {
+                match result {
+                    Ok(picture) => {
+                        results.push(picture);
+                        if results.len() == limit {
+                            return Ok(results);
+                        }
+                    }
+                    Err(error) => {
+                        if first_error.is_none() {
+                            first_error = Some(error);
+                        }
+                    }
+                }
+            }
+        }
+        if results.is_empty() {
+            if let Some(error) = first_error {
+                return Err(error);
+            }
         }
         Ok(results)
     }
@@ -406,7 +468,7 @@ impl<T: Transport> Media<T> {
             response.content_type.as_deref(),
         )?;
         Ok(Picture {
-            title: candidate.title.clone(),
+            title: clean_picture_title(&candidate.title),
             page: candidate.page.clone(),
             data: data_url(mime, &response.body),
             credit: candidate.credit.clone(),
@@ -929,7 +991,80 @@ fn ext_value(extmetadata: &Value, key: &str) -> String {
     }
 }
 
+fn commons_page_id(url: &str) -> Option<String> {
+    let parts = parse_url(url)?;
+    if parts.scheme != "https" || parts.host != "commons.wikimedia.org" {
+        return None;
+    }
+    let mut ids = parts.query.as_deref()?.split('&').filter_map(|part| {
+        let (key, value) = part.split_once('=')?;
+        (key == "curid").then_some(value)
+    });
+    let id = ids.next()?;
+    if id.is_empty() || !id.bytes().all(|byte| byte.is_ascii_digit()) || ids.next().is_some() {
+        return None;
+    }
+    Some(id.to_owned())
+}
+
+fn clean_picture_title(title: &str) -> String {
+    let name = title.strip_prefix("File:").unwrap_or(title);
+    let name = match name.rsplit_once('.') {
+        Some((stem, ext)) if matches!(ext.to_ascii_lowercase().as_str(), "png" | "jpg" | "jpeg" | "webp" | "svg" | "gif" | "tif" | "tiff") => stem,
+        _ => name,
+    };
+    let cleaned = collapse_whitespace(&name.replace('_', " "));
+    if cleaned.is_empty() { title.to_owned() } else { cleaned }
+}
+
+fn other_language(title: &str, query: &str) -> bool {
+    const LANGUAGES: &[(&str, &[&str])] = &[
+        ("ar", &["arabic"]), ("bn", &["bengali"]), ("de", &["german"]),
+        ("es", &["spanish"]), ("fa", &["persian", "farsi"]), ("fr", &["french"]),
+        ("he", &["hebrew"]), ("hi", &["hindi"]), ("id", &["indonesian"]),
+        ("it", &["italian"]), ("ja", &["japanese"]), ("ko", &["korean"]),
+        ("ku", &["kurdish"]), ("ms", &["malay"]), ("my", &["burmese"]),
+        ("nl", &["dutch"]), ("pl", &["polish"]), ("pt", &["portuguese"]),
+        ("ru", &["russian"]), ("ta", &["tamil"]), ("te", &["telugu"]),
+        ("th", &["thai"]), ("tr", &["turkish"]), ("uk", &["ukrainian"]),
+        ("ur", &["urdu"]), ("vi", &["vietnamese"]), ("zh", &["chinese"]),
+    ];
+    let cleaned = clean_picture_title(title);
+    let words: Vec<_> = cleaned.split(|c: char| c.is_whitespace() || c == '_' || c == '-')
+        .filter(|word| !word.is_empty()).collect();
+    let Some(last) = words.last() else { return false; };
+    let lower = last.to_ascii_lowercase();
+    let query_words: Vec<_> = query.split(|c: char| !c.is_alphabetic())
+        .filter(|word| !word.is_empty()).map(str::to_lowercase).collect();
+    LANGUAGES.iter().any(|(code, names)| {
+        let marked = (words.len() >= 2 && *last == *code) || names.contains(&lower.as_str());
+        marked && !query_words.iter().any(|word| word.as_str() == *code || names.contains(&word.as_str()))
+    })
+}
+
+fn picture_candidates(data: &Value) -> Vec<PictureCandidate> {
+    let mut candidates = Vec::new();
+    if let Some(pages) = data.pointer("/query/pages") {
+        if let Some(object) = pages.as_object() {
+            for (ordinal, (pageid, page)) in object.iter().enumerate() {
+                if let Some(candidate) = picture_candidate(ordinal, pageid.clone(), page) {
+                    candidates.push(candidate);
+                }
+            }
+        } else if let Some(array) = pages.as_array() {
+            for (ordinal, page) in array.iter().enumerate() {
+                let pageid = page["pageid"].as_i64().unwrap_or(ordinal as i64 + 1);
+                if let Some(candidate) = picture_candidate(ordinal, pageid.to_string(), page) {
+                    candidates.push(candidate);
+                }
+            }
+        }
+    }
+    candidates
+}
+
 struct PictureCandidate {
+    pageid: String,
     ordinal: usize,
     index: i64,
     title: String,
@@ -962,7 +1097,7 @@ fn infer_mime_from_url(url: &str) -> String {
     }
 }
 
-fn picture_candidate(ordinal: usize, _pageid: String, page_value: &Value) -> Option<PictureCandidate> {
+fn picture_candidate(ordinal: usize, pageid: String, page_value: &Value) -> Option<PictureCandidate> {
     let title = page_value["title"]
         .as_str()
         .map(str::trim)
@@ -1022,6 +1157,7 @@ fn picture_candidate(ordinal: usize, _pageid: String, page_value: &Value) -> Opt
             )
         });
     Some(PictureCandidate {
+        pageid,
         ordinal,
         index: page_value["index"].as_i64().unwrap_or(i64::MAX),
         title,
@@ -1321,7 +1457,7 @@ mod tests {
         let calls = media.transport.calls();
         assert!(calls.iter().all(|url| !url.contains("e.png") && !url.contains("f.png")));
         assert!(calls.iter().filter(|url| url.starts_with("https://commons.wikimedia.org/")).all(|url| {
-            url.contains("gsrsearch=history%20pictures") && url.contains("iiurlwidth=640")
+            url.contains("gsrsearch=history%20pictures") && url.contains("iiurlwidth=500")
         }));
         media.find_pictures("history pictures", 10).unwrap();
         assert_eq!(media.transport.calls().len(), calls.len(), "search result should be cached");
@@ -1478,6 +1614,7 @@ mod tests {
     #[test]
     fn picture_search_encodes_the_search_words_and_blocks_offsite_redirects() {
         let transport = CannedTransport::new(|url: &str| {
+            if url.starts_with("https://api.openverse.org/") { return Err("unavailable".into()); }
             assert!(!url.contains("&format=xml"), "query must stay in the search field: {url}");
             assert!(url.contains("gsrsearch=cats%26format%3Dxml"));
             Ok(HttpResponse {
@@ -1489,6 +1626,83 @@ mod tests {
         });
         let media = Media::with_retry_delay(transport, Duration::ZERO);
         assert!(media.find_pictures("cats&format=xml", 4).is_err());
+    }
+
+    #[test]
+    fn openverse_fallback_checks_ids_and_keeps_order() {
+        let pages = vec![
+            page(1, "File:First.png", "image/png", Some("https://upload.wikimedia.org/1.png"), "https://upload.wikimedia.org/1.png", "CC0", "A"),
+            page(2, "File:Second.png", "image/png", Some("https://upload.wikimedia.org/2.png"), "https://upload.wikimedia.org/2.png", "CC0", "B"),
+        ];
+        let transport = CannedTransport::new(move |url: &str| {
+            if url.contains("generator=search") {
+                Ok(busy_response())
+            } else if url.starts_with("https://api.openverse.org/") {
+                assert!(url.contains("page_size=12"));
+                Ok(json_response(json!({"results": [
+                    {"foreign_landing_url": "https://commons.wikimedia.org/w/index.php?curid=2"},
+                    {"foreign_landing_url": "https://evil.test/?curid=3"},
+                    {"foreign_landing_url": "https://commons.wikimedia.org.evil.com/?curid=4"},
+                    {"foreign_landing_url": "https://commons.wikimedia.org/?curid=5x"},
+                    {"foreign_landing_url": "https://commons.wikimedia.org/w/index.php?curid=1"}
+                ]})))
+            } else if url.contains("pageids=") {
+                assert!(url.contains("pageids=2%7C1"));
+                Ok(json_response(commons_response(pages.clone())))
+            } else {
+                assert!(url.starts_with("https://upload.wikimedia.org/"));
+                if url.ends_with("2.png") { std::thread::sleep(Duration::from_millis(20)); }
+                Ok(response(PNG.to_vec(), Some("image/png")))
+            }
+        });
+        let media = Media::with_retry_delay(transport, Duration::ZERO);
+        let pictures = media.find_pictures("test", 2).unwrap();
+        assert_eq!(pictures.iter().map(|p| p.title.as_str()).collect::<Vec<_>>(), vec!["Second", "First"]);
+        assert_eq!(media.transport.calls().iter().filter(|url| url.starts_with("https://api.openverse.org/")).count(), 1);
+    }
+
+    #[test]
+    fn picture_titles_and_language_order() {
+        assert_eq!(clean_picture_title("File:Triangle__Sides.SVG"), "Triangle Sides");
+        assert_eq!(clean_picture_title("File:.png"), "File:.png");
+        assert!(other_language("File:Photosynthesis_ta.svg", "photosynthesis diagram"));
+        assert!(other_language("File:Photosynthesis Russian.svg", "photosynthesis"));
+        assert!(!other_language("File:Photosynthesis_ta.svg", "Tamil photosynthesis"));
+        assert!(!other_language("File:Photosynthesis Russian.svg", "ru photosynthesis"));
+        assert!(!other_language("File:it.svg", "example"));
+        assert!(!other_language("File:Do It.svg", "example"));
+    }
+
+    #[test]
+    fn picture_search_skips_large_and_does_not_cache_empty() {
+        let attempts = Arc::new(AtomicUsize::new(0));
+        let count = attempts.clone();
+        let transport = CannedTransport::new(move |url: &str| {
+            if url.contains("generator=search") {
+                if count.fetch_add(1, Ordering::SeqCst) == 0 {
+                    return Ok(json_response(commons_response(vec![])));
+                }
+                Ok(json_response(commons_response(vec![
+                    page(1, "File:Big.png", "image/png", Some("https://upload.wikimedia.org/big.png"), "https://upload.wikimedia.org/big.png", "CC0", "A"),
+                    page(2, "File:Small.png", "image/png", Some("https://upload.wikimedia.org/small.png"), "https://upload.wikimedia.org/small.png", "CC0", "A"),
+                ])))
+            } else if url.starts_with("https://api.openverse.org/") {
+                Ok(json_response(json!({"results": []})))
+            } else if url.ends_with("big.png") {
+                let mut bytes = PNG.to_vec();
+                bytes.resize(PICTURE_MAX_BYTES + 1, 0);
+                Ok(response(bytes, Some("image/png")))
+            } else {
+                Ok(response(PNG.to_vec(), Some("image/png")))
+            }
+        });
+        let media = Media::with_retry_delay(transport, Duration::ZERO);
+        assert!(media.find_pictures("test", 1).unwrap().is_empty());
+        let pictures = media.find_pictures("test", 1).unwrap();
+        assert_eq!(pictures[0].title, "Small");
+        assert!(pictures[0].data.len() <= 300 * 1024);
+        assert_eq!(attempts.load(Ordering::SeqCst), 2);
+        assert_eq!(media.transport.calls().iter().filter(|url| url.starts_with("https://api.openverse.org/")).count(), 1);
     }
 
     #[test]
