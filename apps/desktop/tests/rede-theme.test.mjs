@@ -25,9 +25,11 @@ test('theme preference, storage and system changes', () => {
 });
 test('all themes define the Snow variables and meet palette contrast', () => {
   const css = readFileSync(new URL('rede-theme.css', dir), 'utf8');
-  const blocks = [...css.matchAll(/(?:\:root, \[data-theme=snow\]|\[data-theme=(night|parchment|summit)\])\s*\{([^}]*)\}/g)];
-  assert.equal(blocks.length, 4);
-  const palettes = blocks.map(block => Object.fromEntries([...block[2].matchAll(/--([\w-]+):\s*([^;]+);/g)].map(m => [m[1], m[2]])));
+  const palettes = ['snow', 'night', 'parchment', 'summit'].map(name => Object.fromEntries(
+    [...css.matchAll(/^((?::root, )?\[data-theme=[^{]*)\{([^}]*)\}/gm)]
+      .filter(block => block[1].trim().split(', ').includes(`[data-theme=${name}]`))
+      .flatMap(block => [...block[2].matchAll(/--([\w-]+):\s*([^;]+);/g)].map(m => [m[1], m[2]]))));
+  assert.ok(Object.keys(palettes[0]).length > 60);
   const lum = hex => { const c = hex.slice(1).match(/../g).slice(0,3).map(v => { const n = parseInt(v,16)/255; return n <= .04045 ? n/12.92 : ((n+.055)/1.055)**2.4; }); return c[0]*.2126+c[1]*.7152+c[2]*.0722; };
   const ratio = (a,b) => { a=lum(a); b=lum(b); return (Math.max(a,b)+.05)/(Math.min(a,b)+.05); };
   for (const p of palettes) {
@@ -35,6 +37,9 @@ test('all themes define the Snow variables and meet palette contrast', () => {
     for (const bg of ['surface','paper','panel','rail','soft','active']) for (const [fg,min] of [['ink',7],['muted-strong',4.5],['accent-text',4.5],['accent',4.5],['sky',4.5],['gold',4.5],['error',4.5],['success',4.5],['warning',4.5],['control',3],['focus',3]]) assert.ok(ratio(p[fg],p[bg]) >= min, `${fg} on ${bg}`);
     assert.ok(ratio(p['on-accent'],p.accent) >= 4.5);
     assert.ok(ratio(p.selection,p.paper) >= 7);
+    for (const bg of ['good-tint','bad-tint']) assert.ok(ratio(p.ink,p[bg]) >= 7, `ink on ${bg}`);
+    assert.ok(ratio(p.success,p['good-tint']) >= 4.5);
+    assert.ok(ratio(p.error,p['bad-tint']) >= 4.5);
   }
 });
 test('component styles do not contain literal colours', () => {
