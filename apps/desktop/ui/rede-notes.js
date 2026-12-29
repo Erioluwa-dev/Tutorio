@@ -150,6 +150,7 @@ Apart from section headings, never copy sample text into the output.`, String(sa
       return value;
     } catch { return null; }
   }
+  const lengths = {short:'about 200 words', medium:'about 400 words', full:'about 700 words'};
   function notePrompt(args, rewrite) {
     const {title = '', source = '', style, kind = 'other'} = args || {};
     const s = validStyle(style) ? style : builtin;
@@ -166,7 +167,7 @@ Use the same language as the material.
 Level: ${s.level}. Layout: ${s.layout}. Detail: ${s.detail}.
 Examples: ${s.examples}. Emphasis: ${s.emphasis}.
 ${levels[s.level]}
-Return Markdown only. Use exactly these ## headings
+${rewrite ? '' : `Aim for ${lengths[s.detail]}. Cut side points before worked steps.\n`}Return Markdown only. Use exactly these ## headings
 in this order: ${headings.join(', ')}. No other headings or title.
 Start by saying what the student will learn.
 ${guides[kind] || guides.other}
