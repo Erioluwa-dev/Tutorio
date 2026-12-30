@@ -2,16 +2,22 @@
 
 Versions before 0.5.8 were released as Tutorio Dev Mode.
 
-## Unreleased
+## 1.0.0, 30 December 2026
 
-- **Themes.** Open Appearance in the sidebar to choose Snow, Night, Parchment or Summit. Match my system switches between Snow and Night when your device changes modes.
+### What's new since 0.5.8
 
-- **Notes in the student's own style.** Before the first note, rede asks whether to keep it simple or technical, how long, and in what layout. Paste a sample of notes you like and rede copies its shape and headings, shows a draft, and uses the same template for later notes. Calculation subjects start with Introduction, Worked examples and Why this approach. English ends with a quiz.
-- **Pictures, videos and maths.** Notes can hold free pictures with their credit, YouTube videos that rede has checked exist, and typeset formulas. Videos open in your browser.
-- **Flashcards that explain.** Each card has a hint and a reason, and repeated questions are skipped.
-- **Live replies.** Replies appear as they are written, with a Stop button. A cited reply appears once its sources are checked.
-- **Study tools for the chat agent.** The agent can search your passages, read this course's notes, and suggest notes or cards. Nothing is saved until you choose to add it.
-- **Less waiting.** Typing saves only the draft you are editing, agents are checked side by side, and saved notes are read from memory.
+- Choose a note style for all courses, one course or a single note. Set the length, layout and level of detail, or paste a sample and review the draft before saving it.
+- Add credited pictures, checked YouTube links and typeset formulas to notes. Videos open in your browser.
+- See replies as the agent writes them. Select Stop to cancel. Replies with citations appear after rede checks the sources.
+- Ask your agent to search course passages or read your notes. Review suggested notes and flashcards before adding them.
+- Use hints on flashcards and read the explanation after answering. rede skips repeated questions.
+- Open Appearance to choose Snow, Night, Parchment or Summit. Match my system switches between Snow and Night with your device.
+
+### Fixes and performance
+
+- Try again resends a failed question without adding the failed attempt to the conversation.
+- Typing now saves only the current draft. rede checks installed agents in parallel and reads saved notes from memory.
+- Clearing saved settings resets the theme in other windows. rede rejects unknown fields in note styles.
 
 ## 0.5.8 (28 December 2026)
 

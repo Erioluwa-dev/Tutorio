@@ -46,7 +46,7 @@ If you used Tutorio Dev Mode, rede opens the same courses. It saves a checked ba
 
 ## Status
 
-The current version is 0.5.8, an early release.
+Read [what changed in rede 1.0.0](apps/desktop/CHANGELOG.md).
 
 | Platform | State |
 |---|---|

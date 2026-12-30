@@ -62,6 +62,7 @@ jobs:
     permissions:
       contents: write
     steps:
+      - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
           path: dist
@@ -73,13 +74,15 @@ jobs:
         run: |
           VER="${TAG#dev-v}"
           VER="${VER#desktop-v}"
-          cat > notes.md <<'EOF'
-          The first release under the name rede, formerly Tutorio Dev Mode. rede is a desktop study app that runs on your own AI coding agent.
-
+          awk -v version="$VER" '
+            /^## / { if (found) exit; found = ($2 == version || $2 == version ","); next }
+            found { print }
+          ' apps/desktop/CHANGELOG.md > notes.md
+          test -s notes.md
+          cat >> notes.md <<'EOF'
           ### Before you install
-          You need one of these installed and signed in: Claude Code, Codex, OpenCode or Antigravity.
 
-          This is an early release. Both installers were built and the tests passed on Windows and macOS, but nobody has installed them on an everyday Windows PC or Mac yet. If you used Tutorio Dev Mode, rede opens the same courses and saves a backup of your database before upgrading it.
+          Install and sign in to Claude Code, Codex, OpenCode or Antigravity. If you used Tutorio Dev Mode, rede opens your existing courses and backs up the database before upgrading it.
 
           ### Installers
           - **Windows (x64).** Run `rede_*_x64-setup.exe`. The app is not code signed, so Windows may warn you before it opens.
@@ -88,15 +91,6 @@ jobs:
           ```sh
           xattr -dr com.apple.quarantine "/Applications/rede.app"
           ```
-
-          ### What's new
-          - Keep several study chats per course, or chat without a course. Choose the agent, model and effort beside the message box.
-          - Save replies as notes, split them into subtopics and restore earlier versions.
-          - Use flashcards, quizzes and timed exams next to the chat. A timed exam resumes after a restart.
-          - Add your own course text and get answers that link to the exact passage.
-          - Pick one of five teaching depths, from Intuition to Advanced.
-          - Use one subscription to both write and check course questions. The check runs in a fresh session without the answer key.
-          - See a new logo and a loading screen while your workspace opens.
 
           ### Known limits
           - Course sources accept pasted text, `.txt` and `.md` files. PDF files are not supported.
