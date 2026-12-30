@@ -12,6 +12,8 @@ test('detects titles before courses and handles ambiguity', () => {
 });
 test('style precedence, validation, storage and custom sections', () => {
   const prefs = { depth: 3 };
+  n.saveStyle(prefs, "default", "", {...style, constructor: "unexpected"});
+  assert.equal(prefs.noteStyles, undefined);
   assert.equal(n.resolveStyle(prefs).level, 'simple');
   n.saveStyle(prefs, 'default', '', {...style, level:'technical', kind:'language'});
   assert.equal(n.resolveStyle(prefs).kind, 'auto');

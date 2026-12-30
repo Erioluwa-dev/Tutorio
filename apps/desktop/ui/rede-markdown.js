@@ -122,7 +122,7 @@
       if (i + 1 < lines.length && line.includes('|') && isSep(lines[i + 1])) {
         const rows = [line, lines[i + 1]]; i += 2; while (i < lines.length && lines[i].trim() && lines[i].includes('|')) rows.push(lines[i++]); out += table(rows); continue;
       }
-      if (listMarker(line)) { const chunk = []; 
+      if (listMarker(line)) { const chunk = [];
         while (i < lines.length) {
           if (listMarker(lines[i])) { chunk.push(lines[i++]); continue; }
           // Blank lines between items keep one list.
