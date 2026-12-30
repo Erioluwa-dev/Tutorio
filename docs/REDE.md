@@ -12,6 +12,10 @@ The desktop name is **rede**, pronounced “read”, from the Old English word f
 
 ## Identity
 
+Snow is the default for new and existing installations. The sidebar's Appearance menu also offers Night for dark mode, Parchment for warm ivory pages and Summit for higher contrast. Match my system follows the device's light or dark setting using Snow or Night.
+
+The workspace and embedded course page read `rede.theme.v1` from local storage before loading their styles. The desktop app also saves `rede-theme.json` in its local data folder so it can set the window colour at startup.
+
 The Snow palette uses snow white (#FBFDFF), ice blue (#EDF5FF), deep navy (#152C4B) and blue actions (#165FD5). DM Sans is used throughout. An original alpine landscape appears in the sidebar and new chats. The mark is an open book whose left page is a chat bubble and whose right page holds a bookmark. It also identifies desktop installers. Regenerate them from `apps/desktop/src-tauri/icons/icon-source.svg` with `npx @tauri-apps/cli@2 icon`. The startup screen shows the mark until the workspace opens, and clears at once if there is an error.
 
 ![rede study workspace](rede/workspace.png)

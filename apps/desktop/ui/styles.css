@@ -40,9 +40,9 @@
   --hover-tint: var(--soft);
   --disabled-ink: var(--muted);
   --disabled-bg: var(--soft);
-  --danger-bg: var(--soft);
-  --danger-hover: var(--soft);
-  --error-bg: var(--soft);
+  --danger-bg: var(--course-error);
+  --danger-hover: var(--bad-tint);
+  --error-bg: var(--course-error);
   --warn-bg: var(--soft);
   --placeholder: var(--muted);
   --kbd-line: var(--line);

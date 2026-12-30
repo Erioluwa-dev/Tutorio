@@ -25,6 +25,7 @@
   --selection: #152C4B;
   --good-tint: #E3ECE8;
   --bad-tint: #F4EBEB;
+  --course-error: #FFEDED;
   --code-bg: #F1F6FD;
   --picture: #FFFFFF;
   --shadow: #16386826;
@@ -60,6 +61,7 @@
   --selection: #EAF2FC;
   --good-tint: #173322;
   --bad-tint: #3A1519;
+  --course-error: var(--bad-tint);
   --code-bg: #1C2D40;
   --picture: #F1F5FA;
   --shadow: #00000066;
@@ -95,6 +97,7 @@
   --selection: #332B22;
   --good-tint: #E5E5D6;
   --bad-tint: #F4E6D9;
+  --course-error: var(--bad-tint);
   --code-bg: #F3EAD6;
   --picture: #FFF9EB;
   --shadow: #49351C26;
@@ -130,6 +133,7 @@
   --selection: #060F1B;
   --good-tint: #E0E8E5;
   --bad-tint: #F3E8EA;
+  --course-error: var(--bad-tint);
   --code-bg: #F4F7FB;
   --picture: #FFFFFF;
   --shadow: #060F1B00;

@@ -33,6 +33,7 @@ const db = {revision:1, imported:true, root:{current:'appearance', threads:[], t
       }, storageFailure);
       await page.goto('https://rede.test/rede.html');
       await page.waitForSelector('#shell:not([inert])');
+      await page.locator('#expand').click();
       return {page, errors};
     };
 
@@ -47,6 +48,11 @@ const db = {revision:1, imported:true, root:{current:'appearance', threads:[], t
     await page.locator('#shell').evaluate(el => { el.inert = false; });
     await button.click();
     assert.equal(await page.locator('.rap-dialog').isVisible(), true);
+    const threads = await page.locator('#tree .thread').count();
+    await page.keyboard.press('Control+j');
+    await page.keyboard.press('Control+k');
+    assert.equal(await page.locator('#tree .thread').count(), threads);
+    assert.equal(await page.locator('#modal').evaluate(el => el.open), false);
     assert.equal(await page.locator('.rap-dialog legend').innerText(), 'Theme');
     assert.equal(await page.locator('#rap-snow').isChecked(), true);
     await page.locator('#rap-night').check();
@@ -58,6 +64,7 @@ const db = {revision:1, imported:true, root:{current:'appearance', threads:[], t
 
     await page.reload();
     await page.waitForSelector('#shell:not([inert])');
+    await page.locator('#expand').click();
     assert.equal(await page.locator('html').getAttribute('data-theme'), 'night');
     await page.locator('#appearance').click();
     assert.equal(await page.locator('#rap-night').isChecked(), true);
@@ -76,7 +83,7 @@ const db = {revision:1, imported:true, root:{current:'appearance', threads:[], t
     assert.match(await page.locator('.rap-resolved').innerText(), /Currently using Night/);
     await page.emulateMedia({colorScheme:'light'});
     await page.waitForFunction(() => document.documentElement.dataset.theme === 'snow');
-    assert.match(await page.locator('[role=status]').innerText(), /Currently using Snow/);
+    assert.match(await page.locator('.rap-status').innerText(), /Currently using Snow/);
     await page.locator('.rap-done').click();
     assert.deepEqual(errors, []);
 
@@ -84,7 +91,7 @@ const db = {revision:1, imported:true, root:{current:'appearance', threads:[], t
     await failed.page.locator('#appearance').click();
     await failed.page.locator('#rap-night').check();
     assert.equal(await failed.page.locator('html').getAttribute('data-theme'), 'night');
-    assert.equal(await failed.page.locator('[role=status]').innerText(), "Your theme changed, but rede couldn't save it on this device.");
+    assert.equal(await failed.page.locator('.rap-status').innerText(), "Your theme changed, but rede couldn't save it on this device.");
     assert.deepEqual(failed.errors, []);
     console.log('appearance picker placement, choices, keyboard, storage and system changes passed');
   } finally {

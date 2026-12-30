@@ -393,13 +393,12 @@ fn main() {
     tauri::Builder::default()
         .manage(CloseConfirmation::default())
         .setup(|app| {
-            if let (Ok(directory), Some(window)) = (
-                app.path().app_local_data_dir(),
-                app.get_webview_window("main"),
-            ) {
+            let directory = app.path().app_local_data_dir()?;
+            if let Some(window) = app.get_webview_window("main") {
                 rede_theme::apply_startup(&window, &directory);
+                window.show()?;
             }
-            let database = app.path().app_local_data_dir()?.join("tutorio.db");
+            let database = directory.join("tutorio.db");
             rede_store::backup_before_upgrade(&database).map_err(std::io::Error::other)?;
             let workspace = Workspace::open(&database).map_err(std::io::Error::other)?;
             rede_store::init(&workspace).map_err(std::io::Error::other)?;

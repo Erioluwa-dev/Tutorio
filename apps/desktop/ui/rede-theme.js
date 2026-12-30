@@ -6,11 +6,15 @@
   let preference;
   try { preference = valid(localStorage.getItem(key)); } catch (_) { preference = 'snow'; }
   let theme;
+  let nativeUpdate = Promise.resolve();
   function apply(notify) {
     theme = preference === 'system' ? (media.matches ? 'night' : 'snow') : preference;
     document.documentElement.dataset.theme = theme;
     if (window === window.top && window.__TAURI__?.core?.invoke) {
-      try { Promise.resolve(window.__TAURI__.core.invoke('rede_set_theme', {preference, theme})).catch(() => {}); } catch (_) {}
+      const choice = {preference, theme};
+      nativeUpdate = nativeUpdate
+        .then(() => window.__TAURI__.core.invoke('rede_set_theme', choice))
+        .catch(() => {});
     }
     if (notify) window.dispatchEvent(new CustomEvent('rede-theme-changed', {detail: {preference, theme}}));
   }

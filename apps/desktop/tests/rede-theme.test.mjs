@@ -4,11 +4,12 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { runInNewContext } from 'node:vm';
 const dir = new URL('../ui/', import.meta.url);
 const source = readFileSync(new URL('rede-theme.js', dir), 'utf8');
-function setup(saved, throws = false) {
+function setup(saved, throws = false, invoke) {
   const handlers = {}, events = [], media = { matches: false, addEventListener: (_, fn) => { handlers.media = fn; } };
   const document = { documentElement: { dataset: {} } };
   const window = { matchMedia: () => media, addEventListener: (name, fn) => { handlers[name] = fn; }, dispatchEvent: event => events.push(event) };
   window.top = window;
+  if (invoke) window.__TAURI__ = {core: {invoke}};
   const localStorage = { getItem() { if (throws) throw Error(); return saved; }, setItem(_, value) { if (throws) throw Error(); saved = value; } };
   class CustomEvent { constructor(type, options) { this.type = type; this.detail = options.detail; } }
   runInNewContext(source, {window, document, localStorage, CustomEvent, Promise});
@@ -22,6 +23,22 @@ test('theme preference, storage and system changes', () => {
   assert.equal(x.events.at(-1).detail.preference, 'system'); assert.equal(x.events.at(-1).detail.theme, 'night');
   x.handlers.storage({key:'rede.theme.v1', newValue:'parchment'}); assert.equal(x.api.current(), 'parchment');
   x.media.matches = false; x.handlers.media(); assert.equal(x.api.current(), 'parchment');
+});
+test('native saves run in order even if the first save fails', async () => {
+  const calls = [];
+  let rejectFirst;
+  const first = new Promise((_, reject) => { rejectFirst = reject; });
+  const {api} = setup('snow', false, (name, choice) => {
+    calls.push([name, choice.theme]);
+    if (calls.length === 1) return first;
+  });
+  api.set('night');
+  api.set('summit');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls, [['rede_set_theme', 'snow']]);
+  rejectFirst(new Error('storage unavailable'));
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls.map(call => call[1]), ['snow', 'night', 'summit']);
 });
 test('all themes define the Snow variables and meet palette contrast', () => {
   const css = readFileSync(new URL('rede-theme.css', dir), 'utf8');

@@ -11,6 +11,7 @@
     "windows": [
       {
         "title": "rede",
+        "visible": false,
         "url": "rede.html",
         "width": 1120,
         "height": 660,

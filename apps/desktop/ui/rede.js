@@ -1067,7 +1067,7 @@
     }
   };
   document.onkeydown = (e) => {
-    if (modal.open || $('course-workbench').open || shell.inert) return;
+    if (document.querySelector('dialog[open]') || shell.inert) return;
     if ((e.metaKey || e.ctrlKey) && ['k', 'j'].includes(e.key.toLowerCase())) {
       e.preventDefault();
       window.redeNoteStyle?.close();

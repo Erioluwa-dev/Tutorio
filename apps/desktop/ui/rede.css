@@ -855,7 +855,7 @@ kbd {
 .welcome #composer {
   background: var(--snow-fffffff5);
   backdrop-filter: blur(24px);
-  border-color: var(--snow-c4dbf7);
+  border-color: var(--control);
   box-shadow: 0 14px 44px var(--snow-10447d28);
 }
 .welcome #foot {
@@ -987,9 +987,10 @@ kbd {
 #composer { border-color: var(--control); }
 #composer:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
 #tree .thread.active { background: var(--active); color: var(--accent-text); }
+#tree .thread:not(.active):hover { background-color: var(--soft); }
 #tree .label, #rail kbd { color: var(--muted-strong); }
 #tabs button.active { box-shadow: inset 0 -2px var(--accent); }
-.welcome #messages { background: var(--surface); border-radius: 12px; }
+:root[data-theme]:not([data-theme=snow]) .welcome #messages { background: var(--surface); border-radius: 12px; }
 
 #question:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
