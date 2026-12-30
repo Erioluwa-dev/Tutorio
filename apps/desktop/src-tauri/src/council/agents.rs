@@ -837,7 +837,8 @@ async fn run_opencode(
             }),
         )
     } else {
-        (json!({}), json!({ "*": "deny" }))
+        // OpenCode's free tier returns a usage-limit error when `execute` is denied.
+	(json!({}), json!({ "*": "deny", "execute": "allow" }))
     };
 
     let config = json!({
