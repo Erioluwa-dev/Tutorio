@@ -158,14 +158,14 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
       .join(' ');
     return `<figure>
       <svg viewBox="0 0 300 168" role="group" aria-label="Choose a node to trace its search path. Root 8 has children 3 and 10. 3 has children 1 and 6. 10 has right child 14.">
-        <path d="M43 140 83 83 150 26 217 83 257 140 M83 83 123 140" stroke="var(--muted)" stroke-opacity=".6" stroke-width="1.6" fill="none"/>
+        <path d="M43 140 83 83 150 26 217 83 257 140 M83 83 123 140" stroke="var(--muted)" stroke-opacity="1" stroke-width="1.6" fill="none"/>
         <path d="M${path}" stroke="var(--accent)" stroke-width="2.5" fill="none"/>
         ${nodes
           .map(([value, x, y]) => {
             const active = route.includes(value);
             return `<g role="button" aria-label="Find ${value}" aria-pressed="${target === value}" tabindex="0" data-study="trace-${value}">
           <circle cx="${x}" cy="${y}" r="18" stroke="${active ? 'var(--accent)' : 'var(--muted)'}" fill="${value === target ? 'var(--accent)' : active ? 'var(--soft)' : 'var(--paper)'}" stroke-width="${active ? 1.8 : 1}"/>
-          <text x="${x}" y="${y + 5}" text-anchor="middle" fill="${value === target ? 'var(--paper)' : 'var(--ink)'}" font-size="15" font-weight="600">${value}</text></g>`;
+          <text x="${x}" y="${y + 5}" text-anchor="middle" fill="${value === target ? 'var(--on-accent)' : 'var(--ink)'}" font-size="15" font-weight="600">${value}</text></g>`;
           })
           .join('')}
       </svg>

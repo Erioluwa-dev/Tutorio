@@ -10,68 +10,60 @@
   font-weight: 100 1000;
 }
 
-/* Course workspace inherits the Snow palette. Exported diagrams keep a light canvas. */
+/* Course aliases follow the shared palette. Exported diagrams keep a light canvas. */
 :root {
-  color-scheme: light;
   color: var(--ink);
   background: var(--paper);
   font-family: 'DM Sans', system-ui, sans-serif;
   font-size: 15px;
   line-height: 1.5;
   --hand: 'DM Sans', system-ui, sans-serif;
-  --figure-paper: #ffffff;
-  --figure-wash: rgba(255,255,255,.7);
-  --ink: #152c4b;
-  --forest: #165fd5;
-  --forest-hover: #184f9f;
-  --muted: #506783;
-  --line: #d4e2f5;
-  --paper: #fbfdff;
-  --white: #ffffff;
-  --sidebar: #edf5ff;
-  --focus: #165fd5;
-  --pen: #17385b;
-  --grid: #d2e1f3;
-  --margin-red: #8badd3;
-  --heading: #152c4b;
-  --on-forest: #ffffff;
-  --hover-tint: #deeaff;
-  --hover-soft: #e8f2ff;
-  --hover-button: #e2edfe;
-  --current-bg: #e8f2ff;
-  --button-line: #b9cde6;
-  --disabled-ink: #5c708a;
-  --disabled-bg: #e8f2ff;
-  --danger-ink: #983431;
-  --danger-bg: #ffeded;
-  --danger-hover: #ffdddd;
-  --error-ink: #983431;
-  --error-bg: #ffeded;
-  --warn-ink: #184f9f;
-  --warn-bg: #d4e2f5;
-  --placeholder: #5a7396;
-  --field-line: #b9cde6;
-  --field-bg: #ffffff;
-  --kbd-line: #b9cde6;
-  --kbd-bg: #e8f2ff;
-  --track: #c6d7ef;
-  --summary-bg: #e8f2ff;
-  --code-line: #c6d7ef;
-  --code-ink: #17385b;
-  --code-bg: #edf5ff;
-  --table-rule: #d4e2f5;
-  --table-head: #e8f2ff;
-  --callout-line: #5580be;
-  --callout-bg: #f4f8ff;
-  --callout-warn-bg: #e8f2ff;
-  --callout-important-bg: #e8f2ff;
-  --notebook: #ffffff;
-  --notebook-shadow: rgba(0, 0, 0, 0.35);
-  --diagram-wash: rgba(255, 255, 255, 0.04);
-  --highlight: #c6e0ff;
-  --calc-bg: #e8f2ff;
-  --dialog-shadow: #00000080;
-  --scrim: rgb(0 0 0 / 0.5);
+  --figure-paper: var(--picture);
+  --figure-wash: var(--soft);
+  --forest: var(--accent);
+  --forest-hover: var(--accent-text);
+  --white: var(--surface);
+  --sidebar: var(--rail);
+  --pen: var(--ink);
+  --heading: var(--ink);
+  --on-forest: var(--on-accent);
+  --hover-soft: var(--soft);
+  --hover-button: var(--soft);
+  --current-bg: var(--active);
+  --button-line: var(--control);
+  --danger-ink: var(--error);
+  --error-ink: var(--error);
+  --warn-ink: var(--warning);
+  --field-line: var(--control);
+  --field-bg: var(--surface);
+  --scrim: var(--overlay);
+  --hover-tint: var(--soft);
+  --disabled-ink: var(--muted);
+  --disabled-bg: var(--soft);
+  --danger-bg: var(--course-error);
+  --danger-hover: var(--bad-tint);
+  --error-bg: var(--course-error);
+  --warn-bg: var(--soft);
+  --placeholder: var(--muted);
+  --kbd-line: var(--line);
+  --kbd-bg: var(--soft);
+  --track: var(--edge);
+  --summary-bg: var(--soft);
+  --code-line: var(--line);
+  --code-ink: var(--ink);
+  --code-bg: var(--panel);
+  --table-rule: var(--line);
+  --table-head: var(--soft);
+  --callout-line: var(--accent);
+  --callout-bg: var(--panel);
+  --callout-warn-bg: var(--soft);
+  --callout-important-bg: var(--soft);
+  --notebook: var(--surface);
+  --notebook-shadow: var(--overlay);
+  --diagram-wash: var(--soft);
+  --highlight: var(--active);
+  --calc-bg: var(--panel);
+  --dialog-shadow: var(--overlay);
 }
 
 html .chat-pane {
@@ -88,7 +80,10 @@ html .chat-pane {
   --chat-focus: var(--focus);
   --chat-alert-bg: var(--error-bg);
   --chat-alert-ink: var(--error-ink);
-  --chat-ok: #18623d;
+  --chat-ok: var(--success);
+  --chat-good-tint: var(--good-tint);
+  --chat-bad-tint: var(--bad-tint);
+  --chat-shadow: 0 2px 12px var(--shadow);
 }
 
 /* AgentChat injects its own inline variables for the OS theme. */
@@ -667,11 +662,7 @@ input { width: 100%; min-height: 44px; padding: 8px 14px; border: 1px solid var(
 .outline-check { padding: 18px 20px; border: 1px dashed var(--field-line); border-radius: 14px; }
 .outline-check textarea { font-family: Consolas, 'Courier New', monospace; font-size: 13px; }
 
-/* Formula pictures are SVGs in an <img>, drawn in black ink that can't follow the theme, so in dark mode they
-   sit on the same light paper as figures. */
-@media (prefers-color-scheme: dark) {
-  .formula-svg { background: var(--figure-paper); border-radius: 6px; padding: 4px 8px; box-sizing: content-box; }
-}
+.formula-svg { filter: var(--math-filter); }
 
 /* Flashcards (D-004): deck list and recall-first review in a dialog. */
 .flashcard-dialog { width: min(640px, calc(100% - 36px)); }

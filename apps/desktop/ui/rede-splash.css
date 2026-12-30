@@ -16,7 +16,7 @@
   position: absolute;
   inset: 0;
   z-index: -1;
-  background: url(rede-snow.svg) center bottom / cover no-repeat;
+  background: var(--landscape) center bottom / cover no-repeat;
   opacity: 0.62;
 }
 #splash strong {
@@ -27,7 +27,7 @@
   font-weight: 750;
 }
 #splash [role='status'] {
-  color: #405c80;
+  color: var(--snow-405c80);
 }
 #splash button {
   margin-top: 12px;

@@ -810,7 +810,7 @@
           const t = state.threads.find((t) => t.id === j.threadId);
           if (!t) return '';
           return `<article class="${j.end ? 'finished' : 'working'}"><strong>${escape(j.agent)} · ${escape(j.type)}</strong>
-      <p>${escape(j.task)}</p><small data-status="${escape(j.id)}">${escape(jobStatus(j))}</small>
+      <p>${escape(j.task)}</p><small class="${j.interrupted ? 'status-warning' : j.error ? 'status-error' : j.end ? 'status-success' : ''}" data-status="${escape(j.id)}">${escape(jobStatus(j))}</small>
       <button data-job-id="${escape(j.id)}">${icon('arrow-up-right')}${escape(t.title)}</button>
       ${!j.end && !demo ? `<button data-job-id="${escape(j.id)}" data-cancel>Cancel</button>` : ''}
       ${j.main && (j.error || j.interrupted) && j.prompt ? `<button data-job-id="${escape(j.id)}" data-retry>Review &amp; retry</button>` : ''}</article>`;
@@ -1067,7 +1067,7 @@
     }
   };
   document.onkeydown = (e) => {
-    if (modal.open || $('course-workbench').open || shell.inert) return;
+    if (document.querySelector('dialog[open]') || shell.inert) return;
     if ((e.metaKey || e.ctrlKey) && ['k', 'j'].includes(e.key.toLowerCase())) {
       e.preventDefault();
       window.redeNoteStyle?.close();

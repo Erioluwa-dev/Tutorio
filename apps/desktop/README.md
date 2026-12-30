@@ -4,6 +4,12 @@ Pronounced “read”, rede takes its name from an Old English word for counsel.
 
 ![rede workspace](../../docs/rede/workspace.png)
 
+## Choose a theme
+
+Open **Appearance** at the bottom of the sidebar. Snow is the default light theme. Choose Night for a dark background, Parchment for warm paper or Summit for stronger contrast. **Match my system** switches between Snow and Night as your device changes modes.
+
+The workspace and course page change as soon as you choose a theme. rede saves your choice on this device. Select **Done** to close the menu.
+
 ## Start a session
 
 Use **New chat** for a standalone conversation or the plus beside a course to create a thread. Click its title to rename it or assign a course. Ctrl/Cmd K searches the workspace. Ctrl/Cmd J opens a chat. Click the logo on the bottom right of the message box to choose an installed CLI, model and supported effort. The separate selector on the left changes the conversation role between Chat, Tutor, Examiner and Reviewer. Model access depends on your plan.

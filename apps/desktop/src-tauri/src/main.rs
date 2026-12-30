@@ -12,6 +12,7 @@ mod rede_history;
 mod rede_media;
 mod rede_materials;
 mod rede_store;
+mod rede_theme;
 mod rede_sources;
 mod rede_tools;
 mod levels;
@@ -392,7 +393,12 @@ fn main() {
     tauri::Builder::default()
         .manage(CloseConfirmation::default())
         .setup(|app| {
-            let database = app.path().app_local_data_dir()?.join("tutorio.db");
+            let directory = app.path().app_local_data_dir()?;
+            if let Some(window) = app.get_webview_window("main") {
+                rede_theme::apply_startup(&window, &directory);
+                window.show()?;
+            }
+            let database = directory.join("tutorio.db");
             rede_store::backup_before_upgrade(&database).map_err(std::io::Error::other)?;
             let workspace = Workspace::open(&database).map_err(std::io::Error::other)?;
             rede_store::init(&workspace).map_err(std::io::Error::other)?;
@@ -434,6 +440,7 @@ fn main() {
         })
         .invoke_handler(tauri::generate_handler![
             log_ui_event,
+            rede_theme::rede_set_theme,
             list_courses,
             create_course,
             load_draft,

@@ -74,8 +74,8 @@
   color: var(--ink);
   border-radius: 15px;
   box-shadow:
-    0 12px 40px #16386826,
-    0 2px 6px #1638680d;
+    0 12px 40px var(--shadow),
+    0 2px 6px var(--snow-1638680d);
   font-size: 13px;
   overflow-y: auto;
 }
