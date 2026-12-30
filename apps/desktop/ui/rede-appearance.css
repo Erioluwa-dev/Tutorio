@@ -224,3 +224,6 @@
     padding-left: 5px;
   }
 }
+.rap-resolved:empty {
+  display: none;
+}

@@ -80,7 +80,7 @@
       input.closest('.rap-option').classList.toggle('is-selected', input.checked);
     }
     const readout = fieldset.querySelector('.rap-resolved');
-    if (readout) readout.textContent = `Currently using ${labels[resolved] || labels.snow}.`;
+    if (readout) readout.textContent = selected === 'system' ? `Currently using ${labels[resolved] || labels.snow}.` : '';
     if (announce && selected === 'system') status.textContent = `Your device appearance changed. Currently using ${labels[resolved] || labels.snow}.`;
   }
   function open() {
