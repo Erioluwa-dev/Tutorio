@@ -22,7 +22,7 @@
     if (!invoke || typeof requestId !== 'string' || !requestId.trim()) return false;
     return invoke('rede_cancel', { requestId });
   };
-  window.redeSend = async ({ requestId = null, agent, model = 'Auto', effort = 'Auto', prompt, history = [] }) => {
+  window.redeSend = async ({ requestId = null, agent, model = 'Auto', effort = 'Auto', prompt, history = [], threadId = null, includeProposals = false }) => {
     const invoke = window.__TAURI__?.core?.invoke;
     if (!invoke) throw new Error('Open the desktop app to use your local agents.');
     const provider = providers[agent];
@@ -31,6 +31,7 @@
     }
     return invoke('rede_chat', {
       requestId,
+      threadId, includeProposals,
       agent: provider.id,
       model: model === 'Auto' ? null : provider.id === 'claude' ? model.toLowerCase() : model,
       effort: effort.toLowerCase(),

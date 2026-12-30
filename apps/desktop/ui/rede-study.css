@@ -440,3 +440,53 @@
 .fs-root .fs-depth-actions button {
   min-height: 27px;
 }
+
+.fs-root .fs-inline-quiz {
+  margin: 20px 0;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+}
+.fs-root .fs-inline-quiz fieldset {
+  border: 0;
+  padding: 0;
+  margin: 0 0 8px;
+  min-width: 0;
+}
+.fs-root .fs-inline-quiz legend {
+  font-weight: 600;
+}
+.fs-root .fs-inline-quiz label {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 10px;
+  cursor: pointer;
+}
+.fs-root .fs-inline-quiz input {
+  flex: none;
+}
+.fs-root .fs-inline-quiz button,
+.fs-root .fs-tools button,
+.fs-root .fs-topic-tools button {
+  min-height: 44px;
+}
+.fs-root .fs-inline-quiz :focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 3px;
+}
+.fs-root .fs-scroll button {
+  min-height: 44px;
+  min-width: 44px;
+}
+@container (max-width: 420px) {
+  .fs-root .fs-row {
+    flex-wrap: wrap;
+  }
+}
+
+/* The toolbar has more buttons than a narrow panel can hold on one line. */
+.fs-root .fs-tools {
+  flex-wrap: wrap;
+}

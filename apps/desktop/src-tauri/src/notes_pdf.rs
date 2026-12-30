@@ -473,7 +473,7 @@ fn render_math_svg(latex: &str, ink: &'static str) -> Option<String> {
     render_math_svg_mode(latex, ink, true)
 }
 
-fn render_inline_math_svg(latex: &str, ink: &'static str) -> Option<String> {
+pub(crate) fn render_inline_math_svg(latex: &str, ink: &'static str) -> Option<String> {
     render_math_svg_mode(latex, ink, false)
 }
 
@@ -504,7 +504,17 @@ fn typeset_math_svg(cleaned: &str, ink: &str, block: bool) -> Option<String> {
 #set page(width: auto, height: auto, margin: if data.block { (x: 6pt, y: 5pt) } else { (x: 1.5pt, y: 1.5pt) }, fill: none)
 #set text(font: ("Libertinus Serif", "New Computer Modern"), size: if data.block { 13pt } else { 11.5pt }, fill: rgb(data.ink))
 #show math.equation: set text(font: "New Computer Modern Math")
-#mitex(data.latex, block: data.block)
+// A formula in a sentence keeps its full height, with equal space around the middle of the text line.
+#if data.block { mitex(data.latex) } else {
+  let formula(bottom) = { set text(top-edge: "bounds", bottom-edge: bottom); box(mitex(data.latex, block: false)) }
+  context {
+    let up = measure(formula("baseline")).height
+    let down = measure(formula("bounds")).height - up
+    let middle = 2.8pt
+    let half = calc.max(up - middle, down + middle)
+    pad(top: half - up + middle, bottom: half - down - middle, formula("bounds"))
+  }
+}
 "##
     .to_owned();
     let world = MemoryWorld::new(snippet, payload);
@@ -734,18 +744,46 @@ pub fn open_in_viewer(path: &Path) -> Result<(), String> {
         .map_err(|_| "Tutorio saved the PDF, but could not open your default PDF viewer.".into())
 }
 
+/// Hands the target straight to Windows, so an `&` in a link is never read as a command.
+#[cfg(target_os = "windows")]
+pub fn open_with_default_app(target: &std::ffi::OsStr) -> std::io::Result<()> {
+    use std::os::windows::ffi::OsStrExt;
+    #[link(name = "shell32")]
+    unsafe extern "system" {
+        fn ShellExecuteW(
+            hwnd: *mut std::ffi::c_void,
+            operation: *const u16,
+            file: *const u16,
+            parameters: *const u16,
+            directory: *const u16,
+            show: i32,
+        ) -> *mut std::ffi::c_void;
+    }
+    let operation: Vec<u16> = "open".encode_utf16().chain(std::iter::once(0)).collect();
+    let file: Vec<u16> = target.encode_wide().chain(std::iter::once(0)).collect();
+    let result = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            operation.as_ptr(),
+            file.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            1,
+        )
+    };
+    if result as isize <= 32 {
+        Err(std::io::Error::other("ShellExecuteW could not open the target"))
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
 pub fn open_with_default_app(target: &std::ffi::OsStr) -> std::io::Result<()> {
     #[cfg(target_os = "macos")]
     let mut command = {
         let mut cmd = std::process::Command::new("/usr/bin/open");
         cmd.arg(target);
-        cmd
-    };
-    #[cfg(target_os = "windows")]
-    let mut command = {
-        use std::os::windows::process::CommandExt;
-        let mut cmd = std::process::Command::new("explorer.exe");
-        cmd.arg(target).creation_flags(0x08000000);
         cmd
     };
     #[cfg(all(unix, not(target_os = "macos")))]
@@ -761,12 +799,23 @@ pub fn open_with_default_app(target: &std::ffi::OsStr) -> std::io::Result<()> {
         .stderr(Stdio::null())
         .spawn()
         .map(|_| ())
-
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn sentence_maths_keeps_its_full_height() {
+        let height = |latex: &str| -> f64 {
+            let svg = render_inline_math_svg(latex, "#111827").unwrap();
+            let view = svg.split("viewBox=\"").nth(1).unwrap().split('"').next().unwrap();
+            view.split(' ').nth(3).unwrap().parse().unwrap()
+        };
+        let letter = height("x");
+        assert!(height(r"\frac{d}{dx}") > letter * 1.8);
+        assert!(height(r"\int x\,dx") > letter * 1.4);
+    }
 
     #[test]
     fn renders_formula_svg_and_publication_pdf_offline() {

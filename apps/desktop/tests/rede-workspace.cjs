@@ -72,7 +72,7 @@ async function exercise(browser, native) {
             if (name === 'council_view')
               return { lead: 'codex', checker: 'codex', agents: [{ id: 'codex', mode: 'automatic' }] };
             if (name === 'rede_codex_models') return ['test-model'];
-            if (name === 'rede_chat' && args.prompt.startsWith('Create 5'))
+            if (name === 'rede_chat' && args.prompt.includes('Create up to five flashcards'))
               return JSON.stringify([
                 ['Which animal barks?', 'Dog'],
                 ['Which animal purrs?', 'Cat'],
@@ -106,8 +106,10 @@ async function exercise(browser, native) {
       lead: 'codex',
       checker: 'codex',
     });
-    const { requestId, ...params } = calls.find((c) => c.name === 'rede_chat').args;
+    const { requestId, threadId, includeProposals, ...params } = calls.find((c) => c.name === 'rede_chat').args;
     assert.ok(requestId);
+    assert.ok(threadId);
+    assert.equal(includeProposals, true);
     assert.deepEqual(params, {
       prompt: 'Help me study',
       history: [],
@@ -116,6 +118,7 @@ async function exercise(browser, native) {
       effort: 'high',
     });
     await page.click('[data-note]');
+    await page.click('.rns-dialog [data-action=original]');
     assert.match(await page.innerText('#document'), /answer from the test bridge/);
     await page.click('[data-deck]');
     await page.waitForSelector('[data-study=flip]');

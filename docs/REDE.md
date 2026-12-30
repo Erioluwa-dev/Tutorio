@@ -22,6 +22,12 @@ The logo at the bottom right opens the detected agent list, model menu and effor
 
 A learner can create a standalone document in Notebook or use New note in the study panel. Subtopics are Markdown sections with a clickable contents list, section editing and a contextual question action. Each save preserves the previous note body in version history. See [the exam retrieval proposal](REDE_RETRIEVAL.md) for the next step.
 
+Generated notes follow a saved note style, which holds a level, length, layout and up to six section headings. A pasted sample is sent once to the chosen agent to read its shape, and only the resulting settings are kept. A note body stores a picture or video as a marker such as `[[picture: water cycle]]`, and the chosen item is stored beside the note.
+
+![A note with typeset maths and a credited picture](rede/note-media.png)
+
+The chat agent gets five local tools: search passages, list notes, read notes, suggest a note and suggest cards. Each turn, rede writes that chat's passages and course notes to a private temporary file, and the tools read it from memory. A tool call takes a few milliseconds, so most of the wait is the agent's own thinking. Note titles are named in the request so the agent need not ask for them first.
+
 ## Release checks
 
 Exercise chat, switching threads, search, study tabs, note persistence, settings, activity and compact layouts. Check the Rust command boundary and single-provider verification. Capture desktop and narrow screenshots. Publish only browser assets and example content under a dedicated Funnel path. Keep native invocation, workspaces, credentials and real learner data off the public endpoint.

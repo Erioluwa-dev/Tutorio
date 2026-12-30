@@ -19,6 +19,47 @@ fn root() -> Value {
 }
 
 #[test]
+fn draft_patches_are_revision_checked_and_survive_reopen() {
+    let (dir, w) = setup();
+    open(&w, Some(json!({"root":root().to_string(),"studies":{}}))).unwrap();
+    save_with_drafts(
+        &w,
+        1,
+        None,
+        json!({}),
+        Some(json!({"b":"latest", "unknown":"ignored"})),
+    )
+    .unwrap();
+    assert!(
+        save_with_drafts(&w, 1, None, json!({}), Some(json!({"b":"stale"})))
+            .unwrap_err()
+            .contains("conflict")
+    );
+    drop(w);
+    let reopened = Workspace::open(&dir.path().join("tutorio.db")).unwrap();
+    let loaded = open(&reopened, None).unwrap();
+    assert_eq!(loaded["root"]["threads"][0]["draft"], "latest");
+    assert_eq!(loaded["root"]["threads"].as_array().unwrap().len(), 2);
+    let mut next = root();
+    next["threads"]
+        .as_array_mut()
+        .unwrap()
+        .push(json!({"id":"new","draft":"root draft","messages":[]}));
+    save_with_drafts(
+        &reopened,
+        2,
+        Some(next),
+        json!({}),
+        Some(json!({"new":"patch wins"})),
+    )
+    .unwrap();
+    assert_eq!(
+        open(&reopened, None).unwrap()["root"]["threads"][2]["draft"],
+        "patch wins"
+    );
+}
+
+#[test]
 fn import_once_with_raw_backup_orphans_and_authoritative_course() {
     let (_dir, w) = setup();
     let course = w.create_course("Topology").unwrap();

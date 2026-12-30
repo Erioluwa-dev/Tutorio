@@ -6,17 +6,27 @@
     <title>rede · Study workspace</title>
     <link rel="icon" href="rede-mark.svg" />
     <link rel="stylesheet" href="rede.css" />
+    <link rel="stylesheet" href="rede-proposals.css" />
+    <link rel="stylesheet" href="rede-markdown.css" />
     <link rel="stylesheet" href="rede-study.css" />
+    <link rel="stylesheet" href="rede-media.css" />
+    <link rel="stylesheet" href="rede-note-style.css" />
     <link rel="stylesheet" href="rede-composer.css" />
     <link rel="stylesheet" href="rede-course.css" />
     <link rel="stylesheet" href="rede-sources.css" />
     <link rel="stylesheet" href="rede-splash.css" />
     <script defer src="rede-agent.js"></script>
+    <script defer src="rede-live.js"></script>
     <script defer src="rede-storage.js"></script>
     <script defer src="rede-course.js"></script>
+    <script defer src="rede-markdown.js"></script>
+    <script defer src="rede-notes.js"></script>
+    <script defer src="rede-media.js"></script>
     <script defer src="rede-study.js"></script>
+    <script defer src="rede-note-style.js"></script>
     <script defer src="rede-depth.js"></script>
     <script defer src="rede-sources.js"></script>
+    <script defer src="rede-proposals.js"></script>
     <script defer src="rede.js"></script>
   </head>
   <body>
@@ -62,6 +72,7 @@
           ><button id="tools" data-icon="panel-right" title="Study tools"></button>
         </header>
         <div id="feed"><div id="messages"></div></div>
+        <div id="reply-announcement" class="reply-announcement" aria-live="polite" aria-atomic="true"></div>
         <div id="base">
           <div id="commands" hidden></div>
           <div id="source-review" hidden></div>

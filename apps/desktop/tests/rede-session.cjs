@@ -516,6 +516,7 @@ async function auditKeyboardFocus(context, page, label) {
 
     // Tutor reply -> note -> selected copy -> subtopic draft -> side question -> deck, then return to the same note and draft.
     await page.click('#messages [data-note]');
+    await page.click('.rns-dialog [data-action=original]');
     assert.match(await page.innerText('#document'), /Compare the target with the current node/);
     await page.click('[data-study=duplicate]');
     assert.match(await page.innerText('#document h2'), /Binary search trees \(copy\)/);

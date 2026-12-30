@@ -1,4 +1,6 @@
 pub mod agents;
+mod probes;
+pub(crate) mod stream;
 pub mod pack;
 pub mod peers;
 mod protected;
@@ -221,10 +223,11 @@ pub async fn action(workspace: &Workspace, action: Action) -> CouncilResult<Valu
         Action::Configure { lead, checker } => {
             let checker_allowed = match checker.as_deref() {
                 None => true,
-                Some(id) if agents::enabled(id) => true,
+                Some(id) if agents::enabled_after_probe(id).await => true,
                 Some(id) => peers::active(&workspace.connection()?, id)?,
             };
-            validate_role_pair(&lead, checker.as_deref(), agents::enabled(&lead), checker_allowed)?;
+            let lead_enabled = agents::enabled_after_probe(&lead).await;
+            validate_role_pair(&lead, checker.as_deref(), lead_enabled, checker_allowed)?;
             mutate(workspace, |council| {
                 council.lead = lead;
                 council.checker = checker;

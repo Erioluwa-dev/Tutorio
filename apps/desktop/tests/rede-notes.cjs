@@ -63,6 +63,10 @@ function validate(study) {
         Object.values(args.studies).forEach(validate);
         if (args.root) db.root = args.root;
         Object.assign(db.studies, args.studies);
+        for (const [id, text] of Object.entries(args.drafts || {})) {
+          const thread = db.root.threads.find((item) => item.id === id);
+          if (thread) thread.draft = text;
+        }
         return { revision: ++db.revision };
       }
       if (name === 'council_view') return { lead: 'codex', checker: 'codex', agents: [{ id: 'codex', mode: 'automatic' }] };
@@ -217,11 +221,11 @@ function validate(study) {
     assert.equal(study.notes[0].versions.length, 20);
     assert.match(study.notes[0].versions[0].body, /Second twin/);
 
-    // 5. "Use last reply" is reviewed too.
+    // 5. "Use last reply" asks how the note should read first.
     await start('blank');
     await act('copy');
-    assert.match(await shown(), /Current text and replacement[\s\S]*A reply to reuse\./);
-    await act('accept');
+    assert.match(await page.innerText('.rns-dialog'), /How do you like your notes\?/);
+    await page.click('.rns-dialog [data-action=original]');
     study = await saved('blank');
     assert.equal(study.notes[0].body, 'A reply to reuse.');
     // The sample reply has no date, so none is invented.

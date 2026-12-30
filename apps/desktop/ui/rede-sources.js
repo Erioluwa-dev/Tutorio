@@ -643,6 +643,7 @@
   }
 
   async function deliverError(thread, prompt, error, action = 'send') {
+    if (hooks.retryError?.(thread, prompt, error, action)) return;
     if (thread.title === 'New chat') thread.title = prompt.slice(0, 42);
     thread.messages.push({ role: 'user', text: prompt, ...(action !== 'send' && { depthAction: action }) });
     thread.messages.push({
@@ -711,7 +712,7 @@
     return true;
   }
 
-  function citedChat({ requestId, agent, model, effort, prompt, history, courseId, passages, courseOnly }) {
+  function citedChat({ requestId, agent, model, effort, prompt, history, courseId, passages, courseOnly, threadId, includeProposals }) {
     if (!invoke) throw Error('Open the desktop app to use your local agents.');
     const providers = window.redeAgents || {};
     const provider = providers[agent];
@@ -720,6 +721,7 @@
     }
     return invoke('rede_cited_chat', {
       requestId,
+      threadId, includeProposals,
       agent: provider.id,
       model: model === 'Auto' ? null : provider.id === 'claude' ? model.toLowerCase() : model,
       effort: effort.toLowerCase(),

@@ -9,9 +9,11 @@ mod diagram;
 mod rede;
 mod rede_citations;
 mod rede_history;
+mod rede_media;
 mod rede_materials;
 mod rede_store;
 mod rede_sources;
+mod rede_tools;
 mod levels;
 mod notes_pdf;
 mod plan;
@@ -369,6 +371,17 @@ fn main() {
     }
     if std::env::args_os()
         .nth(1)
+        .is_some_and(|argument| argument == "--rede-tools")
+    {
+        let context = std::env::args_os().nth(2).map(std::path::PathBuf::from);
+        let receipts = std::env::args_os().nth(3).map(std::path::PathBuf::from);
+        if rede_tools::run(context.as_deref(), receipts.as_deref()).is_err() {
+            std::process::exit(1);
+        }
+        return;
+    }
+    if std::env::args_os()
+        .nth(1)
         .is_some_and(|argument| argument == "--acp")
     {
         if acp_server::run().is_err() {
@@ -388,6 +401,10 @@ fn main() {
             council::init(&connection).map_err(std::io::Error::other)?;
             run_events::init(&connection).map_err(std::io::Error::other)?;
             chat::init(&connection).map_err(std::io::Error::other)?;
+            let probe_handle = app.handle().clone();
+            council::agents::install_probe_notifications(move || {
+                let _ = probe_handle.emit("rede:agents-changed", ());
+            });
             let handle = app.handle().clone();
             run_events::install(database.clone(), move |event| {
                 // No listener yet (the Run pane is not open) is fine: the log still has the event.
@@ -447,6 +464,10 @@ fn main() {
             rede_sources::rede_exam_coverage,
             rede_history::rede_conversation_search,
             rede_history::rede_recent_runs,
+            rede_media::rede_video_check,
+            rede_media::rede_find_pictures,
+            rede_media::rede_open_link,
+            rede_media::rede_math,
             rede::rede_chat,
             rede::rede_cited_chat,
             rede::rede_cancel,
@@ -516,6 +537,10 @@ mod future_sizes {
                 subtopic: None,
             }),
             "rede_chat" => |ws, _course| rede::rede_chat(ws, String::new(), None, levels::Level::Auto, String::new(), vec![], None),
+            "rede_video_check" => |ws, _course| rede_media::rede_video_check(ws, vec![]),
+            "rede_find_pictures" => |ws, _course| rede_media::rede_find_pictures(ws, String::new(), 4),
+            "rede_open_link" => |ws, _course| rede_media::rede_open_link(ws, String::new()),
+            "rede_math" => |_ws, _course| rede_media::rede_math(vec![]),
             "chat_send" => |ws, course| chat_send(ws, Some(course), String::new()),
             "chat_card_confirm" => |ws, _course| chat_card_confirm(ws, 1, None),
             "diagnostic_answer" => |ws, _course| diagnostic_answer(ws, 1, 0, String::new()),

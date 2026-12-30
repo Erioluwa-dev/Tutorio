@@ -228,10 +228,14 @@ function requireCourse(courseId) {
         return { revision: db.revision, imported: true, root: copy(db.root), studies: copy(db.studies) };
       }
       if (name === 'rede_workspace_save') {
-        onlyKeys(args, ['revision', 'root', 'studies'], name);
+        onlyKeys(args, ['revision', 'root', 'studies', 'drafts'], name, ['revision', 'root', 'studies']);
         assert.equal(args.revision, db.revision);
         if (args.root) db.root = copy(args.root);
         if (args.studies) Object.assign(db.studies, copy(args.studies));
+        for (const [id, text] of Object.entries(args.drafts || {})) {
+          const thread = db.root.threads.find((item) => item.id === id);
+          if (thread) thread.draft = text;
+        }
         return { revision: ++db.revision };
       }
       if (name === 'list_courses') {
@@ -343,7 +347,7 @@ function requireCourse(courseId) {
       if (name === 'rede_cited_chat') {
         onlyKeys(
           args,
-          ['requestId', 'agent', 'model', 'effort', 'prompt', 'history', 'courseId', 'passages', 'courseOnly'],
+          ['requestId', 'threadId', 'includeProposals', 'agent', 'model', 'effort', 'prompt', 'history', 'courseId', 'passages', 'courseOnly'],
           name,
         );
         requireCourse(args.courseId);
@@ -396,7 +400,7 @@ function requireCourse(courseId) {
         return { text: chunks.join('\n\n'), citations, removed: db.removed || 0 };
       }
       if (name === 'rede_chat') {
-        onlyKeys(args, ['requestId', 'agent', 'model', 'effort', 'prompt', 'history'], name);
+        onlyKeys(args, ['requestId', 'threadId', 'includeProposals', 'agent', 'model', 'effort', 'prompt', 'history'], name);
         assert.equal(typeof args.requestId, 'string');
         assert.equal(typeof args.agent, 'string');
         assert.ok(args.model === null || typeof args.model === 'string');
@@ -771,7 +775,7 @@ function requireCourse(courseId) {
     const citedCall = db.calls.find((call) => call.name === 'rede_cited_chat');
     assert.ok(citedCall, 'rede_cited_chat was not called');
     assert.deepEqual(Object.keys(citedCall.args).sort(), [
-      'agent', 'courseId', 'courseOnly', 'effort', 'history', 'model', 'passages', 'prompt', 'requestId',
+      'agent', 'courseId', 'courseOnly', 'effort', 'history', 'includeProposals', 'model', 'passages', 'prompt', 'requestId', 'threadId',
     ]);
     assert.deepEqual(citedCall.args.passages, [
       { sourceId: 'g-cs', revision: 1, position: 0 },
@@ -809,7 +813,7 @@ function requireCourse(courseId) {
         inCode: root.querySelector('code .rd-cite, pre .rd-cite') !== null,
         unknown: root.textContent.includes('[S9]'),
         htmlText: root.textContent.includes('<span title="[S1]">plain</span>'),
-        maths: root.textContent.includes('$x^2$'),
+        maths: root.querySelector('[data-math="x^2"]') !== null,
       };
     });
     // S1, S2, and the [S1] a learner can read inside escaped HTML; never the ones in code.
@@ -826,7 +830,7 @@ function requireCourse(courseId) {
       [...document.querySelectorAll('#messages .answer')].some((el) => el.textContent.includes('A general answer from the test bridge.')),
     );
     assert.deepEqual(callNames(), ['rede_chat']);
-    assert.deepEqual(Object.keys(db.calls[0].args).sort(), ['agent', 'effort', 'history', 'model', 'prompt', 'requestId']);
+    assert.deepEqual(Object.keys(db.calls[0].args).sort(), ['agent', 'effort', 'history', 'includeProposals', 'model', 'prompt', 'requestId', 'threadId']);
     assert.equal(db.calls[0].args.prompt, 'Plain question without sources');
     assert.equal(await page.inputValue('#question'), '');
     await page.click('#source-toggle');
@@ -980,6 +984,37 @@ function requireCourse(courseId) {
     csThread = root.threads.find((thread) => thread.id === 't-cs');
     assert.equal(csThread.messages.at(-1).error, true);
 
+    // Retrying a failed cited reply retrieves sources again and keeps a different draft.
+    await page.fill('#question', 'A different source draft');
+    db.calls.length = 0;
+    await page.locator('#messages [data-try-again]').last().click();
+    await page.waitForSelector('#rd-review-send');
+    assert.deepEqual(callNames(), ['rede_retrieve']);
+    await page.evaluate(() => window.redeStorage.flush());
+    root = await rootNow();
+    assert.equal(root.threads.find((thread) => thread.id === 't-cs').messages.at(-1).error, true);
+    await page.locator('#messages [data-try-again]').last().click();
+    assert.deepEqual(callNames(), ['rede_retrieve']);
+    await page.click('#rd-review-cancel');
+    root = await rootNow();
+    csThread = root.threads.find((thread) => thread.id === 't-cs');
+    assert.equal(csThread.messages.filter((message) => message.role === 'user' && message.text === 'Explain balanced tree search again').length, 1);
+    await page.locator('#messages [data-try-again]').last().click();
+    await page.waitForSelector('#rd-review-send');
+    await page.click('#rd-review-send');
+    await page.waitForFunction(() => !document.querySelector('#rd-review-send'));
+    await page.waitForFunction(() => {
+      const answers = document.querySelectorAll('#messages .answer');
+      return answers.length && !answers[answers.length - 1].querySelector('.speaker small')?.textContent.includes('Failed') && !document.querySelector('#job');
+    });
+    assert.equal(await page.inputValue('#question'), 'A different source draft');
+    root = await rootNow();
+    csThread = root.threads.find((thread) => thread.id === 't-cs');
+    assert.equal(csThread.messages.filter((message) => message.role === 'user' && message.text === 'Explain balanced tree search again').length, 1);
+    const citedRetry = db.calls.find((call) => call.name === 'rede_cited_chat');
+    assert.ok(citedRetry);
+    assert.ok(!citedRetry.args.history.some((message) => message.text === 'Explain balanced tree search again'));
+
     // The graded mock message comes back from retrieval and from normal chat the same way.
     db.mock = true;
     db.calls.length = 0;
@@ -1129,6 +1164,7 @@ function requireCourse(courseId) {
     const citedIndex = csThread.messages.findIndex((message) => message.citations?.length);
     assert.ok(citedIndex >= 0);
     await page.click(`#messages [data-note="${citedIndex}"]`);
+    await page.click('.rns-dialog [data-action=original]');
     await page.evaluate(() => window.redeStorage.flush());
     const savedCitedNote = db.studies['t-cs'].notes.find((item) => item.body.includes('(Source:'));
     assert.ok(savedCitedNote);

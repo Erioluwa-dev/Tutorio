@@ -79,7 +79,19 @@
   if (!navigator.platform.includes('Mac')) {
     for (const key of document.querySelectorAll('kbd')) key.textContent = key.textContent.replace('⌘ ', 'Ctrl ');
   }
+  function chatHistory(messages) {
+    return messages.filter((message, index) => !message.error &&
+      !(message.role === 'user' && (messages[index + 1]?.role === 'assistant' && messages[index + 1]?.error)));
+  }
+  function pruneJobs(jobs) {
+    const finished = jobs.filter((job) => job.end).sort((a, b) => b.end - a.end);
+    const keep = new Set(finished.slice(0, 50));
+    for (let i = jobs.length - 1; i >= 0; i--) {
+      if (jobs[i].end && !keep.has(jobs[i])) jobs.splice(i, 1);
+    }
+  }
   function save() {
+    pruneJobs(jobs);
     try {
       state.layout = { tab, panel, collapsed: [...collapsed], width: shell.style.getPropertyValue('--width') };
       window.redeStorage.setRoot(state);
@@ -87,13 +99,23 @@
       $('foot').textContent = 'Local storage full. New changes could not be saved.';
     }
   }
+  function setDraft(t, text) {
+    t.draft = text;
+    window.redeStorage.setDraft(t.id, text);
+  }
+  function takeRetryPair(t, retry) {
+    if (!retry || !t.messages.includes(retry.failed) || !t.messages.includes(retry.user)) return false;
+    t.messages.splice(t.messages.indexOf(retry.failed), 1);
+    t.messages.splice(t.messages.indexOf(retry.user), 1);
+    return true;
+  }
   function popup(title, body) {
     modal.querySelector('strong').textContent = title;
     content.innerHTML = body;
     if (!modal.open) modal.showModal();
   }
   window.addEventListener('rede-finish-draft', () =>
-    popup('Finish your draft', 'Save or cancel the open draft first.'),
+    popup('Finish your draft', 'Save or cancel your open draft first.'),
   );
   modal.querySelector('button').onclick = () => modal.close();
   function showError(e) {
@@ -417,13 +439,14 @@
   }
   function answer(m, i) {
     if (m.example) return example();
-    if (m.error) return '<div class="msg">' + escape(m.text) + '</div>';
+    if (m.error) return '<div class="msg">' + escape(m.text) + '</div>' +
+      (current().messages[i - 1]?.role === 'user' ? `<div class="assets"><button data-try-again="${i}">Try again</button></div>` : '');
     const t = current();
     const latestTutor = m.depth && i === t.messages.length - 1 && t.mode === 'Tutor';
     const body = window.redeSources?.renderReply(m, i) ?? window.redeProse(m.text);
     return (
       depthSummary(m.depth) +
-      body +
+      body + window.redeProposals.html(t, m, i, save) +
       (latestTutor ? depthActions(m.depth) : '') +
       '<div class="assets"><button data-note="' +
       i +
@@ -434,10 +457,40 @@
       '</div>'
     );
   }
+  window.redeGenerateCards = async (thread, source, sections = [], noteId) => {
+    const prompt = window.redeNotes.cardsPrompt({source, sections, style: window.redeNotes.resolveStyle(state.preferences, thread.course)});
+    if (typeof prompt !== 'string') throw new Error('Choose a shorter passage so I can use all of it.');
+    const value = await run(prompt, thread, false, 'Flashcards');
+    return window.redeAddMaterial(thread, 'Cards', value, noteId ? {noteId} : undefined);
+  };
   $('messages').onclick = async (e) => {
     const button = e.target.closest('button');
     if (!button) return;
-    const { note, deck, depth } = button.dataset;
+    const { note, deck, depth, tryAgain } = button.dataset;
+    if (tryAgain !== undefined) {
+      const t = current();
+      const index = Number(tryAgain);
+      const user = t.messages[index - 1], failed = t.messages[index];
+      if ($('send').disabled || !failed?.error || user?.role !== 'user' || retryLoading.has(t) ||
+          (retrying.has(t) && document.querySelector('#source-review .rd-review'))) return;
+      retrying.set(t, { user, failed });
+      if (question.value === user.text) {
+        question.value = '';
+        setDraft(t, '');
+        sizeQuestion();
+      }
+      button.disabled = true;
+      retryLoading.add(t);
+      try {
+        const action = user.depthAction || 'send';
+        if (window.redeSources && (await window.redeSources.begin(t, user.text, action))) return;
+        await deliver(t, user.text, action);
+      } finally {
+        retryLoading.delete(t);
+        button.disabled = false;
+      }
+      return;
+    }
     if (depth === 'stay') {
       const t = current();
       t.depth.offer = false;
@@ -457,13 +510,7 @@
       const value =
         kind === 'Notes'
           ? text
-          : await run(
-              'Create 5 revision flashcards as a JSON array of [question, answer] string pairs. Return JSON only. Study material: ' +
-                text.slice(0, 14500),
-              t,
-              false,
-              'Flashcards',
-            );
+          : await window.redeGenerateCards(t, text);
       const sourceMessage = t.messages[note ?? deck];
       const noteText = kind === 'Notes' && Array.isArray(sourceMessage.citations)
         ? sourceMessage.text.replace(/\[((?:S\d+)(?:\s*,\s*S\d+)*)\]/g, (_label, group) =>
@@ -473,12 +520,13 @@
             }).join(' '),
           )
         : value;
-      window.redeAddMaterial(t, kind, noteText, kind === 'Notes' ? {
+      if (kind === 'Cards') window.redeCardNotice = window.redeNotes.addedText(value);
+      else return window.redeNoteStyle.draft(t, { source: noteText, title: t.title, reference: {
         role: t.messages[note].mode || t.mode || 'Chat',
         agent: t.messages[note].agent || t.agent || '',
         threadId: t.id,
         ...(t.messages[note].date && { date: t.messages[note].date }),
-      } : undefined);
+      }});
       if (current() === t) study(kind);
     } catch (err) {
       showError(err);
@@ -495,7 +543,10 @@
     const feed = $('feed');
     const follow = feed.scrollHeight - feed.scrollTop - feed.clientHeight < 48;
     $('job')?.remove();
+    $('messages').querySelector('.live-answer')?.remove();
     $('messages').insertAdjacentHTML('beforeend', messageHtml(reply, t.messages.length - 1));
+    void window.redeMedia?.hydrate($('messages'), {thread:t});
+    $('reply-announcement').textContent = reply.text;
     $('send').disabled = !available.length;
     if (follow) feed.scrollTop = feed.scrollHeight;
     if (question.value !== t.draft) {
@@ -509,17 +560,14 @@
     $('chat').classList.toggle('welcome', !t.messages.length);
     $('messages').innerHTML = t.messages.map(messageHtml).join('') ||
       `<div class="welcome-title">${leaf}<h2>What are we learning today?</h2></div>${assets()}`;
-    if (pending)
-      $('messages').insertAdjacentHTML(
-        'beforeend',
-        `<button id="job">${icon('activity')} ${escape(pending.agent)} is responding…</button>`,
-      );
-    if ($('job')) $('job').onclick = activity;
+    void window.redeMedia?.hydrate($('messages'), {thread:t});
+    if (pending) window.redeLive.attach(pending.id, () => cancelJob(pending));
     $('send').disabled = !!pending || !available.length;
     if (bottom) $('feed').scrollTop = $('feed').scrollHeight;
   }
   function open(id, keep = panel && !narrow()) {
     modal.close();
+    window.redeNoteStyle?.close();
     state.current = id;
     if (innerWidth <= 1020) shell.classList.add('collapsed');
     question.value = current().draft;
@@ -587,7 +635,7 @@
     const t = current();
     e.target.value = '';
     if (f.size > 15000) return showError('Choose a text file under 15 KB.');
-    t.draft += '\n' + (await f.text());
+    setDraft(t, t.draft + '\n' + (await f.text()));
     if (current() === t) {
       question.value = t.draft;
       sizeQuestion();
@@ -758,25 +806,23 @@
     if (!modal.open || !$('jobs')) return;
     $('jobs').innerHTML =
       jobs
-        .map((j, i) => {
+        .map((j) => {
           const t = state.threads.find((t) => t.id === j.threadId);
           if (!t) return '';
           return `<article class="${j.end ? 'finished' : 'working'}"><strong>${escape(j.agent)} · ${escape(j.type)}</strong>
-      <p>${escape(j.task)}</p><small data-status="${i}">${escape(jobStatus(j))}</small>
-      <button data-index="${i}">${icon('arrow-up-right')}${escape(t.title)}</button>
-      ${!j.end && !demo ? `<button data-index="${i}" data-cancel>Cancel</button>` : ''}
-      ${j.main && (j.error || j.interrupted) && j.prompt ? `<button data-index="${i}" data-retry>Review &amp; retry</button>` : ''}</article>`;
+      <p>${escape(j.task)}</p><small data-status="${escape(j.id)}">${escape(jobStatus(j))}</small>
+      <button data-job-id="${escape(j.id)}">${icon('arrow-up-right')}${escape(t.title)}</button>
+      ${!j.end && !demo ? `<button data-job-id="${escape(j.id)}" data-cancel>Cancel</button>` : ''}
+      ${j.main && (j.error || j.interrupted) && j.prompt ? `<button data-job-id="${escape(j.id)}" data-retry>Review &amp; retry</button>` : ''}</article>`;
         })
         .join('') || '<p class="hint">No recent activity. Send a message to track the response here.</p>';
     $('jobs').onclick = async (e) => {
       const button = e.target.closest('button');
-      const j = jobs[button?.dataset.index];
+      const j = jobs.find((job) => job.id === button?.dataset.jobId);
       if (!j) return;
       if (button.hasAttribute('data-cancel')) {
         try {
-          if (!dispatched.has(j.id)) j.cancelled = true;
-          else if (!(await window.redeCancel(j.id)) && !j.end)
-            showError('Could not cancel this request. Try again.');
+          await cancelJob(j);
         } catch (err) {
           showError(err);
         }
@@ -786,7 +832,7 @@
       if (button.hasAttribute('data-retry')) {
         if (t.draft && t.draft !== j.prompt)
           return popup('Draft already in progress', 'Save or send your current draft before retrying.');
-        t.draft = j.prompt;
+        setDraft(t, j.prompt);
       }
       open(t.id, false);
       question.focus();
@@ -796,11 +842,16 @@
   setInterval(() => {
     if (!modal.open) return;
     for (const status of modal.querySelectorAll('#jobs .working [data-status]'))
-      status.textContent = jobStatus(jobs[status.dataset.status]);
+      { const job = jobs.find((item) => item.id === status.dataset.status); if (job) status.textContent = jobStatus(job); }
   }, 1000);
   async function sample(prompt, mode, plan) {
     await new Promise((resolve) => setTimeout(resolve, 2400));
     if (plan) return window.redeDepth.sample(plan, prompt);
+    if (prompt.includes('Describe how this sample presents information.')) return JSON.stringify({layout:'bullets', detail:'short', examples:'numbered', emphasis:'terms', sections:null});
+    if (prompt.includes('study note using the supplied material') || prompt.includes('Rewrite this existing note')) {
+      const headings = prompt.match(/in this order: ([^\n]+)/)?.[1]?.split(', ') || ['Introduction', 'Examples', 'Key points'];
+      return headings.map((h, i) => `## ${h}\n\n${['This note explains the topic in the supplied material.', 'Use the supplied example to practise the idea.', 'Review the main facts and their meaning.'][i % 3]}`).join('\n\n');
+    }
     const q = prompt.split('Question: ').at(-1).toLowerCase();
     if (mode === 'Examiner')
       return 'A binary search tree has root 8, with 3 on the left and 10 on the right. To find 6, which branch would you take first, and why?';
@@ -817,12 +868,22 @@
     return 'This browser preview has sample replies about binary search trees. Try “How do I find 14?” or “Why does balance matter?” The desktop app uses your selected CLI for open-ended questions.';
   }
   const dispatched = new Set();
+  const retrying = new WeakMap();
+  const retryLoading = new WeakSet();
+  async function cancelJob(job) {
+    if (job.end || job.cancelled) return;
+    job.cancelled = true;
+    window.redeLive.end(job.id);
+    if (dispatched.has(job.id)) {
+      try { await window.redeCancel(job.id); } catch { /* The request will still be ignored. */ }
+    }
+  }
   async function run(
     prompt,
     t,
     main = false,
     type = main ? 'Chat' : 'Study question',
-    { action = 'send', sideDepth, cited, reply: replyTarget } = {},
+    { action = 'send', sideDepth, cited, reply: replyTarget, title, onJob } = {},
   ) {
     const { agent, model, effort } = t;
     const mode = main && Object.hasOwn(modes, t.mode) ? t.mode : 'Chat';
@@ -838,10 +899,12 @@
       effort,
       main,
       start: Date.now(),
-      task: prompt.split('Question: ').at(-1).slice(0, 120),
+      task: title || prompt.split('Question: ').at(-1).slice(0, 120),
       key: [agent, model, effort, type].join('/'),
     };
     jobs.unshift(job);
+    onJob?.(job.id);
+    if (main) window.redeLive.start(job.id, agent, !!cited);
     tree();
     renderJobs();
     if (main) messages(true);
@@ -866,11 +929,12 @@
       const result = cited
         ? await window.redeSources.citedChat({
             requestId: job.id,
+            threadId: main ? t.id : null, includeProposals: main,
             agent,
             model,
             effort,
             prompt: instruction ? instruction + '\n\nLearner message:\n' + prompt : prompt,
-            history: main ? t.messages.slice(0, -1).filter((m) => !m.error) : [],
+            history: main ? chatHistory(t.messages.slice(0, -1)) : [],
             courseId: cited.courseId,
             passages: cited.passages,
             courseOnly: cited.courseOnly,
@@ -879,12 +943,14 @@
           ? await sample(prompt, mode, plan || sideDepth)
           : await window.redeSend({
               requestId: job.id,
+              threadId: main ? t.id : null, includeProposals: main,
               agent,
               model,
               effort,
               prompt: instruction ? instruction + '\n\nLearner message:\n' + prompt : prompt,
-              history: main ? t.messages.slice(0, -1).filter((m) => !m.error) : [],
+              history: main ? chatHistory(t.messages.slice(0, -1)) : [],
             });
+      if (job.cancelled) throw Error('Request cancelled.');
       if (plan) {
         const { instruction: _prompt, ...savedDepth } = plan;
         t.depth = savedDepth;
@@ -893,6 +959,7 @@
       const times = (state.timings[job.key] ??= []);
       times.push((Date.now() - job.start) / 1000);
       if (times.length > 10) times.shift();
+      if (replyTarget && Array.isArray(result?.proposals)) replyTarget.proposals = result.proposals;
       if (cited) {
         if (replyTarget) {
           replyTarget.citations = Array.isArray(result?.citations) ? result.citations : [];
@@ -901,23 +968,30 @@
         }
         return typeof result?.text === 'string' ? result.text : '';
       }
-      return result;
+      return typeof result?.text === 'string' ? result.text : result;
     } catch (e) {
       job.error = true;
-      job.cancelled = /cancelled/i.test(String(e.message || e));
+      job.cancelled = job.cancelled || /cancelled/i.test(String(e.message || e));
       throw e;
     } finally {
       dispatched.delete(job.id);
+      if (main) window.redeLive.end(job.id, false);
       job.end = Date.now();
       updateActivity();
       renderJobs();
       save();
     }
   }
-  window.redeAsk = (prompt, t, sideDepth) => run(prompt, t, false, 'Study question', { sideDepth });
+  window.redeAsk = (prompt, t, sideDepth, options = {}) => run(prompt, t, false, 'Study question', { sideDepth, ...options });
+  window.redeNoteContext = () => ({preferences: (state.preferences ??= {}), courses: state.courses, save});
+  window.redeNoteCancel = id => { const job = jobs.find(j => j.id === id); if (job) void cancelJob(job); };
+  window.redeShowNotes = t => { if (current() === t) study('Notes'); };
   async function deliver(t, prompt, action = 'send', options = {}) {
-    if (action === 'send') {
-      t.draft = '';
+    const candidate = retrying.get(t);
+    const retry = candidate && candidate.user.text === prompt && (candidate.user.depthAction || 'send') === action && takeRetryPair(t, candidate) ? candidate : null;
+    retrying.delete(t);
+    if (action === 'send' && !retry) {
+      setDraft(t, '');
       if (current() === t) {
         question.value = '';
         sizeQuestion();
@@ -925,7 +999,7 @@
       }
     }
     if (t.title === 'New chat') t.title = prompt.slice(0, 42);
-    t.messages.push({ role: 'user', text: prompt, ...(action !== 'send' && { depthAction: action }) });
+    t.messages.push(retry ? retry.user : { role: 'user', text: prompt, ...(action !== 'send' && { depthAction: action }) });
     heading();
     save();
     const reply = { agent: t.agent, role: 'assistant', mode: t.mode };
@@ -943,7 +1017,7 @@
     } catch (e) {
       reply.error = true;
       reply.text = String(e.message || e);
-      if (action === 'send' && !t.draft) t.draft = prompt;
+      if (action === 'send' && !retry && !t.draft) setDraft(t, prompt);
     }
     reply.date = Date.now();
     t.messages.push(reply);
@@ -954,11 +1028,13 @@
     const t = current(),
       prompt = action === 'send' ? question.value.trim() : depthPrompts[action];
     if (!prompt) return;
+    retrying.delete(t);
     const command = ['/notes', '/flashcards', '/quiz', '/exam'].indexOf(prompt.toLowerCase());
     if (command < 0 && $('send').disabled) return;
     if (command >= 0) {
       if (action === 'send') {
-        t.draft = question.value = '';
+        setDraft(t, '');
+        question.value = '';
         sizeQuestion();
         $('commands').hidden = true;
       }
@@ -972,14 +1048,14 @@
   $('send').onclick = () => send();
   question.oninput = () => {
     sizeQuestion();
-    current().draft = question.value;
-    save();
+    setDraft(current(), question.value);
     $('commands').hidden = question.value !== '/';
     window.redeSources?.promptChanged(current());
   };
   $('commands').innerHTML = assets();
   $('commands').onclick = () => {
-    question.value = current().draft = '';
+    question.value = '';
+    setDraft(current(), '');
     sizeQuestion();
     $('commands').hidden = true;
     save();
@@ -994,6 +1070,7 @@
     if (modal.open || $('course-workbench').open || shell.inert) return;
     if ((e.metaKey || e.ctrlKey) && ['k', 'j'].includes(e.key.toLowerCase())) {
       e.preventDefault();
+      window.redeNoteStyle?.close();
       if (e.key.toLowerCase() === 'k') search();
       else create();
     }
@@ -1002,11 +1079,10 @@
     const [courses, council] = await Promise.all([
       invoke('list_courses'),
       invoke('council_view'),
-      window.redeLoadModels(),
     ]);
     state.courses = courses.map(({ id, title }) => ({ id, title }));
     available = council.agents
-      .filter((a) => a.mode === 'automatic')
+      .filter((a) => a.mode === 'automatic' || a.mode === 'pending' || a.pending === true)
       .map((a) => label(a.id))
       .filter(Boolean);
     state.roles = [
@@ -1034,6 +1110,7 @@
         job.end = Date.now();
         job.interrupted = true;
       }
+    pruneJobs(jobs);
     const layout = state.layout;
     if (layout) {
       if (kinds.includes(layout.tab)) tab = layout.tab;
@@ -1041,6 +1118,9 @@
       if (/^\d+(\.\d+)?px$/.test(layout.width)) shell.style.setProperty('--width', layout.width);
     }
     if (!demo) {
+      await window.__TAURI__.event?.listen('rede:turn', ({ payload }) => window.redeLive.receive(payload));
+      await window.__TAURI__.event?.listen('rede:agents-changed', () => window.redeRefreshCourses().catch(() => {}));
+      window.redeLoadModels();
       await window.__TAURI__.event?.listen('tutorio:run-event', ({ payload }) => {
         const runs = $('runs');
         if (!runs || !modal.open || payload.parentId) return;
@@ -1082,7 +1162,18 @@
     current,
     save,
     deliver,
+    retryError(thread, prompt, error, action) {
+      const retry = retrying.get(thread);
+      if (!retry || retry.user.text !== prompt || (retry.user.depthAction || 'send') !== action || !thread.messages.includes(retry.failed)) return false;
+      retry.failed.text = String(error?.message || error);
+      retry.failed.date = Date.now();
+      retrying.delete(thread);
+      save();
+      if (current() === thread) messages(true);
+      return true;
+    },
     refresh() {
+      if (current() && retrying.has(current())) setDraft(current(), question.value);
       heading();
       tree();
       if (current()) {

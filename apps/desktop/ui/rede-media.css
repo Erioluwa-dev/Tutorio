@@ -1,0 +1,15 @@
+.rede-media { margin: 1rem 0; color: var(--ink); overflow-wrap: anywhere; }
+.rede-media:not(:has(figure)) { padding: 0.75rem; border: 1px dashed var(--edge); border-radius: 0.6rem; }
+.rede-media figure { margin: 0 0 0.5rem; background: var(--surface); }
+.rede-media figure img { display: block; max-width: 100%; max-height: 320px; margin: 0 auto; object-fit: contain; }
+.rede-media figcaption { margin-top: 0.5rem; color: var(--muted); }
+.rede-media button, .rede-media input { min-height: 44px; max-width: 100%; }
+.fs-root .rede-media :is([data-media=find], [data-media=search-video], [data-media=watch], [data-media=add-video], [data-media=retry]) { padding: 0 0.9rem; border: 1px solid var(--edge); border-radius: 0.6rem; color: var(--accent); }
+.rede-media label { display: block; margin: 0.6rem 0; }
+.rede-media input { display: block; width: 100%; margin-top: 0.25rem; padding: 0 0.6rem; border: 1px solid var(--edge); border-radius: 0.6rem; background: var(--paper); color: var(--ink); }
+.rede-media-result:not(:empty) { margin-top: 0.6rem; }
+.rede-media-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 0.5rem; }
+.fs-root .rede-media .rede-media-choices button { display: flex; flex-direction: column; align-items: flex-start; gap: 0.4rem; min-width: 0; padding: 0.5rem; border: 1px solid var(--line); border-radius: 0.6rem; white-space: normal; text-align: left; overflow-wrap: anywhere; }
+.rede-media-choices img { max-width: 100%; height: 120px; margin: 0 auto; object-fit: contain; }
+.rede-math-image { max-width: 100%; height: auto; margin: 0 -2px; vertical-align: middle; }
+.rm-block .rede-math-image { display: block; margin: 0; }

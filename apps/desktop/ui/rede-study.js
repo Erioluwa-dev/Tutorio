@@ -40,6 +40,15 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
   const pending = new Map();
   const sideDrafts = new Map();
   let mounted;
+  let mediaChanged, draftChanged;
+  window.addEventListener('rede-media-changed', event => mediaChanged?.(event.detail));
+  window.addEventListener('rede-note-draft-changed', event => draftChanged?.(event.detail.id));
+  const draftSnapshot = draft => JSON.stringify(draft ?? null);
+  window.redeGuardStudyDraft = (state, latest, loaded) => {
+    if (latest?.draft && draftSnapshot(latest.draft) !== loaded) state.draft = latest.draft;
+  };
+  const inlineAnswers = new Map();
+  let navigation = null;
   const read = (thread) => {
     const saved = window.redeStorage.getStudy(thread.id);
     if (saved) return saved;
@@ -55,6 +64,19 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
       chats: {},
     };
   };
+  function updateStoredNote(thread, state, title, text, references = []) {
+    const n = state.notes[state.active];
+    if (n.body === text && n.title === title && (n.authored || n.body) && JSON.stringify(n.references || []) === JSON.stringify(references)) return;
+    if (n.body || n.authored) {
+      n.versions.unshift({ title:n.title, body:n.body, date:Date.now(), references:n.references || [] });
+      n.versions.length = Math.min(n.versions.length, 20);
+    }
+    n.title = title; n.body = text; n.authored = true; n.references = references;
+    if (thread.document && state.active === 0) window.dispatchEvent(new CustomEvent('rede-note-title', {detail:{id:thread.id, title}}));
+  }
+  window.redeUpdateStoredNote = updateStoredNote;
+  window.redeStudyRead = read;
+  window.redeStudyWrite = (thread, data) => window.redeStorage.setStudy(thread.id, data);
   window.redeNotebook = (thread) => {
     const { notes, draft, active } = read(thread);
     const entries = notes
@@ -101,29 +123,18 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
         if (!data.draft) data.active = data.notes.length - 1;
       }
     } else {
-      const cards = JSON.parse(
-        value
-          .trim()
-          .replace(/^```(?:json)?/i, '')
-          .replace(/```$/, ''),
-      );
-      if (
-        !Array.isArray(cards) ||
-        cards.length < 2 ||
-        cards.length > 12 ||
-        !cards.every(
-          (c) =>
-            Array.isArray(c) &&
-            c.length === 2 &&
-            c.every((v) => typeof v === 'string' && v.trim() && v.length < 2000),
-        )
-      )
-        throw Error('The agent did not return valid flashcards. Try again.');
-      data.pos = data.cards.length;
-      data.cards.push(...cards);
+      const cards = window.redeNotes.parseCards(value);
+      if (reference?.noteId) cards.forEach((card) => { card.noteId = reference.noteId; });
+      const merged = window.redeNotes.mergeCards(data.cards, data.cardDetails, cards);
+      data.cards = merged.cards;
+      data.cardDetails = merged.details;
+      window.redeStorage.setStudy(thread.id, data);
+      mounted?.(key(thread), null);
+      return {added: merged.added, skipped: merged.skipped};
     }
     window.redeStorage.setStudy(thread.id, data);
     mounted?.(key(thread), null);
+    if (kind === 'Notes') void window.redeMedia?.resolve(value, thread);
   };
   const diagram = (target = 6) => {
     const nodes = [
@@ -161,10 +172,7 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
       <figcaption aria-live="polite"><span>Fig. 1</span> Search path · ${route.join(' → ')}</figcaption>
     </figure>`;
   };
-  const formatted = (text) =>
-    esc(text)
-      .replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>')
-      .replace(/`([^`]+)`/g, '<code>$1</code>');
+  const formatted = (text) => window.redeMarkdown.render(text, { inline: true });
   // Headings are the source of truth for both the outline and exported Markdown.
   // Keep the ranges so editing one section preserves the others verbatim.
   function splitTopics(body) {
@@ -189,21 +197,15 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
     return topics;
   }
   function prose(body, example) {
-    return body
-      .split(/\n+/)
-      .map((line) => {
-        if (line === '[tree]' && example) return diagram();
-        if (/^#{1,4} /.test(line)) return `<h3>${formatted(line.replace(/^#+ /, ''))}</h3>`;
-        if (line.startsWith('> ')) return `<blockquote>${formatted(line.slice(2))}</blockquote>`;
-        return line ? `<p>${formatted(line)}</p>` : '';
-      })
-      .join('');
+    const source = String(body ?? '');
+    let marker = 'REDE_TREE_DIAGRAM_MARKER_7f2a';
+    while (source.includes(marker)) marker += '_';
+    const rendered = window.redeMarkdown.render(
+      source.split('\n').map((line) => line === '[tree]' && example ? marker : line).join('\n'),
+    );
+    return rendered.replace(`<p>${marker}</p>`, diagram());
   }
-  window.redeProse = (text) =>
-    text
-      .split('```')
-      .map((part, i) => (i % 2 ? '<pre>' + esc(part) + '</pre>' : prose(part, false)))
-      .join('');
+  window.redeProse = (text) => window.redeMarkdown.render(text);
   const shuffle = (values) => {
     const result = values.slice();
     for (let i = result.length - 1; i > 0; i--) {
@@ -213,12 +215,13 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
     return result;
   };
   // Each test snapshots its questions so adding cards mid-session cannot change the score.
-  function testFrom(cards, timed) {
-    const answers = [...new Set(cards.map((c) => c[1]))];
+  function testFrom(cards, details, timed) {
+    const entries = cards.map((_, i) => window.redeNotes.readCard(cards, details, i));
+    const answers = [...new Set(entries.map((c) => c.a))];
     return {
-      questions: shuffle(cards).map(([q, a]) => ({
+      questions: shuffle(entries).map(({q, a, why, section, noteId}) => ({
         q,
-        a,
+        a, why, section, noteId,
         options: shuffle([a, ...shuffle(answers.filter((x) => x !== a)).slice(0, 3)]),
       })),
       responses: {},
@@ -236,6 +239,7 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
     const body = find('.fs-scroll');
     const chat = find('.fs-chat');
     let state = read(thread);
+    let loadedDraft = draftSnapshot(state.draft), suppressResume = false;
     const note = () => state.notes[state.active];
     const timed = kind === 'Exam';
     const draftView = () => (kind === 'Notes' && state.draft ? state.draft.type || 'edit' : '');
@@ -252,7 +256,8 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
     });
     let view = draftView(),
       quote = '',
-      flipped = false;
+      flipped = false, hintShown = false, notice = kind === 'Cards' ? (window.redeCardNotice || '') : '';
+    if (kind === 'Cards') window.redeCardNotice = '';
     const blockDraft = () => {
       if (!state.draft) return false;
       window.dispatchEvent(new CustomEvent('rede-finish-draft'));
@@ -260,24 +265,17 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
     };
     const save = () => {
       try {
+        const latest = window.redeStorage.getStudy(thread.id);
+        state.media = latest?.media || state.media;
+        window.redeGuardStudyDraft(state, latest, loadedDraft);
         window.redeStorage.setStudy(thread.id, state);
+        loadedDraft = draftSnapshot(state.draft);
       } catch {
         alert('Storage is full. Copy your work before leaving this panel.');
       }
     };
     function updateNote(title, text, references = note().references || []) {
-      const n = note();
-      if (n.body === text && n.title === title && (n.authored || n.body) && JSON.stringify(n.references || []) === JSON.stringify(references)) return;
-      if (n.body || n.authored) {
-        n.versions.unshift({ title: n.title, body: n.body, date: Date.now(), references: n.references || [] });
-        n.versions.length = Math.min(n.versions.length, 20);
-      }
-      n.title = title;
-      n.body = text;
-      n.authored = true;
-      n.references = references;
-      if (thread.document && state.active === 0)
-        window.dispatchEvent(new CustomEvent('rede-note-title', { detail: { id: thread.id, title } }));
+      updateStoredNote(thread, state, title, text, references);
       save();
     }
     function notes() {
@@ -294,7 +292,9 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
         <div class="fs-row"><b>${n.create || !note().body ? 'New note' : 'Edit note'}</b><i></i>${button('back', 'Cancel')}<button class="fs-primary">Save</button></div>
         <input aria-label="Note title" required maxlength="160" value="${esc(n.title)}" placeholder="Note title">
         <textarea aria-label="Note body" placeholder="Write your note…" rows="16">${esc(n.body)}</textarea>
+        <div class="rede-media-editor"><label>Words for picture or video <input aria-label="Words for picture or video" maxlength="80"></label> ${button("mediaPicture", "Picture")} ${button("mediaVideo", "Video")}</div>
         <small>Use ## for a subtopic or save and choose + Subtopic.</small></form>`;
+      if (view === 'proposal' && n.noteStyle) { if (!suppressResume) queueMicrotask(() => window.redeNoteStyle.resume(thread)); return `<p>Your draft is saved. It isn't in your notes yet.</p>${primary('openDraft', 'Open draft')} ${button('discard', 'Discard')}`; }
       if (view === 'proposal')
         return `<div class="fs-form"><div class="fs-row"><b>Review note change</b><i></i>${button('discard', 'Discard')} ${button('revise', 'Edit')} ${primary('accept', 'Save')}</div>
         <small>${n.mode === 'append' ? 'Text to add' : 'Current text and replacement'}</small>
@@ -317,13 +317,34 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
         )
         .join('');
       const intro = n.body.slice(0, topics[0]?.start);
+      let quizNumber = 0;
+      const noteBody = (text) => window.redeNotes.splitQuiz(text).map((part) => {
+        if (part.type === 'text') {
+          const markers = window.redeNotes.findMedia(part.text); let at = 0, out = '';
+          for (const marker of markers) { out += prose(part.text.slice(at, marker.start), thread.id === 'trees') + window.redeMedia.html(marker, state); at = marker.end; }
+          return out + prose(part.text.slice(at), thread.id === 'trees');
+        }
+        if (part.type === 'broken') return `<div class="fs-inline-quiz" role="alert"><p>I couldn't load these questions.</p>${button('edit', 'Edit note')}</div>`;
+        return part.questions.map((q) => {
+          const id = quizNumber++;
+          const key = `${thread.id}:${state.active}:${n.body}:${id}`;
+          const answer = inlineAnswers.get(key) || {};
+          return `<div class="fs-inline-quiz" data-quiz="${id}" tabindex="-1"><fieldset><legend>${esc(q.q)}</legend>
+            ${q.options.map((option, i) => `<label><input type="radio" name="quiz-${id}" value="${i}" ${answer.selected === i ? 'checked' : ''} ${answer.checked ? 'disabled' : ''}> ${esc(option)}</label>`).join('')}</fieldset>
+            ${answer.checked ? `<div role="status"><p>${q.options[answer.selected] === q.a ? 'Correct.' : 'The correct answer is ' + esc(q.a) + '.'}</p><p>${esc(q.why)}</p>${button('inlineRead-' + id, 'Read ' + esc(q.section))}</div>${button('inlineRetry-' + id, 'Try again')}` : button('inlineCheck-' + id, 'Check answer')}
+          </div>`;
+        }).join('');
+      }).join('');
+      const quizQuestions = window.redeNotes.splitQuiz(n.body).flatMap((part) => part.type === 'quiz' ? part.questions : []);
+      currentQuiz = quizQuestions;
+      const introHtml = noteBody(intro);
       const sections = topics
         .map(
           (part, i) => `<section class="fs-topic" data-part="${i}" tabindex="-1">
         <div class="fs-row"><h3>${formatted(part.title)}</h3><i></i>
         ${button('ask-' + i, icon('M20 3H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h3v3l5-3h8a2 2 0 0 0 2-2V5a2 2 0 0 0-2-2Z'), 'Ask about this subtopic')}
         ${button('topic-' + i, icon('m15 5 4 4M4 20l5-1L21 7l-4-4L5 15z'), 'Edit subtopic')}</div>
-        ${prose(n.body.slice(part.content, part.end), thread.id === 'trees')}
+        ${noteBody(n.body.slice(part.content, part.end))}
         ${button('deeper-' + i, icon('M4 5h16M4 11h10M4 17h5M18 12v9m-4-4 4 4 4-4') + ' Go deeper', '', 'fs-deeper')}
         </section>`,
         )
@@ -338,20 +359,27 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
       return `<div class="fs-row fs-tools">
         <select aria-label="Choose note">${state.notes.map((item, i) => `<option value="${i}" ${i === state.active ? 'selected' : ''}>${state.notes.length === 1 ? 'Study notes' : esc(item.title)}</option>`).join('')}</select>
         ${button('new', icon('M12 5v14M5 12h14') + ' New note', 'New note')}
+        ${button('style', 'Note style')}
         <i></i>
         ${button('duplicate', icon('M9 9h11v11H9zM5 15H3V3h12v2'), 'Duplicate note')}
         ${button('versions', icon('M3 4v6h6M3 10a9 9 0 1 1 2 8M12 7v5l3 2'), 'Version history')}
         ${button('download', icon('M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4'), 'Export Markdown')}
+        ${button('generate', 'Generate flashcards')}
         ${button('edit', icon('m15 5 4 4M4 20l5-1L21 7l-4-4L5 15z') + ' Edit')}
-      </div>${refs ? `<small class="fs-references">Includes text from ${esc(refs)}</small>` : ''}
+        ${n.body ? button('rewrite', 'Rewrite note') : ''}
+      </div><p role="status">${esc(notice)}</p>${navigation?.back && navigation.threadId === thread.id ? button('returnQuestion', 'Back to question') : ''}${refs ? `<small class="fs-references">Includes text from ${esc(refs)}</small>` : ''}
       <article><h2>${esc(n.title)}</h2>
       <div class="fs-row fs-topic-tools">
         ${topics.length ? `<button data-study="contents" aria-expanded="false">${icon('M8 5h14M8 12h14M8 19h14M2 5h1M2 12h1M2 19h1')} Contents · ${topics.length}</button>` : ''}
         ${button('topic', icon('M12 5v14M5 12h14') + ' Subtopic', 'Add subtopic')}
       </div>
       <nav class="fs-outline" aria-label="Note contents" hidden>${outline}</nav>
-      ${n.body ? prose(intro, thread.id === 'trees') + sections : `<p>Start a note here or turn a conversation into a study guide.</p>${primary('edit', 'Write a note')} ${thread.messages?.some((m) => m.role === 'assistant' && !m.error) ? button('copy', 'Use last reply') : ''}`}
+      ${n.body ? introHtml + sections : `<p>Write a note or save a tutor reply.</p>${primary('edit', 'Write a note')} ${thread.messages?.some((m) => m.role === 'assistant' && !m.error) ? button('copy', 'Use last reply') : ''}`}
       </article>`;
+    }
+    let currentQuiz = [];
+    function explanation(item, action) {
+      return `${item.why ? `<p>${esc(item.why)}</p>` : ''}${item.section && item.noteId ? button(action, 'Read ' + esc(item.section)) : ''}`;
     }
     function practice() {
       const cards = state.cards;
@@ -359,12 +387,15 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
         return `<form class="fs-form" data-form="card"><b>New flashcard</b>
         <textarea required rows="4" placeholder="Question" aria-label="Question"></textarea>
         <textarea required rows="4" placeholder="Answer" aria-label="Answer">${esc(quote)}</textarea>
+        <textarea rows="3" maxlength="500" aria-label="Why is this right?" placeholder="Why is this right?"></textarea>
+        <textarea rows="2" maxlength="180" aria-label="Hint" placeholder="Hint"></textarea>
         <div class="fs-row">${button('back', 'Cancel')}<button class="fs-primary">Save card</button></div></form>`;
       if (kind === 'Cards') {
-        const card = cards[state.pos];
+        const pair = cards[state.pos];
+        const card = pair && window.redeNotes.readCard(cards, state.cardDetails, state.pos);
         const done = cards.length && state.learned.length === cards.length;
         return `<div class="fs-row"><b>Flashcards</b><i></i>${button('add', '+ New card')}</div>
-          <h2>${esc(thread.title)}</h2>
+          <h2>${esc(thread.title)}</h2><p role="status">${esc(notice)}</p>
           ${
             !card
               ? '<p>Add a question and answer to start your deck.</p>'
@@ -372,8 +403,11 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
                 ? `<p>All ${cards.length} cards learned.</p>${primary('restart', 'Review again')}`
                 : `<small>Card ${state.pos + 1} of ${cards.length} · ${state.learned.length} learned</small>
           <button type="button" data-study="flip" class="fs-card">
-            <small>${flipped ? 'Answer' : 'Question'}</small><strong>${esc(card[Number(flipped)])}</strong>
+            <small>${flipped ? 'Answer' : 'Question'}</small><strong>${esc(flipped ? card.a : card.q)}</strong>
             <small>${flipped ? 'Show question' : 'Reveal answer'}</small></button>
+          ${!flipped && card.hint ? (hintShown ? `<p>${esc(card.hint)}</p>` : button('hint', 'Show hint')) : ''}
+          ${flipped && card.why ? `<p><strong>Why</strong> ${esc(card.why)}</p>` : ''}
+          ${flipped && card.section && card.noteId ? button('cardRead', 'Read this section') : ''}
           <div class="fs-row">${button('prev', 'Previous')}${button('next', flipped ? 'Review again' : 'Next')}<i></i>${flipped ? primary('learn', 'Got it') : ''}</div>`
           }`;
       }
@@ -396,12 +430,12 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
       if (test.done) {
         const score = questions.filter((item, i) => item.a === responses[i]).length;
         return `<div class="fs-row"><b>${kind} results</b><i></i>${button('reset', 'Try again')}</div>
-          <h2>${score} of ${questions.length} correct</h2>${verified}${history}
+          <p role="status">${esc(notice)}</p><h2>${score} of ${questions.length} correct</h2>${verified}${history}
           ${questions
             .map(
               (item, i) => `<div class="fs-result"><b>${i + 1}. ${esc(item.q)}</b>
           <p>${responses[i] === item.a ? '✓ Correct' : 'Your answer · ' + esc(responses[i] || 'Skipped')}</p>
-          <strong>${esc(item.a)}</strong></div>`,
+          ${responses[i] !== item.a ? `<p>The correct answer is ${esc(item.a)}.</p>${explanation(item, 'resultRead-' + i)}` : ''}</div>`,
             )
             .join('')}`;
       }
@@ -410,9 +444,9 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
       const locked = !timed && answered;
       const last = index === questions.length - 1;
       return `<div class="fs-row"><b>${kind} · ${index + 1} / ${questions.length}</b><i></i><b class="fs-clock"></b></div>
-        <h2>${esc(item.q)}</h2>
+        <p role="status">${esc(notice)}</p><h2>${esc(item.q)}</h2>
         ${item.options.map((o, i) => `<button class="fs-option" data-study="option-${i}" aria-pressed="${responses[index] === o}" ${locked ? 'disabled' : ''}>${String.fromCharCode(65 + i)}. ${esc(o)}</button>`).join('')}
-        ${locked ? `<p>${responses[index] === item.a ? 'Correct!' : 'Correct answer · ' + esc(item.a)}</p>` : ''}
+        ${locked ? `<div role="status"><p>${responses[index] === item.a ? 'Correct!' : 'The correct answer is ' + esc(item.a) + '.'}</p>${responses[index] !== item.a ? explanation(item, 'testRead-' + index) : ''}</div>` : ''}
         <div class="fs-row">${index ? button('previous', 'Back') : ''}<i></i>
         ${timed || answered ? primary(last ? 'submit' : 'advance', last ? 'Submit' : answered ? 'Next' : 'Skip') : ''}</div>`;
     }
@@ -467,7 +501,9 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
       } else find('.fs-clock').textContent = Math.floor(left / 60) + ':' + String(left % 60).padStart(2, '0');
     };
     function draw() {
+      state.media = window.redeStorage.getStudy(thread.id)?.media || state.media;
       body.innerHTML = kind === 'Notes' && view !== 'add' ? notes() : practice();
+      void window.redeMedia?.hydrate(body, {thread});
       body.scrollTop = 0;
       showChat();
       if (timed) tick();
@@ -477,6 +513,22 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
       if (!section) return;
       section.focus({ preventScroll: true });
       section.scrollIntoView({ block: 'start' });
+    }
+    function readSection(section, back) {
+      const matches = splitTopics(note().body).map((part, i) => ({part, i})).filter(x => x.part.title === section);
+      if (matches.length !== 1) { notice = 'This section has changed or moved.'; draw(); return; }
+      navigation = {threadId:thread.id, back};
+      draw();
+      jump(matches[0].i);
+    }
+    function readLinked(item) {
+      const index = state.notes.findIndex(n => n.noteId === item?.noteId);
+      if (index < 0 || !item.section) { notice = 'This section has changed or moved.'; draw(); return; }
+      const matches = splitTopics(state.notes[index].body).filter(p => p.title === item.section);
+      if (matches.length !== 1 || state.draft) { notice = 'This section has changed or moved.'; draw(); return; }
+      state.active = index; save();
+      navigation = {threadId:thread.id, section:item.section, back:{kind}};
+      document.querySelector('#tabs [data-tool="Notes"]')?.click();
     }
     function useQuote(text) {
       quote = text.trim().slice(0, 3000);
@@ -498,6 +550,7 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
     };
     body.oninput = (event) => {
       if (view !== 'edit' && view !== 'topic') return;
+      if (event.target.matches('[aria-label="Words for picture or video"]')) return;
       const form = event.target.form;
       state.draft = {
         ...state.draft,
@@ -507,6 +560,11 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
       save();
     };
     body.onchange = (event) => {
+      if (event.target.matches('.fs-inline-quiz input[type=radio]')) {
+        const id = Number(event.target.closest('[data-quiz]').dataset.quiz);
+        inlineAnswers.set(`${thread.id}:${state.active}:${note().body}:${id}`, {selected:Number(event.target.value), checked:false});
+        return;
+      }
       if (event.target.matches('select')) {
         if (blockDraft()) { event.target.value = String(state.active); return; }
         state.active = Number(event.target.value);
@@ -524,6 +582,79 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
         return;
       }
       switch (op) {
+        case 'openDraft':
+          window.redeNoteStyle.resume(thread);
+          return;
+        case 'style':
+          if (!blockDraft()) window.redeNoteStyle.open(thread);
+          return;
+        case 'rewrite':
+          if (!blockDraft()) window.redeNoteStyle.rewrite(thread, state.active);
+          return;
+        case 'mediaPicture':
+        case 'mediaVideo': {
+          const form = event.target.closest('form');
+          const words = form.querySelector('[aria-label="Words for picture or video"]').value.trim().replace(/[\]\r\n]/g, '');
+          if (!words) { form.querySelector('[aria-label="Words for picture or video"]').focus(); return; }
+          const area = form.querySelector('textarea');
+          const marker = `[[${op === 'mediaPicture' ? 'picture' : 'video'}: ${words}]]`;
+          const start = area.selectionStart, end = area.selectionEnd;
+          area.setRangeText('\n\n' + marker + '\n\n', start, end, 'end');
+          area.dispatchEvent(new Event('input', {bubbles:true})); area.focus(); return;
+        }
+        case 'generate': {
+          if (blockDraft() || !note().body) return;
+          const n = note();
+          if (!n.noteId) n.noteId = globalThis.crypto?.randomUUID?.() || `note-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+          const noteId = n.noteId;
+          save();
+          event.target.closest('button').disabled = true;
+          notice = 'Generating flashcards...';
+          draw();
+          window.redeGenerateCards(thread, n.body, splitTopics(n.body).map(p => p.title), noteId).then(result => {
+            if (!body.isConnected) return;
+            state = read(thread);
+            notice = window.redeNotes.addedText(result);
+            // Someone who started editing while waiting keeps their place.
+            if (!view) draw();
+          }).catch(error => {
+            notice = error.message || String(error);
+            if (body.isConnected && !view) draw();
+          });
+          return;
+        }
+        case 'hint': hintShown = true; break;
+        case 'inlineCheck': {
+          const id = Number(num), box = find(`[data-quiz="${id}"]`);
+          const selected = box.querySelector('input:checked');
+          if (!selected) { box.querySelector('input')?.focus(); return; }
+          inlineAnswers.set(`${thread.id}:${state.active}:${note().body}:${id}`, {selected:Number(selected.value), checked:true});
+          draw();
+          find(`[data-quiz="${id}"]`)?.focus({preventScroll:true});
+          return;
+        }
+        case 'inlineRetry': {
+          const id = Number(num);
+          inlineAnswers.delete(`${thread.id}:${state.active}:${note().body}:${id}`);
+          draw();
+          find(`[data-quiz="${id}"] input`)?.focus({preventScroll:true});
+          return;
+        }
+        case 'inlineRead':
+          return readSection(currentQuiz[Number(num)]?.section, {kind:'Notes', quiz:Number(num)});
+        case 'cardRead':
+          return readLinked(window.redeNotes.readCard(state.cards, state.cardDetails, state.pos));
+        case 'testRead':
+        case 'resultRead':
+          return readLinked(test.questions[Number(num)]);
+        case 'returnQuestion': {
+          const back = navigation?.back;
+          navigation = null;
+          if (!back) return;
+          if (back.kind === 'Notes') { draw(); find(`[data-quiz="${back.quiz}"]`)?.focus(); find(`[data-quiz="${back.quiz}"]`)?.scrollIntoView({block:'start'}); }
+          else document.querySelector(`#tabs [data-tool="${back.kind}"]`)?.click();
+          return;
+        }
         case 'contents': {
           const nav = find('.fs-outline');
           nav.hidden = !nav.hidden;
@@ -623,10 +754,8 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
         case 'copy': {
           if (blockDraft()) return;
           const source = thread.messages.filter((m) => m.role === 'assistant' && !m.error).at(-1);
-          state.draft = { type: 'proposal', mode: 'replace', title: note().title, baseBody: note().body, body: source.text,
-            references: addReferences(sourceOf(source, source.mode || thread.mode || 'Chat')) };
-          view = 'proposal';
-          break;
+          document.querySelector(`[data-note="${thread.messages.indexOf(source)}"]`)?.click();
+          return;
         }
         case 'download': {
           const link = document.createElement('a');
@@ -685,7 +814,7 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
         case 'restart':
           state.pos = 0;
           state.learned = [];
-          flipped = false;
+          flipped = false; hintShown = false;
           break;
         case 'learn':
         case 'next':
@@ -694,10 +823,10 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
           do {
             state.pos = (state.pos + (op === 'prev' ? -1 : 1) + state.cards.length) % state.cards.length;
           } while (state.learned.length < state.cards.length && state.learned.includes(state.pos));
-          flipped = false;
+          flipped = false; hintShown = false;
           break;
         case 'start':
-          state[kind] = testFrom(state.cards, timed);
+          state[kind] = testFrom(state.cards, state.cardDetails, timed);
           break;
         case 'verified':
           void window.redeCourseOpen(thread.course, 'assessments');
@@ -813,6 +942,7 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
         delete state.draft;
         updateNote(n.title, before + replacement + (after ? '\n\n' + after : ''), draft.references || n.references || []);
         save();
+        void window.redeMedia?.resolve(note().body, thread);
         view = '';
         draw();
         jump(section ? sections.indexOf(section) : sections.length);
@@ -827,10 +957,14 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
           draft?.references || note().references || [],
         );
         save();
+        void window.redeMedia?.resolve(note().body, thread);
       } else if (form.dataset.form === 'card') {
         if (!a.value.trim() || !b.value.trim()) return;
-        state.pos = state.cards.push([a.value.trim(), b.value.trim()]) - 1;
-        flipped = false;
+        const merged = window.redeNotes.mergeCards(state.cards, state.cardDetails, [{q:a.value.trim(), a:b.value.trim(), why:form.elements[2].value.trim(), hint:form.elements[3].value.trim()}]);
+        state.cards = merged.cards; state.cardDetails = merged.details;
+        if (merged.added) state.pos = state.cards.length - 1;
+        notice = window.redeNotes.addedText(merged);
+        flipped = false; hintShown = false;
         save();
       } else {
         const prompt = a.value.trim();
@@ -840,9 +974,33 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
       view = draftView();
       draw();
     };
+    mediaChanged = ({id, marker}) => {
+      if (id !== thread.id || !root.isConnected || view || kind !== 'Notes') return;
+      state.media = read(thread).media;
+      const top = body.scrollTop;
+      body.querySelectorAll('.rede-media').forEach(box => {
+        if (box.dataset.kind !== marker.kind || box.dataset.words.trim().toLowerCase() !== marker.words.trim().toLowerCase()) return;
+        const wrapper = document.createElement('div'); wrapper.innerHTML = window.redeMedia.html(marker, state); box.replaceWith(wrapper.firstElementChild);
+      });
+      body.scrollTop = top;
+      void window.redeMedia.hydrate(body, {thread});
+    };
+    draftChanged = id => {
+      if (id !== thread.id || !root.isConnected || kind !== 'Notes') return;
+      const latest = read(thread);
+      if (draftSnapshot(latest.draft) === loadedDraft || (view && view !== 'proposal')) return;
+      const top = body.scrollTop, shown = view;
+      state = latest; loadedDraft = draftSnapshot(state.draft); view = draftView();
+      suppressResume = true; draw(); suppressResume = false;
+      if (view === shown) body.scrollTop = top;
+    };
     mounted = (storageKey, id) => {
       if (storageKey !== key(thread) || !root.isConnected) return;
-      state = read(thread);
+      const editing = !!state.draft || view === 'edit' || view === 'topic';
+      const active = state.active;
+      state = read(thread); loadedDraft = draftSnapshot(state.draft);
+      if (kind === 'Notes' && editing && state.notes[active]) state.active = active;
+      if (kind === 'Notes' && id === null && !editing) { view = draftView(); draw(); return; }
       if (id !== chatKey() || chat.hidden) return;
       const input = chat.querySelector('input');
       const selection = input === document.activeElement && [input.selectionStart, input.selectionEnd];
@@ -856,6 +1014,11 @@ Visit the left subtree, then the node, then the right subtree. For the tree abov
       }
     };
     draw();
+    if (kind === 'Notes' && navigation?.threadId === thread.id && navigation.section) {
+      const section = navigation.section; delete navigation.section;
+      const matches = splitTopics(note().body).map((p, i) => ({p, i})).filter(x => x.p.title === section);
+      if (matches.length === 1) jump(matches[0].i);
+    }
     if (timed) timer = setInterval(tick, 1000);
   };
 })();
