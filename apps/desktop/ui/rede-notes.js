@@ -19,7 +19,7 @@
   }
   function validStyle(value) {
     try {
-      return object(value) && Object.keys(value).every(k => k in allowed || k === 'sections') &&
+      return object(value) && Object.keys(value).every(k => Object.hasOwn(allowed, k) || k === 'sections') &&
         Object.keys(allowed).every(k => allowed[k].includes(value[k])) &&
         (value.sections === undefined || validSections(value.sections)) && bytes(value) <= 1024;
     } catch { return false; }
