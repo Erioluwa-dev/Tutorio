@@ -34,7 +34,8 @@
   if (media.addEventListener) media.addEventListener('change', systemChanged);
   else if (media.addListener) media.addListener(systemChanged);
   window.addEventListener('storage', event => {
-    if (event.key !== key) return;
+    if (event.key !== key && event.key !== null) return;
+    if (event.storageArea && event.storageArea !== localStorage) return;
     const next = valid(event.newValue);
     if (next !== preference) { preference = next; apply(true); }
   });

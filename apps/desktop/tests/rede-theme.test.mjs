@@ -23,6 +23,8 @@ test('theme preference, storage and system changes', () => {
   assert.equal(x.events.at(-1).detail.preference, 'system'); assert.equal(x.events.at(-1).detail.theme, 'night');
   x.handlers.storage({key:'rede.theme.v1', newValue:'parchment'}); assert.equal(x.api.current(), 'parchment');
   x.media.matches = false; x.handlers.media(); assert.equal(x.api.current(), 'parchment');
+  x.handlers.storage({key:null, newValue:null, storageArea:{}}); assert.equal(x.api.current(), "parchment");
+  x.handlers.storage({key:null, newValue:null}); assert.equal(x.api.current(), "snow");
 });
 test('native saves run in order even if the first save fails', async () => {
   const calls = [];
