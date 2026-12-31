@@ -1,5 +1,7 @@
 //! Text-only conversations use the same confined CLI solver as the Council.
 //! No study server, tools, images or prior CLI session cross the thread boundary.
+mod catalog;
+
 use crate::council::{agents, stream};
 use std::sync::Arc;
 use crate::rede_sources::{self, PassageRef};
@@ -9,6 +11,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::sync::{LazyLock, Mutex};
 use tokio::sync::watch;
+
+const MODEL_COMMAND_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(15);
+const MODEL_OUTPUT_LIMIT: usize = 2 * 1024 * 1024;
+const MODEL_COUNT_LIMIT: usize = 4096;
 
 static REQUESTS: LazyLock<Mutex<HashMap<String, watch::Sender<bool>>>> =
     LazyLock::new(|| Mutex::new(HashMap::new()));
@@ -73,11 +79,11 @@ pub struct Turn {
 }
 
 fn validate_model(model: &str) -> bool {
-    model.len() <= 100
+    model.len() <= 256
         && model.starts_with(|c: char| c.is_ascii_alphanumeric())
         && model
             .bytes()
-            .all(|c| c.is_ascii_alphanumeric() || b"-_./".contains(&c))
+            .all(|c| c.is_ascii_alphanumeric() || b"-_./:[]@".contains(&c))
         && !model.contains("..")
 }
 
@@ -93,13 +99,103 @@ fn model_ids(cache: &[u8]) -> Vec<String> {
         .filter(|item| item["visibility"] == "list")
         .filter_map(|item| item["slug"].as_str())
         .filter(|slug| validate_model(slug))
-        .take(100)
+        .take(MODEL_COUNT_LIMIT)
         .map(str::to_owned)
         .collect()
 }
 
+fn unique_valid_models(models: impl IntoIterator<Item = String>) -> Vec<String> {
+    let mut result = Vec::new();
+    for model in models {
+        if validate_model(&model) && !result.contains(&model) {
+            result.push(model);
+            if result.len() == MODEL_COUNT_LIMIT {
+                break;
+            }
+        }
+    }
+    result
+}
+
+fn parse_opencode_models(output: &[u8]) -> Vec<String> {
+    let Ok(output) = std::str::from_utf8(output) else {
+        return Vec::new();
+    };
+    unique_valid_models(output.lines().filter_map(|line| {
+        let line = line
+            .trim()
+            .trim_start_matches(|character| matches!(character, '*' | ' ' | '›'))
+            .trim();
+        let id = line.split_whitespace().next()?;
+        (id.contains('/') && validate_model(id)).then(|| id.to_owned())
+    }))
+}
+
+async fn run_model_command(executable: &std::path::Path, args: &[&str]) -> Option<Vec<u8>> {
+    use tokio::io::AsyncReadExt;
+    use tokio::process::Command;
+    let mut command = Command::new(executable);
+    command
+        .args(args)
+        .env("PATH", contracts::exe::effective_path())
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .kill_on_drop(true);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        command.creation_flags(0x08000000);
+    }
+    let mut child = command.spawn().ok()?;
+    let stdout = child.stdout.take()?;
+    let read = async move {
+        let mut bytes = Vec::new();
+        stdout
+            .take((MODEL_OUTPUT_LIMIT + 1) as u64)
+            .read_to_end(&mut bytes)
+            .await
+            .ok()?;
+        Some(bytes)
+    };
+    let result = tokio::time::timeout(MODEL_COMMAND_TIMEOUT, async {
+        let (bytes, status) = tokio::join!(read, child.wait());
+        let bytes = bytes?;
+        let status = status.ok()?;
+        (status.success() && bytes.len() <= MODEL_OUTPUT_LIMIT).then_some(bytes)
+    })
+    .await
+    .ok()??;
+    Some(result)
+}
+
+/// Discover selectable model IDs from a local agent CLI or its local cache.
+/// Unknown agents, unavailable CLIs, malformed output, and failed commands return safe defaults.
 #[tauri::command]
-pub async fn rede_codex_models() -> Vec<String> {
+pub async fn rede_agent_models(agent: String) -> Vec<String> {
+    match agent.as_str() {
+        "codex" | "claude" => {
+            if let Some(models) = catalog::query(&agent).await {
+                return models;
+            }
+            if agent == "codex" {
+                return unique_valid_models(rede_codex_models().await);
+            }
+            Vec::new()
+        }
+        "opencode" => {
+            if let Some(executable) = contracts::exe::find_program("opencode")
+                && let Some(output) = run_model_command(&executable, &["models"]).await
+            {
+                return parse_opencode_models(&output);
+            }
+            Vec::new()
+        }
+        _ => Vec::new(),
+    }
+}
+
+async fn rede_codex_models() -> Vec<String> {
     let home = std::env::var_os("CODEX_HOME")
         .map(std::path::PathBuf::from)
         .or_else(|| dirs::home_dir().map(|dir| dir.join(".codex")));
@@ -350,6 +446,56 @@ async fn rede_cited_chat_inner(sink: Option<stream::Sink>, workspace: tauri::Sta
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn model_discovery_returns_valid_unique_ids() {
+        assert_eq!(
+            parse_opencode_models(
+                b"openai/gpt-5.4\nanthropic/claude-sonnet-4-6\nopenai/gpt-5.4\n--unsafe\n"
+            ),
+            ["openai/gpt-5.4", "anthropic/claude-sonnet-4-6"]
+        );
+        assert!(parse_opencode_models(b"not a model list").is_empty());
+        assert_eq!(
+            unique_valid_models(vec!["ok/model".into(), "--bad".into(), "ok/model".into()]),
+            ["ok/model"]
+        );
+    }
+
+    #[tokio::test]
+    #[ignore = "requires installed and configured Claude Code, Codex and OpenCode"]
+    async fn installed_cli_models() {
+        for agent in ["claude", "codex", "opencode"] {
+            let models = if agent == "opencode" {
+                rede_agent_models(agent.to_owned()).await
+            } else {
+                catalog::query(agent).await.unwrap_or_default()
+            };
+            println!("{agent} returned {} models", models.len());
+            assert!(!models.is_empty(), "{agent} returned no models");
+        }
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn model_discovery_launches_cli_without_a_shell() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let cli = dir.path().join("fake-opencode");
+        std::fs::write(
+            &cli,
+            "#!/bin/sh\nprintf 'openai/gpt-5.4\\nanthropic/claude-sonnet-4-6\\n'\n",
+        )
+        .unwrap();
+        let mut permissions = std::fs::metadata(&cli).unwrap().permissions();
+        permissions.set_mode(0o700);
+        std::fs::set_permissions(&cli, permissions).unwrap();
+        let output = run_model_command(&cli, &["models"]).await.unwrap();
+        assert_eq!(
+            parse_opencode_models(&output),
+            ["openai/gpt-5.4", "anthropic/claude-sonnet-4-6"]
+        );
+    }
 
     #[test]
     fn tool_wording_replaces_only_the_text_only_notice() {
@@ -630,7 +776,7 @@ exec sleep 30
         for id in ["--unsafe", "x y", "../a", "/abc", "", "a;echo", "a\nb"] {
             assert!(!validate_model(id));
         }
-        for id in ["sonnet", "gpt-5.4", "openai/gpt-5.4"] {
+        for id in ["sonnet", "gpt-5.4", "openai/gpt-5.4", "local/model:8b", "opus[1m]"] {
             assert!(validate_model(id));
         }
     }

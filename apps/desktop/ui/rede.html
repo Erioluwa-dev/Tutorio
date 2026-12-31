@@ -130,11 +130,26 @@
       </aside>
     </div>
     <section id="agent-picker" role="dialog" aria-label="Agent settings" hidden>
-      <div class="picker-heading"><strong>Agent</strong><button id="picker-done">Done</button></div>
-      <div id="agent-list"></div>
-      <div id="agent-settings">
-        <label>Model<select id="agent-model" name="model"></select></label>
-        <label>Effort<select id="agent-effort" name="effort"></select></label>
+      <div id="agent-view">
+        <div class="picker-heading"><strong>Agent</strong><button id="picker-done">Done</button></div>
+        <div id="agent-list"></div>
+        <div id="agent-settings">
+          <button id="agent-model" aria-controls="model-view">Model<span></span><i data-icon="chevron-right"></i></button>
+          <div class="effort-row">Effort<div id="agent-effort" role="group" aria-label="Effort"></div></div>
+        </div>
+      </div>
+      <div id="model-view" hidden>
+        <div class="picker-heading">
+          <button id="model-back" data-icon="arrow-left" aria-label="Back to agents"></button>
+          <strong id="model-title"></strong>
+          <button id="agent-model-refresh">Refresh</button>
+        </div>
+        <label class="model-search" data-icon="search">
+          <input id="model-query" type="search" role="combobox" aria-label="Search models" aria-autocomplete="list" aria-expanded="true" aria-controls="model-list" placeholder="Search models" autocomplete="off" spellcheck="false">
+          <span id="model-count"></span>
+        </label>
+        <div id="model-list" role="listbox" aria-label="Models"></div>
+        <div id="model-empty" role="status" hidden>No matching models</div>
       </div>
     </section>
     <section id="sources-panel" role="dialog" aria-label="Course sources" hidden></section>

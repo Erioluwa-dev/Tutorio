@@ -19,7 +19,7 @@ const db = {revision:1, imported:true, root:{current:'media', threads:[{id:'medi
       if (name === 'rede_find_pictures') return [picture];
       if (name === 'rede_video_check') return args.urls[0].includes('abcdefghijk') ? [video] : [{url:args.urls[0],error:'bad'}];
       if (name === 'rede_math') return args.items.map(() => '<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20"><text y="15">x</text></svg>');
-      if (['list_courses','rede_codex_models','rede_recent_runs','rede_depth_evidence'].includes(name)) return [];
+      if (['list_courses','rede_agent_models','rede_recent_runs','rede_depth_evidence'].includes(name)) return [];
       return null;
     });
     await page.addInitScript(() => {window.__TAURI__ = {core:{invoke:(name,args) => window.bridge(name,args)}};});

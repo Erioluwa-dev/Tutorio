@@ -43,7 +43,7 @@ const { chromium } = require('playwright'),
                 agents: [{ id: 'codex', mode: 'automatic' }],
                 approvals: [],
               };
-            if (name === 'rede_codex_models') return ['test-model'];
+            if (name === 'rede_agent_models') return ['test-model'];
             if (name === 'load_draft') return { content: 'Draft to edit' };
             if (name === 'save_draft') return { updatedAt: '2026-04-04' };
             if (name === 'study_today' || name === 'today_reminders' || name === 'council_pending') return [];

@@ -16,7 +16,7 @@ function bridge(name, args = {}) {
   if (name === 'council_view') return { lead: 'codex', checker: 'codex', agents: [
     { id: 'claude', mode: 'automatic' }, { id: 'codex', mode: db.pending ? 'pending' : 'automatic', pending: db.pending },
   ] };
-  if (name === 'rede_codex_models') return [];
+  if (name === 'rede_agent_models') return [];
   if (name === 'rede_sources') return [{ id: 'source', title: 'Source', enabled: true }];
   if (name === 'rede_retrieve') return { passages: [{ sourceId: 'source', revision: 1, position: 0, title: 'Source', text: 'Passage' }] };
   if (name === 'rede_depth_evidence') return [];

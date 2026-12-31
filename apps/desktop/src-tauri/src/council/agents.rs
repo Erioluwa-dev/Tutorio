@@ -1159,6 +1159,11 @@ fn refused_agy_stream(stderr: &[u8]) -> bool {
 
 /// Explains a failed run. A used-up allowance is named as such, because checking the sign-in would not help.
 fn failure_message(display_name: &str, raw: &str) -> String {
+    if display_name == "OpenCode" && raw.lines().any(|line| {
+        serde_json::from_str::<Value>(line).is_ok_and(|event| event["error"]["type"] == "provider.no-route")
+    }) {
+        return "OpenCode cannot use this model. Refresh the model list and choose another model.".into();
+    }
     let limit = raw.lines().filter_map(|line| serde_json::from_str::<Value>(line.trim()).ok()).find_map(|event| {
         let error = event.get("error")?;
         let message = error.get("message").and_then(Value::as_str).unwrap_or_default().to_ascii_lowercase();
@@ -1534,6 +1539,14 @@ printf '%s\n' '{{"status":"SUCCESS","response":"answer"}}'
             assert_eq!(arguments.get(1).map(String::as_str), expected);
             assert_eq!(arguments.first().map(String::as_str), expected.map(|_| "--effort"));
         }
+    }
+
+    #[test]
+    fn distinguishes_unavailable_opencode_models_from_limits() {
+        let missing = r#"{"type":"error","error":{"type":"provider.no-route"}}"#;
+        let limited = r#"{"type":"error","error":{"status":429,"retryAfterMs":61000}}"#;
+        assert!(failure_message("OpenCode", missing).contains("Refresh the model list"));
+        assert!(failure_message("OpenCode", limited).contains("2 min"));
     }
 
     #[test]

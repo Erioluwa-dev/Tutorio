@@ -350,9 +350,7 @@ kbd {
   box-shadow: 0 4px 18px var(--snow-183e7712);
   background: var(--surface);
 }
-#composer:focus-within {
-  border-color: var(--accent);
-}
+
 #question {
   padding: 3px 5px;
   width: 100%;
@@ -784,10 +782,6 @@ kbd {
   border-color: var(--snow-bbcfe8);
   box-shadow: 0 4px 22px var(--snow-133b7512);
 }
-#composer:focus-within {
-  box-shadow: 0 0 0 2px var(--snow-347cff18);
-  border-color: var(--snow-4184e7);
-}
 #question {
   font-size: 14px;
 }
@@ -985,14 +979,15 @@ kbd {
 
 /* Theme interaction states */
 #composer { border-color: var(--control); }
-#composer:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
+#composer:focus-within {
+  box-shadow: inset 0 0 0 1px var(--focus);
+  border-color: var(--focus);
+}
 #tree .thread.active { background: var(--active); color: var(--accent-text); }
 #tree .thread:not(.active):hover { background-color: var(--soft); }
 #tree .label, #rail kbd { color: var(--muted-strong); }
 #tabs button.active { box-shadow: inset 0 -2px var(--accent); }
 :root[data-theme]:not([data-theme=snow]) .welcome #messages { background: var(--surface); border-radius: 12px; }
-
-#question:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 
 .status-success { color: var(--success); }
 .status-error { color: var(--error); }

@@ -18,7 +18,7 @@ const db = {revision:1, imported:true, root:{current:'appearance', threads:[], t
         if (name === 'rede_workspace_open') return db;
         if (name === 'rede_workspace_save') { if (args.root) db.root = args.root; Object.assign(db.studies,args.studies || {}); return {revision:++db.revision}; }
         if (name === 'council_view') return {lead:'codex',checker:'codex',agents:[{id:'codex',mode:'automatic'}]};
-        if (['list_courses','rede_codex_models','rede_recent_runs','rede_depth_evidence'].includes(name)) return [];
+        if (['list_courses','rede_agent_models','rede_recent_runs','rede_depth_evidence'].includes(name)) return [];
         return null;
       });
       await page.addInitScript(fail => {
@@ -38,6 +38,14 @@ const db = {revision:1, imported:true, root:{current:'appearance', threads:[], t
     };
 
     const {page, errors} = await makePage();
+    const question = page.locator('#question');
+    await question.focus();
+    await page.keyboard.type('yo');
+    assert.equal(await question.evaluate(el => getComputedStyle(el).outlineStyle), 'none');
+    const composer = page.locator('#composer');
+    assert.equal(await composer.evaluate(el => getComputedStyle(el).outlineStyle), 'none');
+    assert.match(await composer.evaluate(el => getComputedStyle(el).boxShadow), /inset/);
+    await question.fill('');
     const button = page.locator('#appearance');
     assert.equal(await button.count(), 1);
     assert.equal(await button.evaluate(el => el.nextElementSibling.id), 'settings');

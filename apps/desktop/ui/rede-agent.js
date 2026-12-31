@@ -1,22 +1,34 @@
 (() => {
   const efforts = ['Auto', 'Low', 'High'];
   const providers = {
-    'Claude Code': { id: 'claude', models: ['Auto', 'Sonnet', 'Opus'], efforts },
-    Codex: { id: 'codex', models: ['Auto', 'gpt-5.4', 'gpt-5.3-codex'], efforts },
-    OpenCode: { id: 'opencode', models: ['Auto', 'openai/gpt-5.4', 'anthropic/claude-sonnet-4-6'], efforts: ['Auto'] },
+    'Claude Code': { id: 'claude', models: ['Auto'], efforts },
+    Codex: { id: 'codex', models: ['Auto'], efforts },
+    OpenCode: { id: 'opencode', models: ['Auto'], efforts: ['Auto'] },
     Antigravity: { id: 'antigravity', models: ['Auto', 'gemini-4-neon-high', 'gemini-4-carbon-medium'], efforts },
   };
   window.redeAgents = providers;
-  window.redeLoadModels = async () => {
+  function modelStatus(provider, status) {
+    provider.modelStatus = status;
+    window.dispatchEvent?.(new CustomEvent('rede:models-changed', { detail: { agent: provider.id } }));
+  }
+  window.redeRefreshModels = async (agent) => {
     const invoke = window.__TAURI__?.core?.invoke;
-    if (!invoke) return;
+    const provider = Object.values(providers).find((item) => item.id === agent);
+    if (!invoke || !provider || provider.id === 'antigravity') return [];
+    if (provider.modelStatus === 'loading') return provider.models;
+    modelStatus(provider, 'loading');
+    let models;
     try {
-      const models = await invoke('rede_codex_models');
-      if (models?.length) providers.Codex.models = ['Auto', ...new Set(models)];
+      models = await invoke('rede_agent_models', { agent });
     } catch {
-      // A fresh CLI installation may have no local catalogue yet.
+      // Keep the last list if the desktop bridge is unavailable.
     }
+    const ids = Array.isArray(models) ? models.filter((id) => typeof id === 'string' && id && id !== 'Auto') : [];
+    if (ids.length) provider.models = ['Auto', ...new Set(ids)];
+    modelStatus(provider, ids.length ? 'ready' : 'failed');
+    return provider.models;
   };
+  window.redeLoadModels = () => Promise.all(['claude', 'opencode', 'codex'].map(window.redeRefreshModels));
   window.redeCancel = async (requestId) => {
     const invoke = window.__TAURI__?.core?.invoke;
     if (!invoke || typeof requestId !== 'string' || !requestId.trim()) return false;
@@ -33,7 +45,7 @@
       requestId,
       threadId, includeProposals,
       agent: provider.id,
-      model: model === 'Auto' ? null : provider.id === 'claude' ? model.toLowerCase() : model,
+      model: model === 'Auto' ? null : model,
       effort: effort.toLowerCase(),
       prompt,
       history: history.slice(-32).map(({ role, text }) => ({

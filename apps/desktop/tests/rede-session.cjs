@@ -279,7 +279,7 @@ async function auditKeyboardFocus(context, page, label) {
                 agents: [{ id: 'codex', mode: 'automatic' }],
                 approvals: [],
               };
-            if (name === 'rede_codex_models') return ['sample-model'];
+            if (name === 'rede_agent_models') return ['sample-model'];
             if (name === 'rede_workspace_open')
               return {
                 revision: 1,
