@@ -40,7 +40,7 @@ async function oneRun(browser, data, label) {
       }
       if (name === 'list_courses') return data.courses;
       if (name === 'council_view') return { lead: 'codex', checker: 'codex', agents: [{ id: 'codex', mode: 'automatic' }] };
-      if (name === 'rede_codex_models') return [];
+      if (name === 'rede_agent_models') return [];
       if (name === 'rede_conversation_search') return [{ courseId: data.courses[0]?.id || '', snippet: 'search token in a stored reply' }];
       if (name === 'disable_close_confirmation' || name === 'enable_close_confirmation') return;
       throw Error(`Unstubbed bridge call ${name}`);

@@ -302,5 +302,4 @@ select, option { background-color: var(--surface); color: var(--ink); }
 #tree .thread.active .label, .trace-label, #rail kbd { color: var(--muted-strong); }
 #rail footer, #tree .thread, #splash [role=status] { background-color: var(--rail); }
 #composer, #modal input, #modal select { border-color: var(--control); }
-#composer:focus-within { outline: 2px solid var(--focus); outline-offset: 2px; }
-#question:focus-visible, .fs-topic:focus-visible, .fs-chat input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
+.fs-topic:focus-visible, .fs-chat input:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }

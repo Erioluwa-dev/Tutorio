@@ -54,7 +54,7 @@ const view = () => ({
         if (name === 'rede_workspace_open') return { revision: 1, imported: true, root: null, studies: {} };
         if (name === 'rede_workspace_save') return { revision: args.revision + 1 };
         if (name === 'council_view') return { lead: 'codex', checker: 'codex', agents: [{ id: 'codex', mode: 'automatic' }], approvals: [] };
-        if (name === 'rede_codex_models') return [];
+        if (name === 'rede_agent_models') return [];
         if (name === 'study_today' || name === 'today_reminders' || name === 'council_pending') return [];
         if (name === 'study_view') return window.__examView;
         if (name === 'rede_exam_coverage') {

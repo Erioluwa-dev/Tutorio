@@ -723,7 +723,7 @@
       requestId,
       threadId, includeProposals,
       agent: provider.id,
-      model: model === 'Auto' ? null : provider.id === 'claude' ? model.toLowerCase() : model,
+      model: model === 'Auto' ? null : model,
       effort: effort.toLowerCase(),
       prompt,
       history: history.slice(-32).map(({ role, text }) => ({

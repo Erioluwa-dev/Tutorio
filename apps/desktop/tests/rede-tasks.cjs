@@ -36,7 +36,7 @@ function bridge(name, args = {}) {
     lead: 'codex', checker: 'codex',
     agents: ['codex', 'claude', 'opencode', 'antigravity'].map((id) => ({ id, mode: 'automatic' })), approvals: [],
   };
-  if (name === 'rede_codex_models') return ['gpt-5.4'];
+  if (name === 'rede_agent_models') return {codex:['gpt-5.4'], claude:['claude-sonnet-5-5'], opencode:['opencode/gpt-5.4']}[args.agent];
   if (name === 'rede_depth_evidence' || name === 'rede_sources') return [];
   if (name === 'rede_recent_runs') return db.recent;
   if (name === 'rede_chat' || name === 'rede_cited_chat') {
@@ -74,8 +74,11 @@ function bridge(name, args = {}) {
     const setAgent = async (agent, model, effort) => {
       await page.click('#agent-trigger');
       if (agent) await page.click(`[data-agent="${agent}"]`);
-      if (model) await page.selectOption('#agent-model', model);
-      if (effort && (await page.isEnabled('#agent-effort'))) await page.selectOption('#agent-effort', effort);
+      if (model) {
+        await page.click('#agent-model');
+        await page.click(`[data-model="${model}"]`);
+      }
+      if (effort && effort !== 'Auto') await page.locator('#agent-effort button').getByText(effort).click();
       await page.click('#picker-done');
     };
     const send = async (thread, prompt, agent, model, effort, mode = 'Chat') => {
@@ -103,12 +106,12 @@ function bridge(name, args = {}) {
 
     // 1. Three concurrent chats retain their selected agent, model, effort and reply destination.
     await send('a', 'Question A', null, 'gpt-5.4', 'High');
-    await send('b', 'Question B', 'Claude Code', 'Sonnet', 'Low', 'Tutor');
-    await send('c', 'Question C', 'OpenCode', 'openai/gpt-5.4', 'Auto', 'Reviewer');
+    await send('b', 'Question B', 'Claude Code', 'claude-sonnet-5-5', 'Low', 'Tutor');
+    await send('c', 'Question C', 'OpenCode', 'opencode/gpt-5.4', 'Auto', 'Reviewer');
     const requests = [...db.held.values()];
     assert.equal(requests.length, 3);
     assert.deepEqual(requests.map((r) => [r.args.agent, r.args.model, r.args.effort]), [
-      ['codex', 'gpt-5.4', 'high'], ['claude', 'sonnet', 'low'], ['opencode', 'openai/gpt-5.4', 'auto'],
+      ['codex', 'gpt-5.4', 'high'], ['claude', 'claude-sonnet-5-5', 'low'], ['opencode', 'opencode/gpt-5.4', 'auto'],
     ]);
     for (const [index, request] of [...requests].reverse().entries()) request.resolve(`Reply ${index}`);
     const saved = () => db.root.threads;

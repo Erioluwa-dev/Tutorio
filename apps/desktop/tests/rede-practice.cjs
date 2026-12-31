@@ -104,7 +104,7 @@ if (chromium) (async () => {
         return {revision:++db.revision};
       }
       if (name === 'council_view') return {lead:'codex', checker:'codex', agents:[{id:'codex', mode:'automatic'}]};
-      if (['list_courses','rede_codex_models','rede_recent_runs','rede_depth_evidence'].includes(name)) return [];
+      if (['list_courses','rede_agent_models','rede_recent_runs','rede_depth_evidence'].includes(name)) return [];
       return null;
     });
     await page.addInitScript(() => { window.__TAURI__ = {core:{invoke:(name, args) => window.bridge(name, args)}}; });
@@ -178,7 +178,7 @@ if (chromium) (async () => {
     await tab('Cards');
     await act('hint');
     assert.match(await text(), /Think second/);
-    assert(invoked.every(name => ['rede_set_theme','rede_workspace_open','rede_workspace_save','council_view','list_courses','rede_codex_models','rede_recent_runs','rede_depth_evidence'].includes(name)), invoked.join(', '));
+    assert(invoked.every(name => ['rede_set_theme','rede_workspace_open','rede_workspace_save','council_view','list_courses','rede_agent_models','rede_recent_runs','rede_depth_evidence'].includes(name)), invoked.join(', '));
     assert.deepEqual(errors, []);
     console.log('Practice browser checks passed.');
   } finally { await browser.close(); }

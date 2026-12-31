@@ -479,7 +479,7 @@ fn main() {
             rede::rede_cited_chat,
             rede::rede_cancel,
             study::depth::rede_depth_evidence,
-            rede::rede_codex_models,
+            rede::rede_agent_models,
             chat_card_confirm,
             chat_card_dismiss,
             diagnostic_current,

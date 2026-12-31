@@ -71,7 +71,10 @@ async function exercise(browser, native) {
             if (name === 'list_courses') return [{ id: 'test', title: 'Systems' }];
             if (name === 'council_view')
               return { lead: 'codex', checker: 'codex', agents: [{ id: 'codex', mode: 'automatic' }] };
-            if (name === 'rede_codex_models') return ['test-model'];
+            if (name === 'rede_agent_models') {
+              if (args.agent !== 'codex') return [];
+              return window.refreshed ? ['test-model', 'new-model'] : ['test-model'];
+            }
             if (name === 'rede_chat' && args.prompt.includes('Create up to five flashcards'))
               return JSON.stringify([
                 ['Which animal barks?', 'Dog'],
@@ -94,8 +97,19 @@ async function exercise(browser, native) {
     assert.equal(await page.locator('#agent-list button').count(), 1);
     assert.equal(await page.innerText('#agent-trigger'), '');
     assert.equal(await page.inputValue('#chat-role'), 'Chat');
-    await page.selectOption('[name=model]', 'test-model');
-    await page.selectOption('[name=effort]', 'High');
+    await page.click('#agent-model');
+    await page.fill('#model-query', 'missing');
+    assert.equal(await page.isVisible('#model-empty'), true);
+    await page.fill('#model-query', 'TEST');
+    await page.keyboard.press('Enter');
+    await page.click('#agent-model');
+    await page.evaluate(() => { window.refreshed = true; });
+    await page.click('#agent-model-refresh');
+    await page.waitForFunction(() => document.querySelectorAll('#model-list [role=option]').length === 3);
+    assert.equal(await page.getAttribute('[data-model="test-model"]', 'aria-selected'), 'true');
+    await page.keyboard.press('Escape');
+    assert.equal(await page.innerText('#agent-model span'), 'test-model');
+    await page.locator('#agent-effort button').getByText('High').click();
     await page.keyboard.press('Escape');
     await page.fill('#question', 'Help me study');
     await page.click('#send');
@@ -199,7 +213,7 @@ async function exercise(browser, native) {
     assert.ok((await page.locator('#composer').boundingBox()).height <= 80);
     await page.click('#agent-trigger');
     await page.click('[data-agent=OpenCode]');
-    assert.equal(await page.isDisabled('#agent-effort'), true);
+    assert.equal(await page.isDisabled('#agent-effort button'), true);
     await page.click('[data-agent=Codex]');
     await page.click('#picker-done');
     await page.click('#tabs [data-tool=Cards]');

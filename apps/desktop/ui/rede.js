@@ -340,6 +340,8 @@
   }).observe(question);
   function closePicker(returnFocus = false) {
     picker.hidden = true;
+    $('model-view').hidden = true;
+    $('agent-view').hidden = false;
     trigger.setAttribute('aria-expanded', 'false');
     if (returnFocus) trigger.focus();
   }
@@ -348,6 +350,11 @@
     const rect = trigger.getBoundingClientRect();
     const above = rect.top - 18;
     const below = innerHeight - rect.bottom - 18;
+    if (!$('model-view').hidden) {
+      const rows = Math.floor((Math.max(above, below) - 114) / 36);
+      const count = agents[current().agent].models.length;
+      picker.style.setProperty('--model-height', Math.max(2, Math.min(10, rows, count)) * 36 + 'px');
+    }
     const openUp = above >= picker.scrollHeight + 2 || above >= below;
     picker.style.maxHeight = Math.max(100, openUp ? above : below) + 'px';
     picker.style.top = (openUp ? rect.top - picker.offsetHeight - 8 : rect.bottom + 8) + 'px';
@@ -368,13 +375,18 @@
   document.addEventListener('keydown', (event) => {
     if (event.key === 'Escape' && !picker.hidden) {
       event.preventDefault();
-      closePicker(true);
+      if (!$('model-view').hidden) backToAgents();
+      else closePicker(true);
     }
   });
   window.addEventListener('resize', () => {
     if (!picker.hidden) placePicker();
   });
   $('picker-done').onclick = () => closePicker(true);
+  $('agent-model-refresh').onclick = () => window.redeRefreshModels(agents[current().agent].id);
+  window.addEventListener('rede:models-changed', ({ detail }) => {
+    if (agents[current()?.agent]?.id === detail.agent) refreshAgent();
+  });
 
   function controls() {
     closePicker();
@@ -399,19 +411,25 @@
   function refreshAgent() {
     const t = current();
     const a = agents[t.agent];
-    if (!a.models.includes(t.model)) t.model = 'Auto';
+    // Older conversations stored the display names of Claude aliases.
+    if (a.id === 'claude' && ['Sonnet', 'Opus', 'Haiku'].includes(t.model)) t.model = t.model.toLowerCase();
+    // Keep a saved id available if discovery does not return it.
+    if (t.model && !a.models.includes(t.model)) a.models.push(t.model);
     if (!a.efforts.includes(t.effort)) t.effort = 'Auto';
+    const refresh = $('agent-model-refresh');
+    refresh.disabled = a.id === 'antigravity' || a.modelStatus === 'loading';
+    refresh.textContent = a.modelStatus === 'loading' ? 'Loading...' : a.modelStatus === 'failed' ? 'Retry' : 'Refresh';
     trigger.innerHTML = (available.length ? logo(t.agent) : icon('sparkles')) + icon('chevron-down');
     trigger.title = available.length ? `${t.agent} · ${t.model} · ${t.effort} effort` : 'No agents detected';
     trigger.setAttribute('aria-label', 'Choose agent, model and effort. ' + trigger.title);
     for (const button of $('agent-list').children) {
       if (button.dataset.agent) button.setAttribute('aria-pressed', String(button.dataset.agent === t.agent));
     }
-    for (const [name, list] of Object.entries({ model: a.models, effort: a.efforts })) {
-      const field = $('agent-' + name);
-      field.innerHTML = options(list, t[name]);
-      field.disabled = list.length === 1;
-    }
+    $('agent-model').querySelector('span').textContent = t.model;
+    $('agent-effort').innerHTML = a.efforts.map(value =>
+      `<button aria-pressed="${t.effort === value}" ${a.efforts.length === 1 ? 'disabled' : ''}>${value}</button>`
+    ).join('');
+    if (!$('model-view').hidden) renderModels();
   }
   $('agent-list').onclick = (e) => {
     const agent = e.target.closest('button')?.dataset.agent;
@@ -421,11 +439,81 @@
     window.redeSources?.sync(current());
     save();
   };
-  $('agent-settings').onchange = (e) => {
-    current()[e.target.name] = e.target.value;
+  function setChoice(name, value) {
+    current()[name] = value;
     refreshAgent();
     window.redeSources?.sync(current());
     save();
+  }
+  $('agent-effort').onclick = (event) => {
+    if (event.target.tagName !== 'BUTTON') return;
+    setChoice('effort', event.target.textContent);
+    $('agent-effort').querySelector('[aria-pressed=true]').focus();
+  };
+  const query = $('model-query');
+  const modelList = $('model-list');
+  let activeModel = -1;
+  function highlightModel(index) {
+    modelList.children[activeModel]?.classList.remove('highlight');
+    const row = modelList.children[index];
+    activeModel = row ? index : -1;
+    if (!row) return query.removeAttribute('aria-activedescendant');
+    row.classList.add('highlight');
+    query.setAttribute('aria-activedescendant', row.id);
+    row.scrollIntoView({block: 'nearest'});
+  }
+  function renderModels() {
+    const thread = current();
+    const provider = agents[thread.agent];
+    const filter = query.value.trim().toLowerCase();
+    const matches = provider.models.filter(id => id.toLowerCase().includes(filter));
+    $('model-title').innerHTML = logo(thread.agent) + escape(thread.agent);
+    $('model-count').textContent = matches.filter(id => id !== 'Auto').length;
+    $('model-empty').hidden = matches.length > 0;
+    modelList.innerHTML = matches.map((id, i) =>
+      `<div role="option" data-index="${i}" id="model-row-${i}" aria-selected="${thread.model === id}" data-model="${escape(id)}">
+        ${id === 'Auto' ? icon('sparkles') + 'Auto <small>Agent default</small>' : `<span>${escape(id)}</span>`}
+        ${thread.model === id ? icon('check') : ''}
+      </div>`).join('');
+    placePicker();
+    modelList.scrollTop = 0;
+    highlightModel(Math.max(0, matches.indexOf(thread.model)));
+  }
+  $('agent-model').onclick = () => {
+    $('agent-view').hidden = true;
+    $('model-view').hidden = false;
+    query.value = '';
+    renderModels();
+    query.focus({preventScroll: true});
+  };
+  function backToAgents() {
+    $('model-view').hidden = true;
+    $('agent-view').hidden = false;
+    placePicker();
+    $('agent-model').focus({preventScroll: true});
+  }
+  $('model-back').onclick = backToAgents;
+  function chooseModel(row) {
+    if (!row) return;
+    backToAgents();
+    setChoice('model', row.dataset.model);
+  }
+  modelList.onpointermove = event => {
+    const row = event.target.closest('[data-model]');
+    if (row && event.pointerType === 'mouse') highlightModel(Number(row.dataset.index));
+  };
+  modelList.onclick = event => chooseModel(event.target.closest('[data-model]'));
+  query.oninput = renderModels;
+  query.onkeydown = event => {
+    if (event.isComposing) return;
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      chooseModel(modelList.children[activeModel]);
+    } else if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
+      event.preventDefault();
+      const step = event.key === 'ArrowDown' ? 1 : -1;
+      highlightModel(Math.max(0, Math.min(modelList.children.length - 1, activeModel + step)));
+    }
   };
   function assets() {
     return `<div class="assets">${kinds.map((k, i) => `<button data-tool="${k}">${icon(icons[i])}${['Notes', 'Flashcards', 'Quiz', 'Exam'][i]}</button>`).join('')}</div>`;
@@ -1119,7 +1207,10 @@
     }
     if (!demo) {
       await window.__TAURI__.event?.listen('rede:turn', ({ payload }) => window.redeLive.receive(payload));
-      await window.__TAURI__.event?.listen('rede:agents-changed', () => window.redeRefreshCourses().catch(() => {}));
+      await window.__TAURI__.event?.listen('rede:agents-changed', () => {
+        window.redeLoadModels();
+        window.redeRefreshCourses().catch(() => {});
+      });
       window.redeLoadModels();
       await window.__TAURI__.event?.listen('tutorio:run-event', ({ payload }) => {
         const runs = $('runs');

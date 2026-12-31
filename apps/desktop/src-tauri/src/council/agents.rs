@@ -355,7 +355,7 @@ pub async fn run_with_model(
         }
         "codex" => run_codex(&primary.0, prompt, tool, images, level, model).await,
         "antigravity" => run_agy(&primary.0, prompt, tool, images, level, model).await,
-        "opencode" => run_opencode(&primary.0, prompt, tool, images, level, model).await,
+        "opencode" => run_opencode(&primary.0, primary.1, prompt, tool, images, level, model).await,
         _ => Err("This tutor is not available for unattended study requests.".into()),
     }
 }
@@ -774,8 +774,24 @@ async fn run_agy(
     Ok((reply, artifacts))
 }
 
+// OpenCode 2 can report a free usage limit when Code Mode is absent.
+// Keep the wrapper available without granting any of its nested tools.
+fn opencode_plain_config(config: &mut Value, version: Option<(u32, u32, u32)>, model: Option<&str>) {
+    if !matches!(version, Some((2, _, _))) || model.is_some_and(|id| {
+        !id.starts_with("opencode/") || !id.ends_with("-free")
+    }) {
+        return;
+    }
+    config["permission"]["execute"] = json!("allow");
+    config["permissions"] = json!([
+        {"action": "*", "resource": "*", "effect": "deny"},
+        {"action": "execute", "resource": "*", "effect": "allow"}
+    ]);
+}
+
 async fn run_opencode(
     executable: &Path,
+    version: Option<(u32, u32, u32)>,
     prompt: &str,
     tool: Option<&str>,
     images: &[ResolvedImage],
@@ -840,7 +856,7 @@ async fn run_opencode(
         (json!({}), json!({ "*": "deny" }))
     };
 
-    let config = json!({
+    let mut config = json!({
         "$schema": "https://opencode.ai/config.json",
         "mcp": mcp,
         "tools": {
@@ -860,6 +876,9 @@ async fn run_opencode(
         },
         "permission": permission
     });
+    if !authoring && staged.is_none() {
+        opencode_plain_config(&mut config, version, model);
+    }
     std::fs::write(&config_file, serde_json::to_vec(&config).map_err(io_err)?).map_err(io_err)?;
 
     let mut arguments: Vec<String> = vec!["run".into(), "--format".into(), "json".into()];
@@ -1159,6 +1178,11 @@ fn refused_agy_stream(stderr: &[u8]) -> bool {
 
 /// Explains a failed run. A used-up allowance is named as such, because checking the sign-in would not help.
 fn failure_message(display_name: &str, raw: &str) -> String {
+    if display_name == "OpenCode" && raw.lines().any(|line| {
+        serde_json::from_str::<Value>(line).is_ok_and(|event| event["error"]["type"] == "provider.no-route")
+    }) {
+        return "OpenCode cannot use this model. Refresh the model list and choose another model.".into();
+    }
     let limit = raw.lines().filter_map(|line| serde_json::from_str::<Value>(line.trim()).ok()).find_map(|event| {
         let error = event.get("error")?;
         let message = error.get("message").and_then(Value::as_str).unwrap_or_default().to_ascii_lowercase();
@@ -1537,6 +1561,37 @@ printf '%s\n' '{{"status":"SUCCESS","response":"answer"}}'
     }
 
     #[test]
+    fn opencode_code_mode_keeps_nested_tools_denied() {
+        let base = json!({"permission": {"*": "deny"}});
+        for model in [None, Some("opencode/deepseek-v4.1-flash-free")] {
+            let mut config = base.clone();
+            opencode_plain_config(&mut config, Some((2, 6, 7)), model);
+            assert_eq!(config["permission"], json!({"*":"deny","execute":"allow"}));
+            assert_eq!(config["permissions"], json!([
+                {"action":"*","resource":"*","effect":"deny"},
+                {"action":"execute","resource":"*","effect":"allow"}
+            ]));
+        }
+        for (version, model) in [
+            (None, None), (Some((1, 2, 3)), None),
+            (Some((2, 7, 0)), Some("other/test-free")),
+            (Some((2, 7, 0)), Some("opencode/gpt-5.4")),
+        ] {
+            let mut config = base.clone();
+            opencode_plain_config(&mut config, version, model);
+            assert_eq!(config, base);
+        }
+    }
+
+    #[test]
+    fn distinguishes_unavailable_opencode_models_from_limits() {
+        let missing = r#"{"type":"error","error":{"type":"provider.no-route"}}"#;
+        let limited = r#"{"type":"error","error":{"status":429,"retryAfterMs":61000}}"#;
+        assert!(failure_message("OpenCode", missing).contains("Refresh the model list"));
+        assert!(failure_message("OpenCode", limited).contains("2 min"));
+    }
+
+    #[test]
     fn parses_agent_versions_and_outputs() {
         assert_eq!(parse_semver("2.1.336 (Claude Code)"), Some((2, 1, 336)));
         assert_eq!(parse_semver("codex-cli 0.174.0"), Some((0, 174, 0)));
@@ -1577,7 +1632,7 @@ pub(super) async fn run_test_executable(
         "claude" => run_claude(executable, Some((2, 1, 112)), prompt, None, &[], level, model, None).await,
         "codex" => run_codex(executable, prompt, None, &[], level, model).await,
         "antigravity" => run_agy(executable, prompt, None, &[], level, model).await,
-        "opencode" => run_opencode(executable, prompt, None, &[], level, model).await,
+        "opencode" => run_opencode(executable, Some((2, 6, 7)), prompt, None, &[], level, model).await,
         _ => Err("Unsupported test agent".into()),
     }
 }

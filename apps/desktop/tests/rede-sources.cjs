@@ -247,7 +247,7 @@ function requireCourse(courseId) {
       if (name === 'council_view') {
         return { lead: 'codex', checker: 'codex', agents: [{ id: 'codex', mode: 'automatic' }] };
       }
-      if (name === 'rede_codex_models') return [];
+      if (name === 'rede_agent_models') return [];
       if (name === 'rede_recent_runs') return [];
       if (name === 'rede_depth_evidence') {
         onlyKeys(args, ['courseId'], name);

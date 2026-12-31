@@ -10,35 +10,60 @@ test('browser preview cannot invoke agents', async () => {
 
 test('maps choices into native arguments and forwards only recent text', async () => {
   const calls = [];
+  const catalogues = {
+    claude: ['claude-custom/Opus', 'claude-sonnet-5'],
+    codex: ['codex-custom/Reasoner'],
+    opencode: ['provider/model:variant'],
+  };
   window.__TAURI__ = { core: { invoke(command, args) {
     calls.push({ command, args });
+    if (command === 'rede_agent_models') return catalogues[args.agent];
     return 'answer';
   } } };
+  await Promise.all(['claude', 'codex', 'opencode'].map(window.redeRefreshModels));
   const history = Array.from({length: 33}, (_, i) => ({ role: 'user', text: String(i), secret: true }));
-  const reply = await window.redeSend({ agent: 'Claude Code', model: 'Opus', effort: 'High', prompt: 'Hello', history });
+  const reply = await window.redeSend({ agent: 'Claude Code', model: 'claude-custom/Opus', effort: 'High', prompt: 'Hello', history });
   assert.equal(reply, 'answer');
-  assert.equal(calls[0].command, 'rede_chat');
-  const args = calls[0].args;
+  const args = calls.find(({ command }) => command === 'rede_chat').args;
   assert.equal(args.agent, 'claude');
-  assert.equal(args.model, 'opus');
+  assert.equal(args.model, 'claude-custom/Opus');
   assert.equal(args.effort, 'high');
   assert.equal(args.history.length, 32);
   assert.deepEqual(args.history[0], { role: 'user', text: '1' });
   await window.redeSend({ agent: 'Codex', prompt: 'Hello' });
-  assert.equal(calls[1].args.model, null);
-  assert.equal(calls[1].args.effort, 'auto');
+  let chats = calls.filter(({ command }) => command === 'rede_chat');
+  assert.equal(chats[1].args.model, null);
+  assert.equal(chats[1].args.effort, 'auto');
+  await window.redeSend({ agent: 'OpenCode', model: 'provider/model:variant', prompt: 'Hello' });
+  chats = calls.filter(({ command }) => command === 'rede_chat');
+  assert.equal(chats[2].args.model, 'provider/model:variant');
   await assert.rejects(window.redeSend({ agent: 'OpenCode', effort: 'Low', prompt: 'Hi' }));
   await assert.rejects(window.redeSend({ agent: 'Codex', model: '--invalid', prompt: 'Hi' }));
-  assert.equal(calls.length, 2);
+  assert.equal(chats.length, 3);
 });
 
-test('uses visible cached model IDs once without rewriting them', async () => {
+test('discovers exact model IDs for each supported provider and removes duplicates', async () => {
+  const calls = [];
   window.__TAURI__ = { core: { invoke(command, args) {
-    return command === 'rede_codex_models' ? ['Model-A', 'Model-A'] : args.model;
+    calls.push([command, args]);
+    return ['Model-A', 'Model-A', '', null, 'vendor/model-B'];
   } } };
   await window.redeLoadModels();
-  assert.deepEqual(window.redeAgents.Codex.models, ['Auto', 'Model-A']);
-  assert.equal(await window.redeSend({ agent: 'Codex', model: 'Model-A', prompt: 'Hi' }), 'Model-A');
+  assert.deepEqual(calls.map(([command, args]) => [command, args.agent]), [
+    ['rede_agent_models', 'claude'],
+    ['rede_agent_models', 'opencode'],
+    ['rede_agent_models', 'codex'],
+  ]);
+  for (const agent of ['Claude Code', 'OpenCode', 'Codex']) {
+    assert.deepEqual(window.redeAgents[agent].models, ['Auto', 'Model-A', 'vendor/model-B']);
+  }
+});
+
+test('keeps the previous catalogue when model discovery fails', async () => {
+  window.__TAURI__ = { core: { invoke() { throw new Error('not installed'); } } };
+  const before = [...window.redeAgents.Codex.models];
+  assert.deepEqual(await window.redeRefreshModels('codex'), before);
+  assert.deepEqual(window.redeAgents.Codex.models, before);
 });
 
 test('only cancels the requested native chat', async () => {

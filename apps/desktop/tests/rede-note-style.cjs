@@ -26,7 +26,7 @@ let pending, saves = [];
         return {revision:++db.revision};
       }
       if (name === 'council_view') return {lead:'codex', checker:'codex', agents:[{id:'codex', mode:'automatic'}]};
-      if (['list_courses','rede_codex_models','rede_recent_runs','rede_depth_evidence'].includes(name)) return [];
+      if (['list_courses','rede_agent_models','rede_recent_runs','rede_depth_evidence'].includes(name)) return [];
       if (name === 'rede_cancel') { pending?.(); return true; }
       if (name === 'rede_chat') {
         assert.deepEqual(args.history, []);
